@@ -1,4 +1,4 @@
-//! The `heelr.verdict` label, which `heelr review submit` sets on the drover when it records
+//! The `heelr.verdict` label, which `heelr review send` sets on the drover when it records
 //! a verdict, so the watcher reads it at once.
 
 use super::*;

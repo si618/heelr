@@ -109,14 +109,17 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     assert!(fixes.contains("### F1: must"), "{handed_back:?}");
     let asked_text = String::from_utf8_lossy(&asked.stdout);
     assert!(
-        asked_text.contains("### C1: `alpha.txt:6`\n\nAdd a seventh step after this one."),
+        asked_text.contains(
+            "### C1: `alpha.txt:6`\n\nThe engineer said:\n\nAdd a seventh step after this one."
+        ),
         "{asked:?}"
     );
     let diff: Value = serde_json::from_slice(&diff.stdout).unwrap();
-    let reply = &diff["replies"][0];
-    assert_eq!(reply["on"], "C1", "{diff:#}");
-    assert_eq!(reply["proposes"], "fixed", "{diff:#}");
-    assert_eq!(reply["note"], "added a seventh step", "{diff:#}");
+    let threads = diff["threads"].as_array().unwrap();
+    let asked_for = threads.iter().find(|thread| thread["id"] == "C1").unwrap();
+    let reply = &asked_for["said"][0];
+    assert_eq!(reply["did"], "replied `fixed`", "{diff:#}");
+    assert_eq!(reply["body"], "added a seventh step", "{diff:#}");
     assert_eq!(
         alpha,
         "step 1\nstep 2\nstep 3\nstep 4\nstep 5\nstep 6\nstep 7\n"

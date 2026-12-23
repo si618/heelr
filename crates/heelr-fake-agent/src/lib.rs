@@ -5,8 +5,8 @@
 //! comes from a scenario, a JSON file that a message names by its path, or a Markdown file
 //! that holds one in a fenced `json` block. A drover's task names its route, and a worker's
 //! names its brief, so a fake agent needs no option of its own. A fake drover answers the
-//! watcher's nudge with `heelr news read`, and takes what that prints as the message. It also answers the engineer's question, a follow-up, and each comment of a
-//! submission, with an apology, so a person who tries a review in a demo sees an answer
+//! watcher's nudge with `heelr news read`, and takes what that prints as the message. It also answers
+//! the engineer's question, and each fix a submission asks for, with an apology, so a person who tries a review in a demo sees an answer
 //! arrive.
 
 use std::fs;
@@ -52,6 +52,9 @@ pub enum Step {
     Run(Vec<String>),
     /// Runs a program in another folder and waits for it, as [`Step::Run`] does.
     RunIn(RunIn),
+    /// Finishes the review of the worktree in this folder, in the engineer's place: it reads
+    /// the finish list, and does what the list's one button does.
+    FinishReview(PathBuf),
     /// Ends the turn, and waits for the next message, whatever it says.
     WaitForMessage,
     /// Ends the turn, and waits until each of these texts has arrived in a message. A
@@ -279,9 +282,6 @@ pub enum Asked {
     Question(String),
     /// A submitted round, which `heelr review read --submission` prints.
     Submission(String),
-    /// A follow-up on a comment's thread, which `heelr review read --follow-up` prints.
-    /// The id is the comment's.
-    FollowUp(String),
 }
 
 /// What `message` tells a worker to read from the engineer, when it names the command
@@ -300,37 +300,30 @@ pub fn asked_in(message: &str) -> Option<Asked> {
     id_after("--ask")
         .map(Asked::Question)
         .or_else(|| id_after("--submission").map(Asked::Submission))
-        .or_else(|| id_after("--follow-up").map(Asked::FollowUp))
 }
 
-/// The comments a submission tells its worker to answer, by id, each once: the ones it
-/// sent, then the ones whose answer the engineer marked, then the ones the engineer
-/// followed up on. `printed` is what `heelr review read --submission <id> --json` prints.
+/// What `heelr review finish --json` prints, as far as [`Step::FinishReview`] reads it.
+#[derive(Deserialize)]
+struct FinishList {
+    stamp: String,
+    button: Option<FinishButton>,
+}
+
+#[derive(Deserialize)]
+struct FinishButton {
+    approves: bool,
+}
+
+/// The fixes a submission asks its worker for, by id. `printed` is what
+/// `heelr review read --submission <id> --json` prints.
 fn to_answer(printed: &str) -> Result<Vec<String>, String> {
     #[derive(Deserialize)]
     struct Read {
-        #[serde(default)]
-        comments: Vec<String>,
-        #[serde(default)]
-        marks: Vec<String>,
-        #[serde(default)]
-        follow_ups: Vec<String>,
+        fixes: Vec<String>,
     }
-    let read: Read = serde_json::from_str(printed)
-        .map_err(|error| format!("heelr printed a submission that can't be read: {error}"))?;
-    let mut ids: Vec<String> = Vec::new();
-    for id in read
-        .comments
-        .into_iter()
-        .chain(read.marks)
-        .chain(read.follow_ups)
-    {
-        // A comment with a mark and a follow-up is one thread, with one answer to give.
-        if !ids.contains(&id) {
-            ids.push(id);
-        }
-    }
-    Ok(ids)
+    serde_json::from_str(printed)
+        .map(|read: Read| read.fixes)
+        .map_err(|error| format!("heelr printed a submission that can't be read: {error}"))
 }
 
 /// The messages that arrive on a terminal's input.
@@ -505,6 +498,7 @@ impl<W: World> Agent<'_, W> {
                 Step::Append(file) => self.write(file, true),
                 Step::Run(argv) => self.world.run(argv, self.base),
                 Step::RunIn(run) => self.world.run(&run.command, &self.base.join(&run.folder)),
+                Step::FinishReview(folder) => self.finish_review(&self.base.join(folder)),
                 Step::WaitForMessage => {
                     if self.wait().is_none() {
                         return false;
@@ -542,7 +536,7 @@ impl<W: World> Agent<'_, W> {
     }
 
     /// Ends the turn, waits for the next message, and starts work again. `None` when the
-    /// input ended first. A question or a follow-up of the engineer's is answered and
+    /// input ended first. A question of the engineer's is answered and
     /// isn't the message the scenario waits for, because the engineer can send one at any
     /// time. A nudge is read, and what `heelr news read` printed is the message.
     fn wait(&mut self) -> Option<String> {
@@ -557,10 +551,31 @@ impl<W: World> Agent<'_, W> {
                 return Some(self.read_news());
             }
             match asked_in(&message) {
-                Some(asked @ (Asked::Question(_) | Asked::FollowUp(_))) => self.apologise(&asked),
+                Some(asked @ Asked::Question(_)) => self.apologise(&asked),
                 _ => return Some(message),
             }
         }
+    }
+
+    /// Runs what the button of the review's finish list does, in `folder`.
+    fn finish_review(&mut self, folder: &Path) -> Result<(), String> {
+        let heelr = |args: &[&str]| -> Vec<String> {
+            ["heelr", "review"]
+                .iter()
+                .chain(args)
+                .map(ToString::to_string)
+                .collect()
+        };
+        let printed = self.world.output(&heelr(&["finish", "--json"]), folder)?;
+        let list: FinishList = serde_json::from_str(&printed)
+            .map_err(|error| format!("heelr printed a finish list that can't be read: {error}"))?;
+        let does = match list.button {
+            Some(button) if button.approves => "approve",
+            Some(_) => "send",
+            None => return Err("the review has nothing to finish".to_string()),
+        };
+        self.world
+            .run(&heelr(&[does, "--seen", &list.stamp]), folder)
     }
 
     /// Runs `heelr news read`, says what it printed, and returns it: nothing, when it
@@ -582,8 +597,7 @@ impl<W: World> Agent<'_, W> {
     }
 
     /// Answers what the engineer sent with [`APOLOGY`], after [`APOLOGY_MS`]: a question,
-    /// the comment a follow-up is on, or each comment a submission tells the worker to
-    /// answer.
+    /// or each fix a submission asks for.
     fn apologise(&mut self, asked: &Asked) {
         let heelr = |args: &[&str]| -> Vec<String> {
             ["heelr", "review"]
@@ -595,7 +609,7 @@ impl<W: World> Agent<'_, W> {
         self.say("The engineer wants an answer, and a fake agent has none to give.");
         self.world.sleep(APOLOGY_MS);
         let ids = match asked {
-            Asked::Question(id) | Asked::FollowUp(id) => Ok(vec![id.clone()]),
+            Asked::Question(id) => Ok(vec![id.clone()]),
             Asked::Submission(id) => self
                 .world
                 .output(&heelr(&["read", "--submission", id, "--json"]), self.base)

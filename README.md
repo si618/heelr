@@ -116,14 +116,14 @@ When a worker delivers a run, the watcher starts its review, with no command fro
 
 The review ends when a round leaves nothing to fix, and the run is then ready for you. After three rounds in a row with findings, it stops and waits for you.
 
-You review a run in the Herdr app: click `review` on the run in the panel's inbox. The pane shows the round's files as a tree, and the file you choose as a diff, with each finding and comment under its line.
+You review a run in the Herdr app: click `review` on the run in the panel's inbox. The pane shows the round's files as a tree, and the file you choose as a diff, with each finding and comment under its line. The list on the left says what you still have to decide.
 
-- **Comment:** click a line and type. A click on another line makes a range. `Add to review` keeps the comment pending, and `Ask the worker now` sends it as a question.
-- **Mark:** 👍, 👎, or ❓ under a finding or under the worker's answer agrees, disputes, or asks. `Follow up` says why.
-- **Submit:** `Submit review` sends your pending comments with a verdict: request changes, comment, or approve.
+- **Decide:** `Fix it` asks for the change, `Leave it` asks for none, and `Ask` sends a question at once. No answer changes code until you choose `Fix it`.
+- **Comment:** click a line and type. A click on another line makes a range.
+- **Finish:** `Finish review` lists what goes to the worker, and what isn't included. Its one button is `Send 2 fixes`, or `Approve round 4` when there's nothing to fix.
 - **Keys:** `?` in the header lists them.
 
-Every action is also a command, such as `heelr review show`, `heelr review comment`, and `heelr review submit`. `heelr review --help` lists them, and [docs/review.md](docs/review.md) says what each does.
+Every action is also a command, such as `heelr review show`, `heelr review decide`, and `heelr review finish`. `heelr review --help` lists them, and [docs/review.md](docs/review.md) says what each does.
 
 ### Settings
 
@@ -147,6 +147,7 @@ Your own settings are in `settings.json` in Heelr's config folder: `~/.config/he
 | `news.days`       | How many days of news `heelr status` and the panel show                                         | 7                 |
 | `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false`           |
 | `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`            |
+| `review.layout`   | How a review's diff opens: `unified`, `split`, or `auto`, which splits a wide pane              | `unified`         |
 | `models.drover`   | The model the drover starts on, such as `opus`                                                  | Claude Code's own |
 | `models.worker`   | The model a worker starts on                                                                    | Claude Code's own |
 | `models.reviewer` | The model each reviewer starts on, and `models.reviewers.<name>` the model of one               | `models.worker`   |

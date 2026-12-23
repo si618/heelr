@@ -1,0 +1,531 @@
+//! A thread of a review: a comment of the engineer's or a finding of a reviewer's, what was
+//! said in it since, what the engineer decided, and what it waits for. It's worked out from
+//! the review's threads log each time it's read. Findings on one line are one thread, which
+//! any of their ids names, except one recorded after the engineer decided the line.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use serde::Serialize;
+
+use crate::comments::{self, Comment, Side};
+use crate::error::{Error, advice};
+use crate::findings::{self, Entry, Judged, Proposal, Severity, Verdict};
+use crate::record::{Action, Decision, Finish, Mark};
+use crate::text::{fence, one_line};
+
+/// How a thread that the engineer left as it is says so.
+pub(crate) const LEFT: &str = "left as it is";
+
+/// What a thread waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ThreadGroup"))]
+pub enum Group {
+    /// The engineer has to decide it.
+    Decide,
+    /// What the engineer said in it goes when they finish the review.
+    Sending,
+    /// The worker has it to fix or to answer.
+    Waiting,
+    /// Nobody has to act on it.
+    Settled,
+}
+
+/// Who said something in a thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Who {
+    Engineer,
+    Worker,
+}
+
+/// One thing said in a thread after what it starts with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ThreadTurn"))]
+pub struct Said {
+    pub who: Who,
+    /// What they did, to go after who they are, such as ``replied `fixed` ``.
+    pub did: String,
+    /// Their words. A decision with no note has none.
+    pub body: String,
+    pub at: u64,
+    /// Whether it waits to be sent, so the worker hasn't been told it.
+    #[serde(skip)]
+    pub(crate) waits: bool,
+}
+
+/// What the engineer last decided, and the submission that sent it, if one has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Made {
+    #[serde(flatten)]
+    pub made: Decision,
+    pub sent: Option<String>,
+}
+
+/// A thread, as `heelr review diff` and `heelr review show` give it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Thread {
+    /// `C1` or `F1`.
+    pub id: String,
+    /// Every id that names it: its own, and those of the findings it stands for.
+    #[serde(skip)]
+    pub ids: Vec<String>,
+    /// Who it's from: `you`, or the reviewer.
+    pub from: String,
+    pub round: u32,
+    /// The file it's on. A thread on the whole change has none.
+    pub file: Option<String>,
+    pub side: Side,
+    /// The first line it's on. A thread on a whole file has none.
+    pub line: Option<u32>,
+    pub end_line: Option<u32>,
+    /// What it says: a finding's summary, or a comment's body.
+    pub claim: String,
+    /// The change the worker suggests, until it's made.
+    pub suggests: Option<String>,
+    pub group: Group,
+    /// The group in words that name what happened.
+    pub state: String,
+    pub decision: Option<Made>,
+    /// Whether a question in it has no answer yet.
+    pub asking: bool,
+    /// Whether the worker answered the engineer, who hasn't opened the answer.
+    pub unopened: bool,
+    pub said: Vec<Said>,
+    /// The finding it starts with, with its verifiers' answers.
+    pub finding: Option<Judged>,
+    /// The comment it starts with.
+    pub comment: Option<Comment>,
+}
+
+/// Where a thread stands, as the log is read from its start.
+#[derive(Default)]
+struct Standing {
+    decision: Option<Made>,
+    /// The worker has it to fix.
+    owed: bool,
+    asking: bool,
+    unopened: bool,
+    /// The engineer has said something in it, so an answer is to them.
+    engaged: bool,
+    fixed: bool,
+    left: bool,
+    /// A mark or a follow-up in it was never sent, which only an older log holds.
+    unsent: bool,
+    /// The engineer's own comment, until a submission sends it.
+    pending: bool,
+    last: Option<(Proposal, String)>,
+    /// When the latest answer was made.
+    answered: Option<u64>,
+}
+
+impl Standing {
+    /// The engineer decided or asked, having read the answer made at `read`.
+    fn engage(&mut self, read: Option<u64>) {
+        self.engaged = true;
+        self.unopened = !is_latest(self.answered, read);
+    }
+
+    fn replied(&mut self, proposes: Proposal, note: &str) {
+        // An answer to a question changes nothing about a fix the worker still has to make.
+        let only_answers =
+            self.asking && matches!(proposes, Proposal::Answered | Proposal::WillChange);
+        self.owed = self.owed && only_answers;
+        self.fixed = match proposes {
+            Proposal::Fixed => true,
+            Proposal::Answered => self.fixed && self.asking,
+            Proposal::Wontfix | Proposal::WillChange => false,
+        };
+        self.asking = false;
+        self.unsent = false;
+        self.unopened = self.engaged;
+        self.last = Some((proposes, note.to_string()));
+    }
+
+    /// What it waits for, and the words that say so.
+    fn group(&self, finding: Option<&Judged>, asked: bool) -> (Group, &'static str) {
+        let last = self.last.as_ref().map(|(proposes, _)| *proposes);
+        let waits = self.decision.as_ref().filter(|made| made.sent.is_none());
+        if waits.is_some() || self.pending {
+            return (Group::Sending, "sent when you finish the review");
+        }
+        if self.asking {
+            return (Group::Waiting, "waiting for an answer");
+        }
+        if self.owed {
+            return (Group::Waiting, "the worker has it to fix");
+        }
+        if self.unsent {
+            return (Group::Decide, "what you said was never sent");
+        }
+        if last == Some(Proposal::WillChange) {
+            return (Group::Decide, "the worker suggests a change");
+        }
+        if self.fixed {
+            return (Group::Settled, "fixed");
+        }
+        if self.left {
+            return (Group::Settled, LEFT);
+        }
+        if last == Some(Proposal::Wontfix) {
+            return (Group::Decide, "the worker left it as it is");
+        }
+        let read = !self.unopened;
+        match finding.map(|judged| (judged.verdict, judged.finding.severity)) {
+            None if asked && read => (Group::Settled, "answered"),
+            Some((Verdict::Rejected, _)) if read && self.decision.is_none() => {
+                (Group::Settled, "not a real problem")
+            }
+            _ if last.is_some() => (Group::Decide, "answered"),
+            Some((Verdict::PreExisting, _)) => (Group::Decide, "there before this run"),
+            Some((Verdict::Unverified, Severity::Note)) => {
+                (Group::Decide, "a note, which nobody can check")
+            }
+            Some((Verdict::Unverified, _)) => (Group::Decide, "not verified"),
+            _ => (Group::Decide, "to decide"),
+        }
+    }
+}
+
+/// Whether the answer made at `read` is the latest, which was made at `answered`. With none
+/// named, it is.
+fn is_latest(answered: Option<u64>, read: Option<u64>) -> bool {
+    answered.is_none() || read.is_none() || answered == read
+}
+
+/// The thread that starts with `finding` or `comment`, one of which is there. `handed` says
+/// whether Heelr gave the finding to the worker to fix.
+fn thread(
+    entries: &[Entry],
+    finding: Option<Judged>,
+    comment: Option<&Comment>,
+    handed: bool,
+) -> Thread {
+    let ids: Vec<String> = match (&finding, comment) {
+        (Some(judged), _) => std::iter::once(judged.finding.id.clone())
+            .chain(judged.merged.iter().cloned())
+            .collect(),
+        (None, comment) => comment.iter().map(|comment| comment.id.clone()).collect(),
+    };
+    let asked = comment.is_some_and(|comment| comment.asked);
+    let mut now = Standing {
+        owed: handed,
+        asking: asked,
+        engaged: comment.is_some(),
+        pending: comment.is_some() && !asked,
+        ..Standing::default()
+    };
+    let is_note = finding
+        .as_ref()
+        .is_some_and(|judged| judged.finding.severity == Severity::Note);
+    let mut said = Vec::new();
+    let say = |said: &mut Vec<Said>, who, did: String, body: &str, at, waits| {
+        said.push(Said {
+            who,
+            did,
+            body: body.to_string(),
+            at,
+            waits,
+        });
+    };
+    let mut marked_up = false;
+    for entry in entries {
+        match entry {
+            Entry::Reply(reply) if ids.contains(&reply.on) => {
+                now.replied(reply.proposes, &reply.note);
+                now.answered = Some(reply.at);
+                let did = format!("replied `{}`", reply.proposes.name());
+                say(&mut said, Who::Worker, did, &reply.note, reply.at, false);
+            }
+            Entry::Question(question) if ids.contains(&question.on) => {
+                let did = if question.asked {
+                    now.asking = true;
+                    "asked"
+                } else {
+                    now.unsent = true;
+                    "followed up"
+                };
+                now.engage(question.read);
+                let (did, at) = (did.to_string(), question.at);
+                say(
+                    &mut said,
+                    Who::Engineer,
+                    did,
+                    &question.body,
+                    at,
+                    !question.asked,
+                );
+            }
+            Entry::Decision(made) if ids.contains(&made.on) => {
+                now.engage(made.read);
+                now.unsent = false;
+                let mut body = made.note.clone().unwrap_or_default();
+                if let Some(kind) = &made.kind {
+                    let gap = if body.is_empty() { "" } else { "\n\n" };
+                    let _ = write!(body, "{gap}Don't raise this kind again: {kind}");
+                }
+                let did = format!("chose `{}`", made.action.name());
+                say(&mut said, Who::Engineer, did, &body, made.at, true);
+                now.decision = Some(Made {
+                    made: made.clone(),
+                    sent: None,
+                });
+            }
+            Entry::Opened(opened) if ids.contains(&opened.on) => now.unopened = false,
+            Entry::Mark(marking) if ids.contains(&marking.on) => {
+                (now.engaged, now.unopened) = (true, false);
+                marked_up = marking.mark == Some(Mark::Up);
+                now.unsent = marking.mark.is_some() && !marked_up;
+                if is_note {
+                    now.left = marked_up;
+                }
+                if let Some(mark) = marking.mark {
+                    let did = format!("marked it {}", mark.emoji());
+                    say(&mut said, Who::Engineer, did, "", marking.at, false);
+                }
+            }
+            Entry::Submission(sent) => {
+                let names = |listed: &[String]| listed.iter().any(|on| ids.contains(on));
+                if names(&sent.comments) {
+                    let leaves = comment.is_some_and(|comment| !comment.action.is_fix());
+                    (now.pending, now.owed, now.left) = (false, !leaves, leaves);
+                }
+                if names(&sent.decisions)
+                    && let Some(made) = &mut now.decision
+                {
+                    let leaves = made.made.action == Action::Leave;
+                    made.sent = Some(sent.id.clone());
+                    (now.owed, now.left, now.fixed) = (!leaves, leaves, false);
+                    // A change the engineer turned down is no longer suggested.
+                    now.last = now.last.filter(|_| !leaves);
+                    said.iter_mut().for_each(|it| it.waits = false);
+                }
+                // A thumb up that went asked for the fix. Anything else asked for an answer.
+                if names(&sent.marks) || names(&sent.follow_ups) {
+                    now.unsent = false;
+                    said.iter_mut().for_each(|it| it.waits = false);
+                    if marked_up && !names(&sent.follow_ups) {
+                        now.owed = true;
+                    } else {
+                        now.asking = true;
+                    }
+                }
+                if names(&sent.agreed) && sent.finish == Finish::Send {
+                    (now.owed, now.last) = (true, None);
+                }
+            }
+            _ => {}
+        }
+    }
+    let (group, state) = now.group(finding.as_ref(), asked);
+    let suggests = now
+        .last
+        .filter(|(proposes, _)| *proposes == Proposal::WillChange)
+        .map(|(_, note)| note);
+    let place = finding.as_ref().map(|judged| &judged.finding);
+    Thread {
+        id: ids.first().cloned().unwrap_or_default(),
+        from: place.map_or_else(|| "you".to_string(), |found| found.reviewer.title()),
+        round: place.map_or_else(|| comment.map_or(0, |it| it.round), |found| found.round),
+        file: place.map_or_else(
+            || comment.and_then(|it| it.file.clone()),
+            |found| Some(found.file.clone()),
+        ),
+        side: comment.map_or(Side::New, |it| it.side),
+        line: place.map_or_else(|| comment.and_then(|it| it.line), |found| Some(found.line)),
+        end_line: place.map_or_else(
+            || comment.and_then(|it| it.end_line),
+            |found| Some(found.end_line),
+        ),
+        claim: place.map_or_else(
+            || comment.map(|it| it.body.clone()).unwrap_or_default(),
+            |found| found.summary.clone(),
+        ),
+        ids,
+        suggests,
+        group,
+        state: state.to_string(),
+        decision: now.decision,
+        asking: now.asking,
+        unopened: now.unopened,
+        said,
+        finding,
+        comment: comment.cloned(),
+    }
+}
+
+/// Every thread in `entries`, in the order the log holds them. `handed` are the findings
+/// Heelr gave the worker to fix.
+pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
+    let judged: Vec<Judged> = findings::every_thread(entries).collect();
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Comment(comment) => Some(thread(entries, None, Some(comment), false)),
+            Entry::Finding(finding) => {
+                let judged = judged.iter().find(|it| it.finding.id == finding.id)?;
+                let given = std::iter::once(&finding.id)
+                    .chain(&judged.merged)
+                    .any(|id| handed.contains(id));
+                Some(thread(entries, Some(judged.clone()), None, given))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
+/// that isn't over.
+pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {
+    thread.round == n || (thread.round < n && (thread.group != Group::Settled || thread.unopened))
+}
+
+/// The thread that `id` names.
+pub(crate) fn find(entries: &[Entry], id: &str, worktree: &str) -> anyhow::Result<Thread> {
+    all(entries, &BTreeSet::new())
+        .into_iter()
+        .find(|thread| thread.ids.iter().any(|name| name == id))
+        .ok_or_else(|| {
+            let (id, worktree) = (id.to_string(), worktree.to_string());
+            if id.starts_with('C') {
+                Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
+            } else {
+                Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
+            }
+        })
+}
+
+impl Thread {
+    /// Whether the engineer who read the answer made at `read` has read the latest one.
+    pub(crate) fn has_read(&self, read: Option<u64>) -> bool {
+        let latest = self.said.iter().rfind(|said| said.who == Who::Worker);
+        is_latest(latest.map(|said| said.at), read)
+    }
+
+    /// Whether the engineer's words in it that wait to be sent ask for a change. None when
+    /// nothing in it waits.
+    pub(crate) fn sends_fix(&self) -> Option<bool> {
+        if self.group != Group::Sending {
+            return None;
+        }
+        Some(match (&self.decision, &self.comment) {
+            (Some(made), _) => made.made.action.is_fix(),
+            (None, Some(comment)) => comment.action.is_fix(),
+            (None, None) => false,
+        })
+    }
+
+    /// What the engineer asked not to be raised again, once the worker was told.
+    pub(crate) fn kind_left(&self) -> Option<&str> {
+        if self.group == Group::Sending {
+            return None;
+        }
+        match (&self.decision, &self.comment) {
+            (Some(made), _) => made.made.kind.as_deref(),
+            (None, Some(comment)) => comment.kind.as_deref(),
+            (None, None) => None,
+        }
+    }
+
+    /// Where it is, as a person reads it.
+    pub(crate) fn place(&self) -> String {
+        match (&self.file, self.line) {
+            (Some(file), Some(line)) => format!("{file}:{line}"),
+            (Some(file), None) => file.clone(),
+            (None, _) => "the whole change".to_string(),
+        }
+    }
+
+    /// The lines a person reads in a terminal: the thread, and what was said in it.
+    pub fn to_lines(&self) -> String {
+        let judged = self.finding.as_ref().map_or_else(String::new, |judged| {
+            format!(
+                " {} ({})",
+                judged.finding.severity.name(),
+                judged.verdict.words()
+            )
+        });
+        let mut text = format!(
+            "{}{judged} at {}: {}\n    {}",
+            self.id,
+            self.place(),
+            one_line(&self.claim),
+            self.state
+        );
+        for said in &self.said {
+            let who = match said.who {
+                Who::Engineer => "you",
+                Who::Worker => "the worker",
+            };
+            let _ = write!(text, "\n    {who} {}", said.did);
+            if !said.body.is_empty() {
+                let _ = write!(text, ": {}", one_line(&said.body));
+            }
+        }
+        text
+    }
+
+    /// The thread as its worker reads it, under a heading at `level`: where it is, what it
+    /// says, its code, and what was said since, in order. `n` is the round the worker is told
+    /// of, so a thread from another says which. Each turn that `tells` refuses is left out.
+    pub(crate) fn exchange(&self, n: u32, level: &str, tells: fn(&Said) -> bool) -> String {
+        let mut text = String::new();
+        let mut code = None;
+        if let Some(comment) = &self.comment {
+            let _ = write!(
+                text,
+                "{level} {}: {}\n\nThe engineer said:\n\n{}\n",
+                comment.id,
+                comments::place(comment, n),
+                comment.body
+            );
+            code.clone_from(&comment.code);
+        } else if let Some(Judged { finding, .. }) = &self.finding {
+            let mut place = if finding.end_line > finding.line {
+                format!("`{}:{}-{}`", finding.file, finding.line, finding.end_line)
+            } else {
+                format!("`{}:{}`", finding.file, finding.line)
+            };
+            if finding.round != n {
+                let _ = write!(place, ", as round {} froze it", finding.round);
+            }
+            let _ = write!(
+                text,
+                "{level} {}: {place}\n\nThe {} found, as `{}`:\n\n{}\n\nFailure scenario: {}\n",
+                finding.id,
+                finding.reviewer.title(),
+                finding.severity.name(),
+                one_line(&finding.summary),
+                one_line(&finding.failure_scenario)
+            );
+            code = Some(finding.code.clone());
+        }
+        if let Some(code) = code {
+            let fence = fence(&code);
+            let _ = write!(text, "\n{fence}\n{code}\n{fence}\n");
+        }
+        for said in self.said.iter().filter(|it| tells(it)) {
+            let who = match said.who {
+                Who::Engineer => "The engineer",
+                Who::Worker => "You",
+            };
+            if said.body.is_empty() {
+                let _ = write!(text, "\n{who} {}.\n", said.did);
+            } else {
+                let _ = write!(text, "\n{who} {}:\n\n{}\n", said.did, said.body);
+            }
+        }
+        text
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fixture;
+#[cfg(test)]
+mod tests;

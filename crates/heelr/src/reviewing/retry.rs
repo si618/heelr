@@ -322,7 +322,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 1 of its review still has F1 to fix, and a review stops after 1 round: `heelr review read --round 1` prints them, and `heelr review more` sends them to its worker"
+                "round 1 of its review still has F1 to fix, and a review stops after 1 round: `heelr review read --round 1` prints them, and choosing `Fix it` on them and sending the review gives its worker another"
             )
         );
     }

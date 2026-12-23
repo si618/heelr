@@ -11,8 +11,8 @@ use ts_rs::{Config, TS};
 
 use crate::doctor::mod_schema;
 use crate::{
-    ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, learn, marks, pause,
-    review, run, settings, space_state, status, submit, up, waiting, watch,
+    ask, clean, comments, demo, diff, findings, finish, fixes, hc, inbox, learn, pause, record,
+    review, run, settings, space_state, status, submit, threads, up, waiting, watch,
 };
 
 const HEADER: &str = "\
@@ -112,7 +112,14 @@ fn rendered() -> String {
         diff::Status,
         diff::Row,
         diff::Kind,
-        findings::Thread,
+        threads::Thread,
+        threads::Group,
+        threads::Said,
+        threads::Who,
+        threads::Made,
+        record::Decision,
+        record::Action,
+        findings::Judged,
         findings::Finding,
         findings::Reviewer,
         findings::Severity,
@@ -120,20 +127,21 @@ fn rendered() -> String {
         findings::Vote,
         findings::Reply,
         findings::Proposal,
-        marks::LatestMark,
-        marks::Mark,
-        follow_ups::Listed,
         comments::Comment,
         comments::Side,
-        submit::Submission,
-        submit::Verdict,
+        finish::List,
+        finish::Batch,
+        finish::Destination,
+        finish::Item,
+        finish::Button,
         waiting::Waited,
-        diff::RepliesBefore,
         // `heelr review comment --json`, `heelr review ask --json`, and
-        // `heelr review submit --json`
+        // `heelr review send --json`
         comments::Commented,
         ask::Asked,
         submit::Submitted,
+        record::Submission,
+        record::Finish,
         submit::DroverLabel,
         fixes::Sent,
         submit::Waits,

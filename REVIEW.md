@@ -34,6 +34,16 @@ In a Heelr round, the cap on nits counts `consider` and `note` together, and a `
 
 Report at most five Nits per review, the ones a reader would notice first. In a Heelr round a `should` doesn't count toward the five, and on a pull request it does: [Severity in a Heelr review](#severity-in-a-heelr-review) says why. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. They include a comment that breaks the Comments rules in AGENTS.md, and on a pull request a description over about 250 words. Quote the words and give the plain rewrite.
 
+## Rust
+
+Judge a change in Rust by [the Awesome Humans of Rust conventions](https://awesome-humans.net/rust/llms-simon-mckenna.txt) too, reading each opinion that covers it. Include the house opinions of the `simon-mckenna` profile, which this repository follows. Where this repository's rules differ, they win. A departure is Nit at most, so `consider` in a Heelr round, unless it's also an item under [What Important means here](#what-important-means-here). Quote the opinion's rule.
+
+Read the opinions, and don't judge from memory:
+
+- **With `follow-rust-opinions` installed in your home folder,** read its files under `references/opinions/`, such as `~/.claude/skills/follow-rust-opinions/references/opinions/rust.citation-free.md`. You don't need to run the skill.
+- **Otherwise,** fetch the link above and the opinions it links.
+- **When you can do neither,** say so once: as a `note` in a Heelr round, or in your summary on a pull request.
+
 ## Don't report
 
 - Anything CI already enforces: formatting, ESLint, `tsc`, cspell, Clippy, the tests and their coverage gate, links, and the site's strict build.

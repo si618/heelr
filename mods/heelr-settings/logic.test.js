@@ -121,6 +121,7 @@ test("sections show a model with no control, and the command that sets it", () =
     less: null,
     more: null,
     turn: null,
+    picks: [],
     reset: null,
   });
   assert.equal(set.value, "sonnet");
@@ -226,6 +227,7 @@ test("a count's row offers one less and one more, and no reset for a default", (
       less: { key: "news.days", value: 6 },
       more: { key: "news.days", value: 8 },
       turn: null,
+      picks: [],
       reset: null,
     },
   ]);
@@ -324,4 +326,49 @@ test("the mod handles no key its KEYS leaves out", () => {
   const left = undeclared(sources, declaredKeys);
 
   assert.deepEqual(left, []);
+});
+
+const layout = (extra = {}) =>
+  setting({
+    key: "review.layout",
+    label: "Diff layout",
+    about: "How a diff is laid out",
+    value: "split",
+    default: "unified",
+    choices: ["unified", "split", "auto"],
+    ...extra,
+  });
+
+test("sections offer each value of a setting that has choices, with the one in effect on", () => {
+  const [row] = rowsOf(layout());
+
+  assert.deepEqual(row.picks, [
+    {
+      label: "Unified",
+      on: false,
+      change: { key: "review.layout", value: "unified" },
+    },
+    {
+      label: "Split",
+      on: true,
+      change: { key: "review.layout", value: "split" },
+    },
+    {
+      label: "Auto",
+      on: false,
+      change: { key: "review.layout", value: "auto" },
+    },
+  ]);
+});
+
+test("sections give no command to type for a setting that has choices", () => {
+  const [row] = rowsOf(layout());
+
+  assert.equal(row.about, "How a diff is laid out. Default: unified.");
+});
+
+test("sections offer nothing to pick for a setting with no choices", () => {
+  const [row] = rowsOf(setting({ choices: [] }));
+
+  assert.deepEqual(row.picks, []);
 });

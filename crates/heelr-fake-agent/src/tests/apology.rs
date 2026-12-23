@@ -1,11 +1,9 @@
-//! Answering the engineer: a question, a follow-up, and a submitted round's comments.
+//! Answering the engineer: a question, and the fixes a submitted round asks for.
 
 use super::*;
 
 const ASK: &str = "The engineer asks a question about round 1 of your work. Run `heelr review read --ask C3` in /work/alpha, and answer it.";
 const SUBMITTED: &str = "The engineer reviewed round 2 of your work and left comments. Run `heelr review read --submission S2` in /work/alpha, and follow it.";
-
-const FOLLOWED_UP: &str = "The engineer followed up on your answer to C3. Run `heelr review read --follow-up C3` in /work/alpha, and answer it.";
 
 fn words(argv: &[&str]) -> Vec<String> {
     argv.iter().map(ToString::to_string).collect()
@@ -28,7 +26,6 @@ fn asked_in_reads_the_id_a_message_names() {
     let read = [
         asked_in(ASK),
         asked_in(SUBMITTED),
-        asked_in(FOLLOWED_UP),
         asked_in("Run `heelr review read --round 2` in /work/alpha."),
         asked_in("Run `heelr review read --ask `"),
     ];
@@ -38,7 +35,6 @@ fn asked_in_reads_the_id_a_message_names() {
         [
             Some(Asked::Question("C3".to_string())),
             Some(Asked::Submission("S2".to_string())),
-            Some(Asked::FollowUp("C3".to_string())),
             None,
             None
         ]
@@ -62,53 +58,17 @@ fn play_answers_a_question_with_an_apology_after_a_delay() {
 }
 
 #[test]
-fn play_answers_a_follow_up_on_its_comments_id() {
-    let mut world = FakeWorld {
-        messages: [FOLLOWED_UP.to_string()].into(),
-        ..FakeWorld::default()
-    };
-
-    play(&mut world, Path::new("/work/alpha"));
-
-    assert_eq!(world.slept, [APOLOGY_MS]);
-    assert_eq!(world.ran, [apology("C3")]);
-    assert_eq!(world.states(), ["idle", "working", "idle"]);
-}
-
-#[test]
-fn play_answers_a_submissions_follow_ups_and_each_comment_once() {
+fn play_answers_each_fix_a_submission_asks_for() {
     let mut world = FakeWorld {
         messages: [SUBMITTED.to_string()].into(),
-        prints: r#"{"comments":["C4"],"marks":["C1"],"follow_ups":["C1","C2"],"text":"..."}"#
-            .to_string(),
-        ..FakeWorld::default()
-    };
-
-    play(&mut world, Path::new("."));
-
-    assert_eq!(
-        world.ran[1..],
-        [apology("C4"), apology("C1"), apology("C2")]
-    );
-}
-
-#[test]
-fn play_answers_each_comment_and_each_marked_answer_of_a_submission() {
-    let mut world = FakeWorld {
-        messages: [SUBMITTED.to_string()].into(),
-        prints:
-            r#"{"schema":1,"submission":"S2","comments":["C4","C5"],"marks":["C1"],"text":"..."}"#
-                .to_string(),
+        prints: r#"{"schema":1,"submission":"S2","fixes":["C4","F5"],"text":"..."}"#.to_string(),
         ..FakeWorld::default()
     };
 
     play(&mut world, Path::new("."));
 
     let read = words(&["heelr", "review", "read", "--submission", "S2", "--json"]);
-    assert_eq!(
-        world.ran,
-        [read, apology("C4"), apology("C5"), apology("C1")]
-    );
+    assert_eq!(world.ran, [read, apology("C4"), apology("F5")]);
     assert_eq!(world.slept, [APOLOGY_MS]);
 }
 
@@ -145,7 +105,7 @@ fn a_scenario_that_waits_answers_a_question_and_keeps_waiting() {
         messages: [
             format!("Read your brief at {}.", scenario.display()),
             ASK.to_string(),
-            FOLLOWED_UP.to_string(),
+            ASK.to_string(),
             SUBMITTED.to_string(),
         ]
         .into(),

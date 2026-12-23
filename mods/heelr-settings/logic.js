@@ -5,7 +5,7 @@
 // CLI's own. They're read by `just typecheck` alone: the installed mod has no such file.
 /** @typedef {import("../types/heelr").SettingsShown} SettingsShown */
 /** @typedef {import("../types/heelr").Setting} Setting */
-/** @typedef {{ key: string, value: number | boolean | null }} Change */
+/** @typedef {{ key: string, value: number | boolean | string | null }} Change */
 
 /** The version of `heelr settings show --json` this mod reads. */
 export const SCHEMA = 1;
@@ -99,16 +99,21 @@ function settingText(value) {
  * A setting as a row: what it's called and decides on the left, and what its control
  * shows and asks for on the right. A count has `less` and `more`, and `less` is null at
  * 1, which is the least it takes. A switch has `turn`, the change that turns it the other
- * way, and `on`. Text has none of these. `reset` is null for a setting the engineer's file
+ * way, and `on`. One of a few values has `picks`, one for each, with the one in effect
+ * `on`. Other text has none of these. `reset` is null for a setting the engineer's file
  * doesn't set.
  * @param {Setting} setting
  */
 function settingRow(setting) {
   const { key, value } = setting;
-  const to = (/** @type {number | boolean} */ next) => ({ key, value: next });
+  const to = (/** @type {number | boolean | string} */ next) => ({
+    key,
+    value: next,
+  });
+  const choices = setting.choices ?? [];
   const count = typeof value === "number" ? value : null;
   const how =
-    typeof value === "string"
+    typeof value === "string" && choices.length === 0
       ? ` Set it with \`heelr settings set ${key} <model>\`.`
       : "";
   return {
@@ -120,6 +125,11 @@ function settingRow(setting) {
     less: count !== null && count > 1 ? to(count - 1) : null,
     more: count !== null ? to(count + 1) : null,
     turn: typeof value === "boolean" ? to(!value) : null,
+    picks: choices.map((choice) => ({
+      label: choice.charAt(0).toUpperCase() + choice.slice(1),
+      on: choice === value,
+      change: to(choice),
+    })),
     reset: setting.set ? { key, value: null } : null,
   };
 }

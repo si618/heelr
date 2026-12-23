@@ -62,3 +62,15 @@ fn two_rounds() -> (TempDir, TempDir, Space) {
     review::start(&space, "sp1", repo.path(), None, 3).unwrap();
     (state, repo, space)
 }
+
+#[test]
+fn of_round_gives_the_layout_the_engineers_settings_name() {
+    let (state, repo, space) = reviewed();
+    let file = state.path().join("settings.json");
+    crate::settings::fixture::recorded(&file, r#"{"review": {"layout": "split"}}"#);
+    let space = space.with_settings(Some(file));
+
+    let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+    assert_eq!(diff.layout, "split");
+}

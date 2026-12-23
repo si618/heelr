@@ -1,7 +1,7 @@
 //! What the engineer says about a round: a comment on a line, a range of lines, a file,
 //! or the round as a whole. `heelr review comment` adds it to the review's threads log
 //! beside the reviewers' findings, where it's pending until a submission sends it, and `heelr review diff` puts it on its row.
-//! `heelr review submit` sends it to the run's worker. A question asked with
+//! `heelr review send` sends it to the run's worker. A question asked with
 //! `heelr review ask` is a comment that went to the worker at once.
 
 use std::fmt::Write as _;
@@ -9,9 +9,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::decisions;
 use crate::error::{Error, advice};
-use crate::findings::{self, Entry, Reply};
+use crate::findings::{self, Entry};
 use crate::git;
+use crate::record::Action;
 use crate::review::{self, Round};
 use crate::state::{Amend, Space};
 
@@ -52,6 +54,14 @@ pub struct Comment {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub asked: bool,
+    /// What it asks of the change. A question asks nothing until it's decided.
+    #[serde(default, skip_serializing_if = "Action::is_fix")]
+    #[cfg_attr(test, ts(as = "Option<Action>", optional))]
+    pub action: Action,
+    /// What to stop raising in this run, on one that leaves something as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub kind: Option<String>,
 }
 
 impl Comment {
@@ -99,6 +109,9 @@ pub struct Said {
     pub end_line: Option<u32>,
     pub side: Side,
     pub body: String,
+    pub action: Action,
+    /// What to stop raising in this run.
+    pub kind: Option<String>,
 }
 
 /// What `heelr review comment` did.
@@ -114,8 +127,8 @@ impl Commented {
     /// The result as the engineer sees it in a terminal.
     pub fn to_text(&self) -> String {
         format!(
-            "pending on round {}: {}",
-            self.comment.round,
+            "`{}`, and goes when you finish: {}",
+            self.comment.action.name(),
             self.comment.to_line()
         )
     }
@@ -163,6 +176,10 @@ fn placed(round: &Round, said: &Said, file: &str) -> anyhow::Result<Option<Strin
             lines.len()
         )));
     }
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the check above keeps `first` and `last` within `lines`"
+    )]
     Ok(Some(lines[first - 1..last].join("\n")))
 }
 
@@ -177,6 +194,8 @@ pub(crate) struct Draft {
     end_line: Option<u32>,
     body: String,
     code: Option<String>,
+    action: Action,
+    kind: Option<String>,
 }
 
 impl Draft {
@@ -205,6 +224,8 @@ impl Draft {
             body: self.body.clone(),
             code: self.code.clone(),
             asked,
+            action: self.action,
+            kind: self.kind.clone(),
         }
     }
 }
@@ -245,6 +266,8 @@ pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> anyhow::Result<
         end_line: said.end_line.or(said.line).filter(|_| on_line),
         body,
         code,
+        action: said.action,
+        kind: decisions::said(said.kind).filter(|_| said.action == Action::Leave),
     })
 }
 
@@ -353,8 +376,8 @@ pub fn edit(space: &Space, folder: &Path, id: &str, body: &str) -> anyhow::Resul
 }
 
 /// Removes a pending comment of the review of the worktree `folder` is in. A comment that
-/// went to the worker is refused, and so is one the worker answered: its answer, a mark,
-/// and a follow-up name its id, which a later comment could take.
+/// went to the worker is refused, and so is one the worker answered: its answer
+/// names its id, which a later comment could take.
 ///
 /// # Errors
 ///
@@ -371,8 +394,9 @@ pub fn remove(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Changed>
                 .iter()
                 .any(|entry| matches!(entry, Entry::Reply(reply) if reply.on == id));
             if answered {
-                return Err(Error::CommentAnswered { id: id.to_string() }
-                    .advise("change it, or follow up on it"));
+                return Err(
+                    Error::CommentAnswered { id: id.to_string() }.advise("change it with `--edit`")
+                );
             }
             Ok(comment)
         },
@@ -386,40 +410,6 @@ pub fn remove(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Changed>
         removed: true,
         comment,
     })
-}
-
-/// The comments made on round `n` of the review of `worktree`, the earliest first.
-///
-/// # Errors
-///
-/// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn of_round(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Comment>> {
-    let entries: Vec<Entry> = space.threads(worktree).read()?.records;
-    Ok(entries
-        .into_iter()
-        .filter_map(|entry| match entry {
-            Entry::Comment(comment) if comment.round == n => Some(comment),
-            _ => None,
-        })
-        .collect())
-}
-
-/// What the worker answered to `comments`, in the order it answered.
-///
-/// # Errors
-///
-/// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn replies(space: &Space, worktree: &str, comments: &[Comment]) -> anyhow::Result<Vec<Reply>> {
-    let entries: Vec<Entry> = space.threads(worktree).read()?.records;
-    Ok(entries
-        .into_iter()
-        .filter_map(|entry| match entry {
-            Entry::Reply(reply) if comments.iter().any(|comment| comment.id == reply.on) => {
-                Some(reply)
-            }
-            _ => None,
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -457,6 +447,18 @@ mod tests {
         }
     }
 
+    /// Every comment the review of `repo` holds.
+    fn made_in(space: &Space, repo: &TempDir) -> Vec<Comment> {
+        let entries: Vec<Entry> = space.threads(&worktree(repo)).read().unwrap().records;
+        entries
+            .into_iter()
+            .filter_map(|entry| match entry {
+                Entry::Comment(comment) => Some(comment),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn worktree(repo: &TempDir) -> String {
         review::worktree_name(&git::root(repo.path()).unwrap())
     }
@@ -476,7 +478,7 @@ mod tests {
         )
         .unwrap();
 
-        let said = Reply {
+        let said = findings::Reply {
             on: "C1".to_string(),
             at: 6,
             proposes: findings::Proposal::Answered,
@@ -513,30 +515,6 @@ mod tests {
     }
 
     #[test]
-    fn replies_gives_each_answer_to_the_comments_it_is_asked_about_in_order() {
-        let (_state, repo, space) = reviewed();
-        add(&space, repo.path(), on_line(1), 5).unwrap();
-        add(&space, repo.path(), on_line(2), 5).unwrap();
-        let answer = |id: &str, note: &str, at| {
-            findings::reply(&space, repo.path(), id, findings::Proposal::Fixed, note, at).unwrap();
-        };
-        answer("C2", "first", 6);
-        answer("C1", "other", 7);
-        answer("C2", "second", 8);
-        let made = of_round(&space, &worktree(&repo), 1).unwrap();
-
-        let second = replies(&space, &worktree(&repo), &made[1..]).unwrap();
-        let both = replies(&space, &worktree(&repo), &made).unwrap();
-
-        let notes = |replies: &[Reply]| -> Vec<String> {
-            replies.iter().map(|reply| reply.note.clone()).collect()
-        };
-        assert_eq!(notes(&second), ["first", "second"]);
-        assert_eq!(notes(&both), ["first", "other", "second"]);
-        assert_eq!(second[0].on, "C2");
-    }
-
-    #[test]
     fn add_holds_a_comment_with_the_code_the_snapshot_holds_at_its_lines() {
         let (_state, repo, space) = reviewed();
         let said = Said {
@@ -554,6 +532,27 @@ mod tests {
         assert_eq!((comment.line, comment.end_line), (Some(2), Some(3)));
         assert_eq!(comment.body, "name this");
         assert_eq!(comment.code.as_deref(), Some("2\nthree"));
+    }
+
+    #[test]
+    fn add_keeps_a_kind_only_for_a_comment_that_leaves_the_code() {
+        let (_state, repo, space) = reviewed();
+        let said = |action| Said {
+            action,
+            kind: Some(" names ".to_string()),
+            ..on_line(2)
+        };
+
+        let fix = add(&space, repo.path(), said(Action::Fix), 7).unwrap();
+        let leave = add(&space, repo.path(), said(Action::Leave), 8).unwrap();
+
+        assert_eq!(fix.comment.kind, None);
+        assert_eq!(leave.comment.kind.as_deref(), Some("names"));
+        assert_eq!(
+            leave.to_text(),
+            "`Leave it`, and goes when you finish: C2 at work.txt:2: name this"
+        );
+        assert_eq!(made_in(&space, &repo), [fix.comment, leave.comment]);
     }
 
     #[test]
@@ -601,7 +600,7 @@ mod tests {
             format!("{missing:#}").contains("round 1 holds no such file"),
             "{missing:#}"
         );
-        assert_eq!(of_round(&space, &worktree(&repo), 1).unwrap(), []);
+        assert_eq!(made_in(&space, &repo), []);
     }
 
     #[test]
@@ -696,7 +695,7 @@ mod tests {
         let refused = add(&space, repo.path(), said, 7).unwrap_err();
 
         assert_matches!(refused.downcast_ref::<Error>(), Some(Error::CommentEmpty));
-        assert_eq!(of_round(&space, &worktree(&repo), 1).unwrap(), []);
+        assert_eq!(made_in(&space, &repo), []);
     }
 
     #[test]
@@ -760,23 +759,6 @@ mod tests {
     }
 
     #[test]
-    fn of_round_gives_only_the_comments_of_its_round() {
-        let (_state, repo, space) = reviewed();
-        add(&space, repo.path(), on_line(1), 3).unwrap();
-        second_round(&repo, &space);
-        add(&space, repo.path(), on_line(2), 4).unwrap();
-
-        let first = of_round(&space, &worktree(&repo), 1).unwrap();
-        let second = of_round(&space, &worktree(&repo), 2).unwrap();
-
-        let ids = |comments: &[Comment]| -> Vec<String> {
-            comments.iter().map(|comment| comment.id.clone()).collect()
-        };
-        assert_eq!(ids(&first), ["C1"]);
-        assert_eq!(ids(&second), ["C2"]);
-    }
-
-    #[test]
     fn add_refuses_a_worktree_with_no_round() {
         let (state, repo) = (TempDir::new().unwrap(), repository());
         let space = Space::own(state.path(), "sp1").unwrap();
@@ -815,6 +797,8 @@ mod tests {
             body: "name this\n  and test it".to_string(),
             code: None,
             asked: false,
+            action: Action::Fix,
+            kind: None,
         };
 
         let lines = [
@@ -843,7 +827,7 @@ mod tests {
 
         let changed = edit(&space, repo.path(), "C1", "  call it two\n").unwrap();
 
-        let made = of_round(&space, &worktree(&repo), 1).unwrap();
+        let made = made_in(&space, &repo);
         assert_eq!(
             changed.comment,
             Comment {
@@ -865,7 +849,7 @@ mod tests {
         let refused = edit(&space, repo.path(), "C1", " \n").unwrap_err();
 
         assert_matches!(refused.downcast_ref::<Error>(), Some(Error::CommentEmpty));
-        let made = of_round(&space, &worktree(&repo), 1).unwrap();
+        let made = made_in(&space, &repo);
         assert_eq!(made[0].body, "name this");
     }
 
@@ -877,8 +861,7 @@ mod tests {
 
         let changed = remove(&space, repo.path(), "C1").unwrap();
 
-        let ids: Vec<String> = of_round(&space, &worktree(&repo), 1)
-            .unwrap()
+        let ids: Vec<String> = made_in(&space, &repo)
             .into_iter()
             .map(|comment| comment.id)
             .collect();
@@ -901,9 +884,9 @@ mod tests {
         assert_matches!(error.downcast_ref::<Error>(), Some(Error::CommentAnswered { id }) if id == "C1");
         assert_eq!(
             format!("{error:#}"),
-            "change it, or follow up on it: the worker has answered C1, so it can't be removed"
+            "change it with `--edit`: the worker has answered C1, so it can't be removed"
         );
-        assert_eq!(of_round(&space, &worktree(&repo), 1).unwrap().len(), 1);
+        assert_eq!(made_in(&space, &repo).len(), 1);
     }
 
     #[test]
@@ -951,7 +934,7 @@ mod tests {
             removed.downcast_ref::<Error>(),
             Some(Error::CommentSent { .. })
         );
-        let made = of_round(&space, &worktree(&repo), 1).unwrap();
+        let made = made_in(&space, &repo);
         assert_eq!(made[0].body, "name this");
     }
 
@@ -980,14 +963,14 @@ mod tests {
     }
 
     #[test]
-    fn commented_says_which_round_holds_the_comment() {
+    fn commented_says_what_the_comment_asks_and_when_it_goes() {
         let (_state, repo, space) = reviewed();
 
         let commented = add(&space, repo.path(), on_line(2), 3).unwrap();
 
         assert_eq!(
             commented.to_text(),
-            "pending on round 1: C1 at work.txt:2: name this"
+            "`Fix it`, and goes when you finish: C1 at work.txt:2: name this"
         );
         let json = serde_json::to_value(&commented).unwrap();
         assert_eq!((&json["schema"], &json["id"]), (&1.into(), &"C1".into()));

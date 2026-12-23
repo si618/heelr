@@ -4,12 +4,11 @@
 use tempfile::TempDir;
 
 use super::*;
-use crate::comments::{self, Side};
+use crate::comments;
+use crate::decisions;
 use crate::fixes::fixture::{deliver, stopped, with_worker, without_worker};
-use crate::follow_ups;
 use crate::hc::Detail;
 use crate::hc::fake::FakeHc;
-use crate::marks;
 use crate::reviewer::fixture::{name_of, reviewed};
 
 mod drover;
@@ -37,23 +36,19 @@ fn commented() -> (TempDir, TempDir, Space) {
     (state, repo, space)
 }
 
-fn saying(verdict: Verdict) -> Said {
-    Said {
-        round: None,
-        verdict,
-        body: None,
-    }
-}
-
 fn submit_as(
     hc: &FakeHc,
     space: &Space,
     repo: &TempDir,
-    verdict: Verdict,
+    as_what: Finish,
 ) -> anyhow::Result<Submitted> {
-    submit(hc, space, "sp1", repo.path(), saying(verdict), 9)
+    fixture::finish(hc, space, repo.path(), as_what == Finish::Approve, 9)
 }
 
 fn logged(space: &Space, repo: &TempDir) -> Vec<Submission> {
-    of_round(space, &name_of(repo), 1).unwrap()
+    let entries: Vec<Entry> = space.threads(&name_of(repo)).read().unwrap().records;
+    findings::submissions_in(&entries)
+        .into_iter()
+        .cloned()
+        .collect()
 }

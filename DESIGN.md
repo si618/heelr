@@ -6,8 +6,8 @@ This is the first version. It records what's decided and what's built, and [Not 
 
 ## Where things go
 
-- **Actions are at the top.** A view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header. In the review pane, `Submit review` is in the header and its bar opens beside it, which is GitHub's place for finishing a review.
-- **An action on one thing is beside that thing.** A comment's `Edit` and `Remove`, its marks, and `Follow up` are on the rows under the comment's box. The composer's buttons are on the row under its text.
+- **Actions are at the top.** A view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header. In the review pane, `Finish review` is in the header and its list opens under it, which is GitHub's place for finishing a review.
+- **An action on one thing is beside that thing.** A thread's `Fix it`, `Leave it`, and `Ask` are in its box. The composer's buttons are on the row under its text.
 - **A control that changes how a view draws what it shows sits beside its actions, ticked while it's on.** In the debug dialog, `Show source` and `Wrap lines` are left of `Copy`, above the file they change. Built on 2026-12-11 for `Wrap lines`, and on 2026-12-13 for `Show source`.
 - **Messages are at the foot.** What an action did, and an error that isn't about a field you're filling in, show at the foot of the view, as Herdr shows its own. An error about a field shows beside that field.
 - **What a bar's action did replaces the bar.** When the action of a bar under the header succeeds, the bar closes, and a line in its place says what happened and what happens next. The line stays while it's true, and has a `Dismiss` button. A refusal keeps the bar open with the reason. The foot of a tall view is far from the button the engineer pressed, and on 2026-12-09 the engineer took a submission that had gone for a slow one.
@@ -78,7 +78,7 @@ A view names a colour by what it's for. The table gives each role's value where 
 ### In the Herdr app
 
 - **A mod takes its colours from the app's theme.** The mods read `theme()`, so a Heelr view looks like the rest of the app in any theme. A mod names no brand colour.
-- **A diff's added and removed lines are an exception.** The review pane fixes `#2ea043` and `#f85149`, because a theme's own green and red are too pale to tint a line with.
+- **A diff's added and removed lines are an exception.** The review pane fixes `#2ea043` and `#f85149`, because a theme's own green and red are too pale to tint a line with. A line's number is tinted more strongly than the line, and its changed words most. A line you pick keeps its tint, and a bar in the accent marks the pick.
 - **The panel's label is the other exception.** It draws the brand's mark, `website/pages/assets/brand/panel-mark.svg`, as an image in its own colours, left of the space's name, so the panel's mark matches the one Herdr draws for itself. The mark is the favicon without its tile, so the dog draws on the panel's own background, and the favicon keeps its tile for a browser's tab. It keeps its own colours, so its navy outline has less contrast on a dark theme and its white fur less on a light one. The engineer looked at it on their dark theme and chose it on 2026-12-19. Every other icon a mod draws takes the theme's colours. Decided by the engineer on 2026-12-18.
 - **A colour says one thing in every view.** A finding's colour says what happens to it, and an inbox item's colour says how urgent it is. Don't reuse either for decoration.
 - **The tab bar's Heelr icon takes the colour of the most urgent inbox item in any space:** the theme's `blocked` for what's blocked or failed, then `done` for a run that's ready, then `idle` for a turn that ended or a space you paused. With nothing waiting, it takes `working` while any Heelr agent works, and is muted otherwise. An inbox item's colour wins over `working`, because it waits on you. Its label for a screen reader says the same in words. It has no tooltip, because the popup it opens shows the same, from 2026-12-19. Decided by the engineer on 2026-12-18.
@@ -87,14 +87,28 @@ A view names a colour by what it's for. The table gives each role's value where 
 ## Words
 
 - **Follow [AGENTS.md: Writing style](AGENTS.md#writing-style)** for every word a view shows: Australian English, plain words, and no filler.
-- **An action has one name in every view.** `Submit review`, `Add to review`, `Ask the worker now`, `Follow up`, and `Clean up` read the same in the panel, the pane, and the CLI's output. A panel's foot puts the product's name before it in a tooltip, so the `heelr` panel's broom is `Heelr Clean up`. A new view uses the name that exists.
-- **A label says what a click does or what a thing is.** A state that could surprise you is said in words, and not by colour or a mark alone. A 👎 on a finding stops its fix, so the row says `the worker won't fix F1`.
+- **An action has one name in every view.** `Fix it`, `Leave it`, `Ask`, `Finish review`, and `Clean up` read the same in the panel, the pane, and the CLI's output. A panel's foot puts the product's name before it in a tooltip, so the `heelr` panel's broom is `Heelr Clean up`. A new view uses the name that exists.
+- **A label says what a click does or what a thing is.** A state that could surprise you is said in words, and not by colour or a mark alone. A decision goes only when the review is finished, so the box says `Sent when you finish the review`.
 - **Write _Heelr_ for the product and `heelr` for the CLI,** as the app writes Herdr. The lockup's own lettering is lower case, and that belongs to the lockup alone.
+
+## Sizes and parts
+
+The review pane has these from 2026-12-22. A mod takes them when it next changes.
+
+- **Type:** 11 pixels for a label or a chip, 12 for a control, 13 for text, and 15 for the run's name.
+- **Spacing:** 4, 8, 12, and 16. **Radius:** 4 for a chip, 6 for a control, and 8 for a box.
+- **A button** is 24 high with a border. A view has one main button, filled with the theme's `solid`, or with its accent once nothing else is left to do first. A chosen one has a tick.
+- **A button's first letter is its key.** Every label starts with a capital. When a letter key presses the button, it's that letter, drawn slightly bolder, with no separate letter after the label, and the tooltip names it. The letter is drawn twice, 0.8 pixels apart, because the app's text font has one weight. A button with no letter key has no bolder letter. Two buttons that can be pressed at once never share a letter: reword one, or leave it without. A key that isn't a letter, such as `Ctrl+Enter`, follows the label in muted text. Decided by the engineer on 2026-12-22.
+- **A choice between two ways to show one thing is one control,** with its halves joined in one border and the one that shows filled in. A click anywhere on it switches, and its tooltip says what the click does, with its key. It's never two buttons side by side. The review pane's source and document of a Markdown file is one. Decided by the engineer on 2026-12-22.
+- **A key that decides moves on, and a click stays.** In the review pane, `f` and `l` show the next thread to decide, and a click on the same button moves nothing. `a` stays for the answer. A key that's held down counts once, except one that only moves. Decided by the engineer on 2026-12-22.
+- **A chip** is 18 high with a border and no fill. Its colour and its words both say what happens.
+- **A list row** is 28 high.
+- **A thread's box** is `raised` with a border. A 2-pixel accent edge at its left marks the one the keys act on.
 
 ## Not decided yet
 
-- **Type, spacing, and radius.** The mods use the app's sizes, and the report uses the system font at 16 pixels. Neither has named steps yet.
-- **The parts every view draws.** A button, a chip, a header bar, a list row, a banner, a thread's box, and a mark each need one look and one behaviour. Today each mod draws its own.
+- **Type, spacing, and radius elsewhere.** The other mods use the app's sizes, and the report uses the system font at 16 pixels.
+- **The parts every view draws.** A header bar, a banner, and a dialog each need one look and one behaviour. Each mod draws its own, and only the review pane draws the parts above.
 - **One source for the names and values.** [PLAN.md: Design](PLAN.md#design) plans one file that `just` writes out as a JavaScript module for the mods and as CSS custom properties for the site and the report. Until then, the table above is the source, and `crates/heelr/src/report.css` copies it by hand.
 - **heelr.dev's theme.** The site uses Zensical's default palette. It takes the roles above when it gets pages beyond the landing page.
 - **The panel's `Reviews` section.** [docs/review-surface.md: Finding a review again](docs/review-surface.md#finding-a-review-again) designs it, and it's the first new part to be built under this file.

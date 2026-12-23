@@ -95,6 +95,10 @@ pub(crate) fn nearest_in(
 ) -> anyhow::Result<Option<(String, PathBuf)>> {
     let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
     for depth in (0..=folders.len()).rev() {
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "`depth` is at most `folders.len()`"
+        )]
         let mut path = folders[..depth].join("/");
         if !path.is_empty() {
             path.push('/');

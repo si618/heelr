@@ -80,7 +80,7 @@ fn round_one(space: &Space, repo: &TempDir) -> Round {
         .clone()
 }
 
-fn threads_of(space: &Space, repo: &TempDir) -> Vec<Thread> {
+fn threads_of(space: &Space, repo: &TempDir) -> Vec<Judged> {
     findings::threads(space, &name_of(repo), 1).unwrap().0
 }
 

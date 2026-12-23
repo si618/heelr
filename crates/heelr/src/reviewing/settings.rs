@@ -44,7 +44,7 @@ pub(super) fn reviewer_on(
 /// The value of the count `key` for the review that `round` is in, as
 /// [`settings::resolve`] gives it: the space's own level, then the `.heelr.json` that
 /// [`reviewer_on`] reads, then the engineer's level, then the default. No flag sets it,
-/// because the watcher and `heelr review more` or `verify` would disagree.
+/// because the watcher and `heelr review diff` or `verify` would disagree.
 fn count(space: &Space, round: &Round, key: Key) -> anyhow::Result<u32> {
     let levels = settings::levels(space, run::now())?;
     Ok(settings::count(key, None, &project(space, round)?, &levels))

@@ -142,10 +142,6 @@ fn threads_holds_the_replies_on_every_finding_of_a_line_and_the_latest_decides()
         .collect();
     assert_eq!(notes, ["main reads it", "reads it now"]);
     assert!(!threads[0].declined());
-    assert_eq!(
-        threads[0].reply_line().as_deref(),
-        Some("the worker proposes fixed: reads it now")
-    );
 }
 
 #[test]
@@ -178,60 +174,6 @@ fn declined_is_so_only_while_the_latest_reply_proposes_wontfix() {
     let declined = of_thread().declined();
 
     assert_eq!((unanswered, fixed, declined), (false, false, true));
-    assert_eq!(
-        of_thread().reply_line().as_deref(),
-        Some("the worker proposes wontfix: main reads it")
-    );
-}
-
-#[test]
-fn declined_lists_the_threads_of_every_round_that_the_worker_declined() {
-    let (_state, repo, space) = reviewed();
-    let worktree = review_of(&space, repo.path()).unwrap().0;
-    record(&space, repo.path(), None, report(1), 5).unwrap();
-    record(&space, repo.path(), None, report(2), 5).unwrap();
-    fs::write(repo.path().join("more.txt"), "epsilon\n").unwrap();
-    review::start(&space, "sp1", repo.path(), None, 6).unwrap();
-    let later = Report {
-        file: "more.txt".to_string(),
-        ..report(1)
-    };
-    record(&space, repo.path(), None, later, 7).unwrap();
-    reply(
-        &space,
-        repo.path(),
-        "F1",
-        Proposal::Wontfix,
-        "alpha stays",
-        8,
-    )
-    .unwrap();
-    reply(
-        &space,
-        repo.path(),
-        "F2",
-        Proposal::Fixed,
-        "reads it now",
-        8,
-    )
-    .unwrap();
-    reply(
-        &space,
-        repo.path(),
-        "F3",
-        Proposal::Wontfix,
-        "epsilon stays",
-        9,
-    )
-    .unwrap();
-
-    let declined = declined(&space, &worktree).unwrap();
-
-    let ids: Vec<&str> = declined
-        .iter()
-        .map(|thread| thread.finding.id.as_str())
-        .collect();
-    assert_eq!(ids, ["F1", "F3"]);
 }
 
 #[test]

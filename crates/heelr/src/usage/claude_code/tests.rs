@@ -605,7 +605,10 @@ fn read_counts_a_cache_write_once_when_cost_state_names_a_kind_the_record_leaves
 fn one_prompt(model: &str, prompt: u64) -> String {
     let record = NO_TURNS.replace(HAIKU, model).replace(
         r#""cache_read_input_tokens":0,"#,
-        &format!(r#""cache_read_input_tokens":{},"#, prompt - 4_776),
+        &format!(
+            r#""cache_read_input_tokens":{},"#,
+            prompt.checked_sub(4_776).unwrap()
+        ),
     );
     assert_ne!(record, NO_TURNS, "the fixture's request moved");
     record
@@ -697,4 +700,48 @@ fn read_takes_the_longest_running_cost_state_line_of_a_process_wherever_it_is() 
         usage.models.get(OPUS).map(|model| &model.unrecorded),
         Some(&tokens(1_642, 0, 0, &[]))
     );
+}
+
+/// A reply on Claude Haiku 5.5 whose `message.usage` is `usage`.
+fn reply_that_used(id: &str, usage: &str) -> String {
+    format!(r#"{{"type":"assistant","message":{{"id":"{id}","model":"{HAIKU}","usage":{usage}}}}}"#)
+}
+
+#[test]
+fn read_holds_cache_writes_of_one_request_too_large_to_add_at_the_most_a_count_can_be() {
+    let max = u64::MAX;
+    let usage = format!(
+        r#"{{"cache_creation_input_tokens":{max},"cache_creation":{{"ephemeral_5m_input_tokens":{max},"5m":{max},"ephemeral_1h_input_tokens":{max}}}}}"#
+    );
+    let config = config(&reply_that_used("a", &usage), &[]);
+
+    let usage = read_session(&config);
+
+    assert_eq!(
+        usage.models.get(HAIKU).map(|model| &model.tokens),
+        Some(&tokens(0, 0, 0, &[("1h", max), ("5m", max)]))
+    );
+}
+
+#[test]
+fn read_holds_times_searches_and_prompts_too_large_to_add_at_the_most_a_count_can_be() {
+    let max = u64::MAX;
+    let usage = format!(
+        r#"{{"input_tokens":{max},"cache_read_input_tokens":1,"server_tool_use":{{"web_search_requests":{max}}}}}"#
+    );
+    let turn = format!(r#"{{"type":"system","subtype":"turn_duration","durationMs":{max}}}"#);
+    let replies = [
+        reply_that_used("a", &usage),
+        reply_that_used("b", &usage),
+        turn.clone(),
+        turn,
+    ];
+    let config = config(&replies.join("\n"), &[]);
+
+    let usage = read_session(&config);
+
+    let not_priced = &usage.models[HAIKU].not_priced;
+    assert_eq!(usage.working, Some(max));
+    assert_eq!(not_priced.web_searches, max);
+    assert_eq!(not_priced.long_prompts, 2);
 }

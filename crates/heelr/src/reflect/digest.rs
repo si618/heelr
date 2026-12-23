@@ -117,6 +117,10 @@ pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Erro
     for run in &runs {
         let mut digest = match led.get(run.as_str()) {
             Some(worktree) => {
+                #[expect(
+                    clippy::indexing_slicing,
+                    reason = "`review_of` returns only a key of `reviews`"
+                )]
                 let mut digest = of_review(space, worktree.clone(), &reviews[worktree])?;
                 digest.shared_with = led
                     .iter()
@@ -199,9 +203,14 @@ fn of_review(space: &Space, worktree: String, rounds: &[Round]) -> Result<Digest
             .iter()
             .position(|known| *known == verdict)
             .expect("`VERDICTS` should hold every verdict");
-        counts
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "`column` is a position in `VERDICTS`, the array's length"
+        )]
+        let count = &mut counts
             .entry(finding.reviewer.name().to_string())
-            .or_default()[column] += 1;
+            .or_default()[column];
+        *count += 1;
     }
     let mut wontfix = Vec::new();
     let mut not_reviewed = Vec::new();

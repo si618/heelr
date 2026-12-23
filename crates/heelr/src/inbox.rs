@@ -83,7 +83,7 @@ impl Why {
             Self::Failed => "failed",
             Self::TurnEnded => "ended its turn",
             Self::Ready => "ready",
-            Self::NotSubmitted => "not submitted",
+            Self::NotSubmitted => "not sent",
         }
     }
 }
@@ -623,7 +623,7 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
         if told.is_some_and(|told| told.kind == Kind::Done) {
             continue;
         }
-        let note = review.drafts.to_note();
+        let note = review.to_note();
         let run = Some(&review.run);
         if let Some(item) = items.iter_mut().find(|item| item.run.as_ref() == run) {
             item.detail = Some(match item.detail.take() {
@@ -643,7 +643,7 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
                 .unwrap_or_default(),
             role: terminal.and_then(|entry| entry.role.clone()),
             run: Some(review.run.clone()),
-            since: Some(review.drafts.since),
+            since: Some(review.since),
             detail: Some(note),
             folder: Some(review.folder.clone()),
             no_review: false,
@@ -2300,18 +2300,14 @@ mod tests {
         assert_eq!(inbox.items[0].folder.as_deref(), Some(work.path()));
     }
 
-    /// What the engineer hasn't submitted to `run`: `comments` comments, the earliest
-    /// made at `since`.
-    fn unsent(run: &str, comments: usize, since: u64) -> Unsent {
+    /// What the engineer hasn't sent to `run`: `count` decisions, the earliest made at
+    /// `since`.
+    fn unsent(run: &str, count: usize, since: u64) -> Unsent {
         Unsent {
             run: run.to_string(),
             folder: PathBuf::from("/work").join(run),
-            drafts: crate::unsent::Drafts {
-                since,
-                comments,
-                follow_ups: 0,
-                marks: Vec::new(),
-            },
+            since,
+            count,
         }
     }
 
@@ -2326,12 +2322,12 @@ mod tests {
             items,
             [Item {
                 why: Why::NotSubmitted,
-                label: "not submitted",
+                label: "not sent",
                 address: "t7".to_string(),
                 role: Some(Role::Worker),
                 run: Some("fix-anchors".to_string()),
                 since: Some(6),
-                detail: Some("2 comments to send".to_string()),
+                detail: Some("2 decisions to send".to_string()),
                 folder: Some(PathBuf::from("/work/fix-anchors")),
                 no_review: false,
             }]
@@ -2389,8 +2385,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                (Why::Ready, "t3", Some("2 comments to send")),
-                (Why::Ready, "t2", Some("nothing to fix; 1 comment to send")),
+                (Why::Ready, "t3", Some("2 decisions to send")),
+                (Why::Ready, "t2", Some("nothing to fix; 1 decision to send")),
             ]
         );
         assert_eq!(items[1].since, Some(4), "the item keeps its own time");
@@ -2443,14 +2439,14 @@ mod tests {
         assert_eq!(whys(&inbox.items), [(Why::NotSubmitted, "")]);
         assert_eq!(inbox.items[0].run.as_deref(), Some("fix-anchors"));
         assert_eq!(inbox.items[0].since, Some(5));
-        assert_eq!(inbox.items[0].detail.as_deref(), Some("1 comment to send"));
+        assert_eq!(inbox.items[0].detail.as_deref(), Some("1 decision to send"));
         assert_eq!(
             inbox.items[0].folder,
             Some(crate::git::root(repo.path()).unwrap())
         );
         assert_eq!(
             inbox.to_text(),
-            "space sp1\n       not submitted  run fix-anchors, since 1970-01-01 00:00 UTC: 1 comment to send"
+            "space sp1\n       not sent       run fix-anchors, since 1970-01-01 00:00 UTC: 1 decision to send"
         );
     }
 }

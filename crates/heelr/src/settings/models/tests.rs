@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 
 use tempfile::TempDir;
@@ -141,7 +142,7 @@ fn a_model_heelr_refuses_stops_no_other_role_and_no_other_setting() {
     let reviewer = model(&space, Key::ModelsReviewer, "{}");
     let set = parse(text, Path::new(FILE)).unwrap();
 
-    assert!(matches!(error_of(&worker), Some(Error::Settings { .. })));
+    assert_matches!(error_of(&worker), Some(Error::Settings { .. }));
     assert_eq!(drover, None);
     assert_eq!(reviewer.as_deref(), Some("opus"));
     assert_eq!(set.review_rounds, Some(5));

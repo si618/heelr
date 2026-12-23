@@ -39,9 +39,8 @@ pub enum Kind {
     /// its worker.
     ChangesRequested,
     /// The engineer sent the worker of a run that was ready, approved, or whose review
-    /// stopped something to act on: a submission that says something, a follow-up sent with
-    /// `heelr review follow-up --now`, or findings `heelr review more` handed back. The run
-    /// waits on its worker until its next news.
+    /// stopped something to act on, such as what to leave as it is. The run waits on its
+    /// worker until its next news.
     WorkSent,
     /// The drover ran `heelr run done` when the engineer said the run's work was accepted,
     /// merged, or dropped. The run is over, waits on nobody, and its worker's terminal was
@@ -413,10 +412,7 @@ mod tests {
 
     #[test]
     fn work_sent_is_sent_to_the_drover_and_says_the_run_has_work_again() {
-        let sent = news(
-            Kind::WorkSent,
-            Some("the engineer sent its worker a follow-up on F3"),
-        );
+        let sent = news(Kind::WorkSent, Some("the engineer left F3"));
 
         let json = serde_json::to_string(&sent).unwrap();
 
@@ -424,7 +420,7 @@ mod tests {
         assert!(json.contains(r#""kind":"work-sent""#), "{json}");
         assert_eq!(
             without_ids(&sent.to_message()),
-            "heelr news: run `fix-anchors` has work again in terminal t2: the engineer sent its worker a follow-up on F3"
+            "heelr news: run `fix-anchors` has work again in terminal t2: the engineer left F3"
         );
     }
 

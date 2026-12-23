@@ -5,7 +5,7 @@ The manual for Heelr's CLI, `heelr`. Heelr gives a Herdr space one lead agent, t
 - **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another.
 - **Run:** one unit of work that one worker finishes and checks alone.
 - **Round:** a worktree's work as one review froze it. Reviewers record findings on it, and verifiers vote on each finding.
-- **Ids:** in a review, `F1` is a finding, `C1` a comment or a question of the engineer's, and `S1` a submission: one review the engineer submitted on a round.
+- **Ids:** in a review, `F1` is a finding, `C1` a comment or a question of the engineer's, and `S1` a submission: what the engineer sent when they finished a review of a round.
 - **Engineer:** the person you work for. Only they approve a run.
 
 For a command's exact arguments, run `heelr <command> --help`. `heelr --help` lists the commands. Most take `--json`.
@@ -16,7 +16,7 @@ For a command's exact arguments, run `heelr <command> --help`. `heelr --help` li
 - Change Heelr's state only with `heelr`. Never edit a file in its state folder.
 - Read an agent's status from `heelr status` or `hc get <address>`. Don't read its screen to guess it.
 - A line that says to run `heelr news read`, or that starts `heelr report`, comes from the space's watcher. Don't reply to it.
-- `heelr review comment`, `ask`, `submit`, `mark`, and `follow-up` speak for the engineer. They refuse a terminal Heelr started. In any other, run one only when the engineer tells you to, with their words.
+- `heelr review decide`, `comment`, `ask`, `open`, `send`, and `approve` speak for the engineer. They refuse a terminal Heelr started. In any other, run one only when the engineer tells you to, with their words.
 - If Heelr started you as a drover, a worker, a reviewer, a verifier, or a reflector, your own instructions name your commands. Follow them, and run no other role's commands.
 - A command for one role refuses a terminal of any other, and one Heelr didn't start. The error names the role it needs.
 
@@ -81,8 +81,10 @@ Run these in the worktree the review is of.
 ```sh
 heelr review show    # the latest round, as it was frozen
 heelr review diff    # its diff, with each finding and comment on its line
-heelr review more    # grant one more round to a review that stopped, when the engineer says so
+heelr review finish  # what finishing the review would send, and what it leaves out
 ```
+
+When the engineer tells you what they decided, record it with their words: `heelr review decide <id> --fix` or `--leave` for each thread. `heelr review finish` then prints the list and the one command that fits it, `send` or `approve`: show the engineer the list before you run it. A review that stopped goes on the same way.
 
 `heelr review start --read` opens a round by hand and starts its standards reviewer. The watcher already opens a round when a run is delivered, so use it only for work no run delivered.
 

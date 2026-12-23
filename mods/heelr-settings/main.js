@@ -228,6 +228,36 @@ export default class HeelrSettings extends View {
   }
 
   /**
+   * The control of a setting that's one of a few values: each in turn, the one in effect
+   * filled in.
+   * @param {Theme} t
+   * @param {Row} row
+   */
+  picker(t, row) {
+    return h_flex()
+      .rounded(7)
+      .border_1()
+      .border_color(t.border)
+      .overflow_hidden()
+      .children(
+        row.picks.map((pick) =>
+          div()
+            .id(`setting-pick-${row.key}-${pick.label}`)
+            .h(28)
+            .px(12)
+            .flex()
+            .items_center()
+            .text_size(13)
+            .cursor_pointer()
+            .bg(pick.on ? t.accent : t.raised)
+            .text_color(pick.on ? t.accent_foreground : t.muted)
+            .on_click((_event, cx) => this.ask(cx, pick.change))
+            .child(pick.label),
+        ),
+      );
+  }
+
+  /**
    * A setting's control. Text has none, so its value shows alone.
    * @param {Theme} t
    * @param {Row} row
@@ -235,6 +265,7 @@ export default class HeelrSettings extends View {
   control(t, row) {
     if (row.turn) return this.toggle(t, row);
     if (row.more) return this.stepper(t, row);
+    if (row.picks.length > 0) return this.picker(t, row);
     return div().text_size(13).text_color(t.foreground).child(row.value);
   }
 

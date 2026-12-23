@@ -2,33 +2,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  asked,
   bodyParts,
   candidates,
   changeArgs,
-  changedNote,
   canExpand,
   commentArgs,
-  commentDetail,
-  commentKey,
-  commentOf,
   composerAt,
-  composerHint,
   DETAIL,
-  detail,
   detailHeight,
   detailRows,
+  errorRows,
   diffArgs,
   digits,
   drawnSince,
-  editLabel,
   extendPlace,
   fileAfter,
   fileOrder,
   filePage,
   fileRows,
-  findingKey,
-  findingOf,
   fold,
   gapLabel,
   headline,
@@ -36,11 +27,40 @@ import {
   inkJobs,
   inkLines,
   inkRows,
-  pendingCount,
   inPlace,
+  pairRows,
+  changedWords,
+  halfColumns,
+  heldAt,
+  isSplit,
+  markRuns,
+  nextLayout,
+  partners,
+  rowHolding,
+  sideButtons,
+  splitPick,
+  staleSuggestion,
+  composerHint,
+  dragEnd,
+  dragPlace,
+  dragAfter,
+  dropAt,
+  takesDrag,
+  withinBox,
+  openedLayout,
+  restoredRow,
+  stillWaits,
+  grownSuggestion,
+  linesOf,
+  pressAt,
+  rowUnder,
+  asksOn,
+  wordsOf,
   isSlow,
   isViewed,
   keyAction,
+  letterOf,
+  markdownControl,
   languageOf,
   KEYS,
   lines,
@@ -53,24 +73,29 @@ import {
   movedOn,
   nameRoom,
   needsWhole,
-  noteAfter,
+  movedFrom,
+  nextToDecide,
+  nextToView,
+  threadAfter,
+  toUndo,
   noteKey,
   outside,
   overran,
   parseDiff,
-  pendingComment,
   placeLabel,
   placeOfFile,
   placeOfRow,
   position,
   progress,
   raised,
-  reviewFocused,
+  focusedReview,
+  keysAfter,
+  keysStep,
+  NO_KEYS,
+  openAbove,
   renderedDoc,
   runRows,
-  sendingLabel,
   ranOut,
-  removable,
   reveal,
   rowAtOffset,
   samePlace,
@@ -84,40 +109,40 @@ import {
   slowFiles,
   snapped,
   stamps,
-  submitArgs,
-  submitLabel,
-  defaultVerdict,
-  agreedCount,
-  agreedWarning,
-  HELD,
-  submitHint,
   receipt,
   receiptLine,
   suggestion,
   target,
-  threadRows,
-  markRows,
-  followRows,
-  followable,
-  followLabel,
-  followUpArgs,
-  followedUp,
-  markAt,
   buttonAt,
-  commentButtons,
-  followButtons,
   composerButtons,
-  COMPOSER_GAP,
-  opensFollowUp,
-  MARK_WIDTH,
-  markArgs,
   tokens,
   tree,
-  VERDICTS_TO_GIVE,
   withoutSlow,
   withSlow,
   withSuggestion,
   wrap,
+  askedNote,
+  BUTTON_GAP,
+  boxOf,
+  chipsOf,
+  composerArgs,
+  composerLabel,
+  decideArgs,
+  afterSend,
+  undoArgs,
+  finishArgs,
+  lastAnswer,
+  leftOver,
+  finishLabel,
+  finishRows,
+  isMine,
+  kindRow,
+  openArgs,
+  placeFor,
+  rail,
+  standsAt,
+  summaryOf,
+  threadButtons,
 } from "./logic.js";
 import { readFileSync as readSource } from "node:fs";
 import { KEYS as declaredKeys } from "./logic.js";
@@ -141,30 +166,67 @@ const file = (path, rows, extra = {}) => ({
   ...extra,
 });
 
-const thread = (id, extra = {}, finding = {}) => ({
+// A thread that starts with a finding of the round on line 2 of `src/a.rs`.
+const thread = (id, extra = {}, finding = {}, judged = {}) => ({
+  id,
+  from: "standards reviewer",
+  round: 2,
+  file: "src/a.rs",
+  side: "new",
+  line: 2,
+  end_line: 2,
+  claim: "two is never read",
+  suggests: null,
+  group: "decide",
+  state: "to decide",
+  decision: null,
+  asking: false,
+  unopened: false,
+  said: [],
   finding: {
-    id,
-    round: 1,
-    at: 1,
-    reviewer: "standards",
-    file: "src/a.rs",
-    line: 2,
-    end_line: 2,
-    severity: "must",
-    summary: "two is never read",
-    failure_scenario: "a caller that passes two gets nothing",
-    evidence: null,
-    instances: [],
-    code: "two",
-    key: "k",
-    ...finding,
+    finding: {
+      severity: "must",
+      failure_scenario: "a caller that passes two gets nothing",
+      evidence: null,
+      instances: [],
+      code: "two",
+      ...finding,
+    },
+    verdict: "confirmed",
+    votes: [],
+    merged: [],
+    ...judged,
   },
-  verdict: "confirmed",
-  votes: [],
-  merged: [],
-  replies: [],
+  comment: null,
   ...extra,
 });
+
+// A thread that starts with a comment of yours, which waits to be sent.
+const comment = (id, extra = {}, own = {}) =>
+  thread(id, {
+    from: "you",
+    claim: "name this",
+    group: "sending",
+    state: "sent when you finish the review",
+    finding: null,
+    comment: { asked: false, action: "fix", code: "two", ...own },
+    ...extra,
+  });
+
+const decision = (action, extra = {}) => ({
+  action,
+  at: 9,
+  note: null,
+  kind: null,
+  sent: null,
+  ...extra,
+});
+
+// F1 with a decision that waits to be sent.
+const decided = (action, extra = {}) =>
+  thread("F1", { group: "sending", decision: decision(action, extra) });
+
+const turn = (who, did, body, at = 5) => ({ who, did, body, at });
 
 const changed = file("src/a.rs", [
   row("hunk", null, null, "@@ -1,2 +1,2 @@"),
@@ -172,6 +234,18 @@ const changed = file("src/a.rs", [
   row("removed", 2, null, "too"),
   row("added", null, 2, "two", ["F1"]),
 ]);
+
+const finishList = (extra = {}) => ({
+  round: 2,
+  groups: [
+    { to: "author", title: "For the worker", items: [] },
+    { to: "not-included", title: "Not included", items: [] },
+  ],
+  button: { approves: true, label: "Approve round 2" },
+  outcome: "the run is approved",
+  stamp: "ab12",
+  ...extra,
+});
 
 const diff = (files = [changed], threads = [thread("F1")], unplaced = []) => ({
   schema: 1,
@@ -183,6 +257,9 @@ const diff = (files = [changed], threads = [thread("F1")], unplaced = []) => ({
   files,
   threads,
   unplaced,
+  finish: finishList(),
+  waiting: [],
+  waited: [],
 });
 
 const space = (id, extra = {}) => ({
@@ -295,38 +372,6 @@ test("diffArgs names a round, and no folder when the target has none", () => {
   ]);
 });
 
-test("fileRows splits a path and counts its lines and findings", () => {
-  const rows = fileRows(
-    diff(
-      [changed, file("top.md", [row("context", 1, 1, "a")])],
-      [thread("F1"), thread("F2"), thread("F3", {}, { file: "top.md" })],
-    ),
-  );
-
-  assert.deepEqual(rows, [
-    {
-      path: "src/a.rs",
-      folder: "src/",
-      name: "a.rs",
-      mark: "M",
-      added: 1,
-      deleted: 1,
-      findings: 2,
-      comments: 0,
-    },
-    {
-      path: "top.md",
-      folder: "",
-      name: "top.md",
-      mark: "M",
-      added: 0,
-      deleted: 0,
-      findings: 1,
-      comments: 0,
-    },
-  ]);
-});
-
 test("fileRows marks each file with what heelr says happened to it", () => {
   const files = [
     file("new.rs", [], { status: "added" }),
@@ -373,59 +418,6 @@ test("fileRows doesn't read a file's mark from its rows", () => {
     rows.map((r) => r.mark),
     ["M", "M", "M", "R"],
   );
-});
-
-test("lines puts a finding under the row heelr placed it on", () => {
-  const items = lines(diff(), "src/a.rs");
-
-  assert.deepEqual(
-    items.map((item) => item.key),
-    ["row-0", "row-1", "row-2", "row-3", "finding-F1"],
-  );
-  assert.deepEqual(items[3], {
-    key: "row-3",
-    kind: "added",
-    old: "",
-    new: "2",
-    text: "two",
-  });
-  assert.deepEqual(items[4], {
-    key: "finding-F1",
-    kind: "finding",
-    id: "F1",
-    label: "F1 must",
-    verdict: "confirmed",
-    colour: "blocked",
-    summary: "two is never read",
-    waits: false,
-    emoji: "",
-  });
-});
-
-test("lines colours a finding by its verdict and its severity", () => {
-  const colour = (verdict, severity) =>
-    lines(
-      diff([changed], [thread("F1", { verdict }, { severity })]),
-      "src/a.rs",
-    )[4];
-
-  assert.deepEqual(
-    [
-      colour("confirmed", "should").colour,
-      colour("confirmed", "consider").colour,
-      colour("rejected", "must").colour,
-      colour("pre-existing", "must").colour,
-      colour("unverified", "must").colour,
-    ],
-    ["blocked", "idle", "dim", "muted", "working"],
-  );
-  assert.equal(colour("unverified", "must").verdict, "not verified");
-});
-
-test("lines leaves out a finding the diff has no thread for", () => {
-  const items = lines(diff([changed], []), "src/a.rs");
-
-  assert.equal(items.length, 4);
 });
 
 test("lines widens a tab to the next stop and keeps an empty line a row", () => {
@@ -579,86 +571,6 @@ test("lines is empty for a file the diff doesn't hold", () => {
   assert.deepEqual(lines(diff(), null), []);
 });
 
-test("findingOf reads the id back from a finding's key alone", () => {
-  assert.equal(findingKey("F12"), "finding-F12");
-  assert.equal(findingOf(findingKey("F12")), "F12");
-  assert.equal(findingOf("row-3"), null);
-});
-
-test("detail gives a finding with its votes and replies in order", () => {
-  const full = thread(
-    "F1",
-    {
-      verdict: "pre-existing",
-      merged: ["F3"],
-      votes: [
-        {
-          finding: "F1",
-          at: 2,
-          real: true,
-          reason: "traced",
-          pre_existing: true,
-        },
-        {
-          finding: "F1",
-          at: 3,
-          real: false,
-          reason: "guarded",
-          pre_existing: false,
-        },
-        {
-          finding: "F1",
-          at: 4,
-          real: true,
-          reason: "seen",
-          pre_existing: false,
-        },
-      ],
-      replies: [
-        { finding: "F1", at: 5, proposes: "wontfix", note: "by design" },
-      ],
-    },
-    {
-      evidence: "line 9 drops it",
-      instances: ["src/b.rs:4"],
-      reviewer: "adversary",
-    },
-  );
-
-  const parts = detail(diff([changed], [full]), "F1");
-
-  assert.deepEqual(parts, [
-    {
-      label: "F1 must · pre-existing · adversary",
-      text: "two is never read",
-      colour: "muted",
-    },
-    { label: "Where", text: "src/a.rs:2" },
-    { label: "Fails when", text: "a caller that passes two gets nothing" },
-    { label: "Evidence", text: "line 9 drops it" },
-    { label: "Also at", text: "src/b.rs:4" },
-    { label: "Stands for", text: "F3" },
-    { label: "Verifier: real, and there before the change", text: "traced" },
-    { label: "Verifier: not real", text: "guarded" },
-    { label: "Verifier: real", text: "seen" },
-    { label: "Worker proposes wontfix", text: "by design" },
-  ]);
-});
-
-test("detail has only the finding's own parts when nobody answered it", () => {
-  const parts = detail(diff(), "F1");
-
-  assert.deepEqual(
-    parts.map((part) => part.label),
-    ["F1 must · confirmed · standards", "Where", "Fails when"],
-  );
-});
-
-test("detail is empty for a finding the diff doesn't hold", () => {
-  assert.deepEqual(detail(diff(), "F9"), []);
-  assert.deepEqual(detail(diff(), null), []);
-});
-
 test("candidates tries the program that last started first", () => {
   assert.deepEqual(candidates(undefined), ["heelr", ".local/bin/heelr"]);
   assert.deepEqual(candidates(".local/bin/heelr"), [
@@ -666,101 +578,6 @@ test("candidates tries the program that last started first", () => {
     "heelr",
   ]);
   assert.deepEqual(candidates("other"), ["heelr", ".local/bin/heelr"]);
-});
-
-const comment = (id, extra = {}) => ({
-  id,
-  round: 2,
-  at: 1,
-  file: "src/a.rs",
-  side: "new",
-  line: 2,
-  end_line: 2,
-  body: "name this",
-  code: "two",
-  ...extra,
-});
-
-// The diff with C1 on the added row, C2 on the removed one, and four comments off the rows.
-const commented = () => {
-  const rows = changed.rows.map((r) => ({ ...r }));
-  rows[2].comments = ["C2"];
-  rows[3].comments = ["C1", "C9"];
-  return {
-    ...diff([file("src/a.rs", rows)]),
-    comments: [
-      comment("C1", { body: "name this\n  and test it\n" }),
-      comment("C2", { side: "old", code: "too" }),
-      comment("C3", { line: null, end_line: null, code: null }),
-      comment("C4", { file: null, line: null, end_line: null, code: null }),
-      comment("C5", { file: "kept.rs", line: 4, end_line: 6 }),
-      comment("C6", { file: "gone.rs", side: "old", line: 1, end_line: 1 }),
-    ],
-    unplaced_comments: ["C5", "C6"],
-  };
-};
-
-// The review a submission was made in: the space and the worktree of `diff()`, and a
-// round.
-const review = (round) => ({ space: "sp1", worktree: "work", round });
-
-const submission = (id, extra = {}) => ({
-  id,
-  round: 2,
-  at: 3,
-  verdict: "request-changes",
-  body: null,
-  comments: [],
-  ...extra,
-});
-
-// The same diff after S1 sent C1 and C3, which leaves four comments pending.
-const partlySent = () => ({
-  ...commented(),
-  submissions: [
-    submission("S1", { comments: ["C1", "C3"], body: "tidy\n the names" }),
-  ],
-});
-
-test("commentArgs names the round, the place, and the body as one argument", () => {
-  const where = { space: "sp1", machine: null, folder: "/repos/work" };
-  const start = ["review", "comment", "--json", "--space", "sp1"];
-  const line = { file: "src/a.rs", line: 2, old: false };
-
-  assert.deepEqual(commentArgs(where, 2, line, "-- why"), [
-    ...start,
-    "--folder",
-    "/repos/work",
-    "--round",
-    "2",
-    "--file",
-    "src/a.rs",
-    "--line",
-    "2",
-    "--body=-- why",
-  ]);
-  assert.deepEqual(
-    commentArgs({ ...where, folder: null }, 3, { ...line, old: true }, "x"),
-    [
-      ...start,
-      "--round",
-      "3",
-      "--file",
-      "src/a.rs",
-      "--line",
-      "2",
-      "--old",
-      "--body=x",
-    ],
-  );
-  assert.deepEqual(
-    commentArgs({ ...where, folder: null }, 1, placeOfFile("src/a.rs"), "x"),
-    [...start, "--round", "1", "--file", "src/a.rs", "--body=x"],
-  );
-  assert.deepEqual(
-    commentArgs({ ...where, folder: null }, 1, placeOfFile(null), "x"),
-    [...start, "--round", "1", "--body=x"],
-  );
 });
 
 test("placeOfRow counts a removed line in the base and any other in the round", () => {
@@ -863,1668 +680,6 @@ test("samePlace tells a line's two sides apart, and is false for no place", () =
   assert.equal(samePlace(line, { ...line, file: "b" }), false);
   assert.equal(samePlace(null, null), false);
   assert.equal(samePlace(line, null), false);
-});
-
-test("lines puts a comment under its row, after the row's findings", () => {
-  const items = lines(commented(), "src/a.rs");
-
-  assert.deepEqual(
-    items.map((item) => item.key),
-    [
-      "row-0",
-      "row-1",
-      "row-2",
-      "comment-C2",
-      "row-3",
-      "finding-F1",
-      "comment-C1",
-    ],
-  );
-  assert.deepEqual(items[6], {
-    key: "comment-C1",
-    kind: "comment",
-    id: "C1",
-    label: "C1 you · pending",
-    waits: false,
-    emoji: "",
-    colour: "accent",
-    summary: "name this and test it",
-  });
-});
-
-test("lines gives a comment a submission sent the eyes until the worker answers", () => {
-  const items = lines(partlySent(), "src/a.rs");
-  const after = lines(answered(), "src/a.rs");
-
-  assert.equal(items[6].label, "C1 you · sent in S1 · waiting for the worker");
-  assert.equal(items[6].colour, "working");
-  assert.equal(items[6].waits, true);
-  assert.equal(items[6].emoji, "👀");
-  assert.equal(items[3].label, "C2 you · pending");
-  assert.equal(items[3].colour, "accent");
-  assert.equal(items[3].emoji, "");
-  assert.equal(after[6].colour, "muted");
-  assert.equal(after[6].waits, false);
-  assert.equal(after[6].emoji, "");
-});
-
-test("lines says a comment waits while its submission waits for a blocked worker", () => {
-  const waiting = lines({ ...partlySent(), waiting: ["S1"] }, "src/a.rs");
-  const another = lines({ ...partlySent(), waiting: ["S2"] }, "src/a.rs");
-
-  assert.equal(waiting[6].label, "C1 you · waiting in S1");
-  assert.equal(waiting[6].colour, "muted");
-  assert.equal(waiting[6].emoji, "");
-  assert.equal(waiting[3].label, "C2 you · pending");
-  assert.equal(
-    another[6].label,
-    "C1 you · sent in S1 · waiting for the worker",
-  );
-});
-
-test("commentOf and findingOf each read only their own keys", () => {
-  assert.equal(commentOf(commentKey("C3")), "C3");
-  assert.equal(commentKey("C3"), "comment-C3");
-  assert.equal(commentOf("row-3"), null);
-  assert.equal(commentOf(findingKey("F1")), null);
-  assert.equal(findingOf(commentKey("C3")), null);
-});
-
-test("commentDetail gives the whole body, the place, and the code", () => {
-  assert.deepEqual(commentDetail(commented(), "C1"), [
-    {
-      label: "C1 · your comment",
-      text: "name this\n  and test it",
-      colour: "idle",
-    },
-    { label: "Where", text: "src/a.rs:2" },
-    { label: "On", text: "two", code: "context", language: "rust" },
-    { label: "Pending", text: "It goes to the worker when you submit" },
-  ]);
-  assert.deepEqual(
-    commentDetail(commented(), "C4").map((part) => part.label),
-    ["C4 · your comment", "Where", "Pending"],
-  );
-  assert.deepEqual(commentDetail(commented(), "C8"), []);
-  assert.deepEqual(commentDetail(diff(), "C1"), []);
-});
-
-test("commentDetail names the submission that sent a comment, with its body on one line", () => {
-  assert.deepEqual(commentDetail(partlySent(), "C1").at(-1), {
-    label: "Sent",
-    text: "S1 asked for changes on round 2, with C1, C3: tidy the names",
-  });
-  assert.equal(commentDetail(partlySent(), "C2").at(-1).label, "Pending");
-});
-
-// The same diff after the worker answered C1 twice and C3 once.
-const answered = () => ({
-  ...partlySent(),
-  replies: [
-    { on: "C1", at: 4, proposes: "wontfix", note: "the name is public" },
-    { on: "C3", at: 5, proposes: "answered", note: "it counts rows" },
-    { on: "C1", at: 6, proposes: "fixed", note: "renamed it" },
-  ],
-});
-
-test("a comment's row names what the worker last proposed", () => {
-  const items = lines(answered(), "src/a.rs");
-
-  assert.equal(items[6].label, "C1 you · sent in S1 · worker fixed");
-  assert.equal(items[3].label, "C2 you · pending");
-  assert.equal(
-    outside(answered(), "src/a.rs")[0].label,
-    "C3 you · sent in S1 · worker answered",
-  );
-});
-
-test("commentDetail gives each of the worker's answers to the comment, in order", () => {
-  assert.deepEqual(commentDetail(answered(), "C1").slice(-3), [
-    {
-      label: "Sent",
-      text: "S1 asked for changes on round 2, with C1, C3: tidy the names",
-    },
-    { label: "Worker proposes wontfix", text: "the name is public" },
-    { label: "Worker proposes fixed", text: "renamed it" },
-  ]);
-  assert.equal(commentDetail(answered(), "C2").at(-1).label, "Pending");
-});
-
-// The same diff after you marked the worker's latest answer to C1.
-const withMark = (
-  /** @type {string} */ mark,
-  /** @type {string | null} */ sent = null,
-) => ({
-  ...answered(),
-  marks: [{ on: "C1", at: 7, mark, sent }],
-});
-
-test("a thumb down or a question mark says it goes when you submit, and a thumb up doesn't", () => {
-  const label = (/** @type {string} */ mark) =>
-    lines(withMark(mark), "src/a.rs")[6].label;
-
-  assert.equal(label("up"), "C1 you · sent in S1 · worker fixed");
-  assert.equal(
-    label("down"),
-    "C1 you · sent in S1 · worker fixed · 👎 goes when you submit",
-  );
-  assert.equal(
-    label("question"),
-    "C1 you · sent in S1 · worker fixed · ❓ goes when you submit",
-  );
-  assert.equal(lines(withMark("down"), "src/a.rs")[6].waits, false);
-});
-
-test("a mark a submission sent gives the comment the eyes again until the worker answers", () => {
-  const sent = lines(withMark("down", "S2"), "src/a.rs")[6];
-  const blocked = lines(
-    { ...withMark("down", "S2"), waiting: ["S2"] },
-    "src/a.rs",
-  )[6];
-
-  assert.equal(
-    sent.label,
-    "C1 you · sent in S1 · worker fixed · 👎 sent in S2 · waiting for the worker",
-  );
-  assert.deepEqual(
-    [sent.waits, sent.emoji, sent.colour],
-    [true, "👀", "working"],
-  );
-  assert.equal(
-    blocked.label,
-    "C1 you · sent in S1 · worker fixed · 👎 waiting in S2",
-  );
-  assert.deepEqual(
-    [blocked.waits, blocked.emoji, blocked.colour],
-    [false, "👎", "muted"],
-  );
-});
-
-test("submitLabel counts the marks the submission sends, on any round's comments", () => {
-  const marking = (/** @type {string[]} */ ids) => ({
-    ...answered(),
-    marks_to_send: ids,
-  });
-
-  assert.equal(
-    submitLabel(marking(["C1"])),
-    "Submit round 2 · 4 comments pending on it · 1 mark to send · you asked for changes on it in submission S1",
-  );
-  assert.equal(
-    submitLabel(marking(["C1", "C7"])),
-    "Submit round 2 · 4 comments pending on it · 2 marks to send · you asked for changes on it in submission S1",
-  );
-  assert.equal(
-    submitLabel(marking([])),
-    "Submit round 2 · 4 comments pending on it · you asked for changes on it in submission S1",
-  );
-});
-test("a submission's line names the comments whose marks it sent", () => {
-  const line = (/** @type {object} */ over) =>
-    commentDetail(
-      { ...partlySent(), submissions: [submission("S1", over)] },
-      "C1",
-    ).at(-1).text;
-
-  assert.equal(
-    line({ comments: ["C1"], marks: ["C3"], body: "tidy" }),
-    "S1 asked for changes on round 2, with C1, and your marks on C3: tidy",
-  );
-  assert.equal(
-    line({ comments: ["C1"], marks: [] }),
-    "S1 asked for changes on round 2, with C1",
-  );
-});
-
-test("a comment's row shows the mark you gave the worker's answer", () => {
-  const emoji = (/** @type {string} */ mark) => [
-    lines(withMark(mark), "src/a.rs")[6].emoji,
-    outside(withMark(mark), "src/a.rs")[0].emoji,
-  ];
-
-  assert.deepEqual(emoji("up"), ["👍", ""]);
-  assert.deepEqual(emoji("down"), ["👎", ""]);
-  assert.deepEqual(emoji("question"), ["❓", ""]);
-  assert.deepEqual(emoji("a mark this pane doesn't know"), ["", ""]);
-});
-
-test("commentDetail says which mark you gave the answer, last", () => {
-  assert.deepEqual(commentDetail(withMark("down"), "C1").at(-1), {
-    label: "You marked it",
-    text: "👎 The answer doesn't settle it · it goes to the worker when you submit",
-  });
-  assert.equal(
-    commentDetail(withMark("question", "S2"), "C1").at(-1).text,
-    "❓ I can't tell what the answer means · sent in submission S2",
-  );
-  assert.equal(
-    commentDetail(withMark("up"), "C1").at(-1).text,
-    "👍 The answer settles it",
-  );
-  assert.equal(
-    commentDetail(withMark("down"), "C3").at(-1).label,
-    "Worker proposes answered",
-  );
-});
-
-test("markRows offers the three marks once the worker answered, and says which is given", () => {
-  const none = markRows(answered(), "C1");
-  const down = markRows(withMark("down"), "C1");
-
-  assert.deepEqual(none, [
-    {
-      name: "up",
-      emoji: "👍",
-      given: false,
-      label: "The answer settles it",
-    },
-    {
-      name: "down",
-      emoji: "👎",
-      given: false,
-      label: "The answer doesn't settle it",
-    },
-    {
-      name: "question",
-      emoji: "❓",
-      given: false,
-      label: "I can't tell what the answer means",
-    },
-  ]);
-  assert.deepEqual(
-    down.map((row) => row.given),
-    [false, true, false],
-  );
-  assert.deepEqual(markRows(answered(), "C2"), []);
-  assert.deepEqual(markRows(partlySent(), "C1"), []);
-});
-
-test("markAt finds the mark under the pointer, and none beside the marks", () => {
-  const marks = ["up", "down", "question"];
-  const at = (/** @type {number | null} */ x) => markAt(marks, x, 40);
-
-  assert.equal(MARK_WIDTH, 48);
-  assert.deepEqual(
-    [at(40), at(87), at(88), at(135), at(136), at(183)],
-    ["up", "up", "down", "down", "question", "question"],
-  );
-  assert.deepEqual([at(39), at(184), at(null)], [null, null, null]);
-});
-
-test("composerButtons offers to add, ask, suggest, and cancel, in that order", () => {
-  const names = (
-    /** @type {Parameters<typeof composerButtons>[0]} */ options,
-  ) => composerButtons(options).map((button) => button.name);
-
-  assert.deepEqual(names({ editing: false, pending: false, suggest: true }), [
-    "add",
-    "ask",
-    "suggest",
-    "cancel",
-  ]);
-  assert.deepEqual(names({ editing: false, pending: false, suggest: false }), [
-    "add",
-    "ask",
-    "cancel",
-  ]);
-  assert.deepEqual(names({ editing: true, pending: false, suggest: true }), [
-    "add",
-    "suggest",
-    "cancel",
-  ]);
-});
-
-test("composerButtons names the first button for what it saves", () => {
-  const first = (
-    /** @type {Parameters<typeof composerButtons>[0]} */ options,
-  ) => composerButtons(options)[0];
-
-  assert.deepEqual(
-    [
-      first({ editing: false, pending: false, suggest: false }).label,
-      first({ editing: true, pending: false, suggest: false }).label,
-      first({ editing: false, pending: true, suggest: false }).label,
-    ],
-    ["Add to review", "Save comment", "Save follow-up"],
-  );
-  assert.equal(
-    first({ editing: false, pending: false, suggest: false }).go,
-    true,
-  );
-});
-
-test("buttonAt finds the button under the pointer, and none in a gap or beside them", () => {
-  const buttons = [
-    { name: "add", width: 100 },
-    { name: "cancel", width: 50 },
-  ];
-  const at = (/** @type {number | null} */ x) =>
-    buttonAt(buttons, x, 40)?.name ?? null;
-
-  assert.equal(COMPOSER_GAP, 8);
-  assert.deepEqual(
-    [at(40), at(139), at(148), at(197)],
-    ["add", "add", "cancel", "cancel"],
-  );
-  assert.deepEqual(
-    [at(39), at(140), at(147), at(198), at(null)],
-    [null, null, null, null, null],
-  );
-});
-
-// The same diff after you followed up on the worker's latest answer to C1.
-const followed = (/** @type {object} */ over = {}) => ({
-  ...answered(),
-  follow_ups: [
-    {
-      on: "C1",
-      at: 8,
-      body: "renamed\nto what?",
-      asked: false,
-      sent: null,
-      after: 2,
-      ...over,
-    },
-  ],
-});
-
-test("a comment's row says its follow-up goes when you submit, and waits once it went", () => {
-  const row = (/** @type {object} */ diff) => lines(diff, "src/a.rs")[6];
-  const pending = row(followed());
-  const asked = row(followed({ asked: true }));
-  const sent = row(followed({ sent: "S2" }));
-  const blocked = row({ ...followed({ sent: "S2" }), waiting: ["S2"] });
-
-  assert.equal(
-    pending.label,
-    "C1 you · sent in S1 · worker fixed · follow-up goes when you submit",
-  );
-  assert.deepEqual(
-    [pending.waits, pending.emoji, pending.colour],
-    [false, "", "muted"],
-  );
-  assert.equal(
-    asked.label,
-    "C1 you · sent in S1 · worker fixed · follow-up asked · waiting for the worker",
-  );
-  assert.deepEqual(
-    [asked.waits, asked.emoji, asked.colour],
-    [true, "👀", "working"],
-  );
-  assert.equal(
-    sent.label,
-    "C1 you · sent in S1 · worker fixed · follow-up sent in S2 · waiting for the worker",
-  );
-  assert.equal(sent.waits, true);
-  assert.equal(
-    blocked.label,
-    "C1 you · sent in S1 · worker fixed · follow-up waiting in S2",
-  );
-  assert.equal(blocked.waits, false);
-});
-
-test("a follow-up the worker has answered since leaves the comment's row as it was", () => {
-  const row = lines(followed({ asked: true, after: 1 }), "src/a.rs")[6];
-  const other = outside(followed({ asked: true }), "src/a.rs")[0];
-
-  assert.equal(row.label, "C1 you · sent in S1 · worker fixed");
-  assert.equal(row.waits, false);
-  assert.equal(other.label, "C3 you · sent in S1 · worker answered");
-});
-
-test("a comment's row says it waits once, with a mark and a follow-up both sent", () => {
-  const row = (/** @type {object} */ follow, /** @type {object} */ given) =>
-    lines(
-      {
-        ...followed(follow),
-        marks: [{ on: "C1", at: 7, mark: "question", ...given }],
-      },
-      "src/a.rs",
-    )[6];
-  const together = row({ sent: "S2" }, { sent: "S2", asked: false });
-  const now = row({ asked: true }, { sent: null, asked: true });
-
-  assert.equal(
-    together.label,
-    "C1 you · sent in S1 · worker fixed · ❓ sent in S2 · follow-up sent in S2 · waiting for the worker",
-  );
-  assert.equal(
-    now.label,
-    "C1 you · sent in S1 · worker fixed · ❓ sent with your follow-up · follow-up asked · waiting for the worker",
-  );
-  assert.deepEqual([now.waits, now.emoji], [true, "👀"]);
-});
-
-test("commentDetail gives a comment's thread in the order it was said", () => {
-  const thread = {
-    ...answered(),
-    marks: [{ on: "C1", at: 9, mark: "down", sent: null, asked: false }],
-    follow_ups: [
-      {
-        on: "C1",
-        at: 5,
-        body: "why public?",
-        asked: false,
-        sent: "S2",
-        after: 1,
-      },
-      {
-        on: "C3",
-        at: 6,
-        body: "which rows?",
-        asked: true,
-        sent: null,
-        after: 1,
-      },
-      { on: "C1", at: 8, body: "to what?", asked: false, sent: null, after: 2 },
-    ],
-  };
-
-  assert.deepEqual(commentDetail(thread, "C1").slice(-5), [
-    { label: "Worker proposes wontfix", text: "the name is public" },
-    {
-      label: "You followed up · sent in submission S2",
-      text: "why public?",
-      colour: "idle",
-    },
-    { label: "Worker proposes fixed", text: "renamed it" },
-    {
-      label: "You marked it",
-      text: "👎 The answer doesn't settle it · it goes to the worker when you submit",
-    },
-    { label: "You followed up · pending", text: "to what?", colour: "idle" },
-  ]);
-  assert.deepEqual(commentDetail(thread, "C3").at(-1), {
-    label: "You followed up · asked",
-    text: "which rows?",
-    colour: "idle",
-  });
-});
-
-test("commentDetail says a mark went with your follow-up", () => {
-  const diff = {
-    ...followed({ asked: true }),
-    marks: [{ on: "C1", at: 7, mark: "question", sent: null, asked: true }],
-  };
-
-  assert.equal(
-    commentDetail(diff, "C1").at(-2).text,
-    "❓ I can't tell what the answer means · sent with your follow-up",
-  );
-});
-
-test("followRows offers a follow-up on an answered comment, and to change one you hold", () => {
-  assert.deepEqual(followRows(answered(), "C1"), [
-    { act: "follow", mark: "↩", label: "Follow up on C1" },
-  ]);
-  assert.deepEqual(followRows(followed(), "C1"), [
-    { act: "follow", mark: "✎", label: "Edit your follow-up on C1" },
-    { act: "remove", mark: "✕", label: "Remove your follow-up on C1" },
-  ]);
-  assert.equal(
-    followRows(followed(), "C1", true)[1].label,
-    "Click again to remove your follow-up on C1 for good",
-  );
-  assert.equal(followRows(followed({ sent: "S2" }), "C1").length, 1);
-  assert.equal(followRows(followed({ asked: true }), "C1").length, 1);
-  assert.deepEqual(followRows(answered(), "C2"), []);
-});
-
-test("followable gives an answered comment's place and the follow-up you hold on it", () => {
-  const thread = followable(followed(), "C1");
-
-  assert.deepEqual([thread?.id, thread?.round], ["C1", 2]);
-  assert.deepEqual(thread?.place, pendingComment(commented(), "C1")?.place);
-  assert.equal(thread?.pending?.body, "renamed\nto what?");
-  assert.equal(followable(answered(), "C1")?.pending, null);
-  assert.equal(followable(answered(), "C2"), null);
-  assert.equal(followable(answered(), "C9"), null);
-  assert.equal(followable(diff(), "C1"), null);
-});
-
-test("followLabel names the comment, and says whether it changes the one you hold", () => {
-  assert.equal(
-    followLabel("C2", false),
-    "Follow up on C2 · it goes on C2's thread",
-  );
-  assert.equal(
-    followLabel("C2", true),
-    "Edit your follow-up on C2 · it goes on C2's thread",
-  );
-});
-
-// A round whose finding F1 the worker hasn't answered, with what you made of it.
-const found = (/** @type {object} */ over = {}) => ({ ...diff(), ...over });
-
-// The same round after the worker answered F1, and a finding F1 stands for.
-const fixedFinding = (/** @type {object} */ over = {}) => ({
-  ...diff(
-    [changed],
-    [
-      thread("F1", {
-        merged: ["F3"],
-        replies: [
-          { on: "F3", at: 4, proposes: "wontfix", note: "the same as F1" },
-          { on: "F1", at: 5, proposes: "fixed", note: "read two" },
-        ],
-      }),
-    ],
-  ),
-  ...over,
-});
-
-const markedFinding = (
-  /** @type {string} */ mark,
-  /** @type {string | null} */ sent = null,
-) => ({ marks: [{ on: "F1", at: 7, mark, sent, asked: false }] });
-
-const followedFinding = (/** @type {object} */ over = {}) => ({
-  follow_ups: [
-    {
-      on: "F1",
-      at: 8,
-      body: "main reads two",
-      asked: false,
-      sent: null,
-      after: 0,
-      ...over,
-    },
-  ],
-});
-
-test("markRows offers the three marks on a finding at once, and says what each tells the worker", () => {
-  const unanswered = markRows(found(markedFinding("down")), "F1");
-  const answeredNow = markRows(fixedFinding(), "F1");
-
-  assert.deepEqual(unanswered, [
-    {
-      name: "up",
-      emoji: "👍",
-      given: false,
-      label: "I agree with the finding · the worker fixes F1",
-    },
-    {
-      name: "down",
-      emoji: "👎",
-      given: true,
-      label: "I dispute the finding · the worker won't fix F1",
-    },
-    {
-      name: "question",
-      emoji: "❓",
-      given: false,
-      label: "I can't tell what the finding means · the worker explains F1",
-    },
-  ]);
-  assert.deepEqual(
-    answeredNow.map((row) => row.label),
-    [
-      "The answer settles it",
-      "The answer doesn't settle it",
-      "I can't tell what the answer means",
-    ],
-  );
-  assert.deepEqual(markRows(found(), "F9"), []);
-});
-
-test("an answer to a finding that F1 stands for is an answer in F1's thread", () => {
-  const merged = diff(
-    [changed],
-    [
-      thread("F1", {
-        merged: ["F3"],
-        replies: [{ on: "F3", at: 4, proposes: "wontfix", note: "as F1" }],
-      }),
-    ],
-  );
-
-  assert.equal(markRows(merged, "F1")[1].label, "The answer doesn't settle it");
-  assert.equal(lines(merged, "src/a.rs")[4].label, "F1 must · worker wontfix");
-});
-
-test("a thumb up tells the worker to fix a finding it wasn't handed, and goes when you submit", () => {
-  const up = { marks: [{ ...markedFinding("up").marks[0], goes: true }] };
-  const row = lines(found(up), "src/a.rs")[4];
-  const handed = found({ ...markedFinding("up"), handed_back: ["F1"] });
-
-  assert.equal(
-    row.label,
-    "F1 must · 👍 goes when you submit · the worker fixes F1",
-  );
-  assert.equal(
-    markRows(found(), "F1")[0].label,
-    "I agree with the finding · the worker fixes F1",
-  );
-  assert.equal(
-    detail(found(up), "F1").at(-1)?.text,
-    "👍 I agree with the finding · the worker fixes F1 · it goes to the worker when you submit",
-  );
-  assert.equal(lines(handed, "src/a.rs")[4].label, "F1 must");
-  assert.equal(
-    markRows(handed, "F1")[0].label,
-    "I agree with the finding · the worker already has F1 to fix",
-  );
-});
-
-test("a thumb down on a finding the worker already has says to follow up now", () => {
-  const handed = found({ ...markedFinding("down"), handed_back: ["F1"] });
-
-  assert.equal(
-    markRows(handed, "F1")[1].label,
-    "I dispute the finding · the worker already has F1 · follow up now to stop the fix",
-  );
-  assert.equal(
-    lines(handed, "src/a.rs")[4].label,
-    "F1 must · 👎 goes when you submit · the worker already has F1 · follow up now to stop the fix",
-  );
-  assert.equal(
-    markRows(handed, "F1")[2].label,
-    "I can't tell what the finding means · the worker explains F1",
-  );
-});
-
-test("a finding's row says a thumb down means the worker won't fix it", () => {
-  const row = (/** @type {object} */ over) => lines(found(over), "src/a.rs")[4];
-
-  assert.equal(
-    row(markedFinding("down")).label,
-    "F1 must · 👎 goes when you submit · the worker won't fix F1",
-  );
-  assert.equal(
-    row(markedFinding("question")).label,
-    "F1 must · ❓ goes when you submit · the worker explains F1",
-  );
-  assert.equal(row(markedFinding("up")).label, "F1 must");
-  assert.deepEqual(
-    ["up", "down", "question"].map((mark) => row(markedFinding(mark)).emoji),
-    ["👍", "👎", "❓"],
-  );
-  assert.equal(row(markedFinding("down")).waits, false);
-});
-
-test("a finding's row waits for the worker once a submission sent your mark or your follow-up", () => {
-  const row = (/** @type {object} */ over) => lines(found(over), "src/a.rs")[4];
-  const sent = row(markedFinding("down", "S2"));
-  const blocked = row({ ...markedFinding("down", "S2"), waiting: ["S2"] });
-  const pending = row(followedFinding());
-  const asked = row(followedFinding({ asked: true }));
-
-  assert.equal(
-    sent.label,
-    "F1 must · 👎 sent in S2 · the worker won't fix F1 · waiting for the worker",
-  );
-  assert.deepEqual(
-    [sent.waits, sent.emoji, sent.colour],
-    [true, "👀", "blocked"],
-  );
-  assert.equal(
-    blocked.label,
-    "F1 must · 👎 waiting in S2 · the worker won't fix F1",
-  );
-  assert.deepEqual([blocked.waits, blocked.emoji], [false, "👎"]);
-  assert.equal(pending.label, "F1 must · follow-up goes when you submit");
-  assert.equal(
-    asked.label,
-    "F1 must · follow-up asked · waiting for the worker",
-  );
-  assert.deepEqual([asked.waits, asked.emoji], [true, "👀"]);
-});
-
-test("a finding's row names what the worker last proposed, and a mark on that answer", () => {
-  const plain = lines(fixedFinding(), "src/a.rs")[4];
-  const marked = lines(fixedFinding(markedFinding("down")), "src/a.rs")[4];
-  const listed = threadRows(fixedFinding(markedFinding("down")))[0];
-
-  assert.equal(plain.label, "F1 must · worker fixed");
-  assert.equal(
-    marked.label,
-    "F1 must · worker fixed · 👎 goes when you submit",
-  );
-  assert.equal(listed.label, marked.label);
-});
-
-test("followRows and followable take a finding the worker hasn't answered", () => {
-  const ranged = diff([changed], [thread("F1", {}, { line: 2, end_line: 4 })]);
-
-  assert.deepEqual(followRows(found(), "F1"), [
-    { act: "follow", mark: "↩", label: "Follow up on F1" },
-  ]);
-  assert.deepEqual(followRows(found(followedFinding()), "F1"), [
-    { act: "follow", mark: "✎", label: "Edit your follow-up on F1" },
-    { act: "remove", mark: "✕", label: "Remove your follow-up on F1" },
-  ]);
-  assert.deepEqual(followable(found(followedFinding()), "F1"), {
-    id: "F1",
-    round: 1,
-    place: { file: "src/a.rs", line: 2, end: null, old: false },
-    pending: followedFinding().follow_ups[0],
-  });
-  assert.deepEqual(followable(ranged, "F1")?.place, {
-    file: "src/a.rs",
-    line: 2,
-    end: 4,
-    old: false,
-  });
-  assert.equal(followable(found(), "F9"), null);
-  assert.equal(
-    followLabel("F1", false),
-    "Follow up on F1 · it goes on F1's thread",
-  );
-});
-
-test("detail puts your mark on an unanswered finding before your follow-ups", () => {
-  const parts = detail(
-    found({ ...markedFinding("down"), ...followedFinding() }),
-    "F1",
-  );
-
-  assert.deepEqual(parts.slice(-2), [
-    {
-      label: "You marked the finding",
-      text: "👎 I dispute the finding · the worker won't fix F1 · it goes to the worker when you submit",
-    },
-    {
-      label: "You followed up · pending",
-      text: "main reads two",
-      colour: "idle",
-    },
-  ]);
-  assert.equal(
-    detail(found(markedFinding("up")), "F1").at(-1)?.text,
-    "👍 I agree with the finding · the worker fixes F1",
-  );
-});
-
-test("detail puts your mark under the worker's latest answer to the finding, then what you said next", () => {
-  const parts = detail(
-    fixedFinding({
-      ...markedFinding("question", "S2"),
-      ...followedFinding({ after: 2, sent: "S2" }),
-    }),
-    "F1",
-  );
-
-  assert.deepEqual(parts.slice(-4), [
-    { label: "Worker proposes wontfix", text: "the same as F1" },
-    { label: "Worker proposes fixed", text: "read two" },
-    {
-      label: "You marked it",
-      text: "❓ I can't tell what the answer means · sent in submission S2",
-    },
-    {
-      label: "You followed up · sent in submission S2",
-      text: "main reads two",
-      colour: "idle",
-    },
-  ]);
-  assert.equal(parts[0].label, "F1 must · confirmed · standards");
-});
-
-test("opensFollowUp opens the composer for a thumb down or a question mark, and keeps a draft", () => {
-  assert.deepEqual(
-    ["up", "down", "question", null, "a mark this pane doesn't know"].map(
-      (mark) => opensFollowUp(mark),
-    ),
-    [false, true, true, false, false],
-  );
-  assert.equal(opensFollowUp("down", "  "), true);
-  assert.equal(opensFollowUp("down", "half a comment"), false);
-});
-
-test("followUpArgs names the comment and the worktree, and holds, sends now, or removes", () => {
-  const here = { space: "sp1", folder: "/work/fix" };
-  const start = [
-    "review",
-    "follow-up",
-    "C1",
-    "--json",
-    "--space",
-    "sp1",
-    "--folder",
-    "/work/fix",
-  ];
-
-  assert.deepEqual(followUpArgs(here, "C1", "-- why?"), [
-    ...start,
-    "--body=-- why?",
-  ]);
-  assert.deepEqual(followUpArgs(here, "C1", "why?", true), [
-    ...start,
-    "--body=why?",
-    "--now",
-  ]);
-  assert.deepEqual(followUpArgs(here, "C1", null, true), [
-    ...start,
-    "--remove",
-  ]);
-  assert.deepEqual(followUpArgs({ space: "sp1", folder: null }, "C1", null), [
-    "review",
-    "follow-up",
-    "C1",
-    "--json",
-    "--space",
-    "sp1",
-    "--remove",
-  ]);
-});
-
-test("followedUp says who was sent a follow-up, or that heelr holds it", () => {
-  const said = (/** @type {object} */ result) =>
-    followedUp(JSON.stringify({ on: "C1", ...result }));
-  const sent = { run: "fix", reached: "live", line_sent: true, reason: null };
-
-  assert.equal(said({ sent }), "Followed up on C1 · sent to run fix");
-  assert.equal(said({ removed: true }), "Removed your follow-up on C1");
-  assert.equal(
-    said({ removed: false, replaced: true }),
-    "Changed your pending follow-up on C1 · it goes when you submit",
-  );
-  assert.equal(
-    said({ removed: false, replaced: false }),
-    "Added a pending follow-up on C1 · it goes when you submit",
-  );
-  assert.equal(followedUp("not JSON"), "Followed up");
-  assert.equal(followedUp('{"id":"C1"}'), "Followed up");
-  assert.equal(followedUp("null"), "Followed up");
-});
-
-test("the submit bar counts the follow-ups a submission sends, and they make it a comment", () => {
-  const following = (/** @type {string[]} */ ids) => ({
-    ...followed(),
-    follow_ups_to_send: ids,
-  });
-  const only = (/** @type {string[]} */ ids) => ({
-    ...diff(),
-    follow_ups_to_send: ids,
-  });
-
-  assert.equal(
-    submitLabel(following(["C1"])),
-    "Submit round 2 · 4 comments pending on it · 1 follow-up to send · you asked for changes on it in submission S1",
-  );
-  assert.equal(
-    submitLabel(following(["C1", "C7"])),
-    "Submit round 2 · 4 comments pending on it · 2 follow-ups to send · you asked for changes on it in submission S1",
-  );
-  assert.equal(
-    submitLabel(following([])),
-    "Submit round 2 · 4 comments pending on it · you asked for changes on it in submission S1",
-  );
-  // One pending on an earlier round's comment has no row here, and still goes.
-  assert.equal(defaultVerdict(only(["C7"])), "comment");
-  assert.equal(defaultVerdict(only([])), null);
-});
-test("a submission's line names the comments whose follow-ups it sent", () => {
-  const line = (/** @type {object} */ over) =>
-    commentDetail(
-      { ...partlySent(), submissions: [submission("S1", over)] },
-      "C1",
-    ).at(-1).text;
-
-  assert.equal(
-    line({ comments: ["C1"], marks: ["C3"], follow_ups: ["C3", "C4"] }),
-    "S1 asked for changes on round 2, with C1, and your marks on C3, and your follow-ups on C3, C4",
-  );
-  assert.equal(
-    line({ comments: ["C1"], marks: [], follow_ups: ["C3"] }),
-    "S1 asked for changes on round 2, with C1, and your follow-ups on C3",
-  );
-  assert.equal(
-    receiptLine(
-      receipt(
-        JSON.stringify({
-          ...submission("S2", { comments: [], follow_ups: ["C1"] }),
-          path: null,
-        }),
-        review(2),
-      ),
-      diff(),
-    )?.did,
-    "S2 asked for changes on round 2, with your follow-ups on C1",
-  );
-  assert.equal(
-    receiptLine(
-      receipt(
-        JSON.stringify({
-          ...submission("S2", {
-            comments: [],
-            marks: ["C1"],
-            follow_ups: ["C1"],
-          }),
-          path: null,
-        }),
-        review(2),
-      ),
-      diff(),
-    )?.did,
-    "S2 asked for changes on round 2, with your marks on C1, and your follow-ups on C1",
-  );
-});
-
-test("markArgs names the comment, the worktree, and the mark or none", () => {
-  const here = { space: "sp1", folder: "/work/fix" };
-
-  assert.deepEqual(markArgs(here, "C1", "question"), [
-    "review",
-    "mark",
-    "C1",
-    "--json",
-    "--space",
-    "sp1",
-    "--folder",
-    "/work/fix",
-    "--question",
-  ]);
-  assert.deepEqual(markArgs({ space: "sp1", folder: null }, "C1", null), [
-    "review",
-    "mark",
-    "C1",
-    "--json",
-    "--space",
-    "sp1",
-    "--none",
-  ]);
-});
-
-// The same diff with C2 asked and waiting, and C3 asked and answered.
-const questioned = () => {
-  const d = answered();
-  d.comments = d.comments.map((c) =>
-    c.id === "C2" || c.id === "C3" ? { ...c, asked: true } : c,
-  );
-  d.submissions = [submission("S1", { comments: ["C1"] })];
-  return d;
-};
-
-test("a question's row says it was asked, and shows as working until it's answered", () => {
-  const items = lines(questioned(), "src/a.rs");
-  const loose = [
-    ...outside(questioned(), "src/a.rs"),
-    ...outside(questioned(), null),
-  ];
-
-  assert.equal(items[3].label, "C2 you · asked · waiting for the worker");
-  assert.equal(items[3].colour, "working");
-  assert.equal(items[3].waits, true);
-  assert.equal(items[3].emoji, "👀");
-  assert.equal(loose[0].emoji, "");
-  assert.equal(loose[0].label, "C3 you · asked · worker answered");
-  assert.equal(loose[0].colour, "muted");
-  assert.equal(loose[0].waits, false);
-  assert.equal(loose[1].colour, "accent");
-  assert.equal(loose[1].waits, false);
-});
-
-test("commentDetail says a question went when it was asked", () => {
-  assert.deepEqual(commentDetail(questioned(), "C2").at(-1), {
-    label: "Asked",
-    text: "It went to the worker when you asked it",
-  });
-  assert.equal(commentDetail(questioned(), "C3").at(-2).label, "Asked");
-});
-
-test("pendingCount leaves out a question", () => {
-  assert.equal(pendingCount(questioned()), 3);
-  assert.equal(
-    submitLabel(questioned()),
-    "Submit round 2 · 3 comments pending on it · you asked for changes on it in submission S1",
-  );
-});
-
-test("commentArgs asks with the arguments a comment takes", () => {
-  const where = { space: "sp1", machine: null, folder: "/repos/work" };
-  const place = { file: "src/a.rs", line: 2, old: true };
-
-  const added = commentArgs(where, 2, place, "why?");
-  const question = commentArgs(where, 2, place, "why?", true);
-
-  assert.deepEqual(question.slice(0, 2), ["review", "ask"]);
-  assert.deepEqual(question.slice(2), added.slice(2));
-  assert.equal(added[1], "comment");
-});
-
-test("asked says who was sent the question", () => {
-  const sent = {
-    run: "fix",
-    address: "t1",
-    reached: "live",
-    line_sent: true,
-    reason: null,
-  };
-  const result = (extra) =>
-    JSON.stringify({
-      schema: 1,
-      ...comment("C3", { asked: true }),
-      sent,
-      ...extra,
-    });
-
-  assert.equal(asked(result({})), "Asked C3 · sent to run fix");
-  assert.equal(
-    asked(result({ sent: { ...sent, reached: "fresh", line_sent: false } })),
-    "Asked C3 · sent to run fix, which heelr started again with a new session · its line wasn't sent: hc gave no reason",
-  );
-  assert.equal(asked(result({ sent: null })), "Asked");
-  assert.equal(asked("asked C3"), "Asked");
-  assert.equal(asked("null"), "Asked");
-});
-
-test("pendingCount leaves out each comment a submission sent", () => {
-  assert.equal(pendingCount(commented()), 6);
-  assert.equal(pendingCount(partlySent()), 4);
-  assert.equal(pendingCount(diff()), 0);
-});
-
-test("submitArgs names the round and the verdict, and a body only when it says something", () => {
-  const where = { space: "sp1", machine: null, folder: "/repos/work" };
-  const start = ["review", "submit", "--json", "--space", "sp1"];
-
-  assert.deepEqual(submitArgs(where, 2, "approve", "  "), [
-    ...start,
-    "--folder",
-    "/repos/work",
-    "--round",
-    "2",
-    "--verdict",
-    "approve",
-  ]);
-  assert.deepEqual(
-    submitArgs({ ...where, folder: null }, 1, "request-changes", " -x "),
-    [...start, "--round", "1", "--verdict", "request-changes", "--body=-x"],
-  );
-});
-
-test("VERDICTS_TO_GIVE names the verdicts as the CLI takes them", () => {
-  assert.deepEqual(
-    VERDICTS_TO_GIVE.map((verdict) => verdict.name),
-    ["request-changes", "comment", "approve"],
-  );
-});
-
-test("defaultVerdict follows what the submission sends", () => {
-  const suggesting = comment("C9", {
-    body: "use this\n```suggestion\nlet total = 0;\n```",
-  });
-  const only = (/** @type {object[]} */ comments) => ({ ...diff(), comments });
-  const sent = {
-    ...only([suggesting]),
-    submissions: [submission("S1", { comments: ["C9"] })],
-  };
-
-  assert.equal(defaultVerdict(only([suggesting])), "request-changes");
-  assert.equal(
-    defaultVerdict({ ...diff(), pending_before: [suggesting] }),
-    "request-changes",
-  );
-  assert.equal(defaultVerdict(only([comment("C1")])), "comment");
-  assert.equal(defaultVerdict({ ...sent, marks_to_send: ["C9"] }), "comment");
-});
-
-test("defaultVerdict chooses none when the submission sends nothing, so Enter approves nothing", () => {
-  const suggesting = comment("C9", {
-    body: "use this\n```suggestion\nlet total = 0;\n```",
-  });
-  const sent = {
-    ...diff(),
-    comments: [suggesting],
-    submissions: [submission("S1", { comments: ["C9"] })],
-  };
-
-  assert.equal(defaultVerdict(diff()), null);
-  assert.equal(defaultVerdict(sent), null);
-  assert.equal(defaultVerdict({ ...sent, marks_to_send: [] }), null);
-  assert.equal(
-    defaultVerdict({ ...diff(), comments: [{ ...suggesting, asked: true }] }),
-    null,
-  );
-});
-
-test("submitHint says to choose a verdict until one is chosen", () => {
-  assert.equal(
-    submitHint(null),
-    "Choose a verdict, then Enter submits it · Esc closes",
-  );
-  assert.equal(submitHint("approve"), "Enter submits it · Esc closes");
-});
-
-test("submitLabel names the verdict the round already has", () => {
-  const with_ = (/** @type {object[]} */ submissions) =>
-    submitLabel({ ...diff(), submissions });
-  const approved = submission("S2", { verdict: "approve" });
-
-  assert.equal(
-    with_([approved]),
-    "Submit round 2 · no comment pending on it · you approved it in submission S2",
-  );
-  assert.equal(
-    with_([approved, submission("S3")]),
-    "Submit round 2 · no comment pending on it · you asked for changes on it in submission S3",
-  );
-  // A comment decides nothing, and a verdict on another round isn't this round's.
-  assert.equal(
-    with_([approved, submission("S3", { verdict: "comment" })]),
-    "Submit round 2 · no comment pending on it · you approved it in submission S2",
-  );
-  assert.equal(
-    with_([submission("S1", { verdict: "approve", round: 1 })]),
-    "Submit round 2 · no comment pending on it",
-  );
-});
-
-test("submitLabel counts the comments pending on the round", () => {
-  assert.equal(
-    submitLabel(partlySent()),
-    "Submit round 2 · 4 comments pending on it · you asked for changes on it in submission S1",
-  );
-  assert.equal(
-    submitLabel({ ...diff(), comments: [comment("C1")] }),
-    "Submit round 2 · 1 comment pending on it",
-  );
-  assert.equal(
-    submitLabel(diff()),
-    "Submit round 2 · no comment pending on it",
-  );
-});
-
-// Round 2's diff while C7 is still pending on round 1.
-const pendingBefore = () => ({
-  ...diff(),
-  comments: [comment("C8")],
-  pending_before: [comment("C7", { round: 1, line: 9, end_line: 9 })],
-});
-
-test("submitLabel counts the comments still pending on an earlier round apart", () => {
-  assert.equal(
-    submitLabel(pendingBefore()),
-    "Submit round 2 · 1 comment pending on it · 1 pending on an earlier round",
-  );
-  assert.equal(
-    submitLabel({ ...pendingBefore(), comments: [] }),
-    "Submit round 2 · no comment pending on it · 1 pending on an earlier round",
-  );
-});
-
-test("commentDetail finds a comment pending on an earlier round and says which", () => {
-  const parts = commentDetail(pendingBefore(), "C7");
-
-  assert.deepEqual(
-    parts.map((part) => [part.label, part.text]),
-    [
-      ["C7 · your comment", "name this"],
-      ["Where", "src/a.rs:9, as round 1 froze it"],
-      ["On", "two"],
-      ["Pending", "It goes to the worker when you submit"],
-    ],
-  );
-  assert.equal(
-    commentDetail(pendingBefore(), "C8")[1].text,
-    "src/a.rs:2",
-    "a comment of the round itself names no round",
-  );
-});
-
-// What `heelr review submit --json` printed for S2, which asked for changes on round 2
-// with C2 at time 3, and the receipt the pane keeps of it.
-const printed = (extra = {}) =>
-  JSON.stringify({
-    schema: 1,
-    worktree: "work",
-    ...submission("S2", { comments: ["C2"] }),
-    path: "/state/reviews/work.submission-S2.md",
-    sent: null,
-    waits: null,
-    ...extra,
-  });
-const sentTo = (extra = {}) => ({
-  sent: {
-    run: "alpha",
-    address: "t177",
-    reached: "live",
-    line_sent: true,
-    reason: null,
-    ...extra,
-  },
-});
-const blocked = (watched) => ({
-  waits: { run: "alpha", address: "t177", watched },
-});
-const said = (extra, d = diff()) =>
-  receiptLine(receipt(printed(extra), review(2)), d)?.said;
-
-test("receiptLine says where a sent submission went and that its reply is awaited", () => {
-  assert.equal(
-    said(sentTo()),
-    "Sent submission S2 to alpha (t177) · waiting for its reply",
-  );
-  assert.equal(
-    receiptLine(receipt(printed(sentTo()), review(2)), diff())?.did,
-    "S2 asked for changes on round 2, with C2",
-  );
-});
-
-test("receiptLine says when heelr started the worker again", () => {
-  assert.equal(
-    said(sentTo({ reached: "resumed" })),
-    "Sent submission S2 to alpha (t177), which heelr started again with the session it had · waiting for its reply",
-  );
-  assert.equal(
-    said(sentTo({ reached: "fresh" })),
-    "Sent submission S2 to alpha (t177), which heelr started again with a new session · waiting for its reply",
-  );
-});
-
-test("receiptLine says when the line didn't reach the worker, and why", () => {
-  assert.equal(
-    said(sentTo({ line_sent: false, reason: "busy" })),
-    "Sent submission S2 to alpha (t177) · its line didn't reach the worker: busy",
-  );
-  assert.equal(
-    said(sentTo({ line_sent: false })),
-    "Sent submission S2 to alpha (t177) · its line didn't reach the worker: hc gave no reason",
-  );
-});
-
-test("receiptLine awaits no reply to an approval that carries nothing to answer", () => {
-  const approved = { ...sentTo(), verdict: "approve", body: "ship it" };
-
-  assert.equal(
-    said({ ...approved, comments: [], body: null }),
-    "Sent submission S2 to alpha (t177) · it has nothing to answer",
-  );
-  assert.equal(
-    said(approved),
-    "Sent submission S2 to alpha (t177) · waiting for its reply",
-    "an approval with a comment awaits its answer",
-  );
-  assert.equal(
-    said({ ...approved, comments: [], marks: ["F1"] }),
-    "Sent submission S2 to alpha (t177) · waiting for its reply",
-  );
-  assert.equal(
-    said({ ...approved, comments: [], follow_ups: ["C1"] }),
-    "Sent submission S2 to alpha (t177) · waiting for its reply",
-  );
-});
-
-test("receiptLine says the watcher sends a blocked worker's submission later", () => {
-  assert.equal(
-    said(blocked(true)),
-    "Submission S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't",
-  );
-  assert.equal(
-    said(blocked(false)),
-    "Submission S2 waits for alpha (t177), which is blocked · the space has no watcher to send it later",
-  );
-});
-
-test("receiptLine says which worker the watcher sent a blocked worker's submission", () => {
-  const went = (sent) => ({
-    ...diff(),
-    waiting: [],
-    waited: [{ submission: "S2", sent, ended: null }],
-  });
-  const to = (extra = {}) => ({
-    run: "alpha",
-    address: "t178",
-    reached: "fresh",
-    line_sent: true,
-    reason: null,
-    ...extra,
-  });
-
-  assert.equal(
-    said(blocked(true), went(to())),
-    "Sent submission S2 to alpha (t178), which heelr started again with a new session · waiting for its reply",
-    "the terminal is the one the watcher sent it to",
-  );
-  assert.equal(
-    said(blocked(true), went(to({ line_sent: false, reason: "busy" }))),
-    "Sent submission S2 to alpha (t178), which heelr started again with a new session · its line didn't reach the worker: busy",
-  );
-});
-
-test("receiptLine says a blocked worker's submission went to nobody when its run ended", () => {
-  const ended = {
-    ...diff(),
-    waiting: [],
-    waited: [{ submission: "S2", sent: null, ended: "alpha" }],
-  };
-
-  assert.equal(
-    said(blocked(true), ended),
-    "Submission S2 went to nobody · heelr run done ended alpha while it waited",
-  );
-});
-
-test("receiptLine says what became of a waiting submission on an earlier round's diff too", () => {
-  const sent = {
-    run: "alpha",
-    address: "t178",
-    reached: "live",
-    line_sent: true,
-    reason: null,
-  };
-  const earlier = (waited) => ({
-    ...diff(),
-    round: 1,
-    waiting: [],
-    waited: [{ submission: "S2", ...waited }],
-  });
-
-  assert.equal(
-    said(blocked(true), earlier({ sent, ended: null })),
-    "Sent submission S2 to alpha (t178) · waiting for its reply",
-    "waited is the worktree's, whichever round the pane shows",
-  );
-  assert.equal(
-    said(blocked(true), earlier({ sent: null, ended: "alpha" })),
-    "Submission S2 went to nobody · heelr run done ended alpha while it waited",
-  );
-});
-
-test("receiptLine claims no delivery for a submission a log from before says only went", () => {
-  const old = {
-    ...diff(),
-    waiting: [],
-    waited: [{ submission: "S2", sent: null, ended: null }],
-  };
-
-  assert.equal(
-    said(blocked(false), old),
-    "Submission S2 no longer waits for alpha · it was sent, or its run ended",
-    "it names no watcher, which the space might not have",
-  );
-});
-
-test("receiptLine keeps a blocked worker's submission waiting until the diff says what became of it", () => {
-  const waits =
-    "Submission S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't";
-  const other = { submission: "S1", sent: null, ended: "alpha" };
-
-  assert.equal(said(blocked(true), { ...diff(), waiting: ["S2"] }), waits);
-  assert.equal(
-    said(blocked(true), {
-      ...diff(),
-      waiting: ["S2"],
-      waited: [{ submission: "S2", sent: null, ended: "alpha" }],
-    }),
-    waits,
-    "an id the diff lists as waiting still waits, whatever an earlier review's S2 did",
-  );
-  assert.equal(
-    said(blocked(true), { ...diff(), waiting: [], waited: [other] }),
-    waits,
-    "another submission's end isn't this one's",
-  );
-  assert.equal(
-    said(blocked(true), {
-      ...diff(),
-      round: 1,
-      waiting: ["S2"],
-      waited: [{ submission: "S2", sent: null, ended: "alpha" }],
-    }),
-    waits,
-    "an earlier round's diff lists the review's waiting submissions too, so an earlier review's S2 isn't taken for it",
-  );
-});
-
-test("receiptLine goes once the worker answers on an earlier round's thread the submission carried", () => {
-  const line = receipt(
-    printed({ ...sentTo(), comments: [], follow_ups: ["C1"] }),
-    review(2),
-  );
-  const before = (ids, at) => ({
-    ...diff(),
-    replies_before: [
-      { ids, replies: [{ on: ids[0], at, proposes: "answered", note: "x" }] },
-    ],
-  });
-
-  assert.equal(receiptLine(line, before(["C1"], 4)), null);
-  assert.notEqual(
-    receiptLine(line, before(["C1"], 3)),
-    null,
-    "an answer from before the submission isn't its reply",
-  );
-  assert.notEqual(
-    receiptLine(line, before(["C7"], 4)),
-    null,
-    "a thread it didn't carry",
-  );
-  assert.equal(
-    receiptLine(line, before(["F1", "C1"], 4)),
-    null,
-    "a thread is matched on any of its ids",
-  );
-});
-
-test("receiptLine says when no worker was sent the submission", () => {
-  assert.equal(
-    said({}),
-    "Recorded submission S2 · no run was delivered in work, so no worker was sent it",
-  );
-  assert.equal(
-    said({ path: null }),
-    "Recorded submission S2 · it had nothing for a worker to read, so it went to nobody",
-  );
-});
-
-test("receiptLine goes once a later round opens", () => {
-  const line = receipt(printed(sentTo()), review(2));
-
-  assert.equal(receiptLine(line, { ...diff(), round: 3 }), null);
-  assert.notEqual(receiptLine(line, { ...diff(), round: 1 }), null);
-});
-
-test("receiptLine goes once the worker answers on the round after the submission", () => {
-  const line = receipt(printed(sentTo()), review(2));
-  const reply = (at) => ({ on: "C2", at, proposes: "fixed", note: "done" });
-
-  assert.equal(receiptLine(line, { ...diff(), replies: [reply(4)] }), null);
-  assert.notEqual(
-    receiptLine(line, { ...diff(), replies: [reply(3)] }),
-    null,
-    "an answer from before the submission isn't its reply",
-  );
-  assert.notEqual(
-    receiptLine(line, { ...diff(), round: 1, replies: [reply(4)] }),
-    null,
-    "an answer on another round isn't its reply",
-  );
-});
-
-test("receiptLine goes once the worker answers a finding's thread after the submission", () => {
-  const line = receipt(
-    printed({ ...sentTo(), verdict: "comment", comments: [], marks: ["F1"] }),
-    review(2),
-  );
-  const answered = (at) => ({
-    ...diff(),
-    threads: [
-      thread("F1", {
-        replies: [{ on: "F1", at, proposes: "wontfix", note: "kept" }],
-      }),
-    ],
-  });
-
-  assert.equal(receiptLine(line, answered(4)), null);
-  assert.notEqual(
-    receiptLine(line, answered(3)),
-    null,
-    "an answer from before the submission isn't its reply",
-  );
-});
-
-test("receiptLine stays when the worker answers something the submission didn't carry", () => {
-  const line = receipt(
-    printed({ ...sentTo(), marks: ["F2"], follow_ups: ["C3"] }),
-    review(2),
-  );
-  const reply = (on) => ({ on, at: 4, proposes: "fixed", note: "done" });
-  const answered = (on) => ({
-    ...diff(),
-    replies: on.startsWith("C") ? [reply(on)] : [],
-    threads: on.startsWith("F") ? [thread(on, { replies: [reply(on)] })] : [],
-  });
-
-  assert.notEqual(
-    receiptLine(line, answered("F1")),
-    null,
-    "a finding the watcher sent the worker isn't the submission's",
-  );
-  assert.notEqual(receiptLine(line, answered("C9")), null);
-  assert.equal(receiptLine(line, answered("C2")), null, "its comment");
-  assert.equal(receiptLine(line, answered("F2")), null, "its mark");
-  assert.equal(receiptLine(line, answered("C3")), null, "its follow-up");
-});
-
-test("receiptLine goes once the worker answers a held change that a request for changes had it make", () => {
-  const held = (verdict) =>
-    receipt(
-      printed({ ...sentTo(), verdict, comments: [], agreed: ["F2"] }),
-      review(2),
-    );
-  const answered = {
-    ...diff(),
-    threads: [
-      thread("F2", {
-        replies: [{ on: "F2", at: 4, proposes: "fixed", note: "made it" }],
-      }),
-    ],
-  };
-
-  assert.equal(receiptLine(held("request-changes"), answered), null);
-  assert.notEqual(
-    receiptLine(held("comment"), answered),
-    null,
-    "another verdict lets the change go, so the worker's answer isn't to it",
-  );
-});
-
-test("receiptLine waits for a reply only when the submission carried something to reply on", () => {
-  const next = (extra) =>
-    said({ ...sentTo(), comments: [], body: "tidy it", ...extra });
-
-  assert.equal(
-    next({ verdict: "comment", agreed: ["F2"], body: null }),
-    "Sent submission S2 to alpha (t177) · it has nothing to answer",
-    "a comment lets a held change go, so the worker has nothing to reply on",
-  );
-  assert.equal(
-    next({ verdict: "comment" }),
-    "Sent submission S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
-    "the worker acts on what you said about the round",
-  );
-  assert.equal(
-    next({ verdict: "approve" }),
-    "Sent submission S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
-  );
-  assert.equal(
-    next({ verdict: "comment", body: null }),
-    "Sent submission S2 to alpha (t177) · it has nothing to answer",
-  );
-  assert.equal(
-    next({ verdict: "request-changes" }),
-    "Sent submission S2 to alpha (t177) · waiting for its next round",
-    "a request with nothing to reply on is answered by a delivery",
-  );
-  assert.equal(
-    next({ verdict: "request-changes", agreed: ["F2"] }),
-    "Sent submission S2 to alpha (t177) · waiting for its reply",
-    "a request has the worker reply on each held change it makes",
-  );
-});
-
-test("receiptLine goes once the worker answers a thread through a finding it stands for", () => {
-  const line = receipt(
-    printed({ ...sentTo(), comments: [], agreed: ["F1"] }),
-    review(2),
-  );
-  const answered = (on, merged, at = 4) => ({
-    ...diff(),
-    threads: [
-      thread("F1", {
-        merged,
-        replies: [{ on, at, proposes: "fixed", note: "made it" }],
-      }),
-    ],
-  });
-
-  assert.equal(receiptLine(line, answered("F3", ["F3"])), null);
-  assert.notEqual(
-    receiptLine(line, answered("F3", ["F3"], 3)),
-    null,
-    "an answer from before the submission isn't its reply",
-  );
-  assert.equal(
-    receiptLine(
-      receipt(printed({ ...sentTo(), comments: [], marks: ["F3"] }), review(2)),
-      answered("F1", ["F3"]),
-    ),
-    null,
-    "a mark on a merged finding is answered on the thread's main id",
-  );
-  assert.notEqual(
-    receiptLine(line, {
-      ...answered("F3", []),
-      threads: [
-        thread("F3", {
-          replies: [{ on: "F3", at: 4, proposes: "fixed", note: "x" }],
-        }),
-      ],
-    }),
-    null,
-    "another thread's answer isn't the submission's",
-  );
-});
-
-test("receiptLine shows nothing on another review's diff", () => {
-  const line = receipt(printed(sentTo()), review(2));
-
-  assert.notEqual(receiptLine(line, diff()), null);
-  assert.equal(
-    receiptLine(line, { ...diff(), space: "sp2" }),
-    null,
-    "another space, which the pane follows when the space changes",
-  );
-  assert.equal(
-    receiptLine(line, { ...diff(), worktree: "other" }),
-    null,
-    "another worktree in the same space",
-  );
-  assert.equal(
-    receiptLine(receipt("{}", review(2)), { ...diff(), space: "sp2" }),
-    null,
-    "output that isn't a submission is still the submitting review's",
-  );
-});
-
-test("receipt keeps only output that is a submission", () => {
-  assert.equal(receipt(printed(), review(2)).result?.id, "S2");
-  assert.deepEqual(receipt("submitted S1", review(2)), {
-    ...review(2),
-    result: null,
-  });
-  assert.deepEqual(receipt("{}", review(2)), { ...review(2), result: null });
-  assert.deepEqual(receipt("null", review(2)), { ...review(2), result: null });
-});
-
-test("receiptLine says a submission went when heelr didn't say where", () => {
-  assert.deepEqual(receiptLine(receipt("{}", review(2)), diff()), {
-    said: "Submitted round 2 · heelr didn't say where it went",
-    did: "",
-  });
-});
-
-test("fileRows counts a file's comments, under either name of a renamed file", () => {
-  const renamed = file("src/b.rs", [], { old_path: "src/a.rs" });
-  const d = { ...commented(), files: [changed, renamed, file("kept.rs", [])] };
-
-  assert.deepEqual(
-    fileRows(d).map((row) => row.comments),
-    [3, 3, 1],
-  );
-  assert.equal(fileRows(diff())[0].comments, 0);
 });
 
 // A file with a kept line, a removed one, two added, and a kept one: rows 1 to 5.
@@ -2661,33 +816,6 @@ test("inPlace is true for each line a place covers on its side", () => {
   assert.deepEqual(inside(placeOfFile("src/a.rs")), []);
   assert.deepEqual(inside(null), []);
   assert.equal(inPlace(d, "src/a.rs", "comment-C1", range), false);
-});
-
-test("commentArgs names the last line of a range", () => {
-  const where = { space: "sp1", machine: null, folder: null };
-  const range = { file: "src/a.rs", line: 2, end: 4, old: true, anchor: 4 };
-
-  const args = commentArgs(where, 1, range, "x");
-  const single = commentArgs(where, 1, { ...range, end: null }, "x");
-
-  assert.deepEqual(args, [
-    "review",
-    "comment",
-    "--json",
-    "--space",
-    "sp1",
-    "--round",
-    "1",
-    "--file",
-    "src/a.rs",
-    "--line",
-    "2",
-    "--end-line",
-    "4",
-    "--old",
-    "--body=x",
-  ]);
-  assert.equal(single.includes("--end-line"), false);
 });
 
 test("placeLabel names both ends of a range", () => {
@@ -2960,27 +1088,23 @@ test("fold shows the lines of a whole file that were asked for, and splits a gap
   ]);
 });
 
-test("fold keeps a line of a whole file that a finding or a comment sits on", () => {
+test("fold keeps a line of a whole file that a thread sits on", () => {
   const far = whole({ 2: ["F1"] });
-  far.rows[25].comments = ["C1"];
-  const diff = {
-    files: [far],
-    threads: [thread("F1")],
-    comments: [comment("C1")],
-  };
+  far.rows[25].threads = ["C1"];
+  const diff = { files: [far], threads: [thread("F1"), comment("C1")] };
 
   const items = fold(diff, "src/a.rs");
 
   assert.deepEqual(shape(items).slice(0, 4), [
     "gap 1-1 (1)",
     "context 2/2",
-    "finding /",
+    "thread /",
     "gap 3-8 (6)",
   ]);
   assert.deepEqual(shape(items).slice(-4), [
     "gap 16-23 (8)",
     "context 24/24",
-    "comment /",
+    "thread /",
     "gap 25-30 (6)",
   ]);
 });
@@ -3045,8 +1169,8 @@ test("detailRows cuts each line of a part's text to the box, and keeps the part"
     { label: "Long", text: "x".repeat(100), colour: "idle" },
   ];
 
-  // A box 347 wide holds 50 characters a row.
-  const laid = detailRows(parts, 347);
+  // A box 353 wide holds 50 characters a row.
+  const laid = detailRows(parts, 353);
 
   assert.deepEqual(laid[0], {
     label: "On",
@@ -3055,20 +1179,40 @@ test("detailRows cuts each line of a part's text to the box, and keeps the part"
   });
   assert.deepEqual(laid[1].rows, ["x".repeat(50), "x".repeat(50)]);
   assert.equal(laid[1].colour, "idle");
-  assert.deepEqual(detailRows(parts, 360)[1].rows, [
+  assert.deepEqual(detailRows(parts, 366)[1].rows, [
     "x".repeat(52),
     "x".repeat(48),
   ]);
+});
+
+test("errorRows puts what went wrong before what to do, cut to the width", () => {
+  const error =
+    "Error: ask in a round a run delivered\n\nCaused by:\n    nobody to ask";
+
+  assert.deepEqual(errorRows(error, 650), [
+    "nobody to ask",
+    "ask in a round a run delivered",
+  ]);
+  assert.deepEqual(errorRows(error, 130), [
+    ...["nobody to ask", "ask in a round a run ", "delivered"],
+  ]);
+  assert.deepEqual(errorRows("Say what", 650), ["Say what"]);
 });
 
 test("detailHeight adds up the box's padding, its gaps, and each part's label and rows", () => {
   const one = [{ rows: ["a"] }];
   const two = [{ rows: ["a"] }, { rows: ["b", "c", "d"] }];
 
-  assert.equal(detailHeight([]), 22);
-  assert.equal(detailHeight(one), 22 + 20 + 20);
-  assert.equal(detailHeight(two), 22 + 8 + (20 + 20) + (20 + 60));
-  assert.deepEqual(DETAIL, { around: 22, gap: 8, label: 20, row: 20 });
+  assert.equal(detailHeight([]), 8);
+  assert.equal(detailHeight(one), 8 + 18 + 20);
+  assert.equal(detailHeight(two), 8 + 8 + (18 + 20) + (18 + 60));
+  assert.deepEqual(DETAIL, {
+    around: 28,
+    pad: 8,
+    gap: 8,
+    label: 18,
+    row: 20,
+  });
 });
 
 test("rowAtOffset is the row that holds an offset, and the last row past the end", () => {
@@ -3161,347 +1305,6 @@ test("snapped shrinks every row alike when no density explains the list's height
   assert.deepEqual(snapped([], 20, 1), []);
 });
 
-test("headline counts the files and the findings, with a singular for one", () => {
-  const many = diff([changed, file("b.rs", [])], []);
-
-  assert.equal(headline(diff()), "1 file · 1 finding");
-  assert.equal(headline(many), "2 files · 0 findings");
-});
-
-test("headline says which reviewers haven't finished the round, and counts the findings so far", () => {
-  const read = (/** @type {string[]} */ reading) =>
-    headline({ ...diff([changed], []), reading });
-
-  assert.equal(
-    read(["standards"]),
-    "1 file · 0 findings so far · the standards reviewer hasn't finished",
-  );
-  assert.equal(
-    read(["adversary", "standards"]),
-    "1 file · 0 findings so far · the adversarial reviewer and the standards reviewer haven't finished",
-  );
-  assert.equal(
-    read(["security", "adversary", "standards"]),
-    "1 file · 0 findings so far · the security reviewer, the adversarial reviewer, and the standards reviewer haven't finished",
-  );
-  assert.equal(
-    read(["spec"]).split(" · ")[2],
-    "the `spec` reviewer hasn't finished",
-  );
-  assert.equal(
-    read(["constructor", "__proto__"]).split(" · ")[2],
-    "the `constructor` reviewer and the `__proto__` reviewer haven't finished",
-  );
-  assert.equal(read([]), "1 file · 0 findings");
-  assert.equal(
-    headline({ ...diff(), reading: ["standards"] }),
-    "1 file · 1 finding so far · the standards reviewer hasn't finished",
-  );
-});
-
-test("headline names the reviewers that read the round, before any that hasn't finished", () => {
-  const read = (
-    /** @type {string[]} */ read_by,
-    /** @type {string[]} */ reading,
-  ) => headline({ ...diff([changed], []), read_by, reading });
-
-  assert.equal(
-    read(["standards"], []),
-    "1 file · 0 findings · read by standards",
-  );
-  assert.equal(
-    read(["security", "adversary"], []),
-    "1 file · 0 findings · read by security and adversary",
-  );
-  assert.equal(
-    read(["security", "adversary", "standards"], []),
-    "1 file · 0 findings · read by security, adversary, and standards",
-  );
-  assert.equal(
-    read(["security"], ["standards"]),
-    "1 file · 0 findings so far · read by security · the standards reviewer hasn't finished",
-  );
-  assert.equal(read([], []), "1 file · 0 findings");
-});
-
-test("headline counts the comments and the pending ones only when the round has some", () => {
-  const one = { ...diff(), comments: [comment("C1")] };
-
-  assert.equal(
-    headline(commented()),
-    "1 file · 1 finding · 6 comments, 6 pending",
-  );
-  assert.equal(
-    headline(partlySent()),
-    "1 file · 1 finding · 6 comments, 4 pending",
-  );
-  assert.equal(headline(one), "1 file · 1 finding · 1 comment, 1 pending");
-  assert.equal(headline({ ...diff(), comments: [] }), headline(diff()));
-});
-
-test("composerHint offers a range only for a place on a line", () => {
-  assert.equal(
-    composerHint({ file: "src/a.rs", line: 2, old: false }),
-    "A click on another line makes a range · Esc closes",
-  );
-  assert.equal(composerHint(placeOfFile("src/a.rs")), "Esc closes");
-  assert.equal(composerHint(placeOfFile(null)), "Esc closes");
-  assert.equal(composerHint(null), "Esc closes");
-});
-
-test("outside lists what's said about a file on no row of it, comments first", () => {
-  const threads = [
-    thread("F1"),
-    thread("F2", {}, { line: 40, end_line: 44 }),
-    thread("F3", {}, { file: "src/far.rs", line: 7, end_line: 7 }),
-  ];
-  const said = { ...partlySent(), threads, unplaced: ["F2", "F3"] };
-
-  const items = outside(said, "src/a.rs");
-
-  assert.deepEqual(items, [
-    {
-      key: "comment-C3",
-      kind: "comment",
-      id: "C3",
-      label: "C3 you · sent in S1 · waiting for the worker",
-      waits: true,
-      emoji: "👀",
-      colour: "working",
-      summary: "name this",
-      place: "src/a.rs",
-    },
-    {
-      key: "finding-F2",
-      kind: "finding",
-      id: "F2",
-      label: "F2 must",
-      verdict: "confirmed",
-      colour: "blocked",
-      summary: "two is never read",
-      waits: false,
-      emoji: "",
-      place: "src/a.rs:40 to 44",
-    },
-  ]);
-  assert.deepEqual(outside(diff(), "src/a.rs"), []);
-  assert.deepEqual(outside(said, "none.rs"), []);
-});
-
-test("outside puts on the round's page what's on the round or on a file it didn't change", () => {
-  const threads = [
-    thread("F1"),
-    thread("F3", {}, { file: "src/far.rs", line: 7, end_line: 7 }),
-  ];
-  const said = { ...commented(), threads, unplaced: ["F3"] };
-
-  const items = outside(said, null);
-
-  assert.deepEqual(
-    items.map((item) => `${item.key} · ${item.place}`),
-    [
-      "comment-C4 · the round",
-      "comment-C5 · kept.rs:4 to 6",
-      "comment-C6 · gone.rs:1 in the base",
-      "finding-F3 · src/far.rs:7",
-    ],
-  );
-});
-
-test("outside lists a comment pending on an earlier round on the round's page, with its round", () => {
-  const onRound = outside(pendingBefore(), null);
-  const onFile = outside(pendingBefore(), "src/a.rs");
-
-  assert.deepEqual(onRound, [
-    {
-      key: "comment-C7",
-      kind: "comment",
-      id: "C7",
-      label: "C7 you · pending",
-      waits: false,
-      emoji: "",
-      colour: "accent",
-      summary: "name this",
-      place: "src/a.rs:9 · round 1",
-    },
-  ]);
-  assert.deepEqual(
-    onFile.map((item) => `${item.id} · ${item.place}`),
-    ["C8 · src/a.rs:2"],
-  );
-});
-
-// Round 2's diff while F2, a note round 1 recorded, waits for the engineer.
-const noteBefore = () => ({
-  ...diff(),
-  notes_before: [
-    thread(
-      "F2",
-      { verdict: "unverified" },
-      { severity: "note", line: 9, end_line: 9, summary: "nobody checked it" },
-    ),
-  ],
-});
-
-test("outside lists an earlier round's note on the round's page, last, with its round", () => {
-  const onRound = outside(noteBefore(), null);
-  const onFile = outside(noteBefore(), "src/a.rs");
-
-  assert.deepEqual(
-    onRound.map((item) => `${item.key} · ${item.label} · ${item.place}`),
-    ["finding-F2 · F2 note · src/a.rs:9 · round 1"],
-  );
-  assert.deepEqual(onFile, []);
-});
-
-test("threadRows lists an earlier round's note on the round's page", () => {
-  const rows = threadRows(noteBefore());
-
-  assert.deepEqual(
-    rows.map((r) => [r.key, r.finding, r.path]),
-    [
-      ["thread|F1", true, "src/a.rs"],
-      ["thread|F2", true, null],
-    ],
-  );
-});
-
-test("detail gives an earlier round's note, and offers no follow-up on it", () => {
-  const parts = detail(noteBefore(), "F2");
-
-  assert.deepEqual(
-    parts.map((part) => [part.label, part.text]),
-    [
-      ["F2 note · no verifier · standards", "nobody checked it"],
-      ["Where", "src/a.rs:9"],
-      ["Fails when", "a caller that passes two gets nothing"],
-    ],
-  );
-  assert.deepEqual(followRows(noteBefore(), "F2"), []);
-});
-
-test("an earlier round's note shows the worker's answer", () => {
-  const answered = noteBefore();
-  answered.notes_before[0].replies = [
-    { on: "F2", at: 5, proposes: "answered", note: "2.3 is current" },
-  ];
-
-  const parts = detail(answered, "F2");
-  const [row] = outside(answered, null);
-
-  assert.deepEqual(parts.at(-1), {
-    label: "Worker proposes answered",
-    text: "2.3 is current",
-  });
-  assert.equal(row.label, "F2 note · worker answered");
-});
-
-test("an earlier round's note takes a mark where General comments lists it, and a thumb up settles it", () => {
-  const marked = {
-    ...noteBefore(),
-    marks: [
-      {
-        on: "F2",
-        at: 6,
-        mark: "down",
-        goes: true,
-        sent: null,
-        asked: false,
-      },
-    ],
-  };
-
-  const offered = markRows(noteBefore(), "F2");
-  const [row] = outside(marked, null);
-
-  assert.deepEqual(
-    offered.map((mark) => [mark.name, mark.label]),
-    [
-      [
-        "up",
-        "I agree with the finding · settles F2, so later rounds don't list it",
-      ],
-      ["down", "I dispute the finding · the worker won't fix F2"],
-      [
-        "question",
-        "I can't tell what the finding means · the worker explains F2",
-      ],
-    ],
-  );
-  assert.equal(row.key, "finding-F2");
-  assert.equal(row.emoji, "👎");
-  assert.deepEqual(
-    markRows(marked, "F2").map((mark) => [mark.name, mark.given]),
-    [
-      ["up", false],
-      ["down", true],
-      ["question", false],
-    ],
-  );
-});
-
-test("a note with no verdict looks apart from a finding that waits for its verifier", () => {
-  const waiting = thread("F1", { verdict: "unverified" });
-  const note = thread("F2", { verdict: "unverified" }, { severity: "note" });
-  const judged = thread("F3", { verdict: "rejected" }, { severity: "note" });
-  const said = { ...diff(), threads: [waiting, note, judged] };
-
-  const rows = threadRows(said);
-  const parts = detail(said, "F2");
-
-  assert.deepEqual(
-    rows.map((r) => [r.key, r.colour, r.verdict]),
-    [
-      ["thread|F1", "working", "not verified"],
-      ["thread|F2", "unknown", "no verifier"],
-      ["thread|F3", "dim", "rejected"],
-    ],
-  );
-  assert.equal(parts[0].label, "F2 note · no verifier · standards");
-  assert.equal(parts[0].colour, "unknown");
-});
-
-test("outside names a renamed file's comment in the base by the file's page", () => {
-  const moved = file("new.rs", [row("added", null, 1, "x")], {
-    old_path: "old.rs",
-  });
-  const said = {
-    ...diff([moved], []),
-    comments: [comment("C1", { file: "old.rs", side: "old", line: 30 })],
-  };
-
-  assert.deepEqual(
-    outside(said, "new.rs").map((item) => item.id),
-    ["C1"],
-  );
-  assert.deepEqual(outside(said, null), []);
-});
-
-test("filePage puts what's outside a file's rows over its folded rows", () => {
-  const said = {
-    ...diff(
-      [inHunks()],
-      [thread("F2", {}, { line: 90, end_line: 90 })],
-      ["F2"],
-    ),
-  };
-
-  const items = filePage(said, "src/a.rs", view());
-
-  assert.deepEqual(
-    items.map((item) => `${item.path} ${item.kind} ${item.key}`),
-    [
-      "src/a.rs finding finding-F2",
-      "src/a.rs gap gap-1",
-      ...[1, 2, 3].map((n) => `src/a.rs context row-${n}`),
-      "src/a.rs removed row-4",
-      "src/a.rs added row-5",
-      ...[6, 7, 8].map((n) => `src/a.rs context row-${n}`),
-      "src/a.rs gap gap-16",
-    ],
-  );
-});
-
 test("filePage shows the lines of a gap that were asked for", () => {
   const said = { files: [whole()], threads: [] };
 
@@ -3551,71 +1354,6 @@ test("filePage cuts a long file at 400 items, or at the cap it was raised to", (
   assert.equal(more.at(-1).kind, "added");
 });
 
-// A file of `count` added lines, with comment `C1` on line `on` and finding `F1` on line 2.
-const longWith = (count, on) => ({
-  files: [
-    file(
-      "long.rs",
-      [
-        row("hunk", null, null, `@@ -0,0 +1,${count} @@`),
-        ...Array.from({ length: count }, (_, n) => ({
-          ...row("added", null, n + 1, "x", n + 1 === 2 ? ["F1"] : undefined),
-          ...(n + 1 === on ? { comments: ["C1"] } : {}),
-        })),
-      ],
-      { status: "added" },
-    ),
-  ],
-  threads: [thread("F1", {}, { file: "long.rs", line: 2 })],
-  comments: [comment("C1", { file: "long.rs", line: on, end_line: on })],
-});
-
-test("capShowing raises the rows a page draws until a comment past them is one of them", () => {
-  // The comment's item follows line 1450's, after the finding's item under line 2.
-  const said = longWith(1500, 1450);
-
-  const cap = capShowing(said, "long.rs", view(), "C1", false);
-
-  assert.equal(cap, 2400);
-  const page = filePage(said, "long.rs", view({ caps: { "long.rs": cap } }));
-  assert.equal(
-    page.some((item) => item.key === "comment-C1"),
-    true,
-  );
-  assert.equal(
-    filePage(said, "long.rs", view()).some((item) => item.key === "comment-C1"),
-    false,
-  );
-});
-
-test("capShowing raises the rows once when that's enough, from the cap the page has", () => {
-  const said = longWith(1500, 600);
-
-  assert.equal(capShowing(said, "long.rs", view(), "C1", false), 1400);
-  assert.equal(
-    capShowing(
-      said,
-      "long.rs",
-      view({ caps: { "long.rs": 500 } }),
-      "C1",
-      false,
-    ),
-    1500,
-  );
-});
-
-test("capShowing is null for one the page already draws, and for one on no row of the file", () => {
-  const said = longWith(1500, 600);
-  const drawn = view({ caps: { "long.rs": 1400 } });
-
-  assert.equal(capShowing(said, "long.rs", view(), "F1", true), null);
-  assert.equal(capShowing(said, "long.rs", drawn, "C1", false), null);
-  assert.equal(capShowing(said, "long.rs", view(), "C9", false), null);
-  assert.equal(capShowing(said, "other.rs", view(), "C1", false), null);
-  // A finding's key isn't a comment's.
-  assert.equal(capShowing(said, "long.rs", view(), "C1", true), null);
-});
-
 test("filePage draws all of a file of exactly 400 items, with nothing cut", () => {
   const full = file(
     "full.rs",
@@ -3627,82 +1365,6 @@ test("filePage draws all of a file of exactly 400 items, with nothing cut", () =
 
   assert.equal(items.length, 400);
   assert.equal(items.at(-1).kind, "added");
-});
-
-test("filePage with no file is the round's page, which says when it holds nothing", () => {
-  const empty = filePage(diff(), null, view());
-  const said = filePage(commented(), null, view());
-
-  assert.deepEqual(empty, [
-    {
-      key: "message",
-      kind: "message",
-      text: "Nothing is said about the round as a whole yet",
-      path: "",
-    },
-  ]);
-  assert.deepEqual(
-    said.map((item) => `${item.kind} ${item.id} '${item.path}'`),
-    ["comment C4 ''", "comment C5 ''", "comment C6 ''"],
-  );
-});
-
-test("noteKey is the key of the row the page draws for a finding or a comment", () => {
-  assert.equal(noteKey("src/a.rs", "F1", true), "finding|src/a.rs|finding-F1");
-  assert.equal(noteKey("src/a.rs", "C1", false), "comment|src/a.rs|comment-C1");
-  assert.equal(noteKey(null, "C4", false), "comment||comment-C4");
-  assert.equal(noteKey(null, "F3", true), "finding||finding-F3");
-});
-
-test("threadRows lists every finding and comment with the page it's on", () => {
-  const threads = [
-    thread("F1"),
-    thread("F3", {}, { file: "src/far.rs", line: 7, end_line: 7 }),
-  ];
-  const said = {
-    ...commented(),
-    threads,
-    pending_before: [comment("C7", { round: 1 })],
-  };
-
-  const rows = threadRows(said);
-
-  assert.deepEqual(
-    rows.map((r) => [r.key, r.finding, r.path]),
-    [
-      ["thread|F1", true, "src/a.rs"],
-      ["thread|F3", true, null],
-      ["thread|C1", false, "src/a.rs"],
-      ["thread|C2", false, "src/a.rs"],
-      ["thread|C3", false, "src/a.rs"],
-      ["thread|C4", false, null],
-      ["thread|C5", false, null],
-      ["thread|C6", false, null],
-      ["thread|C7", false, null],
-    ],
-  );
-  assert.equal(rows[0].colour, "blocked");
-  assert.equal(rows[0].summary, "two is never read");
-  assert.equal(rows[2].summary, "name this and test it");
-  assert.deepEqual(threadRows(diff([changed], [])), []);
-});
-
-test("a thread's row and its page's row have one key", () => {
-  const said = {
-    ...commented(),
-    threads: [thread("F1"), thread("F3", {}, { file: "src/far.rs" })],
-    unplaced: ["F3"],
-  };
-
-  for (const row of threadRows(said)) {
-    const keys = filePage(said, row.path, view()).map(
-      (item) => `${item.kind}|${item.path}|${item.key}`,
-    );
-    assert.ok(
-      keys.includes(noteKey(row.path, row.id, row.finding)),
-      `${row.id} has no row on the page of ${row.path}`,
-    );
-  }
 });
 
 // The files of a round in the order heelr gives them, which isn't the tree's.
@@ -3987,25 +1649,110 @@ test("KEYS names every key keyAction takes", () => {
   assert.ok(KEYS.every(([keys, does]) => keys && does));
 });
 
-test("noteAfter is the next finding or comment, and the first again after the last", () => {
-  const keys = [
-    "comment|a|comment-C3",
-    "added|a|row-1",
-    "finding|a|finding-F1",
-    "detail|finding|a|finding-F1",
-    "comment|a|comment-C1",
-    "gap|a|gap-9",
-  ];
+// F1 is on a row of a.rs, C2 on b.rs as a whole, and F3 on the whole change.
+const walked = () =>
+  diff(
+    [changed, file("src/b.rs", [])],
+    [
+      thread("F3", { file: null, line: null }),
+      thread("F1"),
+      thread("C2", { file: "src/b.rs", line: null }),
+    ],
+  );
+
+test("threadAfter goes through every page's threads, and round at either end", () => {
+  const order = ["src/a.rs", "src/b.rs"];
+  const after = (id, back) =>
+    threadAfter(walked(), order, "src/a.rs", id, back)?.id;
 
   assert.deepEqual(
-    [-1, 0, 1, 2, 3, 4, 5].map((from) => noteAfter(keys, from)),
-    [0, 2, 2, 4, 4, 0, 0],
+    ["F3", "F1", "C2"].map((id) => after(id)),
+    [...["F1", "C2", "F3"]],
   );
   assert.deepEqual(
-    [0, 2, 3, 4, 99].map((from) => noteAfter(keys, from, true)),
-    [4, 0, 2, 2, 4],
+    ["F3", "F1", "C2"].map((id) => after(id, true)),
+    [...["C2", "F3", "F1"]],
   );
-  assert.equal(noteAfter(["added|a|row-1", "gap|a|gap-9"], 0), null);
+  assert.deepEqual(threadAfter(walked(), order, null, "F1"), {
+    id: "C2",
+    path: "src/b.rs",
+    at: 2,
+  });
+});
+
+test("threadAfter counts from the page shown when no thread is marked", () => {
+  const order = ["src/a.rs", "src/b.rs", "src/c.rs"];
+  const from = (path, back) =>
+    threadAfter(walked(), order, path, null, back)?.id;
+
+  assert.deepEqual([from("src/a.rs"), from("src/a.rs", true)], ["F1", "F1"]);
+  assert.deepEqual([from("src/c.rs"), from("src/c.rs", true)], ["F3", "C2"]);
+  assert.equal(
+    threadAfter(diff([file("src/b.rs", [])], []), order, null, null),
+    null,
+  );
+});
+
+test("movedFrom is the thread just decided, for p on the one it moved on to", () => {
+  const moved = { from: "F1", to: "row" };
+
+  assert.equal(movedFrom(moved, "row", true), "F1");
+  assert.equal(movedFrom(moved, "row", false), null);
+  assert.equal(movedFrom(moved, "other", true), null);
+  assert.equal(movedFrom(null, null, true), null);
+});
+
+test("nextToDecide is the next undecided thread, and goes on from the top", () => {
+  const round = diff(
+    [changed],
+    [
+      thread("F1"),
+      thread("F2", { group: "settled" }),
+      thread("F3", { file: null }),
+      thread("F4", { group: "sending" }),
+    ],
+  );
+
+  assert.deepEqual(nextToDecide(round, "F1"), { id: "F3", path: null });
+  assert.deepEqual(nextToDecide(round, "F4"), { id: "F1", path: "src/a.rs" });
+  assert.equal(nextToDecide(diff(), "F1"), null);
+});
+
+test("toUndo is the thread's own decision, and otherwise the last one that waits", () => {
+  const waits = (id) => ({ ...decided("fix"), id });
+  const sent = { ...decided("fix", { sent: "S1" }), id: "F3" };
+  const round = diff([changed], [waits("F1"), waits("F2"), sent, thread("F4")]);
+  const undone = (id, ids) =>
+    toUndo(
+      round,
+      round.threads.find((it) => it.id === id),
+      ids,
+    )?.id;
+
+  assert.equal(undone("F1", ["F2"]), "F1");
+  assert.equal(undone("F4", ["F1", "F2", "F3", "gone"]), "F2");
+  assert.equal(undone("F4", []), undefined);
+});
+
+test("nextToView passes the files already viewed, and is null when none is left", () => {
+  const order = ["a", "b", "c"];
+  const stamps = { a: "1", b: "2", c: "3" };
+
+  assert.equal(nextToView(order, stamps, { a: "1", b: "2" }, "a"), "c");
+  assert.equal(nextToView(order, stamps, { c: "3" }, "c"), "a");
+  assert.equal(nextToView(order, stamps, { ...stamps }, "b"), null);
+});
+
+test("keyAction counts a key held down once, unless it only moves", () => {
+  assert.deepEqual(
+    ["f", "l", "a", "u", "v", "n", "p", "j", "k"].map((key) =>
+      keyAction(key, {}, true),
+    ),
+    [
+      ...[null, null, null, null, null],
+      ...["note", "note-back", "file", "file-back"],
+    ],
+  );
 });
 
 const inked = (text, language) =>
@@ -4399,11 +2146,10 @@ test("inkJobs reads the snapshot's lines and the base's apart when a run has bot
   ]);
 });
 
-test("inkJobs starts a job at a gap, and reads over a finding and a comment", () => {
+test("inkJobs starts a job at a gap, and reads over a thread", () => {
   const items = [
     codeRow("row-0", "context", "/* open"),
-    { key: "finding-f1", kind: "finding", path: "src/a.rs" },
-    { key: "comment-c1", kind: "comment", path: "src/a.rs" },
+    { key: "thread-F1", kind: "thread", id: "F1", path: "src/a.rs" },
     codeRow("row-1", "context", "shut */"),
     gapRow("gap-2"),
     gapRow("gap-3"),
@@ -4544,28 +2290,24 @@ test("sideWidth is as wide as the widest row needs, between the least and the mo
   const fits = [
     { name: "crates/ledger/src", depth: 0 },
     { name: "OrderService.cs", depth: 1 },
-    { name: "LegacyTotalsAndSums.cs", depth: 2 },
+    { name: "LegacyTotalsAndSumsTests.cs", depth: 2 },
   ];
   const long = [{ name: "x".repeat(60), depth: 0 }];
 
-  assert.equal(sideWidth([]), 150);
-  assert.equal(sideWidth(short), 150);
-  // 58 around the name, 2 folders of 14, and 22 characters of 6.
-  assert.equal(sideWidth(fits), 58 + 28 + 132);
+  assert.equal(sideWidth([]), 232);
+  assert.equal(sideWidth(short), 232);
+  // 58 around the name, 2 folders of 14, and 27 characters of 6.
+  assert.equal(sideWidth(fits), 58 + 28 + 162);
   assert.equal(sideWidth(long), 360);
 });
 
 test("sideWidth leaves room for each count a row shows, by its digits", () => {
-  const row = { name: "LegacyTotalsAndSums.cs", depth: 0 };
+  const row = { name: "x".repeat(30), depth: 0 };
 
-  assert.equal(sideWidth([row]), 58 + 132);
-  assert.equal(sideWidth([{ ...row, comments: 0, findings: 0 }]), 58 + 132);
-  assert.equal(sideWidth([{ ...row, comments: 3 }]), 58 + 132 + 13);
-  assert.equal(sideWidth([{ ...row, findings: 12 }]), 58 + 132 + 20);
-  assert.equal(
-    sideWidth([{ ...row, comments: 3, findings: 12 }]),
-    58 + 132 + 13 + 20,
-  );
+  assert.equal(sideWidth([row]), 58 + 180);
+  assert.equal(sideWidth([{ ...row, threads: 0 }]), 58 + 180);
+  assert.equal(sideWidth([{ ...row, threads: 3 }]), 58 + 180 + 13);
+  assert.equal(sideWidth([{ ...row, threads: 12 }]), 58 + 180 + 20);
 });
 
 test("nameRoom counts the characters a row has for its name, and never under 5", () => {
@@ -4573,8 +2315,8 @@ test("nameRoom counts the characters a row has for its name, and never under 5",
   assert.equal(nameRoom(218, { depth: 0 }), 26);
   assert.equal(nameRoom(223, { depth: 2 }), 22);
   assert.equal(nameRoom(224, { depth: 2 }), 23);
-  assert.equal(nameRoom(218, { depth: 2, comments: 3 }), 19);
-  assert.equal(nameRoom(218, { depth: 2, comments: 3, findings: 12 }), 16);
+  assert.equal(nameRoom(218, { depth: 2, threads: 3 }), 19);
+  assert.equal(nameRoom(218, { depth: 2, threads: 12 }), 18);
   assert.equal(nameRoom(100, { depth: 3 }), 5);
 });
 
@@ -4582,8 +2324,7 @@ test("a name as long as sideWidth allows for fits the room nameRoom gives it", (
   const row = {
     name: "OrderServiceLedgerTests.cs",
     depth: 3,
-    comments: 2,
-    findings: 1,
+    threads: 2,
   };
 
   const room = nameRoom(sideWidth([row]), row);
@@ -4604,14 +2345,102 @@ test("middle cuts a long name in its middle, and keeps its start and its end", (
   assert.equal(middle("ledger-posting-overdraw-test.rs", 15).length, 15);
 });
 
-test("reviewFocused says whether the focused pane shows a review, whichever review it is", () => {
-  const terminal = { focused: true, mod: null };
-  const review = { focused: true, mod: "heelr-review" };
+test("focusedReview gives the focused pane when it shows a review, whichever it is", () => {
+  const terminal = { pane: "p1", focused: true, mod: null };
+  const review = { pane: "p2", focused: true, mod: "heelr-review" };
 
-  assert.equal(reviewFocused([{ ...review, focused: false }, terminal]), false);
-  assert.equal(reviewFocused([terminal, review]), true);
-  assert.equal(reviewFocused([{ focused: true, mod: "heelr" }]), false);
-  assert.equal(reviewFocused([]), false);
+  assert.equal(focusedReview([{ ...review, focused: false }, terminal]), null);
+  assert.equal(focusedReview([terminal, review]), "p2");
+  assert.equal(focusedReview([{ ...review, mod: "heelr" }]), null);
+  assert.equal(focusedReview([]), null);
+});
+
+/**
+ * Takes a review through ticks 300 ms apart, and says at each what it did. `above` is
+ * what the app says is open.
+ * @param {{ pane?: string | null, holds?: boolean, shown?: boolean, above?: boolean | null }[]} ticks
+ */
+function ticked(ticks) {
+  let keys = NO_KEYS;
+  let holds = false;
+  /** @type {number | null} */
+  let drawn = null;
+  return ticks.map((tick, index) => {
+    const now = 300 * (index + 1);
+    holds = tick.holds ?? holds;
+    const pane = tick.pane === undefined ? "p1" : tick.pane;
+    const step = keysStep(keys, { pane, holds, drawn, now });
+    keys = step.keys;
+    if (step.act === "draw" && tick.shown !== false) drawn = now + 1;
+    if (step.act !== "ask") return step.act;
+    const after = keysAfter(
+      keys,
+      tick.above === undefined ? false : tick.above,
+    );
+    keys = after.keys;
+    if (after.take) holds = true;
+    return after.take ? "take" : "leave";
+  });
+}
+
+test("a review takes the keys once when you arrive at it, and again when you come back", () => {
+  const away = { pane: null, holds: false };
+
+  assert.deepEqual(ticked([{}, {}, {}, away, {}, {}, {}]), [
+    ...["draw", "take", null],
+    ...[null, "draw", "take", null],
+  ]);
+  assert.deepEqual(ticked([{}, {}, { pane: "p2", holds: false }, {}, {}]), [
+    ...["draw", "take", "draw", "draw", "take"],
+  ]);
+});
+
+test("a review in a hidden tab never takes the keys", () => {
+  const hidden = { shown: false };
+
+  assert.deepEqual(ticked([hidden, hidden, hidden]), ["draw", "draw", "draw"]);
+});
+
+test("a review leaves the keys to what's open above it, and takes them once it closes", () => {
+  const dialog = { above: true };
+
+  assert.deepEqual(
+    ticked([{}, {}, { ...dialog, holds: false }, dialog, dialog, {}, {}]),
+    ["draw", "take", "leave", "leave", "leave", "take", null],
+  );
+  assert.deepEqual(ticked([{}, dialog, dialog, dialog, {}, {}]), [
+    ...["draw", "leave", "draw", "leave", "draw", "take"],
+  ]);
+});
+
+test("a review leaves the keys to a field beside it, and asks once", () => {
+  assert.deepEqual(ticked([{}, {}, { holds: false }, {}, {}]), [
+    ...["draw", "take", "leave", null, null],
+  ]);
+});
+
+test("a review takes the keys only on arriving when the app can't say what's open", () => {
+  const unknown = { above: null };
+
+  assert.deepEqual(ticked([{}, unknown, { ...unknown, holds: false }, {}]), [
+    ...["draw", "take", "leave", null],
+  ]);
+  assert.deepEqual(
+    ticked([{}, {}, { above: true, holds: false }, unknown, {}]),
+    ["draw", "take", "leave", "leave", null],
+  );
+});
+
+test("openAbove counts what's open in the app's status, and no toast", () => {
+  const status = (/** @type {unknown} */ overlays) =>
+    JSON.stringify({ overlays });
+
+  assert.equal(openAbove(status([])), false);
+  assert.equal(openAbove(status(["toast"])), false);
+  assert.equal(openAbove(status(["toast", "heelr-menu"])), true);
+  assert.equal(openAbove(status([null])), true);
+  assert.equal(openAbove(status(undefined)), null);
+  assert.equal(openAbove("no app is running"), null);
 });
 
 test("drawnSince says a review was drawn after it asked, and not one in a hidden tab", () => {
@@ -4620,14 +2449,6 @@ test("drawnSince says a review was drawn after it asked, and not one in a hidden
   assert.equal(drawnSince(1000, 999), false);
   assert.equal(drawnSince(null, 1), false);
   assert.equal(drawnSince(0, null), false);
-});
-
-test("sendingLabel says a question can take a minute, and a comment is only sent", () => {
-  assert.equal(
-    sendingLabel(true),
-    "Asking the worker, which can take a minute",
-  );
-  assert.equal(sendingLabel(false), "Sending");
 });
 
 test("overran says a job of over 250 ms was too slow to give Prism another", () => {
@@ -4737,10 +2558,7 @@ test("renderedDoc marks only the words a line gained, or only the ones it lost",
     marked(gained),
     "- `post` takes from it. {+It gives back the+}\n  {+new balance.+}\n",
   );
-  assert.equal(
-    marked(lost),
-    "It {-works, and nothing depends on it.-} {+works.+}\n",
-  );
+  assert.equal(marked(lost), "It works{-, and nothing depends on it-}.\n");
 });
 
 test("renderedDoc leaves a table's rows unmarked when only their spaces changed", () => {
@@ -4861,6 +2679,26 @@ test("renderedDoc is null until the file's rows hold every line", () => {
   assert.equal(renderedDoc(guide({ whole: false })), null);
 });
 
+test("markdownControl says what a click does, and fills the half that shows", () => {
+  const read = (mode) => {
+    const { next, says, halves } = markdownControl(mode);
+    return [next, says, ...halves.map(({ on }) => on)];
+  };
+
+  assert.deepEqual(read("source"), [
+    "rendered",
+    "Show the document (m)",
+    true,
+    false,
+  ]);
+  assert.deepEqual(read("rendered"), [
+    "source",
+    "Show the source (m)",
+    false,
+    true,
+  ]);
+});
+
 test("keyAction switches a Markdown file between its source and a document", () => {
   assert.equal(keyAction("m", {}), "markdown");
   assert.equal(keyAction("m", { shift: true }), null);
@@ -4959,56 +2797,6 @@ test("bodyParts cuts a comment's body at each suggestion it holds", () => {
   assert.deepEqual(bodyParts("  \n"), []);
 });
 
-test("commentDetail draws each suggestion as code in the file's language", () => {
-  const said = {
-    ...diff(),
-    comments: [
-      comment("C1", { body: `Name it.\n${fenced("let two = 2;")}\nThanks.` }),
-      comment("C2", { body: fenced("let two = 2;"), file: "notes.txt" }),
-    ],
-  };
-
-  const first = commentDetail(said, "C1");
-  const second = commentDetail(said, "C2");
-
-  assert.deepEqual(first.slice(0, 3), [
-    { label: "C1 · your comment", text: "Name it.", colour: "idle" },
-    {
-      label: "Suggests",
-      text: "let two = 2;",
-      code: "added",
-      language: "rust",
-    },
-    { label: "And says", text: "Thanks.", colour: "idle" },
-  ]);
-  assert.deepEqual(
-    first.find((part) => part.label === "On"),
-    { label: "On", text: "two", code: "context", language: "rust" },
-  );
-  assert.deepEqual(second[0], {
-    label: "C2 · your comment suggests",
-    text: "let two = 2;",
-    code: "added",
-    language: null,
-  });
-});
-
-test("a comment's row says what it suggests in place of the fence", () => {
-  const said = {
-    ...diff(),
-    comments: [
-      comment("C1", {
-        body: `Name it.\n${fenced("let two = 2;\nlet three = 3;")}`,
-      }),
-    ],
-  };
-
-  assert.equal(
-    threadRows(said).at(-1).summary,
-    "Name it. suggests: let two = 2;",
-  );
-});
-
 test("detailRows cuts a part of code for a fixed-width font, and colours its rows", () => {
   const parts = [
     {
@@ -5053,287 +2841,1727 @@ test("withSuggestion adds no second suggestion to a text that holds one", () => 
   assert.equal(withSuggestion(once, fenced("y")), once);
 });
 
-test("changeArgs edits a pending comment with its new body, or removes it", () => {
-  const where = { space: "sp1", folder: "/repos/work" };
-
-  assert.deepEqual(changeArgs(where, "C3", "-new body"), [
-    "review",
-    "comment",
-    "--json",
-    "--space",
-    "sp1",
-    "--folder",
-    "/repos/work",
-    "--edit",
-    "C3",
-    "--body=-new body",
-  ]);
-  assert.deepEqual(changeArgs({ space: "sp1", folder: null }, "C3", null), [
-    "review",
-    "comment",
-    "--json",
-    "--space",
-    "sp1",
-    "--remove",
-    "C3",
-  ]);
-  assert.deepEqual(changeArgs(where, "C3", "").slice(-3), [
-    "--edit",
-    "C3",
-    "--body=",
-  ]);
-});
-
-test("changedNote says which comment was changed or removed", () => {
-  assert.equal(
-    changedNote(JSON.stringify({ id: "C3", removed: false })),
-    "Changed C3",
-  );
-  assert.equal(
-    changedNote(JSON.stringify({ id: "C3", removed: true })),
-    "Removed C3",
-  );
-  assert.equal(changedNote(JSON.stringify({ removed: true })), "Changed");
-  assert.equal(changedNote("heelr said something else"), "Changed");
-});
-
-test("pendingComment gives a comment that hasn't gone to the worker, with its place", () => {
-  assert.deepEqual(pendingComment(partlySent(), "C2").place, {
-    file: "src/a.rs",
-    line: 2,
-    end: 2,
-    old: true,
-  });
-  assert.deepEqual(pendingComment(partlySent(), "C5").place, {
-    file: "kept.rs",
-    line: 4,
-    end: 6,
-    old: false,
-  });
-  assert.deepEqual(pendingComment(partlySent(), "C4").place, {
-    file: null,
-    line: null,
-    end: null,
-    old: false,
-  });
-  assert.equal(pendingComment(partlySent(), "C2").comment.id, "C2");
-  assert.equal(pendingComment(pendingBefore(), "C7").comment.round, 1);
-});
-
-test("pendingComment gives a comment on a whole file a place with no line", () => {
-  const onFile = {
-    ...diff(),
-    comments: [comment("C1", { line: null, end_line: null, side: "old" })],
-  };
-
-  assert.deepEqual(pendingComment(onFile, "C1").place, {
-    file: "src/a.rs",
-    line: null,
-    end: null,
-    old: false,
-  });
-});
-
-test("removable is true for a pending comment until the worker answers it", () => {
-  const pending = { ...diff(), comments: [comment("C1")] };
-  const answeredPending = {
-    ...pending,
-    replies: [{ on: "C1", at: 4, proposes: "answered", note: "it counts" }],
-  };
-
-  assert.equal(removable(pending, "C1"), true);
-  assert.equal(removable(answeredPending, "C1"), false);
-  assert.equal(removable(partlySent(), "C1"), false);
-});
-
-test("commentButtons puts Edit and Remove side by side under a pending comment", () => {
-  const pending = { ...diff(), comments: [comment("C1")] };
-
-  const buttons = commentButtons(pending, "C1");
-
-  assert.deepEqual(buttons, [
-    { name: "edit", label: "✎ Edit C1", width: 85, go: false },
-    { name: "remove", label: "✕ Remove C1", width: 98, go: false },
-  ]);
-  // The second button starts after the first and the gap between them.
-  assert.equal(buttonAt(buttons, 40 + 84, 40)?.name, "edit");
-  assert.equal(buttonAt(buttons, 40 + 85 + 4, 40), null);
-  assert.equal(buttonAt(buttons, 40 + 85 + 8, 40)?.name, "remove");
-});
-
-test("commentButtons says a second click removes the comment, and makes the button wide enough to say so", () => {
-  const pending = { ...diff(), comments: [comment("C1")] };
-
-  const [, remove] = commentButtons(pending, "C1", true);
-
-  assert.equal(remove.label, "Click again to remove C1 for good");
-  assert.equal(remove.width, Math.ceil(33 * 6.5) + 26);
-});
-
-test("commentButtons offers no Remove once the worker answered, and nothing for a comment that was sent", () => {
-  const answeredPending = {
-    ...diff(),
-    comments: [comment("C1")],
-    replies: [{ on: "C1", at: 4, proposes: "answered", note: "it counts" }],
-  };
-
-  assert.deepEqual(
-    commentButtons(answeredPending, "C1").map((button) => button.name),
-    ["edit"],
-  );
-  assert.deepEqual(commentButtons(partlySent(), "C1"), []);
-  assert.deepEqual(commentButtons(diff(), "C9"), []);
-});
-
-test("followButtons puts what followRows offers side by side, each with its mark", () => {
-  assert.deepEqual(followButtons(answered(), "C1"), [
-    { name: "follow", label: "↩ Follow up on C1", width: 137, go: false },
-  ]);
-  assert.deepEqual(
-    followButtons(followed(), "C1").map((button) => [
-      button.name,
-      button.label,
-    ]),
-    [
-      ["follow", "✎ Edit your follow-up on C1"],
-      ["remove", "✕ Remove your follow-up on C1"],
-    ],
-  );
-  assert.deepEqual(
-    followButtons(followed(), "C1", true).map((button) => button.label),
-    [
-      "✎ Edit your follow-up on C1",
-      "Click again to remove your follow-up on C1 for good",
-    ],
-  );
-  assert.deepEqual(followButtons(diff(), "C1"), []);
-});
-
-test("pendingComment is null for a comment that went to the worker, or that isn't there", () => {
-  assert.equal(pendingComment(partlySent(), "C1"), null);
-  assert.equal(pendingComment(questioned(), "C2"), null);
-  assert.equal(pendingComment(partlySent(), "C99"), null);
-  assert.equal(pendingComment(diff(), "C1"), null);
-});
-
-test("editLabel names the comment the composer changes", () => {
-  assert.equal(
-    editLabel("C3", placeLabel({ file: "src/a.rs", line: 2, old: false }, 2)),
-    "Edit C3 on src/a.rs:2",
-  );
-  assert.equal(
-    editLabel("C4", placeLabel(placeOfFile(null), 1, 2)),
-    "Edit C4 on round 1 · of round 1, and the pane shows 2",
-  );
-});
-
-// A round whose comment C1 the worker answered with a change it holds until you submit.
-const agreeing = (/** @type {object} */ over = {}) => ({
-  ...diff(),
-  comments: [{ ...comment("C1"), asked: true }],
-  replies: [
-    { on: "C1", at: 4, proposes: "answered", note: "which target?" },
-    { on: "C1", at: 6, proposes: "will-change", note: "I'll call the helper" },
-  ],
-  agreed: ["C1"],
-  ...over,
-});
-
-test("a change the worker agreed to is counted in the header and the submit bar, and opens the bar on request changes", () => {
-  const two = agreeing({ agreed: ["C1", "F1"] });
-
-  assert.equal(agreedCount(diff()), 0);
-  assert.equal(agreedCount(two), 2);
-  assert.match(headline(agreeing()), / · 1 change waiting on your submission/);
-  assert.match(headline(two), / · 2 changes waiting on your submission/);
-  assert.doesNotMatch(headline(diff()), /waiting on your submission/);
-  assert.match(submitLabel(agreeing()), / · 1 change the worker agreed to/);
-  assert.match(submitLabel(two), / · 2 changes the worker agreed to/);
-  assert.doesNotMatch(submitLabel(diff()), /agreed/);
-  assert.equal(defaultVerdict(agreeing()), "request-changes");
-});
-
-test("agreedWarning says a verdict other than request changes lets the change go", () => {
-  const two = agreeing({ agreed: ["C1", "F1"] });
-
-  assert.equal(
-    agreedWarning(agreeing(), "approve"),
-    "The worker agreed to a change on C1, and makes it only when you request changes. This verdict lets it go.",
-  );
-  assert.equal(
-    agreedWarning(two, "comment"),
-    "The worker agreed to changes on C1, F1, and makes them only when you request changes. This verdict lets them go.",
-  );
-  assert.equal(agreedWarning(agreeing(), "request-changes"), null);
-  assert.equal(agreedWarning(agreeing(), null), null);
-  assert.equal(agreedWarning(diff(), "approve"), null);
-});
-
-test("a thread says when a held change is made, under the worker's latest answer alone", () => {
-  const labels = (/** @type {any} */ of) =>
-    commentDetail(of, "C1").map((/** @type {any} */ part) => part.label);
-  const held = commentDetail(agreeing(), "C1");
-  const at = held.findIndex(
-    (/** @type {any} */ part) => part.label === HELD.label,
-  );
-
-  assert.equal(held[at - 1].label, "Worker will change this");
-  assert.equal(held[at - 1].text, "I'll call the helper");
-  assert.equal(held[at - 2].label, "Worker proposes answered");
-  assert.equal(
-    labels(agreeing()).filter((label) => label === "Held").length,
-    1,
-  );
-  // Submitted, so nothing holds it: the answer stays, and the line goes.
-  assert.equal(labels(agreeing({ agreed: [] })).includes("Held"), false);
-  assert.equal(labels(agreeing({ agreed: undefined })).includes("Held"), false);
-  // An answer since replaces it.
-  const since = agreeing({
-    replies: [
-      {
-        on: "C1",
-        at: 6,
-        proposes: "will-change",
-        note: "I'll call the helper",
-      },
-      { on: "C1", at: 7, proposes: "fixed", note: "called it" },
-    ],
-  });
-  assert.equal(labels(since).includes("Held"), false);
-});
-
-test("a finding's thread says when a held change is made too", () => {
-  const held = {
-    ...diff(
-      [changed],
-      [
-        // The reply is on F3, which F1 stands for.
-        thread("F1", {
-          merged: ["F3"],
-          replies: [
-            { on: "F3", at: 5, proposes: "will-change", note: "I'll guard it" },
-          ],
-        }),
-      ],
-    ),
-    agreed: ["F1"],
-  };
-
-  const parts = detail(held, "F1");
-
-  const at = parts.findIndex(
-    (/** @type {any} */ part) => part.label === HELD.label,
-  );
-  assert.equal(parts[at - 1].label, "Worker will change this");
-});
-
 test("the mod handles no key its KEYS leaves out", () => {
   const sources = ["main.js", "logic.js"].map((file) =>
     readSource(new URL(`./${file}`, import.meta.url), "utf8"),
   );
-  // `composer` is the key of the composer's row in the page's list, and no key on the keyboard.
+  // `composer` and `sides` are keys of rows in the page's list, and no keys on the keyboard.
 
-  const left = undeclared(sources, declaredKeys, ["composer"]);
+  const left = undeclared(sources, declaredKeys, [
+    "composer",
+    "composer-buttons",
+    "sides",
+  ]);
 
   assert.deepEqual(left, []);
+});
+
+const where = { space: "sp1", folder: "/work" };
+const on = (command) => [
+  "review",
+  command,
+  "--json",
+  "--space",
+  "sp1",
+  "--folder",
+  "/work",
+];
+
+test("commentArgs names the round, the place, and what the comment asks for", () => {
+  const range = { file: "a.rs", line: 2, end: 4, old: true };
+
+  const fix = commentArgs(where, 2, range, " - name it ", "fix");
+  const leave = commentArgs(where, 2, placeOfFile("a.rs"), "fine", "leave");
+  const ask = commentArgs(where, 2, placeOfFile(null), "why?", "ask");
+
+  assert.deepEqual(fix, [
+    ...on("comment"),
+    ...["--round", "2", "--file", "a.rs", "--line", "2", "--end-line", "4"],
+    ...["--old", "--body=- name it"],
+  ]);
+  assert.deepEqual(leave, [
+    ...on("comment"),
+    ...["--round", "2", "--file", "a.rs", "--leave", "--body=fine"],
+  ]);
+  assert.deepEqual(ask, [...on("ask"), "--round", "2", "--body=why?"]);
+});
+
+test("changeArgs edits a comment of yours with its new text, or removes it", () => {
+  assert.deepEqual(changeArgs(where, "C1", "more"), [
+    ...on("comment"),
+    ...["--edit", "C1", "--body=more"],
+  ]);
+  assert.deepEqual(changeArgs({ space: "sp1", folder: null }, "C1", null), [
+    ...["review", "comment", "--json", "--space", "sp1", "--remove", "C1"],
+  ]);
+});
+
+test("decideArgs gives each choice with what you add and the answer you read, and undoArgs takes it back", () => {
+  const adds = { note: "and its test", kind: "names" };
+  const said = [
+    turn("worker", "answered", "a", 7),
+    turn("worker", "answered", "b", 9),
+    turn("you", "asked", "c", 11),
+  ];
+  const f1 = thread("F1", { said });
+
+  assert.deepEqual(decideArgs(where, f1, "leave", adds), [
+    ...on("decide"),
+    ...[
+      "F1",
+      "--leave",
+      "--answer",
+      "9",
+      "--note=and its test",
+      "--kind=names",
+    ],
+  ]);
+  assert.deepEqual(decideArgs(where, f1, "fix", { note: null }), [
+    ...on("decide"),
+    ...["F1", "--fix", "--answer", "9"],
+  ]);
+  assert.deepEqual(undoArgs(where, "F1"), [
+    ...on("decide"),
+    ...["F1", "--undo"],
+  ]);
+});
+
+test("finishArgs runs what the list's button says, with the stamp you saw", () => {
+  const fixes = finishList({ button: { approves: false, label: "Send" } });
+
+  assert.deepEqual(finishArgs(where, finishList()), [
+    ...on("approve"),
+    ...["--seen", "ab12"],
+  ]);
+  assert.deepEqual(finishArgs(where, fixes), [
+    ...on("send"),
+    ...["--seen", "ab12"],
+  ]);
+});
+
+test("openArgs names the answer you read, so a newer one stays new", () => {
+  assert.deepEqual(openArgs(where, "F1", 7), [
+    ...on("open"),
+    ...["F1", "--answer", "7"],
+  ]);
+});
+
+test("lastAnswer is 0 in a thread with no answer, and with no thread", () => {
+  const said = [turn("you", "asked", "why?", 7)];
+
+  assert.equal(lastAnswer(thread("F1", { said })), 0);
+  assert.equal(lastAnswer(null), 0);
+});
+
+test("leftOver takes a question that went off the front of the box", () => {
+  const ask = { kind: "ask", id: "F1" };
+  const comment = { kind: "comment" };
+  const left = (mode, name, sent, now) => leftOver(mode, name, sent, now, "{}");
+
+  assert.deepEqual(left(ask, "ask", "Why X?\n", "Why X? And Y?"), {
+    ...{ mode: ask, text: "And Y?", notice: null },
+  });
+  assert.deepEqual(left(comment, "ask", "Why X?", "Why X? And Y?"), {
+    ...{ mode: comment, text: "And Y?", notice: null },
+  });
+  // An empty box asks for an explanation, so what's typed since is all new.
+  assert.equal(left(ask, "ask", "", "And Y?").text, "And Y?");
+});
+
+test("leftOver keeps all of a question changed elsewhere, and says what it includes", () => {
+  const ask = { kind: "ask", id: "F1" };
+
+  assert.deepEqual(
+    leftOver(ask, "ask", "Why X?", "Also: Why X? And Y?", "{}"),
+    {
+      mode: ask,
+      text: "Also: Why X? And Y?",
+      notice: "What's in the box includes what was sent",
+    },
+  );
+});
+
+test("leftOver goes on as an edit of the comment that was recorded", () => {
+  const comment = { kind: "comment" };
+  const left = (stdout) =>
+    leftOver(comment, "fix", "Name it", "Name it total", stdout);
+
+  assert.deepEqual(left('{"id":"C3"}'), {
+    mode: { kind: "edit", id: "C3" },
+    text: "Name it total",
+    notice: "Saved, without what you typed since",
+  });
+  // With no id to edit, the box says that it holds what went.
+  for (const stdout of ["{}", "not JSON"])
+    assert.deepEqual(left(stdout), {
+      mode: comment,
+      text: "Name it total",
+      notice: "What's in the box includes what was sent",
+    });
+});
+
+test("leftOver keeps all the text of what the next send replaces", () => {
+  for (const kind of ["edit", "note", "kind"])
+    assert.deepEqual(leftOver({ kind, id: "C3" }, "save", "a", "a b", "{}"), {
+      mode: { kind, id: "C3" },
+      text: "a b",
+      notice: "Saved, without what you typed since",
+    });
+});
+
+test("leftOver is null when only spaces or line breaks are left", () => {
+  const left = (kind, sent, now) =>
+    leftOver({ kind, id: "F1" }, "ask", sent, now, '{"id":"C3"}');
+
+  for (const kind of ["ask", "comment", "edit"]) {
+    assert.equal(left(kind, "Why X?", "Why X?"), null);
+    assert.equal(left(kind, "Why X?", "Why X? \n\n"), null);
+    assert.equal(left(kind, "Why X?", " \n"), null);
+  }
+});
+
+test("afterSend closes only the box that was sent, once nothing is left in it", () => {
+  const nothing = { close: false, sendError: null, notice: null };
+  const left = { notice: "includes" };
+
+  assert.deepEqual(afterSend({ same: true }, null), {
+    ...nothing,
+    close: true,
+  });
+  assert.deepEqual(afterSend({ same: false }, null), nothing);
+  assert.deepEqual(afterSend({ same: true, left, says: "Asked" }, null), {
+    ...nothing,
+    notice: "Asked · includes",
+  });
+  // The box that's open is another, so nothing is said of what's in it.
+  assert.deepEqual(afterSend({ same: false, left, says: "Asked" }, null), {
+    ...nothing,
+    notice: "Asked",
+  });
+});
+
+test("afterSend says an error in the box it's about, or at the foot when that has gone", () => {
+  const nothing = { close: false, sendError: null, notice: null };
+
+  assert.deepEqual(afterSend({ same: true }, "no"), {
+    ...nothing,
+    sendError: "no",
+  });
+  assert.deepEqual(afterSend({ same: false }, "no"), {
+    ...nothing,
+    notice: "no",
+  });
+});
+
+test("composerArgs sends each kind of text with the command it's for", () => {
+  const thread = {
+    ...decided("leave", { note: "old", kind: "names" }),
+    said: [turn("worker", "answered", "a", 9)],
+  };
+  const place = placeOfFile("src/a.rs");
+  const sends = (mode, name, body, over = {}) =>
+    composerArgs(where, mode, name, body, { round: 2, place, thread, ...over });
+  const inF1 = (kind) => ({ kind, id: "F1" });
+  const place2 = ["--round", "2", "--file", "src/a.rs"];
+
+  assert.deepEqual(sends({ kind: "comment" }, "save", "x"), [
+    ...on("comment"),
+    ...[...place2, "--body=x"],
+  ]);
+  assert.deepEqual(sends({ kind: "comment" }, "leave", "x"), [
+    ...on("comment"),
+    ...[...place2, "--leave", "--body=x"],
+  ]);
+  assert.deepEqual(sends({ kind: "comment" }, "ask", " "), [
+    ...on("ask"),
+    ...place2,
+  ]);
+  assert.deepEqual(sends(inF1("ask"), "ask", ""), [
+    ...on("ask"),
+    ...["--on", "F1", "--answer", "9"],
+  ]);
+  assert.deepEqual(sends(inF1("edit"), "save", "x"), [
+    ...on("comment"),
+    ...["--edit", "F1", "--body=x"],
+  ]);
+  // The note and the kind each keep the other.
+  assert.deepEqual(sends(inF1("note"), "save", "new").slice(-5), [
+    ...["--leave", "--answer", "9", "--note=new", "--kind=names"],
+  ]);
+  assert.deepEqual(sends(inF1("kind"), "save", "tests").slice(-5), [
+    ...["--leave", "--answer", "9", "--note=old", "--kind=tests"],
+  ]);
+});
+
+test("composerArgs is null when a button needs words, a place, or a decision", () => {
+  const at = { round: 2, place: placeOfFile(null), thread: thread("F1") };
+  const sends = (mode, name, over = {}) =>
+    composerArgs(where, mode, name, " ", { ...at, ...over });
+
+  assert.equal(sends({ kind: "comment" }, "save"), null);
+  assert.equal(sends({ kind: "comment" }, "ask"), null);
+  assert.equal(sends({ kind: "comment" }, "ask", { place: null }), null);
+  assert.equal(sends({ kind: "edit", id: "C1" }, "save"), null);
+  assert.equal(sends({ kind: "note", id: "F1" }, "save"), null);
+  assert.equal(
+    sends({ kind: "kind", id: "F1" }, "save", { thread: null }),
+    null,
+  );
+});
+
+test("composerButtons offers all three actions on a comment, and one elsewhere", () => {
+  const labels = (mode, suggest) =>
+    composerButtons(mode, suggest).map((button) => button.label);
+
+  assert.deepEqual(labels({ kind: "comment" }, true), [
+    ...["Fix it", "Leave it", "Ask", "± Suggest a change", "Cancel"],
+  ]);
+  assert.deepEqual(
+    ["edit", "ask", "note", "kind"].map(
+      (kind) => labels({ kind, id: "F1" })[0],
+    ),
+    ["Save comment", "Ask", "Save note", "Save"],
+  );
+  assert.deepEqual(labels({ kind: "ask", id: "F1" }, false), ["Ask", "Cancel"]);
+});
+
+test("composerLabel says what the text is for", () => {
+  const label = (kind) =>
+    composerLabel({ kind, id: "C1" }, "Comment on src/a.rs:2");
+
+  assert.equal(label("comment"), "Comment on src/a.rs:2");
+  assert.equal(label("edit"), "Edit C1 on src/a.rs:2");
+  assert.match(label("ask"), /^Ask in C1 · an empty box asks/);
+  assert.match(label("note"), /^Your note on C1/);
+  assert.match(label("kind"), /^The kind of finding not to raise again/);
+});
+
+test("buttonAt finds the button under the pointer, and none in a gap or beside them", () => {
+  const buttons = [
+    { name: "add", width: 100 },
+    { name: "cancel", width: 50 },
+  ];
+  const at = (x) => buttonAt(buttons, x, 40)?.name ?? null;
+
+  assert.equal(BUTTON_GAP, 8);
+  assert.deepEqual(
+    [at(40), at(139), at(148), at(197)],
+    [...["add", "add", "cancel", "cancel"]],
+  );
+  assert.deepEqual(
+    [at(39), at(140), at(147), at(198), at(null)],
+    [...[null, null, null, null, null]],
+  );
+});
+
+test("chipsOf gives a finding's severity and verdict, and what the thread waits for", () => {
+  const chips = (thread) =>
+    chipsOf(diff(), thread).map(({ text, colour }) => `${text}:${colour}`);
+  const note = thread(
+    "F1",
+    { state: "a note, which nobody can check" },
+    { severity: "note" },
+    { verdict: "unverified" },
+  );
+
+  assert.deepEqual(chips(thread("F1")), ["must:blocked", "confirmed:muted"]);
+  assert.deepEqual(chips(note), [
+    "note:muted",
+    "not verified:muted",
+    "a note, which nobody can check:foreground",
+  ]);
+  assert.deepEqual(chips(decided("leave")).at(-1), "Leave it:accent");
+  assert.deepEqual(chips(comment("C1", {}, { action: "leave" })), [
+    "Leave it:accent",
+  ]);
+  assert.deepEqual(
+    chips(thread("F1", { group: "settled", state: "fixed", round: 1 })).slice(
+      2,
+    ),
+    ["fixed:muted", "round 1:muted"],
+  );
+});
+
+test("chipsOf says a verdict once when the thread's state is the same words", () => {
+  const unread = thread(
+    "F1",
+    { state: "not verified" },
+    {},
+    { verdict: "unverified" },
+  );
+
+  const texts = chipsOf(diff(), unread).map((chip) => chip.text);
+
+  assert.deepEqual(texts, ["must", "not verified"]);
+});
+
+test("boxOf shows the claim, the last two things said, and the suggestion, and folds the rest", () => {
+  const f1 = thread(
+    "F1",
+    {
+      suggests: "return an error",
+      said: [
+        turn("engineer", "asked", "why?", 1),
+        turn("worker", "replied `answered`", "for speed", 2),
+        turn("engineer", "asked", "and now?", 3),
+        turn("worker", "replied `will-change`", "return an error", 4),
+      ],
+    },
+    { evidence: "src/b.rs:4", instances: ["src/c.rs:1"] },
+    {
+      merged: ["F2"],
+      votes: [
+        { real: true, pre_existing: false, reason: "no caller checks" },
+        { real: true, pre_existing: true, reason: "it was there" },
+        { real: false, pre_existing: false, reason: "main checks" },
+      ],
+    },
+  );
+
+  const { parts, folds } = boxOf(f1);
+
+  const said = (parts) => parts.map(({ label, text }) => `${label}: ${text}`);
+  assert.deepEqual(said(parts), [
+    "The standards reviewer · src/a.rs:2: two is never read",
+    "The worker replied `answered`: for speed",
+    "You asked: and now?",
+    "The worker suggests: return an error",
+  ]);
+  assert.deepEqual(
+    folds.map((fold) => [fold.label, said(fold.parts)]),
+    [
+      [
+        "Fails when, and evidence",
+        [
+          "Fails when: a caller that passes two gets nothing",
+          "Evidence: src/b.rs:4",
+          "Also at: src/c.rs:1",
+          "Stands for: F2",
+          "The code it's on: two",
+        ],
+      ],
+      [
+        "Verifier: confirmed",
+        [
+          "Real: no caller checks",
+          "Real, and there before the change: it was there",
+          "Not real: main checks",
+        ],
+      ],
+      ["Earlier in this thread · 1", ["You asked: why?"]],
+    ],
+  );
+});
+
+test("boxOf shows what you add to a decision, and folds one that went", () => {
+  const chose = turn("engineer", "chose `Fix it`", "", 9);
+  const waits = decided("fix", { note: "and its test" });
+  const went = decided("fix", { sent: "S1" });
+  waits.said = [chose];
+  went.said = [chose];
+
+  const adds = boxOf(waits);
+  const earlier = boxOf(went);
+
+  assert.deepEqual(adds.parts.at(-1), {
+    label: "You add",
+    text: "and its test",
+  });
+  assert.deepEqual(
+    adds.folds.map((fold) => fold.name),
+    ["evidence"],
+  );
+  assert.equal(earlier.parts.length, 1);
+  assert.deepEqual(earlier.folds.at(-1), {
+    name: "earlier",
+    label: "Earlier in this thread · 1",
+    parts: [{ label: "You chose `Fix it`", text: "With no note" }],
+  });
+});
+
+test("boxOf draws a suggestion of yours as code, and the code it's on in a fold", () => {
+  const claim = `use this\n${fenced("let two = 2;")}\nor that\n${fenced("two")}`;
+
+  const { parts, folds } = boxOf(comment("C1", { claim }));
+
+  assert.deepEqual(
+    parts.map(({ label, text, code }) => [label, text, code]),
+    [
+      ["You · src/a.rs:2", "use this", undefined],
+      ["You suggest", "let two = 2;", "added"],
+      ["And say", "or that", undefined],
+      ["You suggest", "two", "added"],
+    ],
+  );
+  assert.deepEqual(
+    folds.map((fold) => fold.label),
+    ["The code it's on"],
+  );
+  assert.equal(folds[0].parts[0].language, "rust");
+});
+
+test("boxOf says where a thread is on a range, the base, a file, and the whole change", () => {
+  const at = (extra) => boxOf(comment("C1", extra)).parts[0].label;
+
+  assert.equal(
+    at({ end_line: 4, side: "old" }),
+    "You · src/a.rs:2 to 4 in the base",
+  );
+  assert.equal(at({ line: null, end_line: null }), "You · src/a.rs");
+  assert.equal(at({ file: null, line: null }), "You · the whole change");
+});
+
+test("placeFor is the place the composer reopens a comment of yours on", () => {
+  const range = comment("C1", { line: 2, end_line: 4, side: "old" });
+
+  assert.deepEqual(placeFor(range), {
+    file: "src/a.rs",
+    line: 2,
+    end: 4,
+    old: true,
+  });
+});
+
+test("summaryOf puts what a thread says on one line, with what it suggests", () => {
+  const claim = `use\n  this\n${fenced("let two = 2;\nnext")}`;
+
+  assert.equal(
+    summaryOf(thread("C1", { claim })),
+    "use this suggests: let two = 2;",
+  );
+});
+
+test("threadButtons offers the three actions, and ticks the one that waits to be sent", () => {
+  const labels = (thread) =>
+    threadButtons(thread).map(({ label, key, on }) => [label, key, on]);
+
+  assert.deepEqual(labels(thread("F1")), [
+    ["Fix it", "f", false],
+    ["Leave it", "l", false],
+    ["Ask", "a", false],
+  ]);
+  assert.deepEqual(labels(decided("fix")), [
+    ["✓ Fix it", "f", true],
+    ["Leave it", "l", false],
+    ["Ask", "a", false],
+    ["Edit note", "e", false],
+    ["Undo", "u", false],
+  ]);
+  assert.equal(threadButtons(decided("fix", { sent: "S1" })).length, 3);
+});
+
+test("threadButtons changes or removes a comment of yours, and asks again before it's gone", () => {
+  const labels = (removing) =>
+    threadButtons(comment("C1"), removing).map((button) => button.label);
+
+  assert.deepEqual(labels(), ["Edit", "Remove"]);
+  assert.deepEqual(labels(true), ["Edit", "Remove C1 for good"]);
+  assert.ok(isMine(comment("C1")));
+  assert.ok(!isMine(decided("fix")));
+});
+
+test("letterOf finds the letter that presses a button, and none for any other key", () => {
+  assert.deepEqual(letterOf("✓ Fix it", "f"), ["✓ ", "F", "ix it"]);
+  assert.equal(letterOf("Close", "Esc"), null);
+  assert.equal(letterOf("Cancel"), null);
+});
+
+test("threadButtons gives each button its label's first letter, and no letter twice", () => {
+  const rows = [
+    threadButtons(thread("F1")),
+    threadButtons(decided("fix")),
+    threadButtons(comment("C1")),
+    threadButtons(comment("C1"), true),
+  ];
+
+  for (const row of rows) {
+    const keys = row.map(({ key }) => key);
+    const letters = row.map(({ label, key }) => letterOf(label, key)?.[1]);
+    assert.deepEqual(
+      keys,
+      letters.map((letter) => letter?.toLowerCase()),
+    );
+    assert.equal(new Set(keys).size, keys.length);
+    assert.deepEqual(
+      row.map(({ name }) => name),
+      keys.map((key) => keyAction(key, {})),
+    );
+  }
+});
+
+test("standsAt says when a decision goes, and nothing for one that waits for none", () => {
+  assert.equal(standsAt(decided("fix")), "Sent when you finish the review");
+  assert.equal(standsAt(thread("F1", { state: "answered" })), "");
+});
+
+test("kindRow offers the tick only under a decision to leave that hasn't gone", () => {
+  assert.equal(kindRow(decided("fix")), null);
+  assert.equal(kindRow(decided("leave", { sent: "S1" })), null);
+  assert.deepEqual(kindRow(decided("leave")), {
+    on: false,
+    label: "☐ Don't raise this kind again in this run",
+  });
+  assert.deepEqual(kindRow(decided("leave", { kind: "names" })), {
+    on: true,
+    label: "☑ Don't raise this kind again in this run: names",
+  });
+});
+
+test("rail groups the threads by what each waits for, and leaves out an empty group", () => {
+  const threads = [
+    thread("F1", { unopened: true }),
+    thread("F2", {}, { severity: "note" }),
+    thread("F3", { group: "waiting" }),
+    comment("C1"),
+    comment("C2", { group: "waiting", asking: true }),
+    thread("F4", { round: 1 }),
+  ];
+
+  const groups = rail(diff([changed], threads));
+
+  assert.deepEqual(
+    groups.map(({ title, rows }) => [
+      title,
+      rows.map((row) => `${row.id} ${row.colour} ${row.right} ${row.path}`),
+    ]),
+    [
+      [
+        "To decide",
+        [
+          "F1 blocked new answer src/a.rs",
+          "F2 foreground  src/a.rs",
+          "F4 blocked  null",
+        ],
+      ],
+      ["In your review", ["C1 accent Fix it src/a.rs"]],
+      [
+        "Waiting for an answer",
+        ["F3 working to fix src/a.rs", "C2 working asked src/a.rs"],
+      ],
+    ],
+  );
+});
+
+test("lines puts each thread under the row heelr placed it on", () => {
+  const items = lines(diff(), "src/a.rs");
+
+  assert.deepEqual(items.at(-1), {
+    key: "thread-F1",
+    kind: "thread",
+    id: "F1",
+  });
+  assert.equal(items.length, 5);
+});
+
+test("outside lists the threads on no row, on their file's page or the whole change's", () => {
+  const renamed = { ...changed, old_path: "src/old.rs" };
+  const threads = [
+    thread("F1"),
+    comment("C1", { line: null }),
+    comment("C2", { file: null, line: null }),
+    comment("C3", { file: "src/old.rs" }),
+    thread("F2", { file: "src/untouched.rs" }),
+    thread("F3", { round: 1 }),
+  ];
+  const on = (path) =>
+    outside(diff([renamed], threads), path).map((item) => item.id);
+
+  assert.deepEqual(on("src/a.rs"), ["C1", "C3"]);
+  assert.deepEqual(on(null), ["C2", "F2", "F3"]);
+});
+
+test("filePage puts a file's own threads first, and says when the whole change has none", () => {
+  const own = diff([changed], [thread("F1"), comment("C1", { line: null })]);
+
+  assert.equal(filePage(own, "src/a.rs", view())[0].key, "thread-C1");
+  assert.deepEqual(filePage(own, null, view()), [
+    {
+      key: "message",
+      kind: "message",
+      text: "Nothing is said about the whole change yet",
+      path: "",
+    },
+  ]);
+});
+
+test("noteKey is the key of the row a page draws for a thread", () => {
+  const [item] = outside(diff([], [comment("C1", { file: null })]), null);
+
+  assert.equal(noteKey(null, "C1"), `${item.kind}||${item.key}`);
+  assert.equal(noteKey("src/a.rs", "F1"), "thread|src/a.rs|thread-F1");
+});
+
+test("capShowing raises the rows a page draws until a thread past them is one of them", () => {
+  const long = (at) => {
+    const rows = Array.from({ length: 2000 }, (_, n) =>
+      row("added", null, n + 1, "x", n + 1 === at ? ["F1"] : undefined),
+    );
+    return diff([file("src/a.rs", rows, { status: "added" })]);
+  };
+  const cap = (at, caps = {}) =>
+    capShowing(long(at), "src/a.rs", view({ caps }), "F1");
+
+  assert.equal(cap(10), null);
+  assert.equal(cap(400), 1400);
+  assert.equal(cap(401), 1400);
+  assert.equal(cap(1500), 2400);
+  assert.equal(cap(1500, { "src/a.rs": 1600 }), null);
+  assert.equal(capShowing(long(10), "src/a.rs", view(), "F9"), null);
+});
+
+test("fileRows splits a path and counts its lines and the threads that aren't over", () => {
+  const threads = [
+    thread("F1"),
+    comment("C1"),
+    thread("F2", { group: "settled" }),
+  ];
+
+  assert.deepEqual(fileRows(diff([changed], threads)), [
+    {
+      path: "src/a.rs",
+      folder: "src/",
+      name: "a.rs",
+      mark: "M",
+      added: 1,
+      deleted: 1,
+      threads: 2,
+    },
+  ]);
+});
+
+test("finishRows offers to take back what goes, and to open or leave what doesn't", () => {
+  const item = (id) => ({ id, what: "", claim: "", place: "", note: null });
+  const list = finishList();
+  list.groups[0].items = [item("F1"), item("C1")];
+  list.groups[1].items = [item("F2"), item("C2"), item("F9")];
+  const threads = [
+    decided("fix"),
+    comment("C1"),
+    thread("F2"),
+    comment("C2", { group: "waiting" }),
+  ];
+
+  const [goes, stays] = finishRows(diff([changed], threads), list);
+  const [none, nothing] = finishRows(diff(), finishList());
+
+  const buttons = (group) =>
+    group.items.map((it) => it.buttons.map((button) => button.label).join());
+  assert.deepEqual(buttons(goes), ["Undo", "Remove"]);
+  assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
+  assert.equal(finishLabel(list), "Finish review · 2");
+  assert.equal(finishLabel(finishList()), "Finish review");
+  assert.equal(none.empty, "No fix, and nothing to leave as it is");
+  assert.equal(nothing.empty, "Nothing is left out");
+});
+
+const sent = (extra = {}) => ({
+  run: "fix-anchors",
+  address: "t3",
+  reached: "live",
+  line_sent: true,
+  reason: null,
+  ...extra,
+});
+
+test("askedNote says who was sent a question, and nothing for another command", () => {
+  const note = (extra) =>
+    askedNote(JSON.stringify({ id: "C3", sent: sent(extra) }));
+
+  assert.equal(note(), "Asked in C3 · sent to run fix-anchors");
+  assert.match(note({ reached: "resumed" }), /started again with the session/);
+  assert.match(
+    note({ line_sent: false }),
+    /its line wasn't sent: hc gave no reason$/,
+  );
+  assert.equal(askedNote('{"on":"F1"}'), null);
+  assert.equal(askedNote("not JSON"), null);
+});
+
+// What the line under the header says of S1, which asked for a fix of F1 at 9.
+const receiptOf = (extra = {}, over = {}) => {
+  const printed = JSON.stringify({
+    id: "S1",
+    round: 2,
+    at: 9,
+    finish: "send",
+    comments: [],
+    decisions: ["F1"],
+    worktree: "work",
+    path: "/s/S1.md",
+    sent: null,
+    waits: null,
+    ...extra,
+  });
+  const review = { space: "sp1", worktree: "work", round: 2 };
+  return receiptLine(receipt(printed, review), { ...diff(), ...over });
+};
+
+test("receiptLine says where the review went, and what happens next", () => {
+  const live = receiptOf({ sent: sent() });
+  const fresh = receiptOf({ sent: sent({ reached: "fresh" }) });
+  const lost = receiptOf({
+    sent: sent({ line_sent: false, reason: "it's shut" }),
+  });
+  const approved = receiptOf({
+    finish: "approve",
+    decisions: [],
+    sent: sent(),
+  });
+
+  assert.deepEqual(live, {
+    said: "Sent submission S1 to fix-anchors (t3) · it makes the fixes and delivers again",
+    did: "S1 asked for fixes on round 2, with F1",
+  });
+  assert.match(fresh.said, /started again with a new session · it makes/);
+  assert.match(lost.said, /its line didn't reach the worker: it's shut$/);
+  assert.match(approved.said, /it changes nothing$/);
+  assert.equal(approved.did, "S1 approved round 2");
+});
+
+test("receiptLine says what a review for no worker, or for nobody, came to", () => {
+  assert.match(receiptOf().said, /no run was delivered in work/);
+  assert.match(receiptOf({ path: null }).said, /nothing for a worker to read/);
+});
+
+test("receiptLine follows a review that waits for a blocked worker", () => {
+  const waits = { run: "fix-anchors", address: "t3", watched: true };
+  const became = (each) =>
+    receiptOf({ waits }, { waited: [{ submission: "S1", ...each }] }).said;
+
+  assert.match(receiptOf({ waits }).said, /the watcher sends it once/);
+  assert.match(
+    receiptOf({ waits: { ...waits, watched: false } }).said,
+    /no watcher to send it later$/,
+  );
+  assert.match(became({ sent: sent(), ended: null }), /^Sent submission S1/);
+  assert.match(
+    became({ sent: null, ended: "fix-anchors" }),
+    /went to nobody · run fix-anchors ended/,
+  );
+  assert.match(became({ sent: null, ended: null }), /run fix-anchors ended/);
+  const still = {
+    waiting: ["S1"],
+    waited: [{ submission: "S1", sent: sent() }],
+  };
+  assert.match(receiptOf({ waits }, still).said, /waits for/);
+});
+
+test("receiptLine goes once it's answered, a later round opens, or another review shows", () => {
+  const said = [turn("worker", "replied `fixed`", "done", 10)];
+  const answered = (id, at) =>
+    receiptOf({}, { threads: [thread(id, { said: [{ ...said[0], at }] })] });
+
+  assert.equal(answered("F1", 10), null);
+  assert.notEqual(answered("F1", 8), null);
+  assert.notEqual(answered("F2", 10), null);
+  assert.equal(receiptOf({}, { round: 3 }), null);
+  assert.equal(receiptOf({}, { worktree: "other" }), null);
+  assert.equal(receiptOf({}, { space: "sp2" }), null);
+});
+
+test("receiptLine says a review went when heelr didn't say where", () => {
+  const review = { space: "sp1", worktree: "work", round: 2 };
+  const said = (stdout) => receiptLine(receipt(stdout, review), diff()).said;
+
+  assert.match(said("not JSON"), /^Finished round 2/);
+  assert.match(said("{}"), /^Finished round 2/);
+});
+
+test("headline counts the files, what's to decide, and who has read the round", () => {
+  const says = (extra, threads = [thread("F1"), comment("C1")]) =>
+    headline({ ...diff([changed], threads), ...extra });
+
+  assert.equal(says({}), "1 file · 1 to decide");
+  assert.equal(says({ files: [] }), "0 files · 1 to decide");
+  assert.equal(
+    says({ read_by: ["security", "spec"], reading: ["standards"] }),
+    "1 file · 1 to decide so far · read by security and spec · the standards reviewer hasn't finished",
+  );
+  assert.equal(
+    says({
+      read_by: ["a", "b", "c"],
+      reading: ["security", "adversary", "constructor"],
+    }),
+    "1 file · 1 to decide so far · read by a, b, and c · the security reviewer, the adversarial reviewer, and the `constructor` reviewer haven't finished",
+  );
+});
+
+test("keyAction gives each action on a thread its key", () => {
+  assert.deepEqual(
+    ["f", "l", "a", "e", "u", "r"].map((key) => keyAction(key, {})),
+    ["fix", "leave", "ask", "edit", "undo", "remove"],
+  );
+  assert.equal(keyAction("f", { control: true }), null);
+});
+
+const code = (kind, key) => ({ key, kind, path: "a.rs" });
+const said = (id) => ({
+  key: `thread-${id}`,
+  kind: "thread",
+  id,
+  path: "a.rs",
+});
+const sides = (items) =>
+  pairRows(items).map((item) =>
+    item.kind === "pair"
+      ? [item.left?.key ?? null, item.right?.key ?? null]
+      : item.key,
+  );
+
+test("pairRows puts a run's removed lines beside its added ones, and leaves the rest of the longer side alone", () => {
+  const items = [
+    code("context", "row-0"),
+    code("removed", "row-1"),
+    code("removed", "row-2"),
+    code("added", "row-3"),
+    code("added", "row-4"),
+    code("added", "row-5"),
+    code("context", "row-6"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    ["row-0", "row-0"],
+    ["row-1", "row-3"],
+    ["row-2", "row-4"],
+    [null, "row-5"],
+    ["row-6", "row-6"],
+  ]);
+});
+
+test("pairRows starts a change anew at a removed line that follows an added one", () => {
+  const items = [code("added", "row-0"), code("removed", "row-1")];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    [null, "row-0"],
+    ["row-1", null],
+  ]);
+});
+
+test("pairRows puts what was said on either line under the row that holds it", () => {
+  const items = [
+    code("removed", "row-0"),
+    said("C1"),
+    code("removed", "row-1"),
+    code("added", "row-2"),
+    said("F1"),
+    code("context", "row-3"),
+    said("F2"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    ["row-0", "row-2"],
+    "thread-C1",
+    "thread-F1",
+    ["row-1", null],
+    ["row-3", "row-3"],
+    "thread-F2",
+  ]);
+});
+
+test("pairRows ends a change at a gap, and keeps the gap", () => {
+  const items = [
+    code("removed", "row-0"),
+    { key: "gap-4", kind: "gap", path: "a.rs" },
+    code("added", "row-9"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [["row-0", null], "gap-4", [null, "row-9"]]);
+});
+
+const markedIn = (text, spans) =>
+  spans.map(([from, to]) => text.slice(from, to));
+const words = (old, next) => {
+  const { removed, added } = changedWords(old, next);
+  return { removed: markedIn(old, removed), added: markedIn(next, added) };
+};
+
+const PLAIN = "Prints a label.";
+const LONGER = "Prints a label, with a postcode when the address has one.";
+
+test("changedWords marks the words added to a line, and nothing on the removed one", () => {
+  const marked = words(PLAIN, LONGER);
+
+  assert.deepEqual(marked, {
+    removed: [],
+    added: [", with a postcode when the address has one"],
+  });
+});
+
+test("changedWords marks the words removed from a line, and nothing on the added one", () => {
+  const marked = words(LONGER, PLAIN);
+
+  assert.deepEqual(marked, {
+    removed: [", with a postcode when the address has one"],
+    added: [],
+  });
+});
+
+test("changedWords marks a word changed in the middle of a line, on both", () => {
+  const marked = words(
+    "let code = self.postcode.clone();",
+    "let code = self.address.clone();",
+  );
+
+  assert.deepEqual(marked, { removed: ["postcode"], added: ["address"] });
+});
+
+const LONG =
+  "A parcel for a country with no postcodes prints its name, its street, and its town, and the sorter reads all three of them before it leaves.";
+
+test("changedWords marks one small change in a long line, where it wraps to", () => {
+  const next = LONG.replace("three", "four");
+
+  const marked = words(LONG, next);
+  const rows = markRuns(
+    wrap(next, 40).map((text) => [{ text, kind: null }]),
+    changedWords(LONG, next).added,
+  );
+
+  assert.deepEqual(marked, { removed: ["three"], added: ["four"] });
+  assert.deepEqual(
+    rows.map((row) => row.filter((run) => run.mark).map((run) => run.text)),
+    [[], [], ["four"], []],
+  );
+});
+
+test("changedWords marks each of two changes apart", () => {
+  const marked = words("send(a, parcel, b)", "send(x, parcel, y)");
+
+  assert.deepEqual(marked, { removed: ["a", "b"], added: ["x", "y"] });
+});
+
+test("changedWords marks nothing where the shorter line keeps under half of itself", () => {
+  const marked = words("let price = x;", "let weight = grams.max(one);");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("changedWords marks nothing where most of a line would be marked", () => {
+  const marked = words("}", "} else { return the_price_of(parcel, grams) }");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("changedWords marks nothing for a line that differs in its spaces alone", () => {
+  const marked = words("    return price;", "        return price;");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("markRuns cuts a run at the start and the end of a changed span, and keeps its colour", () => {
+  const rows = [[{ text: "let code", kind: "keyword" }]];
+
+  const marked = markRuns(rows, [[4, 6]]);
+
+  assert.deepEqual(marked, [
+    [
+      { text: "let ", kind: "keyword", mark: false },
+      { text: "co", kind: "keyword", mark: true },
+      { text: "de", kind: "keyword", mark: false },
+    ],
+  ]);
+});
+
+test("markRuns carries a span over two rows and two runs", () => {
+  const rows = [[{ text: "ab", kind: null }], [{ text: "cd", kind: null }]];
+
+  const marked = markRuns(rows, [[1, 3]]);
+
+  assert.deepEqual(
+    marked.map((row) => row.map((run) => [run.text, run.mark])),
+    [
+      [
+        ["a", false],
+        ["b", true],
+      ],
+      [
+        ["c", true],
+        ["d", false],
+      ],
+    ],
+  );
+});
+
+test("markRuns gives the rows as they are with no span", () => {
+  const rows = [[{ text: "ab", kind: null }]];
+
+  const marked = markRuns(rows, []);
+
+  assert.equal(marked, rows);
+});
+
+const line = (kind, key, text = key) => ({ key, kind, text, path: "a.rs" });
+
+test("partners gives each line of a change the two texts, removed first", () => {
+  const found = partners([
+    line("removed", "row-0", "old"),
+    line("removed", "row-1", "alone"),
+    line("added", "row-2", "new"),
+    line("context", "row-3", "same"),
+  ]);
+
+  const both = {
+    removed: { key: "row-0", text: "old" },
+    added: { key: "row-2", text: "new" },
+  };
+  assert.deepEqual(
+    [...found],
+    [
+      ["row-0", both],
+      ["row-2", both],
+    ],
+  );
+});
+
+test("nextLayout goes through unified, split, and auto, and starts again", () => {
+  const after = ["unified", "split", "auto"].map(nextLayout);
+
+  assert.deepEqual(after, ["split", "auto", "unified"]);
+});
+
+test("isSplit splits a changed file when the layout is split, and not when it's unified", () => {
+  const splits = ["split", "unified"].map((layout) =>
+    isSplit(layout, "modified", 100, 30, 9),
+  );
+
+  assert.deepEqual(splits, [true, false]);
+});
+
+test("isSplit keeps a new and a deleted file unified in any layout", () => {
+  const splits = ["added", "deleted"].map((status) =>
+    isSplit("split", status, 3000, 30, 9),
+  );
+
+  assert.deepEqual(splits, [false, false]);
+});
+
+test("isSplit for auto splits once each half holds 80 columns", () => {
+  // 80 columns of 9 with a gutter of 30: 2 * (720 + 48 + 30 + 9).
+  const splits = [1613, 1614].map((width) =>
+    isSplit("auto", "modified", width, 30, 9),
+  );
+
+  assert.deepEqual(splits, [false, true]);
+});
+
+test("halfColumns takes the gutter, the sign, and the edges from half the page", () => {
+  const columns = halfColumns(1614, 30, 9);
+
+  assert.equal(columns, 80);
+});
+
+const DIFF_FOR_SIDES = {
+  files: [
+    {
+      path: "a.rs",
+      old_path: null,
+      rows: [
+        { kind: "removed", old: 1, new: null, text: "a" },
+        { kind: "added", old: null, new: 1, text: "b" },
+        { kind: "context", old: 2, new: 2, text: "c" },
+        { kind: "removed", old: 3, new: null, text: "d" },
+        { kind: "added", old: null, new: 3, text: "e" },
+      ],
+    },
+  ],
+};
+const at = (row) => line("context", `row-${row}`);
+const pair = (left, right) => ({
+  kind: "pair",
+  path: "a.rs",
+  left: left === null ? null : at(left),
+  right: right === null ? null : at(right),
+});
+const onSide = (line, old) => ({ file: "a.rs", line, end: null, old });
+
+test("splitPick asks which side for a row that changed on both", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(0, 1), null);
+
+  assert.deepEqual(picked, {
+    ask: {
+      old: { file: "a.rs", line: 1, old: true },
+      new: { file: "a.rs", line: 1, old: false },
+    },
+  });
+});
+
+test("splitPick picks the one line of a row that changed on one side", () => {
+  const picked = [pair(0, null), pair(null, 1)].map((row) =>
+    splitPick(DIFF_FOR_SIDES, row, null),
+  );
+
+  assert.deepEqual(picked, [{ key: "row-0" }, { key: "row-1" }]);
+});
+
+test("splitPick asks nothing for a line both sides hold", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(2, 2), null);
+
+  assert.deepEqual(picked, { key: "row-2" });
+});
+
+test("splitPick keeps a range on the side the composer is on", () => {
+  const picked = [true, false].map((old) =>
+    splitPick(DIFF_FOR_SIDES, pair(3, 4), onSide(1, old)),
+  );
+
+  assert.deepEqual(picked, [{ key: "row-3" }, { key: "row-4" }]);
+});
+
+test("splitPick asks again when the composer's side has no line on the row", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(3, 4), {
+    file: "other.rs",
+    line: 1,
+    end: null,
+    old: true,
+  });
+
+  assert.deepEqual([picked.ask?.old.line, picked.ask?.new.line], [3, 3]);
+});
+
+test("sideButtons names each side's line, and can cancel", () => {
+  const buttons = sideButtons(3, 7).map(({ name, label }) => [name, label]);
+
+  assert.deepEqual(buttons, [
+    ["old", "Old line 3"],
+    ["new", "New line 7"],
+    ["cancel", "Cancel"],
+  ]);
+});
+
+test("heldAt takes the lines of the first row at or under the top that holds any", () => {
+  const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
+
+  const held = [0, 1].map((top) => heldAt(rows, top));
+
+  assert.deepEqual(held, [["row-0"], ["row-1", "row-2"]]);
+});
+
+test("heldAt is empty under the last row that holds a line", () => {
+  const held = heldAt([{ holds: ["row-0"] }, {}], 1);
+
+  assert.deepEqual(held, []);
+});
+
+test("rowHolding finds the first row that holds any of the lines", () => {
+  const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
+
+  const found = [["row-2"], ["row-9"]].map((keys) => rowHolding(rows, keys));
+
+  assert.deepEqual(found, [2, -1]);
+});
+
+test("keyAction gives layout for s", () => {
+  assert.equal(keyAction("s", {}), "layout");
+});
+
+test("changedWords finds a change near either end of a line with too many words to compare whole", () => {
+  const long = Array.from({ length: 600 }, (_, n) => `w${n}`).join(" ");
+
+  const marked = ["w10 ", "w590 "].map((word) =>
+    words(long, long.replace(word, "new ")),
+  );
+
+  assert.deepEqual(marked, [
+    { removed: ["w10"], added: ["new"] },
+    { removed: ["w590"], added: ["new"] },
+  ]);
+});
+
+test("renderedDoc marks only the words added before the stop that ends a sentence", () => {
+  const doc = renderedDoc(
+    prose([row("removed", 1, null, PLAIN), row("added", null, 1, LONGER)]),
+  );
+
+  assert.equal(doc.source, `${LONGER}\n`);
+  assert.deepEqual(
+    doc.marks.map((m) => [m.kind, doc.source.slice(m.start, m.end)]),
+    [["added", ", with a postcode when the address has one"]],
+  );
+});
+
+test("wrap cuts to fewer than 20 columns where a half of the split view holds fewer", () => {
+  const rows = wrap("/// Where a parcel goes.", 10, 1);
+
+  assert.deepEqual(rows, ["/// Where ", "a parcel ", "goes."]);
+});
+
+test("wrap keeps at least one column, so a pane with no room still ends", () => {
+  const rows = wrap("abc", -3, 1);
+
+  assert.deepEqual(rows, ["a", "b", "c"]);
+});
+
+const numbered = (key, old, now) => ({
+  ...line("context", key),
+  old: String(old ?? ""),
+  new: String(now ?? ""),
+});
+const asked = {
+  path: "a.rs",
+  old: { file: "a.rs", line: 7, end: null, old: true },
+  new: { file: "a.rs", line: 8, end: null, old: false },
+};
+const changedRow = (left, right, old, now) => ({
+  kind: "pair",
+  path: "a.rs",
+  left: numbered(left, old, null),
+  right: numbered(right, null, now),
+});
+
+test("asksOn finds the row asked about by its lines, whatever keys the file's rows now have", () => {
+  const found = [
+    changedRow("row-20", "row-21", 7, 8),
+    changedRow("row-5", "row-6", 2, 3),
+    changedRow("row-5", "row-6", 7, 3),
+    changedRow("row-5", "row-6", 2, 8),
+    { ...changedRow("row-20", "row-21", 7, 8), path: "b.rs" },
+  ].map((row) => asksOn(asked, row));
+
+  assert.deepEqual(found, [true, false, false, false, false]);
+});
+
+test("asksOn is false with no question, and for a row that's no pair", () => {
+  const found = [
+    asksOn(null, changedRow("row-20", "row-21", 7, 8)),
+    asksOn(asked, line("context", "row-1")),
+  ];
+
+  assert.deepEqual(found, [false, false]);
+});
+
+test("wordsOf works out both lines of a pair from one comparison", () => {
+  const pairs = partners([
+    line("removed", "row-0", "send(a)"),
+    line("added", "row-1", "send(b)"),
+  ]);
+  const cache = new Map();
+
+  const removed = wordsOf(pairs, cache, "row-0");
+
+  assert.deepEqual(removed, [[5, 6]]);
+  assert.deepEqual(
+    [...cache],
+    [
+      ["row-0", [[5, 6]]],
+      ["row-1", [[5, 6]]],
+    ],
+  );
+});
+
+test("wordsOf marks nothing on a line with no partner", () => {
+  const spans = wordsOf(new Map(), new Map(), "row-0");
+
+  assert.deepEqual(spans, []);
+});
+
+test("pairRows pairs a change across the note that the old file has no final newline", () => {
+  const rows = pairRows([
+    line("removed", "row-0"),
+    line("note", "row-1"),
+    line("added", "row-2"),
+    line("note", "row-3"),
+    line("context", "row-4"),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) =>
+      row.kind === "pair" ? [row.left?.key, row.right?.key] : row.key,
+    ),
+    [["row-0", "row-2"], "row-1", "row-3", ["row-4", "row-4"]],
+  );
+});
+
+test("pairRows keeps a note that follows no change where it is", () => {
+  const rows = pairRows([
+    line("context", "row-0"),
+    line("note", "row-1"),
+    line("added", "row-2"),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) => row.key),
+    ["pair-row-0", "row-1", "pair-row-2"],
+  );
+});
+
+test("renderedDoc keeps a renumbered step a step of its list", () => {
+  const doc = renderedDoc(
+    prose([
+      row("removed", 1, null, "  3. Commit."),
+      row("added", null, 1, "  4. Commit."),
+    ]),
+  );
+
+  assert.equal(doc.source, "  3. 4. Commit.\n");
+});
+
+const noted = (...kinds) =>
+  pairRows(
+    kinds.map((kind, at) =>
+      line(kind, `row-${at}`, kind === "note" ? "No newline" : kind),
+    ),
+  )
+    .filter((row) => row.kind === "note")
+    .map((row) => row.text);
+
+test("pairRows says which version a note inside a change is about", () => {
+  const notes = [
+    noted("removed", "note", "added"),
+    noted("removed", "added", "note"),
+    noted("removed", "note", "added", "note"),
+  ];
+
+  assert.deepEqual(notes, [
+    ["No newline, in the old version"],
+    ["No newline, in the new version"],
+    ["No newline, in the old version", "No newline, in the new version"],
+  ]);
+});
+
+test("pairRows leaves a note about both versions as it is", () => {
+  const notes = noted("context", "note");
+
+  assert.deepEqual(notes, ["No newline"]);
+});
+
+const heldLine = (kind, old, now) => ({
+  ...line(kind, "row-0"),
+  old,
+  new: now,
+});
+
+test("linesOf gives the line a row has on each side", () => {
+  const found = [
+    heldLine("removed", "7", ""),
+    heldLine("added", "", "8"),
+    heldLine("context", "9", "10"),
+  ].map(linesOf);
+
+  assert.deepEqual(found, [
+    { path: "a.rs", old: 7, new: null, split: false },
+    { path: "a.rs", old: null, new: 8, split: false },
+    { path: "a.rs", old: 9, new: 10, split: false },
+  ]);
+});
+
+test("linesOf gives a row of the split view the line on each half", () => {
+  const context = heldLine("context", "9", "10");
+  const pairs = [
+    { left: context, right: context },
+    { left: heldLine("removed", "7", ""), right: null },
+  ];
+
+  const found = pairs.map((halves) =>
+    linesOf({ kind: "pair", path: "a.rs", ...halves }),
+  );
+
+  assert.deepEqual(found, [
+    { path: "a.rs", old: 9, new: 10, split: true },
+    { path: "a.rs", old: 7, new: null, split: true },
+  ]);
+});
+
+test("linesOf finds no line on a row that isn't one", () => {
+  const found = linesOf(heldLine("note", "", ""));
+
+  assert.equal(found, undefined);
+});
+
+const unified = (old, now) => ({ path: "a.rs", old, new: now, split: false });
+const halves = (old, now) => ({ path: "a.rs", old, new: now, split: true });
+
+test("pressAt takes a removed line's old side, and an added or a kept line's new one", () => {
+  const found = [unified(0, null), unified(null, 1), unified(2, 2)].map(
+    (lines) => pressAt(lines, 100, 800),
+  );
+
+  assert.deepEqual(found, [
+    { path: "a.rs", line: 0, to: 0, old: true },
+    { path: "a.rs", line: 1, to: 1, old: false },
+    { path: "a.rs", line: 2, to: 2, old: false },
+  ]);
+});
+
+test("pressAt takes the side of the half pressed in the split view", () => {
+  const found = [399, 400].map((x) => pressAt(halves(0, 1), x, 800));
+
+  assert.deepEqual(
+    found.map((press) => [press?.line, press?.old]),
+    [
+      [0, true],
+      [1, false],
+    ],
+  );
+});
+
+test("pressAt starts nothing on an empty half, on the scrollbar, or off a line", () => {
+  const found = [
+    pressAt(halves(null, 1), 100, 800),
+    pressAt(unified(null, 1), 790, 800),
+    pressAt(undefined, 100, 800),
+  ];
+
+  assert.deepEqual(found, [null, null, null]);
+});
+
+const dragged = [
+  { lines: unified(0, 0) },
+  { lines: unified(1, null) },
+  {},
+  { lines: unified(null, 3) },
+  { lines: unified(4, null) },
+];
+
+const dragFrom = (line, old) => ({ path: "a.rs", line, to: line, old });
+
+test("dragEnd takes the line under the pointer on the side the press began", () => {
+  const found = [
+    dragEnd(dragged, dragFrom(0, false), 3),
+    dragEnd(dragged, dragFrom(4, true), 0),
+  ];
+
+  assert.deepEqual(found, [3, 0]);
+});
+
+test("dragEnd takes the nearest line towards the press where the row has none on its side", () => {
+  const found = [
+    dragEnd(dragged, dragFrom(0, false), 4),
+    dragEnd(dragged, dragFrom(0, false), 2),
+    dragEnd(dragged, dragFrom(4, true), 3),
+  ];
+
+  assert.deepEqual(found, [3, 0, 4]);
+});
+
+test("dragEnd takes the last line for a pointer past the last row", () => {
+  assert.equal(dragEnd(dragged, dragFrom(0, true), -1), 4);
+});
+
+test("dragEnd stays in the file the press was in", () => {
+  const other = { lines: { ...unified(0, 9), path: "b.rs" } };
+
+  const found = dragEnd([other, ...dragged, other], dragFrom(0, false), 6);
+
+  assert.equal(found, 3);
+});
+
+test("dragEnd finds nothing once the page doesn't draw the line pressed", () => {
+  assert.equal(dragEnd(dragged, dragFrom(7, false), 2), null);
+});
+
+test("withinBox puts a pointer outside the box on its nearest edge", () => {
+  const found = [-5, 40, 100].map((y) => withinBox(y, 100));
+
+  assert.deepEqual(found, [0, 40, 99]);
+});
+
+test("takesDrag takes a press with nothing open, or a comment's composer", () => {
+  const idle = { finish: null, going: false, mode: null };
+
+  const taken = [
+    takesDrag(DIFF_FOR_SIDES, idle),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, mode: { kind: "comment" } }),
+    takesDrag(null, idle),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, finish: {} }),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, going: true }),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, mode: { kind: "ask", id: "F1" } }),
+  ];
+
+  assert.deepEqual(taken, [true, true, false, false, false, false]);
+});
+
+test("dragAfter ends a drag when another round arrives, or no diff does", () => {
+  const drag = dragFrom(1, false);
+
+  const after = [{ round: 1 }, { round: 2 }, null].map((diff) =>
+    dragAfter(drag, 1, diff),
+  );
+
+  assert.deepEqual(after, [drag, null, null]);
+});
+
+test("dropAt keeps the text of a composer that's open on a line of this round", () => {
+  const diff = { ...DIFF_FOR_SIDES, round: 2 };
+  const drag = { path: "a.rs", line: 1, to: 3, old: false };
+  const open = { mode: { kind: "comment" }, place: onSide(9, true), round: 2 };
+
+  const keeps = [
+    open,
+    { ...open, round: 1 },
+    { ...open, place: placeOfFile("a.rs") },
+    { mode: null, place: null, round: null },
+  ].map((composer) => dropAt(diff, drag, true, composer));
+
+  assert.deepEqual(
+    keeps.map((drop) => [drop?.place.line, drop?.place.end, drop?.keeps]),
+    [
+      [1, 3, true],
+      [1, 3, false],
+      [1, 3, false],
+      [1, 3, false],
+    ],
+  );
+});
+
+test("dropAt does nothing for a click, with no drag, or in a file that's gone", () => {
+  const diff = { ...DIFF_FOR_SIDES, round: 1 };
+  const closed = { mode: null, place: null, round: null };
+  const drag = dragFrom(1, false);
+
+  const drops = [
+    dropAt(diff, drag, false, closed),
+    dropAt(diff, null, true, closed),
+    dropAt(null, drag, true, closed),
+    dropAt(diff, { ...drag, path: "gone.rs" }, true, closed),
+  ];
+
+  assert.deepEqual(drops, [null, null, null, null]);
+});
+
+test("openedLayout keeps the first layout a diff gave the pane", () => {
+  const first = openedLayout(null, { layout: "split" });
+  const later = openedLayout(first, { layout: "unified" });
+
+  assert.equal(first, "split");
+  assert.equal(later, "split");
+  assert.equal(openedLayout(null, null), null);
+});
+
+const SHOWING = { review: "r", round: 1, file: "a.rs", split: true };
+const ELSEWHERE = [
+  { ...SHOWING, review: "other" },
+  { ...SHOWING, round: 2 },
+  { ...SHOWING, file: "b.rs" },
+];
+
+test("restoredRow finds the kept row once the wait is over", () => {
+  const rows = [{}, { holds: ["row-1"] }];
+  const restore = { keys: ["row-1"], on: SHOWING, due: true };
+
+  const found = [restore, { ...restore, due: false }, null].map((it) =>
+    restoredRow(it, { ...SHOWING }, rows),
+  );
+
+  assert.deepEqual(found, [1, -1, -1]);
+});
+
+test("restoredRow leaves another review, round, file, or layout where it is", () => {
+  const rows = [{ holds: ["row-1"] }];
+  const restore = { keys: ["row-1"], on: SHOWING, due: true };
+
+  const found = [...ELSEWHERE, { ...SHOWING, split: false }].map((on) =>
+    restoredRow(restore, on, rows),
+  );
+
+  assert.deepEqual(found, [-1, -1, -1, -1]);
+});
+
+test("stillWaits keeps a scroll through another layout, and through nothing else", () => {
+  const restore = { keys: ["row-1"], on: SHOWING, due: false };
+
+  const kept = stillWaits(restore, { ...SHOWING, split: false });
+  const left = ELSEWHERE.map((on) => stillWaits(restore, on));
+
+  assert.equal(kept, restore);
+  assert.deepEqual(left, [null, null, null]);
+  assert.equal(stillWaits(null, SHOWING), null);
+});
+
+test("rowUnder finds the row at an offset, and none past the last", () => {
+  const found = [0, 17, 18, 35, 36, -1].map((offset) =>
+    rowUnder([18, 18], offset),
+  );
+
+  assert.deepEqual(found, [0, 0, 1, 1, -1, -1]);
+});
+
+test("dragPlace covers the lines between the two, on the side of the press", () => {
+  const renamed = { files: [{ path: "a.rs", old_path: "was.rs", rows: [] }] };
+  const drag = (line, to, old) => ({ path: "a.rs", line, to, old });
+
+  const places = [drag(2, 5, false), drag(5, 2, true), drag(2, 2, true)].map(
+    (dragged) => dragPlace(renamed, dragged),
+  );
+
+  assert.deepEqual(places, [
+    { file: "a.rs", line: 2, end: 5, old: false, anchor: 2 },
+    { file: "was.rs", line: 2, end: 5, old: true, anchor: 5 },
+    { file: "was.rs", line: 2, end: null, old: true, anchor: 2 },
+  ]);
+});
+
+test("dragPlace names the file when its old name is the same", () => {
+  const drag = { path: "a.rs", line: 1, to: 1, old: true };
+
+  assert.equal(dragPlace(DIFF_FOR_SIDES, drag)?.file, "a.rs");
+});
+
+test("dragPlace is null for a file the diff no longer holds", () => {
+  const drag = { path: "gone.rs", line: 1, to: 2, old: false };
+
+  assert.equal(dragPlace(DIFF_FOR_SIDES, drag), null);
+});
+
+test("grownSuggestion swaps an untouched block for the longer one and keeps the text around it", () => {
+  const body = grownSuggestion(
+    "Say $& why.\n\nBLOCK-1\nmore",
+    "BLOCK-1",
+    "BLOCK-$&",
+  );
+
+  assert.equal(body, "Say $& why.\n\nBLOCK-$&\nmore");
+});
+
+test("grownSuggestion leaves a block you edited, and a range with none to offer", () => {
+  const bodies = [
+    grownSuggestion("mine", "BLOCK-1", "BLOCK-2"),
+    grownSuggestion("BLOCK-1", "BLOCK-1", null),
+    grownSuggestion("text", null, "BLOCK-2"),
+  ];
+
+  assert.deepEqual(bodies, ["mine", "BLOCK-1", "text"]);
+});
+
+test("staleSuggestion is a suggestion put in for other lines than these", () => {
+  const body = "```suggestion\nc\n```";
+
+  const stale = [
+    staleSuggestion(body, onSide(1, false), onSide(2, false)),
+    staleSuggestion(body, onSide(1, false), onSide(1, false)),
+    staleSuggestion("no block", onSide(1, false), onSide(2, false)),
+    staleSuggestion(body, null, onSide(2, false)),
+  ];
+
+  assert.deepEqual(stale, [true, false, false, false]);
+});
+
+test("composerHint warns that an edited suggestion replaces the lines picked now", () => {
+  const hint = composerHint({ kind: "comment" }, onSide(1, false), true);
+
+  assert.equal(
+    hint,
+    "Esc closes · your suggestion replaces all of these lines",
+  );
+});
+
+test("composerHint says more lines can be picked on a comment on a line, and on nothing else", () => {
+  const hints = [
+    composerHint({ kind: "comment" }, onSide(1, false)),
+    composerHint({ kind: "comment" }, placeOfFile("a.rs")),
+    composerHint({ kind: "ask", id: "F1" }, onSide(1, false)),
+  ];
+
+  assert.deepEqual(hints, [
+    "Esc closes · drag or click for more lines",
+    "Esc closes",
+    "Esc closes",
+  ]);
 });

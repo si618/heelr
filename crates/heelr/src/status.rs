@@ -745,9 +745,9 @@ mod tests {
 
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(json["inbox"][0]["why"], "not-submitted");
-        assert_eq!(json["inbox"][0]["label"], "not submitted");
+        assert_eq!(json["inbox"][0]["label"], "not sent");
         assert_eq!(json["inbox"][0]["run"], "fix-anchors");
-        assert_eq!(json["inbox"][0]["detail"], "1 comment to send");
+        assert_eq!(json["inbox"][0]["detail"], "1 decision to send");
         assert_eq!(report.inbox.len(), 1, "{:?}", report.inbox);
     }
 

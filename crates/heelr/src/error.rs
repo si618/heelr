@@ -207,19 +207,16 @@ pub enum Error {
         worktree: String,
         round: Option<u32>,
     },
-    /// The review didn't stop with findings kept for the engineer, so no round can be
-    /// granted.
-    NoMore { worktree: String },
     /// The agent of a run's worker left its terminal for a shell, and the engineer asked
     /// for the worker to take findings.
     WorkerShell { run: String, address: String },
-    /// The engineer asked for changes, or commented, with no comment pending and nothing said.
-    SubmitEmpty,
-    /// The engineer approved a round they had already approved, and said nothing new.
-    SubmitRepeats {
-        round: u32,
-        /// The submission that approved the round, such as `S1`.
-        submission: String,
+    /// The finish list isn't as the engineer last read it.
+    ListChanged,
+    /// The engineer asked to send a round with no fixes, or to approve one with fixes to send.
+    NotThatFinish {
+        /// What the list's button says, when it has one.
+        fits: Option<String>,
+        outcome: String,
     },
     /// The worker of a run is still starting, and the engineer submitted a round to it
     /// or asked it a question.
@@ -253,16 +250,10 @@ pub enum Error {
     NoFinding { id: String, worktree: String },
     /// A reply names a comment the review doesn't hold.
     NoComment { id: String, worktree: String },
-    /// A mark names a comment the worker hasn't answered.
-    NoAnswer {
-        id: String,
-        /// What the engineer can't do yet, such as `mark`.
-        nothing: &'static str,
-    },
-    /// A removal names a comment with no pending follow-up.
-    NoFollowUpPending { id: String },
-    /// A worker asked for a follow-up the engineer never sent at once.
-    NoFollowUpSent { id: String, worktree: String },
+    /// A decision or a question names a comment that waits to be sent.
+    CommentWaits { id: String },
+    /// The engineer took back a decision the thread doesn't have, or that went.
+    NotDecided { id: String },
     /// A repository's `.heelr.json` couldn't be read, or doesn't hold checks.
     Checks { path: PathBuf, reason: String },
     /// The engineer's `settings.json` couldn't be read, or a file gives a setting a value
@@ -602,15 +593,24 @@ impl Error {
                 f,
                 "the agent of run `{run}` left terminal {address} for a shell"
             ),
-            Self::NoMore { worktree } => write!(
+            Self::ListChanged => write!(
                 f,
-                "the review of {worktree} has no findings kept for you, so there's no round to grant"
+                "the review changed since you read its finish list, so nothing was sent"
             ),
-            Self::SubmitEmpty => write!(f, "there's nothing to submit"),
-            Self::SubmitRepeats { round, submission } => write!(
-                f,
-                "you already approved round {round}, in submission {submission}, so nothing was submitted"
-            ),
+            Self::NotThatFinish {
+                fits: Some(fits), ..
+            } => {
+                write!(
+                    f,
+                    "nothing was sent, because what fits this review is `{fits}`"
+                )
+            }
+            Self::NotThatFinish {
+                fits: None,
+                outcome,
+            } => {
+                write!(f, "nothing was sent: {outcome}")
+            }
             Self::SubmitEarly { run } => write!(
                 f,
                 "the worker of run `{run}` is still starting, so nothing was sent"
@@ -665,18 +665,10 @@ impl Error {
             Self::NoComment { id, worktree } => {
                 write!(f, "the review of {worktree} has no comment {id}")
             }
-            Self::NoAnswer { id, nothing } => write!(
-                f,
-                "the worker hasn't answered {id}, so there's nothing to {nothing}"
-            ),
-            Self::NoFollowUpPending { id } => write!(
-                f,
-                "{id} has no pending follow-up: one that went to the worker can't be removed"
-            ),
-            Self::NoFollowUpSent { id, worktree } => write!(
-                f,
-                "the review of {worktree} holds no follow-up that was sent at once on {id}"
-            ),
+            Self::CommentWaits { id } => {
+                write!(f, "{id} is your own comment, and it hasn't been sent yet")
+            }
+            Self::NotDecided { id } => write!(f, "{id} has no decision that waits to be sent"),
             Self::NoRun => write!(f, "this terminal isn't doing a run"),
             Self::NoRole => write!(f, "this terminal has no `heelr.role` label"),
             Self::UnknownAgent { name } => write!(f, "no profile for the agent `{name}`"),
@@ -892,8 +884,13 @@ pub(crate) mod advice {
     /// For [`super::Error::NoComment`].
     pub(crate) const NO_COMMENT: &str =
         "`heelr review read --submission <id>` prints the comments you were sent";
-    /// For [`super::Error::NoAnswer`].
-    pub(crate) const NO_ANSWER: &str = "`heelr review show` prints each comment's latest answer";
+    /// For [`super::Error::ListChanged`] and [`super::Error::NotThatFinish`].
+    pub(crate) const FINISH_LIST: &str = "read what goes with `heelr review finish`";
+    /// For [`super::Error::CommentWaits`].
+    pub(crate) const COMMENT_WAITS: &str =
+        "change it with `heelr review comment --edit`, or remove it with `--remove`";
+    /// For [`super::Error::NotDecided`].
+    pub(crate) const NOT_DECIDED: &str = "decide the thread again to change one that was sent";
     /// For [`super::Error::NoFinding`].
     pub(crate) const NO_FINDING: &str = "`heelr review show` lists the findings";
     /// For [`super::Error::FindingPlace`].
@@ -1004,10 +1001,9 @@ impl std::error::Error for Error {
             | Self::WorkerStarting { .. }
             | Self::WorkerLeft { .. }
             | Self::NoFixes { .. }
-            | Self::NoMore { .. }
             | Self::WorkerShell { .. }
-            | Self::SubmitEmpty
-            | Self::SubmitRepeats { .. }
+            | Self::ListChanged
+            | Self::NotThatFinish { .. }
             | Self::SubmitEarly { .. }
             | Self::AskNobody { .. }
             | Self::NoQuestion { .. }
@@ -1021,9 +1017,8 @@ impl std::error::Error for Error {
             | Self::CommentFile { .. }
             | Self::NoFinding { .. }
             | Self::NoComment { .. }
-            | Self::NoAnswer { .. }
-            | Self::NoFollowUpPending { .. }
-            | Self::NoFollowUpSent { .. }
+            | Self::CommentWaits { .. }
+            | Self::NotDecided { .. }
             | Self::Checks { .. }
             | Self::Settings { .. }
             | Self::CheckFailed { .. }
