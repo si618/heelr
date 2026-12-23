@@ -112,6 +112,19 @@ fn show_says_a_submission_waits_for_its_blocked_worker() {
 }
 
 #[test]
+fn show_says_an_earlier_finding_the_engineer_decided_is_to_send_and_not_unanswered() {
+    let (_state, repo, space) = crate::threads::fixture::found(findings::Severity::Must);
+    crate::threads::fixture::reply(&space, &repo, "F1", Proposal::Wontfix);
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 8).unwrap();
+    decide(&space, &repo, "F1", Action::Leave);
+
+    let shown = show(&space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(shown.earlier.as_deref(), Some("round 1: 1 to send"));
+}
+
+#[test]
 fn show_gives_an_earlier_thread_that_is_not_over_apart_and_each_submission_on_the_round() {
     let (_state, repo, space) = answered(Proposal::Wontfix);
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
@@ -130,6 +143,7 @@ fn show_gives_an_earlier_thread_that_is_not_over_apart_and_each_submission_on_th
     assert_eq!(
         tail,
         [
+            "earlier rounds: round 1: not read in full, 1 comment",
             "1 thread",
             "  C2 at work.txt:2: and this",
             "    the worker has it to fix",

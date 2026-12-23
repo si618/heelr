@@ -19,7 +19,7 @@ pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, at: u64) 
         &mut lines,
         &mut news,
     );
-    said(lines, news, advanced, owed.worktree.clone())
+    said(space, lines, news, advanced, owed.worktree.clone())
 }
 
 #[cfg(test)]

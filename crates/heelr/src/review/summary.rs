@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Round;
-use crate::findings::Severity;
+use crate::findings::{Judged, Severity};
 use crate::git::Change;
 use crate::threads::{self, Group, Thread};
 
@@ -86,6 +86,74 @@ pub(crate) fn of(rounds: &[Round], threads: &[Thread]) -> Vec<Summary> {
             summary
         })
         .collect()
+}
+
+/// The most earlier rounds [`earlier`] says something of.
+const SHOWN: usize = 3;
+
+/// What each round before the latest of `rounds` came to, in the words of the pane's list.
+/// `clean` says whether a round was read in full with nothing to fix.
+pub(crate) fn earlier(
+    rounds: &[Round],
+    threads: &[Thread],
+    clean: impl Fn(&Round) -> anyhow::Result<bool>,
+) -> anyhow::Result<Option<String>> {
+    let before = rounds.split_last().map_or(rounds, |(_, before)| before);
+    if before.is_empty() {
+        return Ok(None);
+    }
+    let more = before.len().saturating_sub(SHOWN);
+    let shown = before.get(more..).unwrap_or_default();
+    let (findings, comments): (Vec<Thread>, Vec<Thread>) = threads
+        .iter()
+        .cloned()
+        .partition(|thread| thread.finding.is_some());
+    let mut said = Vec::new();
+    let counted = of(shown, &findings).into_iter().zip(of(shown, &comments));
+    for (round, (found, own)) in shown.iter().zip(counted) {
+        let count = |is: fn(&Thread) -> bool| {
+            let of_round = findings.iter().filter(|thread| thread.round == round.n);
+            u32::try_from(of_round.filter(|thread| is(thread)).count()).unwrap_or(u32::MAX)
+        };
+        // The news counts as open only what waits for the engineer, and names the declined
+        // ones apart, so this does too.
+        let declined = count(|it| {
+            it.group == Group::Decide && it.finding.as_ref().is_some_and(Judged::declined)
+        });
+        let to_send = count(|it| it.group == Group::Sending);
+        let unanswered = count(|it| it.group == Group::Waiting);
+        let open = found.open.saturating_sub(declined + to_send + unanswered);
+        let mut parts: Vec<String> = [
+            (found.fixed, "fixed"),
+            (found.no_fix, "no fix"),
+            (declined, "declined"),
+            (to_send, "to send"),
+            (unanswered, "unanswered"),
+            (open, "still open"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, name)| format!("{count} {name}"))
+        .collect();
+        if parts.is_empty() {
+            let nothing = if clean(round)? {
+                "found nothing"
+            } else {
+                "not read in full"
+            };
+            parts.push(nothing.to_string());
+        }
+        match own.comments {
+            0 => {}
+            1 => parts.push("1 comment".to_string()),
+            comments => parts.push(format!("{comments} comments")),
+        }
+        said.push(format!("round {}: {}", found.n, parts.join(", ")));
+    }
+    if more > 0 {
+        said.push(format!("and {more} more"));
+    }
+    Ok(Some(said.join("; ")))
 }
 
 impl Summary {
@@ -246,6 +314,104 @@ mod tests {
         };
         assert_eq!((summary.note, summary.no_fix), (1, 1));
         assert_eq!((summary.fixed, summary.open), (0, 0));
+    }
+
+    /// `count` copies of `thread` in round `n`, in `group` with `state`.
+    fn copies(thread: &Thread, count: usize, n: u32, group: Group, state: &str) -> Vec<Thread> {
+        let copy = Thread {
+            round: n,
+            group,
+            state: state.to_string(),
+            ..thread.clone()
+        };
+        vec![copy; count]
+    }
+
+    /// Rounds 1 to `last`, each with 3 findings fixed, 1 left, 2 still open, and 2 comments fixed.
+    fn full(last: u32) -> (Vec<Round>, Vec<Thread>) {
+        let (_state, repo, space) = found(Severity::Must);
+        comment(&space, &repo, "name this");
+        let listed = listed(&space, &repo);
+        let of_kind = |finding| listed.iter().find(|it| it.finding.is_some() == finding);
+        let (finding, own) = (of_kind(true).unwrap(), of_kind(false).unwrap());
+        let threads = (1..=last)
+            .flat_map(|n| {
+                [
+                    copies(finding, 3, n, Group::Settled, threads::FIXED),
+                    copies(finding, 1, n, Group::Settled, threads::LEFT),
+                    copies(finding, 2, n, Group::Decide, "to decide"),
+                    copies(own, 2, n, Group::Settled, threads::FIXED),
+                ]
+                .concat()
+            })
+            .collect();
+        ((1..=last).map(|n| round(n, None)).collect(), threads)
+    }
+
+    #[test]
+    fn earlier_says_nothing_of_a_review_of_one_round() {
+        let (rounds, threads) = full(1);
+
+        let said = earlier(&rounds, &threads, |_| Ok(true)).unwrap();
+
+        assert_eq!(said, None);
+    }
+
+    #[test]
+    fn earlier_counts_the_findings_by_what_became_of_them_and_the_comments_apart() {
+        let (rounds, threads) = full(2);
+
+        let said = earlier(&rounds, &threads, |_| Ok(true)).unwrap();
+
+        let expected = "round 1: 3 fixed, 1 no fix, 2 still open, 2 comments";
+        assert_eq!(said.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn earlier_counts_what_the_worker_or_a_submission_owes_apart_from_the_open_findings() {
+        let (_state, repo, space) = found(Severity::Must);
+        let open = listed(&space, &repo);
+        reply(&space, &repo, "F1", Proposal::Wontfix);
+        let declined = listed(&space, &repo);
+        let threads = [
+            copies(&open[0], 3, 1, Group::Decide, "to decide"),
+            copies(&declined[0], 2, 1, Group::Decide, "declined"),
+            copies(&open[0], 1, 1, Group::Waiting, "with the worker"),
+            copies(&declined[0], 1, 1, Group::Sending, "to send"),
+        ]
+        .concat();
+
+        let said = earlier(&[round(1, None), round(2, None)], &threads, |_| Ok(true)).unwrap();
+
+        let expected = "round 1: 2 declined, 1 to send, 1 unanswered, 3 still open";
+        assert_eq!(said.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn earlier_says_whether_a_round_with_no_finding_was_read_in_full() {
+        let (_, mut threads) = full(1);
+        threads.retain(|thread| thread.finding.is_none());
+        threads.truncate(1);
+        let rounds = [round(1, None), round(2, None), round(3, None)];
+
+        let said = earlier(&rounds, &threads, |round| Ok(round.n == 1)).unwrap();
+
+        let expected = "round 1: found nothing, 1 comment; round 2: not read in full";
+        assert_eq!(said.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn earlier_gives_the_latest_three_rounds_then_how_many_more_in_under_200_characters() {
+        let (rounds, threads) = full(6);
+
+        let said = earlier(&rounds, &threads, |_| Ok(true)).unwrap().unwrap();
+
+        let each = "3 fixed, 1 no fix, 2 still open, 2 comments";
+        assert_eq!(
+            said,
+            format!("round 3: {each}; round 4: {each}; round 5: {each}; and 2 more")
+        );
+        assert!(". Earlier rounds: ".len() + said.len() < 200, "{said}");
     }
 
     #[test]
