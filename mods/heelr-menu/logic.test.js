@@ -25,6 +25,7 @@ import {
   listKey,
   modelName,
   modelNote,
+  folderGone,
   openFolders,
   spaceName,
   shortPath,
@@ -1620,6 +1621,29 @@ test("openFolders lists each folder of the machine once, the shown space's first
   assert.deepEqual(openFolders(SPACES, "box"), [
     { folder: "/src/far", name: "far" },
   ]);
+});
+
+test("openFolders leaves out a folder that's gone, for every space there", () => {
+  const gone = new Set(["/src/shop", "/src/other"]);
+
+  assert.deepEqual(openFolders(SPACES, null, gone), [
+    { folder: "/src/api", name: "api" },
+  ]);
+});
+
+test("folderGone is true only when git says the folder isn't there", () => {
+  const says = (/** @type {string} */ why, code = 128) =>
+    folderGone({
+      code,
+      stderr: `fatal: cannot change to '/src/shop': ${why}\n`,
+    });
+
+  assert.equal(says("No such file or directory"), true);
+  assert.equal(says("Not a directory"), true);
+  assert.equal(says("Permission denied"), false);
+  assert.equal(says("No such file or directory", 1), false);
+  assert.equal(folderGone({ code: 0, stderr: "" }), false);
+  assert.equal(folderGone(null), false);
 });
 
 test("folderNote says whether Heelr runs a space in the folder, or a space is there", () => {

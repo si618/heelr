@@ -35,6 +35,7 @@ import {
   demoArgs,
   demoForm,
   demoOutcome,
+  folderGone,
   folderLines,
   folderNote,
   folderProblem,
@@ -170,6 +171,7 @@ export function openSpace(view, cx) {
   view.models = new Map();
   view.section = "space";
   view.picking = null;
+  view.gone = new Set();
   view.list = cx.focus_handle();
   view.field = null;
   view.wanted = UNNAMED;
@@ -198,6 +200,7 @@ export function openSpace(view, cx) {
   // The one field a start needs. A focused field opens no list: only its arrow does.
   view.folder?.focus();
   readSettings(view, cx);
+  dropGone(view, cx);
   cx.spawn(async (cx) => {
     const listed = answerOf(
       await view.heelr(["playbook", "list", "--json"], ASK_MS),
@@ -207,6 +210,27 @@ export function openSpace(view, cx) {
     else view.error = listed.error;
     cx.notify();
   });
+}
+
+/**
+ * Drops each folder that's gone from `Folder`'s list, as git answers for it. The list shows
+ * them all until then.
+ * @param {Menu} view
+ * @param {Context} cx
+ */
+function dropGone(view, cx) {
+  for (const { folder } of openFolders(spaces(), machine()))
+    cx.spawn(async (cx) => {
+      const ran = await exec("git", ["-C", folder, "--version"], {
+        on: machine(),
+        timeout: ASK_MS,
+      }).catch(() => null);
+      if (!folderGone(ran)) return;
+      view.gone.add(folder);
+      // The rows move up, so a highlight kept by its place would be on another folder.
+      if (view.picking === "space-folders") view.at = null;
+      cx.notify();
+    });
 }
 
 /**
@@ -1088,7 +1112,7 @@ export function spacePage(view, t, size) {
     });
   // The picker is this machine's, so another machine's folder is typed or picked.
   const browses = !machine();
-  const open = openFolders(spaces(), machine());
+  const open = openFolders(spaces(), machine(), view.gone);
   const note = folderNote(
     view.form.folder,
     // The space this dialog made is no one else's.
