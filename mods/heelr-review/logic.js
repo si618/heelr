@@ -1623,6 +1623,16 @@ export function typedHeight(text, pane) {
 }
 
 /**
+ * Whether the page goes to the composer's buttons once its text is another height. It does
+ * when the last render asked for it or changed the text, unless the pane's width changed.
+ * @param {{ asked: boolean, before: string, text: string }} render
+ * @param {number} was How wide the pane was at the measure before.
+ * @param {number} is
+ */
+export const followsText = ({ asked, before, text }, was, is) =>
+  (asked || text !== before) && Math.abs(is - was) < 1;
+
+/**
  * One part of a finding's or a comment's box: a label over its text. `code` says the
  * text is lines of the file, drawn in the file's `language`: `added` for lines the
  * engineer suggests, and `context` for the lines a comment is on.

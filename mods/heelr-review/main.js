@@ -131,6 +131,7 @@ import {
   stretches,
   STRIP,
   suggests,
+  followsText,
   TYPED,
   typedHeight,
   stripOf,
@@ -569,9 +570,11 @@ export default class HeelrReview extends View {
     }
     // The box grows with its text, and the pane is what draws it higher.
     this.input.on("change", (_event, cx) => cx.notify());
-    // How wide and how high the composer's text was last laid out, and the pane's height.
+    // The composer's text at the last render, how high it was laid out, and the pane's size.
+    /** @type {string} */
+    this.drawnText = "";
     /** @type {number} */
-    this.typedWide = 0;
+    this.paneWide = 0;
     /** @type {number} */
     this.typedText = 0;
     /** @type {number} */
@@ -2184,28 +2187,32 @@ export default class HeelrReview extends View {
    * The composer's text again, unseen, because the app tells a mod how high an element is
    * and not how many rows a box's text takes. Its sides are where that text wraps.
    * @param {boolean} foot Whether the composer is at the foot of the page.
+   * @param {boolean} asked Whether this render goes to the composer's buttons.
    */
-  typedMeasure(foot) {
+  typedMeasure(foot, asked) {
+    const [left, right] = foot ? [21, 31] : [BOX_LEFT + 23, STRIP.width + 44];
+    const text = this.input.value();
+    const render = { asked, before: this.drawnText, text };
+    this.drawnText = text;
     return this.typedLook(div())
       .id("composer-measure")
       .absolute()
       .top(0)
-      .left(foot ? 21 : BOX_LEFT + 23)
-      .right(foot ? 31 : STRIP.width + 44)
+      .left(left)
+      .right(right)
       .invisible()
       .whitespace_normal()
       .on_size_change((box, cx) => {
         const high = typedHeight(this.typedText, this.pane);
-        // At the same width, only the text can change how high it is.
-        const typed = Math.abs(box.width - this.typedWide) < 1;
-        this.typedWide = box.width;
+        const wide = box.width / zoomOf() + left + right;
+        const follows = followsText(render, this.paneWide, wide);
+        this.paneWide = wide;
         this.typedText = box.height / zoomOf();
         if (typedHeight(this.typedText, this.pane) === high) return;
-        // The buttons stay on screen as the text grows, and a new width moves nothing.
-        if (typed) this.showComposer = true;
+        if (follows) this.showComposer = true;
         cx.notify();
       })
-      .child(`${this.input.value()} `);
+      .child(`${text} `);
   }
 
   /**
@@ -3532,8 +3539,8 @@ export default class HeelrReview extends View {
     if (!awaits) this.want = null;
     // The list scrolls only as far as it takes to show the row it's asked for.
     const typed = rows.findIndex((row) => row.key === "composer-buttons");
-    if (this.showComposer && typed >= 0)
-      this.reveal = { row: typed, at: "top" };
+    const asked = this.showComposer === true;
+    if (asked && typed >= 0) this.reveal = { row: typed, at: "top" };
     this.showComposer = false;
     const asking = rows.findIndex((row) => row.key === "sides");
     if (this.showSides && asking >= 0) this.reveal = { row: asking, at: "top" };
@@ -3706,7 +3713,7 @@ export default class HeelrReview extends View {
                         this.pane = box.height / zoomOf();
                         cx.notify();
                       })
-                      .child(this.typedMeasure(typed < 0))
+                      .child(this.typedMeasure(typed < 0, asked))
                       .child(this.fileBar(diff, t))
                       .child(
                         rendered

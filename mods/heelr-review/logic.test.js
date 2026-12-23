@@ -127,6 +127,7 @@ import {
   STRIP,
   stripOf,
   suggests,
+  followsText,
   typedHeight,
   receipt,
   receiptLine,
@@ -5151,4 +5152,19 @@ test("suggests finds a suggestion's block, and no other", () => {
   assert.equal(suggests("why?\n\n```suggestion\n  a\n```"), true);
   assert.equal(suggests("why?\n\n```js\n  a\n```"), false);
   assert.equal(suggests(""), false);
+});
+
+test("followsText goes to the buttons for new text or a box that just opened", () => {
+  const still = { asked: false, before: "a", text: "a" };
+
+  assert.equal(followsText({ ...still, text: "a\n" }, 640, 640.4), true);
+  assert.equal(followsText({ ...still, asked: true }, 640, 640), true);
+  assert.equal(followsText(still, 640, 640), false);
+});
+
+test("followsText leaves the page alone when the pane's width changed", () => {
+  const typed = { asked: true, before: "a", text: "ab" };
+
+  assert.equal(followsText(typed, 640, 620), false);
+  assert.equal(followsText(typed, 620, 640), false);
 });
