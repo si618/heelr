@@ -2541,10 +2541,7 @@ test("renderedDoc marks only the words a line gained, or only the ones it lost",
     marked(gained),
     "- `post` takes from it. {+It gives back the+}\n  {+new balance.+}\n",
   );
-  assert.equal(
-    marked(lost),
-    "It {-works, and nothing depends on it.-} {+works.+}\n",
-  );
+  assert.equal(marked(lost), "It works{-, and nothing depends on it-}.\n");
 });
 
 test("renderedDoc leaves a table's rows unmarked when only their spaces changed", () => {
@@ -4050,4 +4047,16 @@ test("changedWords finds a change near either end of a line with too many words 
     { removed: ["w10"], added: ["new"] },
     { removed: ["w590"], added: ["new"] },
   ]);
+});
+
+test("renderedDoc marks only the words added before the stop that ends a sentence", () => {
+  const doc = renderedDoc(
+    prose([row("removed", 1, null, PLAIN), row("added", null, 1, LONGER)]),
+  );
+
+  assert.equal(doc.source, `${LONGER}\n`);
+  assert.deepEqual(
+    doc.marks.map((m) => [m.kind, doc.source.slice(m.start, m.end)]),
+    [["added", ", with a postcode when the address has one"]],
+  );
 });

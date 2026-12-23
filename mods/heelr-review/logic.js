@@ -2967,6 +2967,10 @@ const whole = (/** @type {string} */ piece) =>
   (piece.split("`").length - 1) % 2 === 0 &&
   (piece.split("**").length - 1) % 2 === 0;
 
+// Spaces, the punctuation that closes a word, and the rest of the word, so a sentence
+// that goes on past its old full stop keeps its last word.
+const PROSE = /\s+|[.,;:!?]+(?=\s|$)|(?:(?![.,;:!?]+(?:\s|$))\S)+/g;
+
 /**
  * A reworded line as one line: the words both versions start with, the old words between,
  * the new words between, and the words both end with. Null for a row of a table, a
@@ -2978,8 +2982,8 @@ const whole = (/** @type {string} */ piece) =>
  */
 function merged(old, next) {
   if ([old, next].some((line) => /^\s*(\||#|```|~~~)/.test(line))) return null;
-  const a = old.match(/\S+|\s+/g) ?? [];
-  const b = next.match(/\S+|\s+/g) ?? [];
+  const a = old.match(PROSE) ?? [];
+  const b = next.match(PROSE) ?? [];
   const most = Math.min(a.length, b.length);
   let head = 0;
   while (head < most && a[head] === b[head]) head++;

@@ -2564,9 +2564,12 @@ export default class HeelrReview extends View {
    * @param {Theme} t
    */
   fileBar(diff, t) {
+    // It wraps in a narrow pane, so the path is never squeezed out.
     const bar = h_flex()
-      .h(40)
+      .min_h(40)
+      .py(6)
       .flex_none()
+      .flex_wrap()
       .px(12)
       .gap(10)
       .items_center()
@@ -2591,7 +2594,11 @@ export default class HeelrReview extends View {
       row?.mark === "A" ? t.ansi2 : row?.mark === "D" ? t.ansi1 : t.blocked;
     const count = (/** @type {string} */ text, /** @type {Color} */ colour) =>
       div().flex_none().text_size(11).text_color(colour).child(text);
-    return bar
+    const name = h_flex()
+      .flex_1()
+      .min_w(220)
+      .gap(10)
+      .items_center()
       .child(
         h_flex()
           .h(18)
@@ -2607,8 +2614,12 @@ export default class HeelrReview extends View {
       )
       .child(div().min_w(0).truncate().font_semibold().child(file.path))
       .child(count(`+${added}`, ADDED))
-      .child(count(`−${deleted}`, REMOVED))
-      .child(div().flex_1())
+      .child(count(`−${deleted}`, REMOVED));
+    const controls = h_flex()
+      .flex_wrap()
+      .justify_end()
+      .gap(10)
+      .items_center()
       .when(canExpand(file) && !showsRendered(file, this.markdown), (el) =>
         el.child(
           this.push("Whole file", t, (_event, cx) => this.expand(path, cx), {
@@ -2655,6 +2666,7 @@ export default class HeelrReview extends View {
           { key: "v" },
         ),
       );
+    return bar.child(name).child(controls);
   }
 
   /** @param {Context} cx */
