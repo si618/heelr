@@ -135,9 +135,8 @@ export const AGENTS = ["Claude Code", "Pi", "Codex", "Antigravity"].map(
 );
 
 /**
- * What a key does in an open list with `at` highlighted: move the highlight past what
- * can't be picked, pick it, or close the list. Null for any other key. New Space's lists
- * have a copy, in `heelr-menu`, and a test compares the two.
+ * What a key does in an open list with `at` highlighted, or null for a key it doesn't take.
+ * `heelr-menu` has a copy for New Space's lists, and a test compares the two.
  * @param {string} key
  * @param {{ off?: boolean }[]} choices
  * @param {number} at
