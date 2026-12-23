@@ -442,11 +442,8 @@ pub(crate) fn again(
     .map(|(round, _)| Some(round))
 }
 
-/// Names the snapshot, then records the round, and gives it with the files the run changed. The ref comes first, so a round in the log
-/// always has its commit. Both happen under the log's lock, once the log is seen to hold
-/// no round `n` yet: the watcher and a `heelr review start` can each count the same next
-/// round, and the second ref would replace the first, whose snapshot `git gc` could then
-/// drop. The one that comes second is refused, and names nothing.
+/// Names the snapshot, then records the round, and gives it with the files the run changed.
+/// Both happen under the log's lock: `docs/review.md`, "A round is opened once", says why.
 #[expect(
     clippy::too_many_arguments,
     reason = "each is a field of the round it records"

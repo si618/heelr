@@ -514,9 +514,8 @@ export default class HeelrReview extends View {
     // What the composer's comment is on. null for one in a thread, and while it's closed.
     /** @type {Place | null} */
     this.place = null;
-    // The review and the round the composer's place was counted in. A refresh can bring
-    // a later round while the composer is open, and the comment still goes to this one.
-    // `thread` is the one it's open in, which another round might not hold.
+    // The composer keeps its original review, round, commit, and thread when the pane
+    // changes rounds.
     /** @type {{ where: Where, round: number, commit: string | null, thread?: Thread } | null} */
     this.placed = null;
     /** @type {boolean} */
@@ -1272,9 +1271,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * A click on a line of the diff. While the composer is open on a line of the round the
-   * pane shows, a click on another line of that side makes a range of the two and keeps
-   * the text. Any other click does what [`composerStep`] says.
+   * A click on a line of the diff. With the composer open on that side in the round shown,
+   * it makes a range and keeps the text. Any other click does what `composerStep` says.
    * @param {string} path The file the line is drawn under.
    * @param {string} key
    * @param {Context} cx
