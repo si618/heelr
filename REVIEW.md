@@ -46,7 +46,7 @@ Read the opinions, and don't judge from memory:
 
 ## Don't report
 
-- Anything CI already enforces: formatting, ESLint, `tsc`, cspell, the length of a comment in a file `just comments` reads, Clippy, the tests and their coverage gate, links, and the site's strict build.
+- Anything CI already enforces: formatting, ESLint, `tsc`, cspell, the length of a comment that `just comments` fails, Clippy, the tests and their coverage gate, links, and the site's strict build.
 - Generated files, and the copy of Prism: `Cargo.lock`, `package-lock.json`, `website/uv.lock`, `mods/types/heelr.d.ts`, and `mods/heelr-review/prism.js`.
 - Wording, spelling, or titles inside a third party's quotation, title, or identifier.
 - An issue the change didn't introduce or make worse. Report one as pre-existing only when the changed lines depend on it.

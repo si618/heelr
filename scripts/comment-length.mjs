@@ -55,7 +55,7 @@ export function proseOf(kind, lines) {
 
 /**
  * Each comment on lines of its own in a source, apart from Rust's `//!`. One on the first
- * line is the file's header, unless it's a `///`.
+ * line is the file's header, unless it's a `///` or a `/**`.
  * @param {string} path
  * @param {string} text
  * @returns {Comment[]}
@@ -118,7 +118,7 @@ export function commentsIn(path, text) {
       line,
       kind,
       prose: proseOf(kind, lines),
-      header: line === 1 && kind !== "///",
+      header: line === 1 && kind !== "///" && kind !== "/**",
     }));
 }
 

@@ -40,11 +40,12 @@ test("commentsIn starts a comment where the mark or the indent changes", () => {
 });
 
 test("commentsIn marks a licence on the first line as a header, and not an item's comment there", () => {
-  const headers = (source) =>
-    commentsIn("a.rs", source).map(({ header }) => header);
+  const headers = (source, path = "a.rs") =>
+    commentsIn(path, source).map(({ header }) => header);
 
   assert.deepEqual(headers("// One\n// two\n"), [true]);
   assert.deepEqual(headers("/// One\n/// two\n"), [false]);
+  assert.deepEqual(headers("/** One */\na();\n", "a.js"), [false]);
 });
 
 test("commentsIn reads no comment inside a Rust string", () => {

@@ -289,7 +289,7 @@ fn with_templates_passes_a_build_with_no_stamp_and_says_so() {
     assert_eq!(checked.outcome, Outcome::Ok);
     assert_eq!(
         checked.summary,
-        "all 10 Heelr templates are installed. This heelr has no stamp to compare them with"
+        "all 10 Heelr templates are installed, and this heelr has no stamp to compare them with"
     );
 }
 

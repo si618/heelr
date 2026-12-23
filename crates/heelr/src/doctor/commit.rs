@@ -172,7 +172,7 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
                 id,
                 outcome: Outcome::Ok,
                 summary: format!(
-                    "all {} Heelr templates are installed. This heelr has no stamp to compare them with",
+                    "all {} Heelr templates are installed, and this heelr has no stamp to compare them with",
                     templates.found.len()
                 ),
                 fix: None,
