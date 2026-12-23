@@ -4436,6 +4436,17 @@ test("dropAt does nothing for a click, with no drag, or in a file that's gone", 
   assert.deepEqual(drops, [null, null, null, null]);
 });
 
+test("openedLayout waits for a diff whose settings can be read", () => {
+  const refused = { layout: "unified", settings_error: "trailing comma" };
+
+  const during = openedLayout(null, refused);
+  const after = openedLayout(during, { layout: "split", settings_error: null });
+
+  assert.equal(during, null);
+  assert.equal(after, "split");
+  assert.equal(openedLayout("split", refused), "split");
+});
+
 test("openedLayout keeps the first layout a diff gave the pane", () => {
   const first = openedLayout(null, { layout: "split" });
   const later = openedLayout(first, { layout: "unified" });

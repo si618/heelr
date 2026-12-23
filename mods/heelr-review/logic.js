@@ -2449,11 +2449,13 @@ export function nextLayout(/** @type {string} */ name) {
 
 /**
  * The layout a pane opened with: the first a diff gave it, so a later change to
- * `review.layout` leaves an open pane alone.
+ * `review.layout` leaves an open pane alone. The default a diff gives while the settings
+ * can't be read isn't kept, so the pane takes the engineer's once they can.
  * @param {string | null} opened
  * @param {ReviewDiff | null} diff
  */
-export const openedLayout = (opened, diff) => opened ?? diff?.layout ?? null;
+export const openedLayout = (opened, diff) =>
+  opened ?? (diff?.settings_error ? null : diff?.layout) ?? null;
 
 /**
  * What the page draws: a file of a round of a review, and its layout. `split` is null for
