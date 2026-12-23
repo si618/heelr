@@ -198,13 +198,8 @@ function modelChoices({ key, value }) {
 }
 
 /**
- * A setting as a row: what it's called and decides on the left, and what its control
- * shows and asks for on the right. A count has `less` and `more`, and `less` is null at
- * 1, which is the least it takes. A switch has `turn`, the change that turns it the other
- * way, and `on`. One of a few values has `picks`, one for each, with the one in effect
- * `on`. A role's model has `models`, its list, and is named for the role. Other text has
- * none of these. `reset` is null for a setting the engineer's file doesn't set. `tip` is
- * what heelr says a model decides, which its line leaves out.
+ * A setting as a row. Its control is `turn`, `less` and `more`, `picks`, or `models`, by the
+ * kind of its value, and each change is null when it can't be made.
  * @param {Setting} setting
  * @param {Setting[]} all
  */
@@ -339,9 +334,8 @@ export const modelWidth = (column) =>
   Math.max(MODEL_MIN, column - AGENT - EFFORT - 16);
 
 /**
- * How the dialog lays out at `size`. When a model's label and controls don't fit side by
- * side in the card, the controls go under the label. The list of sections and the padding
- * are then the narrow window's, which leaves the controls more room.
+ * How the dialog lays out at `size`: `stacked` puts a model's controls under its label,
+ * where the two don't fit side by side.
  * @param {{ width: number, compact: boolean }} size
  */
 export function formLayout({ width, compact }) {
@@ -402,9 +396,8 @@ export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
 }
 
 /**
- * The keys this mod handles, as the help dialog lists them: each key, and what it does.
- * `heelr-menu`'s `logic.js` holds a copy, and a test compares
- * them. A test fails when the mod handles a key this leaves out.
+ * The keys this mod handles, as the help dialog lists them. Tests compare `heelr-menu`'s
+ * copy, and fail when the mod handles a key this leaves out.
  * @type {[string, string][]}
  */
 export const KEYS = [
