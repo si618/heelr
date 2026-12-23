@@ -3239,20 +3239,21 @@ export function openAbove(stdout) {
 /**
  * A line's runs cut into the rows the line is drawn on, which [`wrap`] gives: a run
  * that crosses the end of a row is cut in two there.
- * @param {Run[]} runs
+ * @template {{ text: string }} R
+ * @param {R[]} runs
  * @param {string[]} rows
- * @returns {Run[][]}
+ * @returns {R[][]}
  */
 export function runRows(runs, rows) {
   const left = runs.map((run) => ({ ...run }));
   return rows.map((row) => {
-    /** @type {Run[]} */
+    /** @type {R[]} */
     const cut = [];
     let room = row.length;
     while (room > 0 && left.length > 0) {
       const [first] = left;
       const text = first.text.slice(0, room);
-      cut.push({ text, kind: first.kind });
+      cut.push({ ...first, text });
       first.text = first.text.slice(text.length);
       if (first.text === "") left.shift();
       room -= text.length;
@@ -3487,26 +3488,103 @@ export function renderedDoc(file) {
  * @param {string} text
  * @param {number} columns
  * @param {number} [least] The fewest characters a row is cut to.
+ * @param {number[]} [wide] How many columns each character takes. Left out, each takes one.
  */
-export function wrap(text, columns, least = 20) {
+export function wrap(text, columns, least = 20, wide) {
   const width = Math.max(least, Math.floor(columns));
   const rows = [];
   let rest = text;
-  while (rest.length > width) {
-    const space = rest.lastIndexOf(" ", width);
+  let fits = wide ? fitting(wide, 0, width) : width;
+  while (rest.length > fits) {
+    const space = rest.lastIndexOf(" ", fits);
     // A cut in the indentation would leave a row of nothing but spaces.
-    const cut = space > 0 && rest.slice(0, space).trim() ? space + 1 : width;
+    const cut = space > 0 && rest.slice(0, space).trim() ? space + 1 : fits;
     rows.push(rest.slice(0, cut));
     rest = rest.slice(cut);
+    if (wide) fits = fitting(wide, text.length - rest.length, width);
   }
   rows.push(rest);
   return rows;
 }
 
+// How many characters from `start` fit in `width` columns.
+const fitting = (
+  /** @type {number[]} */ wide,
+  /** @type {number} */ start,
+  /** @type {number} */ width,
+) => {
+  let end = start;
+  for (let took = 0; end < wide.length; end++) {
+    took += wide[end];
+    if (took > width) break;
+  }
+  return end - start;
+};
+
 // How a finding's or a comment's box is drawn, in pixels: the padding and the border
 // around its parts, the gap between two parts, a part's label with the space under it,
 // and one row of a part's text.
 export const DETAIL = { around: 28, pad: 8, gap: 8, label: 18, row: 20 };
+
+// How wide a character of a part's text is taken to be, in pixels, and one of the code in it.
+const LETTER = 6.5;
+const CODE_LETTER = 7.7;
+
+/**
+ * A row of text that holds a list or code. `hang` is the pixels before its text, where the
+ * item's `mark` is drawn: empty on the rows its text wraps onto.
+ * @typedef {{ mark: string, hang: number, runs: { text: string, code: boolean }[] }} SaidRow
+ */
+
+/**
+ * A line's text cut at its backticks, which are left out. One that nothing closes is text.
+ * @param {string} line
+ */
+function codeSpans(line) {
+  const runs = [];
+  let from = 0;
+  for (const span of line.matchAll(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g)) {
+    runs.push({ text: line.slice(from, span.index), code: false });
+    // A space at each end is there to hold a backtick apart from the ones around it.
+    runs.push({ text: span[2].replace(/^ (.*\S.*) $/, "$1"), code: true });
+    from = span.index + span[0].length;
+  }
+  runs.push({ text: line.slice(from), code: false });
+  return runs.filter((run) => run.text !== "");
+}
+
+/**
+ * A part's text as the rows it's drawn on, `room` pixels wide. An item's rows all start under
+ * its text, after its number or bullet. The lines of a fenced block are kept as they are.
+ * @param {string} text
+ * @param {number} room
+ * @returns {SaidRow[]}
+ */
+function saidRows(text, room) {
+  let fenced = false;
+  return text.split("\n").flatMap((line) => {
+    const fence = /^\s*(```|~~~)/.test(line);
+    if (fence) fenced = !fenced;
+    const plain = fence || fenced;
+    const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);
+    const mark = item ? item[2].replace(/^[-*+]$/, "•") : "";
+    const hang = item
+      ? 4 * Math.min(item[1].length, 8) + 6 + 8 * mark.length
+      : 0;
+    const said = item ? line.slice(item[0].length) : line;
+    const runs = plain ? [{ text: said, code: false }] : codeSpans(said);
+    const wide = runs.flatMap((run) =>
+      Array(run.text.length).fill(run.code ? CODE_LETTER / LETTER : 1),
+    );
+    const whole = runs.map((run) => run.text).join("");
+    const rows = wrap(whole, (room - hang) / LETTER, 20, wide);
+    return runRows(runs, rows).map((cut, at) => ({
+      mark: at === 0 ? mark : "",
+      hang,
+      runs: cut,
+    }));
+  });
+}
 
 /**
  * The parts of a finding's or a comment's box, each with its text cut into the rows
@@ -3514,21 +3592,24 @@ export const DETAIL = { around: 28, pad: 8, gap: 8, label: 18, row: 20 };
  * a line of the diff, so the box is exactly as high as [`detailHeight`] says. A row
  * holds as many characters as fit when each is wider than most are. A part of code is
  * cut for a font whose characters are each `mono` pixels wide, and has in `inked` each
- * row's runs of colour.
+ * row's runs of colour. Any other part that holds a list or code has each row in `said`.
  * @template {{ text: string, code?: string, language?: string | null }} Part
  * @param {Part[]} parts
  * @param {number} width
  * @param {number} [mono]
- * @returns {(Part & { rows: string[], inked?: Run[][] })[]}
+ * @returns {(Part & { rows: string[], inked?: Run[][], said?: SaidRow[] })[]}
  */
 export function detailRows(parts, width, mono = 7.5) {
   const room = width - DETAIL.around;
   return parts.map((part) => {
-    if (!part.code)
-      return {
-        ...part,
-        rows: part.text.split("\n").flatMap((line) => wrap(line, room / 6.5)),
-      };
+    if (!part.code) {
+      const said = saidRows(part.text, room);
+      const rows = said.map((row) => row.runs.map((run) => run.text).join(""));
+      const plain = said.every(
+        (row) => row.hang === 0 && row.runs.every((run) => !run.code),
+      );
+      return plain ? { ...part, rows } : { ...part, rows, said };
+    }
     const lines = part.text.split("\n").map((line) => {
       const text = widen(line);
       const rows = wrap(text, room / mono);

@@ -1951,7 +1951,7 @@ export default class HeelrReview extends View {
   /**
    * The labelled paragraphs of a thread's box, already cut into rows, so they're as high
    * as their row of the list.
-   * @param {{ label: string, rows: string[], code?: string, inked?: import("./logic.js").Run[][] }[]} parts
+   * @param {(import("./logic.js").DetailPart & ReturnType<typeof detailRows>[number])[]} parts
    * @param {Theme} t
    */
   parts(parts, t) {
@@ -1975,13 +1975,36 @@ export default class HeelrReview extends View {
               part.rows.map((row, at) =>
                 part.inked
                   ? this.codeRow(part.inked[at], part.code === "added", t)
-                  : div()
-                      .h(DETAIL.row)
-                      .flex_none()
-                      .whitespace_nowrap()
-                      .child(row || " "),
+                  : part.said
+                    ? this.saidRow(part.said[at])
+                    : div()
+                        .h(DETAIL.row)
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .child(row || " "),
               ),
             ),
+        ),
+      );
+  }
+
+  /**
+   * A row of text that holds a list or code: its item's mark, then its words, with the code
+   * among them in the font of code.
+   * @param {import("./logic.js").SaidRow} row
+   */
+  saidRow({ mark, hang, runs }) {
+    return h_flex()
+      .h(DETAIL.row)
+      .flex_none()
+      .whitespace_nowrap()
+      .child(div().w(hang).flex_none().child(mark))
+      .children(
+        runs.map(({ text, code }) =>
+          div()
+            .flex_none()
+            .when(code, (el) => el.font_family(codeFont()).text_size(12))
+            .child(text),
         ),
       );
   }
