@@ -3,18 +3,20 @@
 //! puts each of the round's findings on the row it's about. A mod draws the rows and
 //! decides nothing.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
 
 use crate::comments::Side;
-use crate::error::{Error, advice};
+use crate::error::{Error, advice, error_of};
 use crate::findings::{self, Reviewer};
 use crate::finish;
 use crate::git::{self, Change};
 use crate::review;
 use crate::reviewers;
+use crate::reviewing;
 use crate::run;
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
@@ -140,6 +142,9 @@ pub struct Diff {
     pub waited: Vec<Waited>,
     /// How a surface lays the diff out when it opens: what `review.layout` is here.
     pub layout: String,
+    /// Why the settings can't be read, and the default the diff uses for the rounds. Null when
+    /// they can be read.
+    pub settings_error: Option<String>,
 }
 
 /// The diff of round `round` of the review of the worktree `folder` is in, or of its
@@ -264,7 +269,11 @@ fn read(
         .filter(|reviewer| !done.iter().any(|done| done.reviewer == *reviewer))
         .collect();
     let entries = findings::entries(space, &worktree)?;
-    let handed = crate::reviewing::handed_back(space, &worktree, &rounds)?;
+    let Configured {
+        handed,
+        layout,
+        settings_error,
+    } = configured(space, &worktree, &rounds)?;
     let mut threads = threads::all(&entries, &handed);
     let latest = rounds.last().map_or(found.n, |last| last.n);
     let finish = finish::list(&threads, latest, finish::approved(&entries, latest));
@@ -295,8 +304,54 @@ fn read(
         finish,
         waiting,
         waited,
-        layout: layout(space)?,
+        layout,
+        settings_error,
     })
+}
+
+/// What a diff takes from the settings.
+struct Configured {
+    /// The findings that went back to the worker, which `review.rounds` decides.
+    handed: BTreeSet<String>,
+    layout: String,
+    settings_error: Option<String>,
+}
+
+/// What the settings give the review of `worktree`. The layout and the rounds each have their
+/// default when a file they read can't be read, so the engineer can still read the review.
+fn configured(
+    space: &Space,
+    worktree: &str,
+    rounds: &[review::Round],
+) -> anyhow::Result<Configured> {
+    let allowed = settings::REVIEW_ROUNDS;
+    let (layout, layout_error) =
+        unless_refused(layout(space), || Ok(settings::LAYOUTS[0].to_string()))?;
+    let (handed, rounds_error) =
+        unless_refused(reviewing::handed_back(space, worktree, rounds), || {
+            reviewing::handed_back_within(space, worktree, rounds, |_| Ok(allowed))
+        })?;
+    Ok(Configured {
+        handed,
+        layout,
+        settings_error: rounds_error.or(layout_error).map(|error| {
+            format!(
+                "{error}. This review uses the default of {allowed} rounds, so a finding's state can be wrong."
+            )
+        }),
+    })
+}
+
+/// What `read` gives, or `default` and the reason when Heelr refused a settings file. Any
+/// other error is returned.
+fn unless_refused<T>(
+    read: anyhow::Result<T>,
+    default: impl FnOnce() -> anyhow::Result<T>,
+) -> anyhow::Result<(T, Option<String>)> {
+    match error_of(&read) {
+        Some(error @ Error::Settings { .. }) => Ok((default()?, Some(error.to_string()))),
+        _ => Ok((read?, None)),
+    }
 }
 
 /// What `review.layout` is for `space`. A repository can't set it.
@@ -558,6 +613,9 @@ impl Diff {
     /// numbers, and each thread under the line it's about.
     pub fn to_text(&self) -> String {
         let mut text = format!("round {} of the review of {}", self.round, self.worktree);
+        if let Some(error) = &self.settings_error {
+            let _ = write!(text, "\n{error}");
+        }
         let listed = |text: &mut String, thread: &Thread| {
             let _ = write!(text, "\n  {}", thread.to_lines());
         };

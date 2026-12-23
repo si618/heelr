@@ -138,6 +138,7 @@ import {
   composerLabel,
   decideArgs,
   afterSend,
+  footText,
   undoArgs,
   finishArgs,
   lastAnswer,
@@ -3067,6 +3068,15 @@ test("leftOver is null when only spaces or line breaks are left", () => {
   }
 });
 
+test("footText shows the pane's own message before the settings' error", () => {
+  const diff = { settings_error: "couldn't read the settings" };
+
+  assert.equal(footText("Saved", diff), "Saved");
+  assert.equal(footText(null, diff), "couldn't read the settings");
+  assert.equal(footText(null, { settings_error: null }), null);
+  assert.equal(footText(null, null), null);
+});
+
 test("afterSend closes only the box that was sent, once nothing is left in it", () => {
   const nothing = { close: false, sendError: null, notice: null };
   const left = { notice: "includes" };
@@ -4471,6 +4481,25 @@ test("dropAt does nothing for a click, with no drag, or in a file that's gone", 
   ];
 
   assert.deepEqual(drops, [null, null, null, null]);
+});
+
+test("openedLayout waits for a diff whose settings can be read", () => {
+  const refused = { layout: "unified", settings_error: "trailing comma" };
+
+  const during = openedLayout(null, refused);
+  const after = openedLayout(during, { layout: "split", settings_error: null });
+
+  assert.equal(during, null);
+  assert.equal(after, "split");
+  assert.equal(openedLayout("split", refused), "split");
+});
+
+test("openedLayout takes the engineer's layout when only another file is refused", () => {
+  const diff = { layout: "split", settings_error: "rounds is 0" };
+
+  const opened = openedLayout(null, diff);
+
+  assert.equal(opened, "split");
 });
 
 test("openedLayout keeps the first layout a diff gave the pane", () => {

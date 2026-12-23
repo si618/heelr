@@ -915,7 +915,12 @@ waited: Array<Waited>,
 /**
  * How a surface lays the diff out when it opens: what `review.layout` is here.
  */
-layout: string, };
+layout: string, 
+/**
+ * Why the settings can't be read, and the default the diff uses for the rounds. Null when
+ * they can be read.
+ */
+settings_error: string | null, };
 
 export type DiffFile = { status: FileStatus, 
 /**
