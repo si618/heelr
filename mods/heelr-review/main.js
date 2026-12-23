@@ -51,6 +51,7 @@ import {
   fullColumns,
   extendPlace,
   fileAfter,
+  follow,
   fileOrder,
   filePage,
   fileRows,
@@ -400,6 +401,11 @@ export default class HeelrReview extends View {
     // The review the marks belong to. Another worktree's files are other files.
     /** @type {string | null} */
     this.marked = null;
+    // The list's scroll position, and the key of the row it goes to at the next render.
+    /** @type {VirtualListScrollHandle} */
+    this.sideScroll = VirtualListScrollHandle.new();
+    /** @type {string | null} */
+    this.follows = null;
     /** @type {InputState} */
     this.filter = InputState.new({ placeholder: "Filter the files" });
     this.filter.on("change", (_event, cx) => cx.notify());
@@ -749,6 +755,7 @@ export default class HeelrReview extends View {
         // which is the shape the slow files are kept in.
         this.viewed = slowFiles(stored(viewedKey(review)));
         this.closed = {};
+        this.follows = "general";
         this.decided = [];
         this.picked = null;
         this.general = false;
@@ -977,6 +984,12 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   show(path, cx) {
+    if (this.diff) {
+      const look = { filter: this.filter.value(), closed: this.closed };
+      const { closed, row } = follow(this.diff, look, this.file, path);
+      this.closed = closed;
+      this.follows = row;
+    }
     this.sides = null;
     this.picked = path;
     this.general = path === null;
@@ -3629,6 +3642,12 @@ export default class HeelrReview extends View {
           },
         );
     const side = this.side(diff, t);
+    // The list scrolls only as far as it takes to show the row. A hidden one waits.
+    if (this.follows !== null && !this.hidden) {
+      const row = side.findIndex(({ key }) => key === this.follows);
+      if (row >= 0) this.sideScroll.scroll_to_item(row, "top");
+      this.follows = null;
+    }
     const foot = footText(this.notice, diff);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
 
@@ -3974,6 +3993,7 @@ export default class HeelrReview extends View {
                     side.slice(range.start, range.end).map((row) => row.draw()),
                 )
                   .size_full()
+                  .track_scroll(this.sideScroll)
                   .on_item_click((key, cx) => {
                     if (this.finish && this.sending) return;
                     this.handle.focus();

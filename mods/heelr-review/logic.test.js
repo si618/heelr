@@ -20,6 +20,7 @@ import {
   drawnSince,
   extendPlace,
   fileAfter,
+  follow,
   fileOrder,
   filePage,
   fileRows,
@@ -1550,6 +1551,50 @@ test("tree with a filter holds the files whose path has it, with every folder op
   assert.deepEqual(drawn(rows), [".claude/skills/planner/", "  SKILL.md"]);
   assert.equal(rows[0].open, true);
   assert.deepEqual(tree(scattered(), { filter: "nothing has this" }), []);
+});
+
+const SKILL = ".claude/skills/planner/SKILL.md";
+
+test("follow gives the row of the file the page goes to", () => {
+  const closed = { "docs/meta/": true };
+
+  const { row, closed: kept } = follow(scattered(), { closed }, "a", SKILL);
+
+  assert.equal(row, `file|${SKILL}`);
+  assert.deepEqual(kept, closed);
+});
+
+test("follow opens every folder the file is in, and no other", () => {
+  const closed = {
+    ".claude/": true,
+    ".claude/agents/": true,
+    ".claude/skills/planner/": true,
+    "docs/meta/": true,
+  };
+
+  const to = follow(scattered(), { closed }, "a", SKILL);
+
+  assert.equal(to.row, `file|${SKILL}`);
+  assert.deepEqual(to.closed, { ".claude/agents/": true, "docs/meta/": true });
+});
+
+test("follow stays where it is for the same file, the whole change, and one that's gone", () => {
+  const closed = { ".claude/": true, "gone/": true };
+  const stays = { closed, row: null };
+
+  assert.deepEqual(follow(scattered(), { closed }, SKILL, SKILL), stays);
+  assert.deepEqual(follow(scattered(), { closed }, SKILL, null), stays);
+  assert.deepEqual(follow(scattered(), { closed }, SKILL, "gone/a"), stays);
+});
+
+test("follow leaves a filter's list alone unless it has the file", () => {
+  const look = { filter: "planner", closed: { ".claude/": true } };
+
+  const out = follow(scattered(), look, SKILL, ".gitignore");
+  const held = follow(scattered(), look, ".gitignore", SKILL);
+
+  assert.deepEqual(out, { closed: look.closed, row: null });
+  assert.deepEqual(held, { closed: look.closed, row: `file|${SKILL}` });
 });
 
 test("fileOrder is the tree's order, whatever is closed", () => {

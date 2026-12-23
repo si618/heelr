@@ -2218,6 +2218,30 @@ export function fileAfter(order, path, back = false) {
 }
 
 /**
+ * What the list of files does when the page goes from the file `from` to `to`: the folders
+ * that stay closed, and the key of the row to scroll to, or null to stay where it is.
+ * @param {ReviewDiff} diff
+ * @param {TreeLook} look
+ * @param {string | null} from
+ * @param {string | null} to
+ * @returns {{ closed: Record<string, boolean>, row: string | null }}
+ */
+export function follow(diff, look, from, to) {
+  const { filter = "", closed = {} } = look;
+  if (to === null || to === from) return { closed, row: null };
+  // A filter opens every folder itself, so the ones you closed stay closed under it.
+  const kept = filter.trim()
+    ? closed
+    : Object.fromEntries(
+        Object.entries(closed).filter(([path]) => !to.startsWith(path)),
+      );
+  const row = tree(diff, { filter, closed: kept }).find(
+    (listed) => listed.kind === "file" && listed.path === to,
+  );
+  return row ? { closed: kept, row: row.key } : { closed, row: null };
+}
+
+/**
  * Where a file is among the round's: "6 / 22". Empty for the round's page.
  * @param {string[]} order
  * @param {string | null} path
