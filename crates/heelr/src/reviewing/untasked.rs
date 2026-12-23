@@ -266,10 +266,9 @@ fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
             )
         })
         .collect();
-    match named.as_slice() {
+    match untasked {
         [] => None,
-        [_] => {
-            let one = &untasked[0];
+        [one] => {
             let reason = one
                 .reason
                 .as_deref()
@@ -282,7 +281,7 @@ fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
         several => Some(format!(
             "{} agents of round {n} of its review haven't started on their task: {}",
             several.len(),
-            several.join("; ")
+            named.join("; ")
         )),
     }
 }

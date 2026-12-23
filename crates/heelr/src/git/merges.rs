@@ -95,24 +95,24 @@ pub fn merged_in(
     for merge in merges.lines() {
         for parent in merge.split_whitespace().skip(2) {
             let mut holders = Vec::new();
-            for (at, (_, tips)) in branches.iter().enumerate() {
+            for (branch, tips) in &branches {
                 if holds(root, tips, parent)? {
-                    holders.push(at);
+                    holders.push((branch, tips));
                 }
             }
             if holders.len() > 1 {
                 let mut on_line = Vec::new();
-                for &at in &holders {
-                    if on_first_parent_line(root, &branches[at].1, parent)? {
-                        on_line.push(at);
+                for &(branch, tips) in &holders {
+                    if on_first_parent_line(root, tips, parent)? {
+                        on_line.push((branch, tips));
                     }
                 }
                 if on_line.len() == 1 {
                     holders = on_line;
                 }
             }
-            if let Some(&at) = holders.first() {
-                found.push((branches[at].0.clone(), parent.to_string()));
+            if let Some(&(branch, _)) = holders.first() {
+                found.push((branch.clone(), parent.to_string()));
             }
         }
     }

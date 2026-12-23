@@ -618,11 +618,15 @@ fn standing(
     reported: &[&Progress],
     told_between: impl FnOnce(u64, u64) -> anyhow::Result<bool>,
 ) -> anyhow::Result<Option<Delivery>> {
-    let Some(index) = reported.iter().rposition(|progress| progress.ready) else {
+    let Some((&delivered, since)) = reported
+        .iter()
+        .rposition(|progress| progress.ready)
+        .and_then(|at| reported.get(at..)?.split_first())
+    else {
         return Ok(None);
     };
-    let delivered = reported[index].clone();
-    let Some(last) = reported[index + 1..].last() else {
+    let delivered = delivered.clone();
+    let Some(last) = since.last() else {
         return Ok(Some(Delivery {
             progress: delivered,
             unchanged: false,

@@ -176,6 +176,10 @@ fn placed(round: &Round, said: &Said, file: &str) -> anyhow::Result<Option<Strin
             lines.len()
         )));
     }
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the check above keeps `first` and `last` within `lines`"
+    )]
     Ok(Some(lines[first - 1..last].join("\n")))
 }
 

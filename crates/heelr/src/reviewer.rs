@@ -181,7 +181,7 @@ pub(crate) fn read(
     before: &[Reviewer],
 ) -> anyhow::Result<Reading> {
     let worktree = worktree.to_string();
-    let Some(round) = rounds.last() else {
+    let Some((round, earlier_rounds)) = rounds.split_last() else {
         return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     };
     let root = &round.root;
@@ -217,7 +217,7 @@ pub(crate) fn read(
     // A round compares with the latest earlier one this reviewer read in full, so work in a
     // round it didn't read, or couldn't, is still read.
     let mut since = None;
-    for earlier in rounds[..rounds.len() - 1].iter().rev() {
+    for earlier in earlier_rounds.iter().rev() {
         let (_, reviewers) = findings::threads(space, &worktree, earlier.n)?;
         if reviewers.iter().any(finished) {
             since = Some(earlier);
@@ -226,7 +226,7 @@ pub(crate) fn read(
     }
     let from = since.map_or(round.base.as_str(), |since| since.snapshot.as_str());
     let mut known = Vec::new();
-    for earlier in &rounds[..rounds.len() - 1] {
+    for earlier in earlier_rounds {
         known.extend(findings::threads(space, &worktree, earlier.n)?.0);
     }
     // Only what the worker was told holds: a decision the engineer hasn't sent can change.

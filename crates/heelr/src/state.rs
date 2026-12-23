@@ -963,8 +963,13 @@ impl Log {
                     }
                 }
             };
-            cut = bytes[..whole].to_vec();
-            for line in bytes[whole..].rsplit(|byte| *byte == b'\n') {
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "`whole` is 0, or one past a newline that `bytes` holds"
+            )]
+            let (head, lines) = (&bytes[..whole], &bytes[whole..]);
+            cut = head.to_vec();
+            for line in lines.rsplit(|byte| *byte == b'\n') {
                 if line.iter().all(u8::is_ascii_whitespace) {
                     continue;
                 }

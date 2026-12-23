@@ -222,10 +222,10 @@ impl Reader {
             match serde_json::from_slice::<Line>(&line) {
                 Ok(parsed) => {
                     if !self.line(parsed, own) {
-                        self.usage.skipped += 1;
+                        self.usage.skipped = self.usage.skipped.saturating_add(1);
                     }
                 }
-                Err(_) => self.usage.skipped += 1,
+                Err(_) => self.usage.skipped = self.usage.skipped.saturating_add(1),
             }
         }
     }
@@ -276,7 +276,8 @@ impl Reader {
                 && line.subtype.as_deref() == Some("turn_duration")
                 && let Some(duration) = line.duration_ms
             {
-                *self.usage.working.get_or_insert(0) += duration;
+                let working = self.usage.working.get_or_insert(0);
+                *working = working.saturating_add(duration);
             }
         }
         if line.kind.as_deref() == Some("cost-state") {
@@ -334,20 +335,24 @@ impl Reader {
             .server_tool_use
             .and_then(|tools| tools.web_search_requests)
             .unwrap_or(0);
-        let prompt = tokens.input + tokens.cache_read + tokens.cache_write.values().sum::<u64>();
+        let prompt = (tokens.cache_write.values().copied())
+            .chain([tokens.input, tokens.cache_read])
+            .fold(0, u64::saturating_add);
         let long_prompt = model == LONG_PROMPT_MODEL && prompt > LONG_PROMPT;
         self.requests.push((model.clone(), at, tokens.clone()));
         let model = self.usage.models.entry(model).or_default();
-        model.requests += 1;
+        model.requests = model.requests.saturating_add(1);
         model.tokens.add(&tokens);
         if fast || us_only || web_searches > 0 || long_prompt {
             let not_priced = &mut model.not_priced;
-            not_priced.requests += 1;
+            not_priced.requests = not_priced.requests.saturating_add(1);
             not_priced.tokens.add(&tokens);
-            not_priced.fast += u64::from(fast);
-            not_priced.us_only += u64::from(us_only);
-            not_priced.web_searches += web_searches;
-            not_priced.long_prompts += u64::from(long_prompt);
+            not_priced.fast = not_priced.fast.saturating_add(u64::from(fast));
+            not_priced.us_only = not_priced.us_only.saturating_add(u64::from(us_only));
+            not_priced.web_searches = not_priced.web_searches.saturating_add(web_searches);
+            not_priced.long_prompts = not_priced
+                .long_prompts
+                .saturating_add(u64::from(long_prompt));
         }
     }
 }
@@ -459,22 +464,24 @@ fn cache_tokens(
     written: impl IntoIterator<Item = (String, Option<u64>)>,
 ) -> Tokens {
     let mut cache_write = BTreeMap::new();
-    let mut named = 0;
+    let mut named: u64 = 0;
     for (key, tokens) in written {
         let tokens = tokens.unwrap_or(0);
         if tokens == 0 {
             continue;
         }
-        named += tokens;
+        named = named.saturating_add(tokens);
         let kind = key
             .strip_prefix("ephemeral_")
             .and_then(|kind| kind.strip_suffix("_input_tokens"))
             .map_or_else(|| key.clone(), str::to_string);
-        *cache_write.entry(kind).or_default() += tokens;
+        let total: &mut u64 = cache_write.entry(kind).or_default();
+        *total = total.saturating_add(tokens);
     }
     let unnamed = cache_write_total.unwrap_or(0).saturating_sub(named);
     if unnamed > 0 {
-        *cache_write.entry(UNNAMED.to_string()).or_default() += unnamed;
+        let total: &mut u64 = cache_write.entry(UNNAMED.to_string()).or_default();
+        *total = total.saturating_add(unnamed);
     }
     Tokens {
         input: input.unwrap_or(0),

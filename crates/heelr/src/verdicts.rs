@@ -119,6 +119,10 @@ pub(crate) enum Announced {
 /// The threads that `submission`, at `place` in `entries`, sent back to fix, and the ones it
 /// left as they are. It reads each decision as it stood then.
 fn outcome(entries: &[Entry], place: usize, submission: &Submission) -> [Vec<String>; 2] {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`place` is where `submission` is in `entries`"
+    )]
     let action = |id: &String| {
         entries[..place].iter().rev().find_map(|entry| match entry {
             Entry::Decision(made) if made.on == *id => Some(made.action),
@@ -192,6 +196,10 @@ pub(crate) fn announce(space: &Space, decided: &Decided) -> anyhow::Result<Vec<A
             detail: format!("the engineer sent back {sent}{left}, on {on}"),
         }]);
     }
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`place` is the position of an entry in `entries`"
+    )]
     let repeats = crate::finish::approved(&entries[..place], *round).is_some();
     let rounds: Vec<Round> = space.review(worktree).read()?.records;
     let latest = rounds.last().map_or(*round, |last| last.n);

@@ -278,11 +278,15 @@ fn kind_of(name: &Path) -> FileKind {
 /// `bytes` as text, or `None` when they're binary: they hold a NUL, or aren't UTF-8. A
 /// character that the cap cut in two at the end is dropped.
 pub(super) fn text_of(bytes: &[u8]) -> Option<String> {
-    if bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0) {
+    if bytes.iter().take(SNIFF_BYTES).any(|&byte| byte == 0) {
         return None;
     }
     match std::str::from_utf8(bytes) {
         Ok(text) => Some(text.to_string()),
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "a UTF-8 error is valid up to a place within `bytes`"
+        )]
         Err(error) if error.error_len().is_none() => {
             Some(String::from_utf8_lossy(&bytes[..error.valid_up_to()]).into_owned())
         }
@@ -354,7 +358,9 @@ pub fn read(space: &Space, asked: &Path) -> anyhow::Result<Opened> {
         if start > 0 || lines.len() > MOST_RECORDS {
             cut = Some(format!("the last {kept} records of {}", size_text(size)));
         }
-        text = lines[lines.len() - kept..].join("\n");
+        #[expect(clippy::indexing_slicing, reason = "`kept` is at most `lines.len()`")]
+        let newest = &lines[lines.len() - kept..];
+        text = newest.join("\n");
     } else if size > MOST_BYTES {
         cut = Some(format!(
             "the first {} of {}",

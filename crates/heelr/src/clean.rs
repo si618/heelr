@@ -850,8 +850,10 @@ fn sweep(
             .collect(),
         reviews: cleaned.reviews.clone(),
         closed: cleaned.closed.clone(),
-        log: old[..lines.map_or(old.len(), |lines| lines.count)]
-            .last()
+        log: old
+            .iter()
+            .take(lines.map_or(old.len(), |lines| lines.count))
+            .next_back()
             .map(Logged::digest),
     };
     let remove = || -> anyhow::Result<usize> {
