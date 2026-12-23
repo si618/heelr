@@ -79,7 +79,7 @@ heelr review reply <id> --fixed --note "<what you did>"  # answer each: heelr re
 Run these in the worktree the review is of.
 
 ```sh
-heelr review show    # the latest round, as it was frozen
+heelr review show    # the latest round, as it was frozen, and what each earlier one came to
 heelr review diff    # its diff, with each finding and comment on its line
 heelr review finish  # what finishing the review would send, and what it leaves out
 ```

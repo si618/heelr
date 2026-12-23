@@ -130,6 +130,7 @@ fn show_gives_an_earlier_thread_that_is_not_over_apart_and_each_submission_on_th
     assert_eq!(
         tail,
         [
+            "earlier rounds: round 1: not read in full, 1 comment",
             "1 thread",
             "  C2 at work.txt:2: and this",
             "    the worker has it to fix",

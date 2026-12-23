@@ -23,7 +23,7 @@ mod turn;
 mod unstarted;
 mod untasked;
 
-pub(crate) use advance::{handed_back, handed_back_within, threads_of};
+pub(crate) use advance::{earlier, handed_back, handed_back_within, threads_of};
 pub use agents::{Agents, Ended, ReviewRole};
 pub use delivery::{expected, of_run};
 pub use resume::owed_at_start;
@@ -36,6 +36,17 @@ pub use turn::turn_ended_among;
 /// The detail of the news that a run is ready without a review, because no file of its work
 /// differs from the base.
 pub const NO_CHANGE: &str = "it got no review: no file differs from the base";
+
+/// What goes between the news that a review ended and what its earlier rounds came to.
+const EARLIER: &str = ". Earlier rounds: ";
+
+/// The `detail` of news without its earlier rounds. Their counts can change after a review
+/// stopped, and that alone is no news.
+pub(crate) fn without_earlier(detail: &str) -> &str {
+    detail
+        .rsplit_once(EARLIER)
+        .map_or(detail, |(ended, _)| ended)
+}
 
 /// What the watcher still has to do for a review. It tries again when a reviewer's turn
 /// ends, and at each heartbeat.

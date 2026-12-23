@@ -6,7 +6,7 @@ use std::path::Path;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::advance::{advance, lacks_reviewer, said};
+use super::advance::{advance, lacks_reviewer, said, with_earlier};
 use super::agents::named;
 use super::stuck::{self, Stopped, Stuck};
 use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
@@ -112,7 +112,7 @@ pub fn turn_ended_among(
                     ended.address
                 );
                 let terminals = live_terminals(hc, space_id).unwrap_or_default();
-                let closed = match stuck::of_round(
+                let news = match stuck::of_round(
                     &terminals,
                     worktree,
                     round.n,
@@ -131,12 +131,14 @@ pub fn turn_ended_among(
                     }
                     Stuck::Stopped(stopped) => stopped_news(space, round, &stopped),
                 };
+                lines.push(line);
+                let closed = news.map(|news| with_earlier(space, worktree, news, &mut lines));
                 // A reviewer Heelr couldn't start is tried again once this terminal ends. A
                 // check that fails keeps the review owed too, so the next try says why.
                 let lacks = rounds.last().is_some_and(|last| last.n == round.n)
                     && lacks_reviewer(space, worktree, round).unwrap_or(true);
                 return Said {
-                    line,
+                    line: lines.join("\n"),
                     owed: (lacks || delivered.is_some()).then(owed_still),
                     closed,
                 };
@@ -175,7 +177,7 @@ pub fn turn_ended_among(
             news = stopped_news(space, round, &stopped);
         }
     }
-    said(lines, news, advanced, worktree.clone())
+    said(space, lines, news, advanced, worktree.clone())
 }
 
 /// The news that `stopped`, reviewers of `round`, ended their turns without `heelr review
@@ -1096,7 +1098,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix"
+                "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix. Earlier rounds: round 1: found nothing"
             )
         );
     }
@@ -1262,7 +1264,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it. Earlier rounds: round 1: all open"
             )
         );
     }
@@ -1288,7 +1290,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix"
+                "round 2 of its review, read by `standards`, found nothing to fix. Earlier rounds: round 1: 1 no fix"
             )
         );
     }
@@ -1347,7 +1349,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix. Its worker declined F1: `heelr review show` gives why"
+                "round 2 of its review, read by `standards`, found nothing to fix. Its worker declined F1: `heelr review show` gives why. Earlier rounds: round 1: all open"
             )
         );
     }
@@ -1363,7 +1365,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 3 of its review still has F2 to fix, and a review stops after 3 rounds: `heelr review read --round 3` prints them, and choosing `Fix it` on them and sending the review gives its worker another"
+                "round 3 of its review still has F2 to fix, and a review stops after 3 rounds: `heelr review read --round 3` prints them, and choosing `Fix it` on them and sending the review gives its worker another. Earlier rounds: round 1: all open; round 2: not read in full"
             )
         );
         assert_eq!(
@@ -1375,6 +1377,22 @@ mod tests {
             )
         );
         assert_eq!(said.owed, None);
+    }
+
+    #[test]
+    fn turn_ended_without_done_in_a_later_round_says_what_the_earlier_one_came_to() {
+        let (_state, repo, space, _) = answered(Proposal::Fixed);
+        next_round(&space, &repo, 11);
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 12);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the standards reviewer of round 2 of its review ended its turn in terminal t5 without `heelr review done`. Earlier rounds: round 1: 1 fixed"
+            )
+        );
     }
 
     #[test]
