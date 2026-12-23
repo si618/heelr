@@ -1367,7 +1367,7 @@ export function roundLabel(rounds, round) {
   const shown = round ?? latest;
   if (shown === null) return null;
   return {
-    label: `On round ${shown}`,
+    label: `On round ${shown} ▾`,
     behind: latest !== null && shown < latest,
   };
 }

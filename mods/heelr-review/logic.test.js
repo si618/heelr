@@ -4911,25 +4911,28 @@ const three = [summary(1), summary(2), summary(3)];
 
 test("roundLabel names the round shown, and says when a later one is there", () => {
   assert.deepEqual(roundLabel(three, 3), {
-    label: "On round 3",
+    label: "On round 3 ▾",
     behind: false,
   });
-  assert.deepEqual(roundLabel(three, 2), { label: "On round 2", behind: true });
+  assert.deepEqual(roundLabel(three, 2), {
+    label: "On round 2 ▾",
+    behind: true,
+  });
   assert.deepEqual(roundLabel(three, null), {
-    label: "On round 3",
+    label: "On round 3 ▾",
     behind: false,
   });
 });
 
 test("roundLabel names the diff's round when heelr lists none, and nothing before a diff", () => {
-  assert.deepEqual(roundLabel([], 4), { label: "On round 4", behind: false });
+  assert.deepEqual(roundLabel([], 4), { label: "On round 4 ▾", behind: false });
   assert.equal(roundLabel([], null), null);
 });
 
 test("roundLabel starts with the key that opens the list", () => {
   const { label } = roundLabel(three, 1);
 
-  assert.deepEqual(letterOf(label, "o"), ["", "O", "n round 1"]);
+  assert.deepEqual(letterOf(label, "o"), ["", "O", "n round 1 ▾"]);
 });
 
 test("roundToShow follows the latest round once that's the one picked", () => {

@@ -124,7 +124,13 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - **It stays until it stops being true, or until you press `Dismiss`.** A later round ends it, and so does the worker's answer in a thread the submission carried.
   - **The review tab stays open,** because the worker's answers and its next round come back to it.
 - **The header counts what's to decide, and says when the round is still being read.** It reads `1 file · 1 to decide so far · the standards reviewer hasn't finished`, from `reading` in the JSON. Once each reviewer has finished, it reads `1 file · 1 to decide · read by security, adversary, and standards`, from `read_by`.
-- **It asks again every 5 seconds while the window is visible,** because findings, votes, and replies arrive while a round is open. Only the latest call's answer is drawn, so a comment you just added isn't dropped by an older answer. `earlier` shows the round before, and `latest` goes back.
+- **It asks again every 5 seconds while the window is visible,** because findings, votes, and replies arrive while a round is open. Only the latest call's answer is drawn, so a comment you just added isn't dropped by an older answer.
+- **`On round 9 ▾` in the header names the round the pane shows, and opens the list of rounds under it.** `o` opens it too. Up, Down, and Enter choose a round, and a click does. Esc or `o` closes the list. Built on 2026-12-23, in place of `Earlier` and `Latest`, which had no keys.
+  - **Each row has what `heelr review diff --json` gives in `rounds`,** newest first: what's still open, the findings by severity with your comments, how many were fixed and how many are over with no fix, the files changed, and how many lines the change grew. The list scrolls past 8 rounds.
+  - **A round with something open has a dot and a count** in the theme's warning colour.
+  - **The severity of what's still open isn't in the row,** and neither is why a finding got no fix, when the round opened, or who read it. A click shows the round, which has them all.
+  - **An earlier round has `not the latest` beside the control.** Choosing the newest round follows the ones that open after it.
+  - **An open composer keeps its text when you choose another round.** It moves to the foot of the page and still goes to the round it was opened in, which a new comment names. It's under its line again once you go back.
 - **A thread's colour says what happens to it:** the theme's `blocked` for one to decide, its accent for one you decided, `working` for one that waits for the worker, and muted for one that's settled. A note to decide has the text's own colour. The words beside it say the same.
 - **Not built yet:**
   - A map of the file's code beside its rows. The marks beside the scrollbar show the changes and the threads alone.
