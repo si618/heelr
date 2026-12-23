@@ -570,3 +570,29 @@ test("sections offer nothing to pick for a setting with no choices", () => {
 
   assert.deepEqual(row.picks, []);
 });
+
+test("sections name each pair of colours in words, and the default", () => {
+  const [row] = rowsOf(
+    setting({
+      key: "review.colours",
+      about: "The colours of a diff",
+      value: "blue-orange",
+      default: "green-red",
+      choices: ["green-red", "blue-orange"],
+    }),
+  );
+
+  assert.deepEqual(row.picks, [
+    {
+      label: "Green and red",
+      on: false,
+      change: { key: "review.colours", value: "green-red" },
+    },
+    {
+      label: "Blue and orange",
+      on: true,
+      change: { key: "review.colours", value: "blue-orange" },
+    },
+  ]);
+  assert.equal(row.about, "The colours of a diff. Default: Green and red.");
+});

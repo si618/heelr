@@ -943,6 +943,10 @@ waited: Array<Waited>,
  */
 layout: string, 
 /**
+ * The colours a surface draws added and removed lines in: what `review.colours` is here.
+ */
+colours: string, 
+/**
  * Why the settings can't be read, and the default the diff uses for the rounds. Null when
  * they can be read.
  */

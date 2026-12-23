@@ -154,6 +154,8 @@ pub struct Diff {
     pub waited: Vec<Waited>,
     /// How a surface lays the diff out when it opens: what `review.layout` is here.
     pub layout: String,
+    /// The colours a surface draws added and removed lines in: what `review.colours` is here.
+    pub colours: String,
     /// Why the settings can't be read, and the default the diff uses for the rounds. Null when
     /// they can be read.
     pub settings_error: Option<String>,
@@ -288,6 +290,7 @@ fn read(
     let Configured {
         handed,
         layout,
+        colours,
         settings_error,
     } = configured(space, &worktree, &rounds)?;
     let mut threads = threads::all(&entries, &handed);
@@ -326,6 +329,7 @@ fn read(
         waiting,
         waited,
         layout,
+        colours,
         settings_error,
     })
 }
@@ -335,19 +339,21 @@ struct Configured {
     /// The findings that went back to the worker, which `review.rounds` decides.
     handed: BTreeSet<String>,
     layout: String,
+    colours: String,
     settings_error: Option<String>,
 }
 
-/// What the settings give the review of `worktree`. The layout and the rounds each have their
-/// default when a file they read can't be read, so the engineer can still read the review.
+/// What the settings give the review of `worktree`. The layout, the colours, and the rounds each
+/// have their default when a file they read can't be read, so the engineer can still read the review.
 fn configured(
     space: &Space,
     worktree: &str,
     rounds: &[review::Round],
 ) -> anyhow::Result<Configured> {
     let allowed = settings::REVIEW_ROUNDS;
-    let (layout, layout_error) =
-        unless_refused(layout(space), || Ok(settings::LAYOUTS[0].to_string()))?;
+    let ([layout, colours], reading_error) = unless_refused(reading(space), || {
+        Ok([settings::LAYOUTS[0], settings::COLOURS[0]].map(str::to_string))
+    })?;
     let (handed, rounds_error) =
         unless_refused(reviewing::handed_back(space, worktree, rounds), || {
             reviewing::handed_back_within(space, worktree, rounds, |_| Ok(allowed))
@@ -355,7 +361,8 @@ fn configured(
     Ok(Configured {
         handed,
         layout,
-        settings_error: rounds_error.or(layout_error).map(|error| {
+        colours,
+        settings_error: rounds_error.or(reading_error).map(|error| {
             format!(
                 "{error}. This review uses the default of {allowed} rounds, so a finding's state can be wrong."
             )
@@ -375,10 +382,11 @@ fn unless_refused<T>(
     }
 }
 
-/// What `review.layout` is for `space`. A repository can't set it.
-fn layout(space: &Space) -> anyhow::Result<String> {
+/// What `review.layout` and `review.colours` are for `space`. A repository can't set them.
+fn reading(space: &Space) -> anyhow::Result<[String; 2]> {
     let levels = settings::levels(space, run::now())?;
-    Ok(settings::resolve(Key::ReviewLayout, None, &Set::default(), &levels).to_string())
+    Ok([Key::ReviewLayout, Key::ReviewColours]
+        .map(|key| settings::resolve(key, None, &Set::default(), &levels).to_string()))
 }
 
 /// What a file's rows add to the printed JSON, near enough to compare files and to keep a

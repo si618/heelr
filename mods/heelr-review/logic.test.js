@@ -39,6 +39,10 @@ import {
   markOf,
   markRuns,
   marksOf,
+  halvesOf,
+  coloursOf,
+  documentMark,
+  letterColour,
   nextLayout,
   partners,
   rowHolding,
@@ -1323,6 +1327,33 @@ test("scrollTo moves nine tenths of the screen for a page, and to either end", (
   assert.equal(to("up", 55), 5);
   assert.equal(to("a", 0), null);
   assert.equal(scrollTo("end", [], 0, 100), null);
+});
+
+test("documentMark puts the mark where showing it moves a page, a line, or to an end", () => {
+  const to = (/** @type {string} */ key, /** @type {number} */ offset) =>
+    documentMark(key, { offset, viewport: 100, content: 1000 }, 20);
+
+  // Below the screen, the mark's own pixel ends where the screen's foot goes.
+  assert.equal(to("pagedown", 0), 90 + 99);
+  assert.equal(to("down", 50), 70 + 99);
+  assert.equal(to("end", 50), 900 + 99);
+  assert.equal(to("pageup", 500), 410);
+  assert.equal(to("up", 50), 30);
+  assert.equal(to("home", 500), 0);
+  // It never goes past an end, which would make the document longer.
+  assert.equal(to("pagedown", 850), 900 + 99);
+  assert.equal(to("down", 900), 900);
+  assert.equal(to("pageup", 30), 0);
+  assert.equal(to("up", 0), 0);
+});
+
+test("documentMark keeps a document that fits on the screen, and takes no other key", () => {
+  const short = { offset: 0, viewport: 100, content: 100 };
+
+  assert.equal(documentMark("pagedown", short, 20), 0);
+  assert.equal(documentMark("end", { ...short, content: 60 }, 20), 0);
+  assert.equal(documentMark("n", short, 20), null);
+  assert.equal(documentMark("toString", short, 20), null);
 });
 
 test("snapped gives each row the height the screen's pixels let it have", () => {
@@ -4903,6 +4934,67 @@ test("marksOf joins the cells beside each other that look the same", () => {
     { from: 2, count: 1, look: "removed" },
     { from: 4, count: 1, look: "removed" },
   ]);
+});
+
+test("halvesOf keeps a removed side at the left and an added one at the right", () => {
+  const removed = { side: "removed", left: 0 };
+  const added = { side: "added", left: STRIP.half };
+
+  assert.deepEqual(halvesOf("removed"), [removed]);
+  assert.deepEqual(halvesOf("added"), [added]);
+  assert.deepEqual(halvesOf("changed"), [removed, added]);
+});
+
+test("coloursOf gives the pair a diff names, at each strength", () => {
+  const { added, removed } = coloursOf({ colours: "blue-orange" });
+
+  assert.deepEqual(added, {
+    full: "#0e8fb8",
+    line: "#0e8fb826",
+    gutter: "#0e8fb855",
+    word: "#0e8fb866",
+    letter: "#0e8fb8",
+  });
+  assert.deepEqual(removed, {
+    full: "#d9730d",
+    line: "#d9730d20",
+    gutter: "#d9730d4a",
+    word: "#d9730d59",
+    letter: "#d9730d",
+  });
+});
+
+test("coloursOf gives green and red for a diff that names no pair this mod has", () => {
+  const { added, removed } = coloursOf({ colours: "green-red" });
+
+  assert.deepEqual(added, {
+    full: "#2ea043",
+    line: "#2ea04326",
+    gutter: "#2ea04355",
+    word: "#2ea04366",
+    letter: "ansi2",
+  });
+  assert.deepEqual(removed, {
+    full: "#f85149",
+    line: "#f8514920",
+    gutter: "#f851494a",
+    word: "#f8514959",
+    letter: "ansi1",
+  });
+  for (const diff of [null, {}, { colours: "pink-grey" }])
+    assert.deepEqual(coloursOf(diff), { added, removed });
+});
+
+test("letterColour takes the theme's green and red, or the pair's own colours", () => {
+  /** @type {Record<string, `#${string}`>} */
+  const theme = { ansi1: "#a1", ansi2: "#a2", blocked: "#b" };
+  const letters = (/** @type {string} */ colours) =>
+    ["A", "D", "M", undefined].map((mark) =>
+      letterColour(mark, coloursOf({ colours }), theme),
+    );
+
+  assert.deepEqual(letters("green-red"), ["#a2", "#a1", "#b", "#b"]);
+  assert.deepEqual(letters("blue-orange"), ["#0e8fb8", "#d9730d", "#b", "#b"]);
 });
 
 test("cellAt takes the side clicked first, and then the nearest mark", () => {

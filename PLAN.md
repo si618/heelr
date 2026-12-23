@@ -324,6 +324,7 @@ The first was built on 2026-12-22: [Decisions as built](docs/review.md#decisions
 **The split view, in 4:** decided by the engineer on 2026-12-22, and built on 2026-12-23: [The review surface as built](docs/review-surface.md#the-review-surface-as-built). Once a first step had shown that a thread's box fits across both columns, the estimate went from 900 added lines to about 1,450.
 
 - **The layout is a setting:** `unified`, `split`, or `auto`, and `unified` when it isn't set. `auto` takes split when both sides fit. The setting is `review.layout`.
+- **The colours are a setting:** `green-red`, or `blue-orange` for a colour-blind reader. The setting is `review.colours`.
 - **The open pane can switch.** A joined control in the header has `Unified`, `Split`, and `Auto`, each with its label, and the one in use filled in. A click picks one, and `s` goes to the next. Both change the open pane alone, and the setting is what a pane opens with.
 - **The `↕` button gets a label.** It expands every line of the file, or folds the unchanged ones, and Herdr Power Tools labels its own `Whole file`.
 - **A comment on a split row that changed on both sides asks which side it's on.** The idea is from [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools), which [the comparison](docs/comparisons.md#what-herdr-power-tools-has-that-the-plan-doesnt-cover) describes.
@@ -1011,7 +1012,7 @@ Reavr gets a demo of its own, on the `fake` provider. The engineer asked for it 
 
 ## Heelr's settings
 
-A setting lives in the engineer's `settings.json` in Heelr's config folder, with the repository's `.heelr.json` over it, a space's own `settings.json` over both, and a flag on a command over all three. `news.days`, `review.rounds`, `review.clean_rounds`, `review.verifiers`, `clean.auto`, `reflect.on_down`, `review.layout`, and `models.*` are built. For each setting, the `heelr-settings` mod, and what still waits, see [docs/settings.md](docs/settings.md).
+A setting lives in the engineer's `settings.json` in Heelr's config folder, with the repository's `.heelr.json` over it, a space's own `settings.json` over both, and a flag on a command over all three. `news.days`, `review.rounds`, `review.clean_rounds`, `review.verifiers`, `clean.auto`, `reflect.on_down`, `review.layout`, `review.colours`, and `models.*` are built. For each setting, the `heelr-settings` mod, and what still waits, see [docs/settings.md](docs/settings.md).
 
 ### Settings levels
 
