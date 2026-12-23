@@ -52,6 +52,7 @@ import {
   extendPlace,
   fileAfter,
   follow,
+  LIST_TOP,
   fileOrder,
   filePage,
   fileRows,
@@ -755,7 +756,7 @@ export default class HeelrReview extends View {
         // which is the shape the slow files are kept in.
         this.viewed = slowFiles(stored(viewedKey(review)));
         this.closed = {};
-        this.follows = "general";
+        this.follows = LIST_TOP;
         this.decided = [];
         this.picked = null;
         this.general = false;
@@ -2901,7 +2902,7 @@ export default class HeelrReview extends View {
     });
     /** @type {Line} */
     const whole = {
-      key: "general",
+      key: LIST_TOP,
       draw: () =>
         row("general", this.file === null).child(text("The whole change")),
       click: (cx) => this.show(null, cx),
@@ -3650,7 +3651,11 @@ export default class HeelrReview extends View {
     const side = this.side(diff, t);
     // The list scrolls only as far as it takes to show the row. A hidden one waits.
     if (this.follows !== null && !this.hidden) {
-      const row = side.findIndex(({ key }) => key === this.follows);
+      // A filter leaves the first row out, and the list still starts at its top.
+      const row =
+        this.follows === LIST_TOP
+          ? 0
+          : side.findIndex(({ key }) => key === this.follows);
       if (row >= 0) this.sideScroll.scroll_to_item(row, "top");
       this.follows = null;
     }

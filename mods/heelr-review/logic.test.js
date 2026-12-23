@@ -21,6 +21,7 @@ import {
   extendPlace,
   fileAfter,
   follow,
+  LIST_TOP,
   fileOrder,
   filePage,
   fileRows,
@@ -1594,6 +1595,15 @@ test("follow keeps a hidden list's waiting row for the same file, and drops it f
   assert.equal(goes(SKILL), `file|${SKILL}`);
   assert.equal(goes(null), null);
   assert.equal(goes(".gitignore"), "file|.gitignore");
+});
+
+test("follow keeps another review's list waiting to start at its top until a file has a row", () => {
+  const goes = (/** @type {string | null} */ to, filter = "") =>
+    follow(scattered(), { filter }, ".gitignore", to, LIST_TOP).row;
+
+  assert.equal(goes(null), LIST_TOP);
+  assert.equal(goes(SKILL, "agents"), LIST_TOP);
+  assert.equal(goes(SKILL), `file|${SKILL}`);
 });
 
 test("follow leaves a filter's list alone unless it has the file", () => {

@@ -2217,6 +2217,9 @@ export function fileAfter(order, path, back = false) {
   return order[at + (back ? -1 : 1)] ?? null;
 }
 
+/** The key of the list's first row, which another review's list starts at. */
+export const LIST_TOP = "general";
+
 /**
  * What the list of files does when the page goes from the file `from` to `to`: the folders
  * that stay closed, and the key of the row to scroll to, or null to stay where it is.
@@ -2230,7 +2233,9 @@ export function fileAfter(order, path, back = false) {
 export function follow(diff, look, from, to, waiting = null) {
   const { filter = "", closed = {} } = look;
   if (to === from) return { closed, row: waiting };
-  if (to === null) return { closed, row: null };
+  // Another review's list still starts at its top when this page has no row to show.
+  const top = waiting === LIST_TOP ? waiting : null;
+  if (to === null) return { closed, row: top };
   // A filter opens every folder itself, so the ones you closed stay closed under it.
   const kept = filter.trim()
     ? closed
@@ -2240,7 +2245,7 @@ export function follow(diff, look, from, to, waiting = null) {
   const row = tree(diff, { filter, closed: kept }).find(
     (listed) => listed.kind === "file" && listed.path === to,
   );
-  return row ? { closed: kept, row: row.key } : { closed, row: null };
+  return row ? { closed: kept, row: row.key } : { closed, row: top };
 }
 
 /**
