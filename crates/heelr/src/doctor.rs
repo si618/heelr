@@ -241,7 +241,11 @@ pub fn with_demo(mut report: Report, notice: Option<&Notice>) -> Report {
             } else {
                 Outcome::Ok
             },
-            summary: notice.line.clone(),
+            summary: if notice.left_behind {
+                notice.line.clone()
+            } else {
+                "a demo is running: `heelr demo end` removes it".to_string()
+            },
             fix: notice.left_behind.then(|| "heelr demo end".to_string()),
         });
     }
@@ -254,7 +258,7 @@ pub fn with_demo(mut report: Report, notice: Option<&Notice>) -> Report {
 /// its news waits for one.
 ///
 /// The check names the space as the Herdr app does, from its live terminals. With no name
-/// to read, it gives the id and says why, because an id alone tells the engineer nothing.
+/// to read, it gives the id, and a check that doesn't pass says why.
 ///
 /// `live` is what `status::live` returned. `hc ls` leaves a finished terminal out of it,
 /// so a watcher whose program ended isn't there. A failure to read the terminals is a
@@ -277,7 +281,10 @@ pub fn with_space(
             return report;
         }
     };
-    let space = match live.iter().find_map(|entry| entry.space_name.as_deref()) {
+    let name = live.iter().find_map(|entry| entry.space_name.as_deref());
+    // A check that passes gives the name alone, and one that doesn't gives the id too.
+    let short = name.unwrap_or(space);
+    let space = match name {
         Some(name) => space_shown(space, Some(name)),
         None => format!("{space} (its id: no live terminal has the Herdr app's name for it)"),
     };
@@ -292,12 +299,10 @@ pub fn with_space(
         .map(|entry| entry.address.as_str())
         .collect();
     let check = match (has(Role::Drover), has(Role::Watch)) {
-        (Some(drover), Some(watcher)) => Check {
+        (Some(_), Some(_)) => Check {
             id,
             outcome: Outcome::Ok,
-            summary: format!(
-                "space {space} has a drover in terminal {drover} and a watcher in {watcher}"
-            ),
+            summary: format!("space {short} has a drover and a watcher"),
             fix: None,
         },
         (Some(drover), None) => Check {
@@ -333,7 +338,7 @@ pub fn with_space(
         (None, None) => Check {
             id,
             outcome: Outcome::Ok,
-            summary: format!("space {space} has no drover: `heelr up` starts one"),
+            summary: format!("space {short} has no drover: `heelr up` starts one"),
             fix: None,
         },
     };
@@ -396,9 +401,7 @@ fn check_found(
         Found::Path if location.heelr_in_local_bin && core_starts_hc => Check {
             id,
             outcome: Outcome::Ok,
-            summary: format!(
-                "hc is {program}, found on PATH, and heelr is in ~/.local/bin, where a mod looks"
-            ),
+            summary: format!("hc and heelr are where the mods look: {program}, ~/.local/bin"),
             fix: None,
         },
         Found::Path if location.heelr_in_local_bin => Check {
@@ -557,7 +560,10 @@ fn check_machines(version: &str, machines: anyhow::Result<Vec<Machine>>) -> Chec
     Check {
         id,
         outcome: Outcome::Ok,
-        summary: format!("hc {version} is on every machine: {}", names.join(", ")),
+        summary: format!(
+            "hc is the same version on every machine: {}",
+            names.join(", ")
+        ),
         fix: None,
     }
 }
@@ -614,7 +620,7 @@ fn check_reach(own: &str, reach: Option<&[(&str, anyhow::Result<String>)]>) -> C
     Check {
         id,
         outcome: Outcome::Ok,
-        summary: format!("{expected} starts through hc on: {}", names.join(", ")),
+        summary: format!("this heelr starts through hc on: {}", names.join(", ")),
         fix: None,
     }
 }
@@ -722,11 +728,13 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
         return Check {
             id: "layout",
             outcome: Outcome::Ok,
-            summary: whole
-                .iter()
-                .map(|layout| format!("{layout} has Heelr's panel and signal"))
-                .collect::<Vec<_>>()
-                .join("; "),
+            summary: match whole.as_slice() {
+                [layout] => format!("{layout} has Heelr's panel and signal"),
+                _ => format!(
+                    "the layouts of {} Herdr app homes have Heelr's panel and signal",
+                    whole.len()
+                ),
+            },
             fix: None,
         };
     }
@@ -840,23 +848,22 @@ fn check_mod(kept: &Mod, homes: &[(Option<&str>, String)], machines: Option<&[&s
             fix: Some(fix.to_string()),
         };
     }
-    let places: Vec<&str> = read.iter().map(|(place, _)| place.as_str()).collect();
-    let summary = format!(
-        "this heelr and the {name} mod on {} both use {reads} schema {own}",
-        places.join(" and ")
-    );
     if machines.is_none() {
+        let places: Vec<&str> = read.iter().map(|(place, _)| place.as_str()).collect();
         return Check {
             id,
             outcome: Outcome::Warn,
-            summary: format!("{summary}{unlisted}"),
+            summary: format!(
+                "this heelr and the {name} mod on {} both use {reads} schema {own}{unlisted}",
+                places.join(" and ")
+            ),
             fix: Some("hc machine ls".to_string()),
         };
     }
     Check {
         id,
         outcome: Outcome::Ok,
-        summary,
+        summary: format!("the {name} mod matches this heelr"),
         fix: None,
     }
 }
@@ -900,10 +907,10 @@ fn check_core(hc_version: &str, core: anyhow::Result<Core>) -> Check {
             summary: format!("the core runs {} and hc is {hc_version}", core.version),
             fix: Some("hc server restart".to_string()),
         },
-        Ok(core) => Check {
+        Ok(_) => Check {
             id,
             outcome: Outcome::Ok,
-            summary: format!("core {} is running, pid {}", core.version, core.pid),
+            summary: "the core is running, on the same version as hc".to_string(),
             fix: None,
         },
     }

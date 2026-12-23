@@ -54,14 +54,7 @@ fn with_commit_passes_a_build_from_main() {
     let checked = commit_check(Some(&own), Some(&program));
 
     assert_eq!(checked.outcome, Outcome::Ok);
-    assert_eq!(
-        checked.summary,
-        format!(
-            "this heelr is built from {}, and main in {} has no commit past it",
-            own.short(),
-            repo.path().display()
-        )
-    );
+    assert_eq!(checked.summary, "this heelr has every commit of main");
 }
 
 #[test]
@@ -241,13 +234,7 @@ fn with_templates_passes_templates_from_this_builds_commit() {
     let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
 
     assert_eq!(checked.outcome, Outcome::Ok);
-    assert_eq!(
-        checked.summary,
-        format!(
-            "the 10 Heelr templates in {} are from d5ce815, as this heelr is",
-            folder.path().display()
-        )
-    );
+    assert_eq!(checked.summary, "the 10 Heelr templates match this heelr");
 }
 
 #[test]
@@ -302,10 +289,7 @@ fn with_templates_passes_a_build_with_no_stamp_and_says_so() {
     assert_eq!(checked.outcome, Outcome::Ok);
     assert_eq!(
         checked.summary,
-        format!(
-            "the 10 Heelr templates are in {}, and this heelr has no stamp, so they weren't compared with it",
-            folder.path().display()
-        )
+        "all 10 Heelr templates are installed. This heelr has no stamp to compare them with"
     );
 }
 

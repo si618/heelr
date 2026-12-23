@@ -104,7 +104,7 @@ fn check_commit(own: Option<&Stamp>, program: Option<&Path>) -> Check {
         Ok(0) => Check {
             id,
             outcome: Outcome::Ok,
-            summary: format!("{built}, and {MAIN} in {place} has no commit past it"),
+            summary: format!("this heelr has every commit of {MAIN}"),
             fix: None,
         },
         Ok(commits) => warn(
@@ -172,7 +172,7 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
                 id,
                 outcome: Outcome::Ok,
                 summary: format!(
-                    "the {} Heelr templates are in {place}, and this heelr has no stamp, so they weren't compared with it",
+                    "all {} Heelr templates are installed. This heelr has no stamp to compare them with",
                     templates.found.len()
                 ),
                 fix: None,
@@ -217,7 +217,7 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
         id,
         outcome: Outcome::Ok,
         summary: format!(
-            "the {} Heelr templates in {place} are from {own}, as this heelr is",
+            "the {} Heelr templates match this heelr",
             templates.found.len()
         ),
         fix: None,

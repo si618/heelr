@@ -9,10 +9,15 @@ use crate::hc::{
     DROVER_TEMPLATE, REFLECTOR_TEMPLATE, REVIEWER_TEMPLATE, Role, VERIFIER_TEMPLATE,
     WORKER_TEMPLATE,
 };
-use crate::limits::{self, Folders};
+use crate::limits::Folders;
 use crate::playbook::front;
 use crate::profile::CLAUDE_CODE;
 use crate::settings::{PROFILES, profile_files};
+
+/// What a check that passes says. It's what each role may do, and not what an agent can get
+/// past: docs/drover.md: The limits has that.
+const PASSED: &str =
+    "only the drover may push or open pull requests, and no agent may change Heelr's settings";
 
 /// Each role that runs an agent, with the template that starts it.
 const ROLES: [(Role, &str); 5] = [
@@ -64,10 +69,6 @@ fn check_limits(templates: Option<&Path>, folders: &Folders) -> Check {
         ));
     }
 
-    let every: Vec<(&Role, limits::Limits)> = ROLES
-        .iter()
-        .filter_map(|(role, _)| Some((role, limits::of(role, folders)?)))
-        .collect();
     let mut unnamed = CLAUDE_CODE.syntax.unnamed(folders);
     unnamed.sort_unstable();
     unnamed.dedup();
@@ -102,7 +103,7 @@ fn check_limits(templates: Option<&Path>, folders: &Folders) -> Check {
         return Check {
             id,
             outcome: Outcome::Ok,
-            summary: summary(&every, folders),
+            summary: PASSED.to_string(),
             fix: None,
         };
     }
@@ -120,32 +121,6 @@ fn check_limits(templates: Option<&Path>, folders: &Folders) -> Check {
 /// `just install-templates` puts in front.
 fn runs_heelr_start(command: &str) -> bool {
     command == "heelr start" || command.ends_with(" heelr start")
-}
-
-/// What the limits deny, for a check that passes: each command with the roles it's denied, the
-/// paths, and where each link leads, which it doesn't say is denied: no rule can name some paths.
-fn summary(every: &[(&Role, limits::Limits)], folders: &Folders) -> String {
-    let denied: Vec<&str> = every
-        .iter()
-        .filter(|(_, limits)| !limits.deny.is_empty())
-        .map(|(role, _)| role.as_str())
-        .collect();
-    let commands = every
-        .iter()
-        .map(|(_, limits)| &limits.deny)
-        .find(|deny| !deny.is_empty())
-        .map_or_else(String::new, |deny| deny.join("`, `"));
-    let links: String = folders
-        .links()
-        .map(|link| {
-            let (path, real) = (link.path.display(), link.real.display());
-            format!(". {path} is a link to {real}")
-        })
-        .collect();
-    format!(
-        "`heelr start` denies `{commands}` to the {}, and denies every role writes to Heelr's settings and profile files and Reavr's folders{links}",
-        denied.join(", ")
-    )
 }
 
 #[cfg(test)]
