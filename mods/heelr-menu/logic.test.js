@@ -17,6 +17,8 @@ import {
   SIGNAL_KEY,
   SITE,
   WIDTH_SHARE,
+  LOOK,
+  ROW_WIDTH,
   AGENTS,
   MODEL_NAMES,
   formLayout,
@@ -78,7 +80,12 @@ import {
   dialogSize as debugSize,
 } from "../heelr-debug/logic.js";
 import { KEYS as reviewKeys } from "../heelr-review/logic.js";
-import { KEYS as settingsKeys } from "../heelr-settings/logic.js";
+import {
+  KEYS as settingsKeys,
+  LOOK as settingsLook,
+  ROW_WIDTH as settingsRowWidth,
+  sections as settingsSections,
+} from "../heelr-settings/logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
 test("MOD_KEYS is a copy of the keys each of Heelr's mods declares", () => {
@@ -754,26 +761,62 @@ test("listKey picks with Enter, closes with Esc, and leaves other keys", () => {
   assert.equal(listKey("a", choices, 0), null);
 });
 
-test("formLayout stacks each row once the controls don't fit beside it", () => {
+test("formLayout stacks each row once the controls don't fit beside it in the card", () => {
   const sizes = [
     [1024, false],
-    [878, false],
-    [877, false],
-    [836, true],
+    [932, false],
+    [931, false],
+    [862, true],
+    [861, true],
     [560, false],
-    [480, true],
   ].map(([width, compact]) =>
     formLayout({ width: Number(width), compact: Boolean(compact) }),
   );
 
+  const beside = { stacked: false, controls: 440 };
+  const under = { stacked: true, nav: 148, x: 14, y: 16 };
   assert.deepEqual(sizes, [
-    { stacked: false, nav: 190, controls: 440 },
-    { stacked: false, nav: 190, controls: 440 },
-    { stacked: true, nav: 124, controls: 440 },
-    { stacked: false, nav: 148, controls: 440 },
-    { stacked: true, nav: 124, controls: 386 },
-    { stacked: true, nav: 124, controls: 326 },
+    { ...beside, nav: 190, x: 28, y: 22 },
+    { ...beside, nav: 190, x: 28, y: 22 },
+    { ...under, controls: 440 },
+    { ...beside, nav: 148, x: 14, y: 16 },
+    { ...under, controls: 440 },
+    { ...under, controls: 348 },
   ]);
+});
+
+test("a dialog of settings has the sizes Heelr Settings draws with", () => {
+  assert.deepEqual(LOOK, settingsLook);
+  assert.equal(ROW_WIDTH, settingsRowWidth);
+});
+
+test("each section has an icon, and Review has the one Heelr Settings draws", () => {
+  const sections = spaceSections(SETTINGS, {}, []);
+
+  assert.deepEqual(
+    sections.map((one) => one.icon),
+    [
+      "mods/workspace-chrome/folder.svg",
+      "mods/workspace-chrome/settings.svg",
+      "mods/heelr-settings/review.svg",
+      "mods/workspace-chrome/layers.svg",
+    ].slice(0, sections.length),
+  );
+  const [review] = settingsSections({
+    schema: 1,
+    file: "settings.json",
+    settings: [
+      {
+        key: "review.rounds",
+        label: "",
+        about: "",
+        value: 3,
+        default: 3,
+        set: false,
+      },
+    ],
+  });
+  assert.equal(sections.find((one) => one.id === "review")?.icon, review.icon);
 });
 
 test("a model row is named for its role, and says what it takes in few words", () => {

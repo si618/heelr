@@ -384,6 +384,28 @@ export const HEIGHT_FLOOR = 480;
 /** The window's width under which the dialog is compact, in the app's own pixels. */
 export const COMPACT_UNDER = 700;
 
+/**
+ * The sizes a dialog of settings is laid out with, in the app's own pixels, as `DESIGN.md`
+ * rules. They're `heelr-settings`'s, copied, because a mod can't
+ * import another's file, and a test compares the two.
+ */
+export const LOOK = {
+  nav: { wide: 190, compact: 148, pad: 10, between: 2, gap: 10, x: 10, y: 7 },
+  item: { round: 7, icon: 15, text: 13.5 },
+  page: { x: 28, y: 22, compactX: 14, compactY: 16 },
+  heading: { x: 2, below: 8, text: 13 },
+  card: { round: 11, x: 16, y: 12, gap: 12, min: 52 },
+  words: {
+    gap: 3,
+    label: 13.5,
+    about: 12,
+    line: /** @type {`${number}px`} */ ("17px"),
+  },
+};
+
+/** The widest a card is drawn, as `heelr-settings` draws its own. */
+export const ROW_WIDTH = 720;
+
 /** The width of New Space's column of controls. */
 export const CONTROLS = 440;
 
@@ -392,17 +414,28 @@ const LABEL_MIN = 200;
 
 /**
  * How New Space lays out in a dialog of `size`: with each row's controls under its label
- * when both don't fit side by side, and a narrower list of sections then.
+ * when both don't fit side by side in the card, and then with the narrow window's list of
+ * sections and padding, which leaves the controls more room.
  * @param {{ width: number, compact: boolean }} size
  */
 export function formLayout({ width, compact }) {
-  const nav = compact ? 148 : 190;
-  const padding = compact ? 28 : 48;
-  if (width - nav - padding >= CONTROLS + LABEL_MIN)
-    return { stacked: false, nav, controls: CONTROLS };
-  // Under its label, a column is as wide as what's left, and no wider than beside it.
-  const controls = Math.floor(Math.min(CONTROLS, width - 124 - padding - 2));
-  return { stacked: true, nav: 124, controls };
+  const { nav, page, card } = LOOK;
+  // What the card takes from the body: the page's padding, its own, and its border.
+  const inside = (/** @type {number} */ x) => 2 * x + 2 * card.x + 2;
+  const list = compact ? nav.compact : nav.wide;
+  const x = compact ? page.compactX : page.x;
+  const y = compact ? page.compactY : page.y;
+  if (width - list - inside(x) >= CONTROLS + card.gap + LABEL_MIN)
+    return { stacked: false, nav: list, x, y, controls: CONTROLS };
+  // Less the dialog's own border.
+  const room = width - 2 - nav.compact - inside(page.compactX);
+  return {
+    stacked: true,
+    nav: nav.compact,
+    x: page.compactX,
+    y: page.compactY,
+    controls: Math.floor(Math.min(CONTROLS, room)),
+  };
 }
 
 /**
@@ -733,6 +766,15 @@ export function refusal(error, settings, sent) {
   return { section, field, value, reason };
 }
 
+// Each section's icon. `Review` and `Models` have the one `Heelr Settings` draws for them.
+/** @type {Record<string, string>} */
+const ICONS = {
+  space: "mods/workspace-chrome/folder.svg",
+  models: "mods/workspace-chrome/settings.svg",
+  review: "mods/heelr-settings/review.svg",
+  other: "mods/workspace-chrome/layers.svg",
+};
+
 /**
  * The dialog's sections. `mark` is the triangle beside one: red with what's wrong there,
  * else the warning colour with what's still to choose, or null.
@@ -752,7 +794,7 @@ export function spaceSections(settings, changed, problems) {
       wrong.length ? "blocked" : "ansi3"
     );
     const mark = why.length ? { colour, why: why.join("\n") } : null;
-    return { id, title, rows, mark };
+    return { id, title, icon: ICONS[id], rows, mark };
   });
 }
 

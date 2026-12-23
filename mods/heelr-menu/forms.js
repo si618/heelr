@@ -1,7 +1,7 @@
 // The New Space and Demo dialogs. main.js opens them as it does the others. Each function
 // takes that view, whose state they keep. Every decision is in logic.js; this file asks
 // the CLI and builds elements.
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import {
   Input,
   InputState,
@@ -20,7 +20,10 @@ import {
   shared,
   spaces,
 } from "herdr";
+import { card, heading, sectionList } from "./card.js";
 import {
+  LOOK,
+  ROW_WIDTH,
   AGENTS,
   WIP,
   answerOf,
@@ -71,7 +74,9 @@ const ENDING_MS = 60000;
 // How long the app has to make a space, in steps of 100 ms.
 const MADE_STEPS = 50;
 // The widest a row is drawn, as in `Heelr Settings`.
-const ROW_WIDTH = 720;
+const MODEL_MIN = 96;
+// The narrowest a list is drawn, so a narrow box's names don't wrap.
+const LIST_MIN = 200;
 const AGENT = 130;
 const EFFORT = 96;
 const DEMO_CONTROLS = AGENT;
@@ -451,7 +456,8 @@ function keyed(t, id, label, keys, main, act, why = null) {
 }
 
 /**
- * A row: what it is on the left, and its controls in a column of one width on the right.
+ * A card's row: what it is on the left, and its controls in a column of one width on the
+ * right.
  * @param {Theme} t
  * @param {string} id
  * @param {string} label
@@ -460,6 +466,7 @@ function keyed(t, id, label, keys, main, act, why = null) {
  * @param {any[]} controls
  * @param {any[]} [aside] What sits before the column, such as `Reset`.
  * @param {boolean} [stacked] Whether the controls sit under the label, at its full width.
+ * @param {boolean} [wrong]
  */
 function field(
   t,
@@ -473,15 +480,16 @@ function field(
   wrong = false,
 ) {
   const words = h_flex()
-    .gap(12)
+    .gap(LOOK.card.gap)
     .items_center()
     .child(
       v_flex()
         .flex_1()
         .min_w(0)
-        .gap(2)
+        .gap(LOOK.words.gap)
         .child(
           div()
+            .text_size(LOOK.words.label)
             .when(wrong, (el) => el.text_color(t.blocked))
             .child(label),
         )
@@ -489,25 +497,32 @@ function field(
           lines.map((line, index) =>
             div()
               .whitespace_normal()
-              .text_size(12)
+              .text_size(LOOK.words.about)
+              .line_height(LOOK.words.line)
               .text_color(index === 0 ? t.muted : t.foreground)
               .child(line),
           ),
         ),
     )
     .children(aside);
-  const column = h_flex().flex_none().gap(8).items_center().children(controls);
-  const row = stacked ? v_flex().gap(6) : h_flex().gap(12).items_center();
-  return (
-    row
-      .id(id)
-      .w_full()
-      .max_w(ROW_WIDTH)
-      .py(6)
-      // The column headings have no label, which stacked would leave as a gap.
-      .children(stacked ? (label ? [words] : []) : [words.flex_1().min_w(0)])
-      .child(stacked ? column.w_full() : column.w(width))
-  );
+  const column = h_flex()
+    .flex_none()
+    .flex_wrap()
+    .gap(8)
+    .items_center()
+    .children(controls);
+  const row = stacked
+    ? v_flex().gap(8)
+    : h_flex().gap(LOOK.card.gap).items_center();
+  return row
+    .id(id)
+    .w_full()
+    .min_h(LOOK.card.min)
+    .px(LOOK.card.x)
+    .py(LOOK.card.y)
+    .justify_center()
+    .children(stacked ? [words] : [words.flex_1().min_w(0)])
+    .child(stacked ? column.w_full() : column.w(width).justify_end());
 }
 
 /** A bordered box as wide as what's left of its row. @param {Theme} t */
@@ -685,7 +700,7 @@ function combo(
         .w(whole === null ? width : 1)
         .h(0),
     )
-    .content(listed(view, t, id, choices, pick, width));
+    .content(listed(view, t, id, choices, pick, Math.max(width, LIST_MIN)));
   const typed = box(t, Input.new(input)).child(opener);
   if (whole === null)
     return v_flex()
@@ -771,9 +786,10 @@ function chip(t, id, label, on, act) {
     .id(id)
     .flex_none()
     .whitespace_nowrap()
-    .px(9)
-    .py(3)
-    .rounded(6)
+    .px(12)
+    .py(5)
+    .rounded(7)
+    .text_size(13)
     .border_1()
     .border_color(on ? t.accent : t.border)
     .bg(on ? t.selected : t.raised)
@@ -804,6 +820,10 @@ function alternate(t, layout) {
     .text_color(t.dim);
 }
 
+/** The model box's width in a column of controls this wide. @param {number} column */
+const modelWidth = (column) =>
+  Math.max(MODEL_MIN, column - AGENT - EFFORT - 16);
+
 /** @param {Menu} view @param {Theme} t @param {Row} row @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
 function setting(view, t, row, layout, live) {
   const set = (
@@ -818,13 +838,27 @@ function setting(view, t, row, layout, live) {
     /** @type {string} */ name,
     /** @type {string} */ label,
     /** @type {string | null} */ to,
-  ) =>
-    to === null
-      ? div().w(26).flex().justify_center().text_color(t.dim).child(label)
-      : chip(t, `space-${name}-${row.key}`, label, false, (cx) => set(to, cx));
+  ) => {
+    const side = div()
+      .id(`space-${name}-${row.key}`)
+      .w(28)
+      .h(28)
+      .flex()
+      .items_center()
+      .justify_center()
+      .text_size(15);
+    return to === null
+      ? side.text_color(t.dim).child(label)
+      : side
+          .cursor_pointer()
+          .text_color(t.muted)
+          .hover((el) => el.bg(t.hover).text_color(t.foreground))
+          .on_click((_event, cx) => set(to, cx))
+          .child(label);
+  };
   const input = view.models.get(row.key);
   // Explicit, because a popover's trigger is only as wide as what's in it.
-  const wide = layout.controls - AGENT - EFFORT - 16;
+  const wide = modelWidth(layout.controls);
   const control =
     row.kind === "model"
       ? input
@@ -868,9 +902,16 @@ function setting(view, t, row, layout, live) {
             ),
           ]
         : [
-            step("less", "−", row.less),
-            div().w(30).flex().justify_center().child(row.shown),
-            step("more", "+", row.more),
+            h_flex()
+              .items_center()
+              .rounded(7)
+              .border_1()
+              .border_color(t.border)
+              .bg(t.raised)
+              .overflow_hidden()
+              .child(step("less", "−", row.less))
+              .child(div().w(54).flex().justify_center().child(row.shown))
+              .child(step("more", "+", row.more)),
           ];
   return field(
     t,
@@ -890,69 +931,17 @@ function setting(view, t, row, layout, live) {
   ).when(row.changed, (el) => el.font_semibold());
 }
 
-/**
- * The sections on the left, as `Heelr Settings` lists its own, each with a dot when it
- * holds a change or what was refused.
- * @param {Menu} view
- * @param {Theme} t
- * @param {ReturnType<typeof spaceSections>} sections
- * @param {string} shown
- * @param {number} width
- */
-function sideways(view, t, sections, shown, width) {
-  return v_flex()
-    .id("space-nav")
-    .flex_none()
-    .w(width)
-    .p(10)
-    .gap(2)
-    .border_r(1)
-    .border_color(t.border)
-    .text_size(13.5)
-    .children(
-      sections.map((one) =>
-        h_flex()
-          .id(`space-section-${one.id}`)
-          .gap(8)
-          .px(10)
-          .py(7)
-          .items_center()
-          .rounded(7)
-          .cursor_pointer()
-          .when(one.id === shown, (el) => el.bg(t.raised))
-          .hover((el) => el.bg(t.hover))
-          .on_click((_event, cx) => {
-            view.section = one.id;
-            view.picking = null;
-            cx.notify();
-          })
-          .child(
-            div()
-              .flex_1()
-              .whitespace_nowrap()
-              .text_color(one.id === shown ? t.foreground : t.muted)
-              .child(one.title),
-          )
-          .when(one.mark !== null, (el) =>
-            el.tooltip(one.mark?.why ?? "").child(
-              svg("mods/heelr-menu/triangle-alert.svg")
-                .flex_none()
-                .size(14)
-                .text_color(t[one.mark?.colour ?? "blocked"]),
-            ),
-          ),
-      ),
-    );
-}
-
 /** @param {Menu} view @param {Theme} t @param {[string, string][]} rows */
 function wip(view, t, rows) {
   return [
-    view.heading(t, "Not built yet"),
-    ...rows.map(([label, about]) =>
-      field(t, `wip-${label}`, label, [about], 0, [])
-        .tooltip(NOT_BUILT)
-        .text_color(t.dim),
+    heading(t, "Not built yet").pt(4),
+    card(
+      t,
+      rows.map(([label, about]) =>
+        field(t, `wip-${label}`, label, [about], 0, [])
+          .tooltip(NOT_BUILT)
+          .text_color(t.dim),
+      ),
     ),
   ];
 }
@@ -1109,16 +1098,20 @@ export function spacePage(view, t, size) {
             ),
       ],
     ),
-    row(
+    field(
+      t,
       "space-prompt",
       "First request",
       [],
+      column,
       [
         live
           ? box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt)))
           : boxed(t).h(PROMPT),
       ],
-    ).items_start(),
+      [],
+      true,
+    ),
     row(
       "space-debug",
       "Debug",
@@ -1131,20 +1124,26 @@ export function spacePage(view, t, size) {
       ],
     ),
   ];
+  // Over the card, each above its column: inside the card's padding and border.
   const columns = () =>
-    row(
-      "space-columns",
-      "",
-      [],
-      [
-        div().flex_none().w(AGENT).child("Agent"),
-        div()
+    h_flex()
+      .w_full()
+      .max_w(ROW_WIDTH)
+      .px(LOOK.card.x + 1)
+      .pb(6)
+      .justify_end()
+      .text_size(LOOK.words.about)
+      .text_color(t.muted)
+      .child(
+        h_flex()
           .flex_none()
-          .w(column - AGENT - EFFORT - 16)
-          .child("Model"),
-        div().flex_none().w(EFFORT).whitespace_nowrap().child("Effort"),
-      ],
-    ).text_color(t.muted);
+          .when(stacked, (el) => el.w_full())
+          .when(!stacked, (el) => el.w(column))
+          .gap(8)
+          .child(div().flex_none().w(AGENT).child("Agent"))
+          .child(div().flex_none().w(modelWidth(column)).child("Model"))
+          .child(div().flex_none().w(EFFORT).child("Effort")),
+      );
   const panes = [section, ...sections.filter((one) => one !== section)];
   // Side by side, with the shown one in view, so the row is as tall as the tallest.
   const content = [
@@ -1158,18 +1157,18 @@ export function spacePage(view, t, size) {
           v_flex()
             .flex_none()
             .w_full()
-            .gap(6)
             .children([
-              view.heading(t, pane.title),
-              ...(pane.id === "space"
-                ? space(pane === section)
-                : [
-                    ...(pane.id === "models" ? [columns()] : []),
-                    ...pane.rows.flatMap((one) => [
+              heading(t, pane.title),
+              ...(pane.id === "models" ? [columns()] : []),
+              card(
+                t,
+                pane.id === "space"
+                  ? space(pane === section)
+                  : pane.rows.flatMap((one) => [
                       setting(view, t, one, layout, pane === section),
                       ...(one.alternates ? [alternate(t, layout)] : []),
                     ]),
-                  ]),
+              ),
             ]),
         ),
       ),
@@ -1216,7 +1215,12 @@ export function spacePage(view, t, size) {
             ),
           ]),
     ],
-    nav: sideways(view, t, sections, section.id, nav),
+    nav: sectionList(t, sections, section.id, nav, (id, cx) => {
+      view.section = id;
+      view.picking = null;
+      cx.notify();
+    }),
+    pad: { x: layout.x, y: layout.y },
     content,
   };
 }
@@ -1234,91 +1238,93 @@ export function demoPage(view, t) {
   const content = running
     ? [div().whitespace_normal().child(running.line)]
     : [
-        view.heading(t, "Demo"),
-        field(
-          t,
-          "demo-agents",
-          "Agents",
-          [demoAgents(form.fake)],
-          DEMO_CONTROLS,
-          [
-            chip(t, "demo-fake", "Fake", form.fake, set({ fake: true })),
-            chip(t, "demo-real", "Real", !form.fake, set({ fake: false })),
-          ],
-        ),
-        ...(form.fake
-          ? []
-          : [
-              field(
+        heading(t, "Demo"),
+        card(t, [
+          field(
+            t,
+            "demo-agents",
+            "Agents",
+            [demoAgents(form.fake)],
+            DEMO_CONTROLS,
+            [
+              chip(t, "demo-fake", "Fake", form.fake, set({ fake: true })),
+              chip(t, "demo-real", "Real", !form.fake, set({ fake: false })),
+            ],
+          ),
+          ...(form.fake
+            ? []
+            : [
+                field(
+                  t,
+                  "demo-agent",
+                  "Agent",
+                  ["What the drover, workers, and reviewers run"],
+                  DEMO_CONTROLS,
+                  [
+                    select(
+                      view,
+                      t,
+                      "demo-agent-list",
+                      DEMO_CONTROLS,
+                      AGENTS,
+                      () => {},
+                    ),
+                  ],
+                ),
+              ]),
+          // A demo can't take a playbook yet.
+          field(
+            t,
+            "demo-playbook",
+            "Playbook",
+            ["A demo runs the default playbook"],
+            DEMO_CONTROLS,
+            [
+              boxed(t)
+                .id("demo-playbook-box")
+                .tooltip(NOT_BUILT)
+                .flex_none()
+                .w(DEMO_CONTROLS)
+                .text_color(t.dim)
+                .child(div().flex_1().child("default"))
+                .child(arrow(t)),
+            ],
+          ),
+          field(
+            t,
+            "demo-artifact",
+            "Artifact",
+            [
+              form.fake
+                ? "Fake agents can't publish an artifact"
+                : "The drover also publishes the progress report as an artifact, a page outside this machine",
+            ],
+            DEMO_CONTROLS,
+            [
+              toggle(
                 t,
-                "demo-agent",
-                "Agent",
-                ["What the drover, workers, and reviewers run"],
-                DEMO_CONTROLS,
-                [
-                  select(
-                    view,
-                    t,
-                    "demo-agent-list",
-                    DEMO_CONTROLS,
-                    AGENTS,
-                    () => {},
-                  ),
-                ],
+                "demo-turn-artifact",
+                !form.fake && form.artifact,
+                form.fake ? null : set({ artifact: !form.artifact }),
               ),
-            ]),
-        // A demo can't take a playbook yet.
-        field(
-          t,
-          "demo-playbook",
-          "Playbook",
-          ["A demo runs the default playbook"],
-          DEMO_CONTROLS,
-          [
-            boxed(t)
-              .id("demo-playbook-box")
-              .tooltip(NOT_BUILT)
-              .flex_none()
-              .w(DEMO_CONTROLS)
-              .text_color(t.dim)
-              .child(div().flex_1().child("default"))
-              .child(arrow(t)),
-          ],
-        ),
-        field(
-          t,
-          "demo-artifact",
-          "Artifact",
-          [
-            form.fake
-              ? "Fake agents can't publish an artifact"
-              : "The drover also publishes the progress report as an artifact, a page outside this machine",
-          ],
-          DEMO_CONTROLS,
-          [
-            toggle(
-              t,
-              "demo-turn-artifact",
-              !form.fake && form.artifact,
-              form.fake ? null : set({ artifact: !form.artifact }),
-            ),
-          ],
-        ),
-        field(
-          t,
-          "demo-debug",
-          "Debug",
-          ["Start the watcher with --debug"],
-          DEMO_CONTROLS,
-          [
-            toggle(
-              t,
-              "demo-turn-debug",
-              form.debug,
-              set({ debug: !form.debug }),
-            ),
-          ],
-        ),
+            ],
+          ),
+          field(
+            t,
+            "demo-debug",
+            "Debug",
+            ["Start the watcher with --debug"],
+            DEMO_CONTROLS,
+            [
+              toggle(
+                t,
+                "demo-turn-debug",
+                form.debug,
+                set({ debug: !form.debug }),
+              ),
+            ],
+          ),
+        ]),
         ...wip(view, t, WIP),
       ];
   return {

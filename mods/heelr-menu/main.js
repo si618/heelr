@@ -15,6 +15,7 @@ import {
   theme,
 } from "herdr";
 import {
+  LOOK,
   MENU_HOVER_KEY,
   MENU_OPEN_KEY,
   MENU_ROW,
@@ -70,6 +71,12 @@ const DOWN_MS = 60000;
 
 // The frames of a spinner, which the app's own mods draw the same way.
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/** A dialog of settings' padding, for the one with no list of sections. @param {boolean} compact */
+const formPad = (compact) =>
+  compact
+    ? { x: LOOK.page.compactX, y: LOOK.page.compactY }
+    : { x: LOOK.page.x, y: LOOK.page.y };
 
 /**
  * A spinner, for something the dialog waits for, as `heelr-clean` draws one. The app draws
@@ -276,6 +283,11 @@ export default class HeelrMenu extends View {
       size.compact,
       nav ? `${this.view}-${this.section}` : this.view,
       form,
+      "pad" in page
+        ? /** @type {{ x: number, y: number }} */ (page.pad)
+        : form
+          ? formPad(size.compact)
+          : undefined,
     );
     const panel = v_flex()
       .w_full()
@@ -505,8 +517,10 @@ export default class HeelrMenu extends View {
    * @param {boolean} compact
    * @param {string} name What keeps its scroll position.
    * @param {boolean} [fit] As tall as its content, until the dialog's height stops it.
+   * @param {{ x: number, y: number }} [pad] A dialog of settings' padding, whose cards
+   *   space themselves.
    */
-  body(t, content, compact, name, fit = false) {
+  body(t, content, compact, name, fit = false, pad = undefined) {
     return v_flex()
       .relative()
       .when(!fit, (el) => el.flex_1())
@@ -523,9 +537,9 @@ export default class HeelrMenu extends View {
           .child(
             v_flex()
               .w_full()
-              .px(compact ? 14 : 24)
-              .py(compact ? 14 : 18)
-              .gap(6)
+              .px(pad?.x ?? (compact ? 14 : 24))
+              .py(pad?.y ?? (compact ? 14 : 18))
+              .when(!pad, (el) => el.gap(6))
               .text_size(13)
               .children(content),
           ),
