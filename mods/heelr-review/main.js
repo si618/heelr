@@ -113,6 +113,7 @@ import {
   slowFiles,
   snapped,
   stamps,
+  footText,
   receipt,
   receiptLine,
   suggestion,
@@ -381,7 +382,7 @@ export default class HeelrReview extends View {
     // The layout you picked in this pane, or null to open as `review.layout` says.
     /** @type {string | null} */
     this.chosen = null;
-    // The layout the pane opened with, which `review.layout` gave its first diff.
+    // What `review.layout` was in the first diff that could read it. Null until then.
     /** @type {string | null} */
     this.opened = null;
     // The scroll a new layout waits to do.
@@ -3097,6 +3098,7 @@ export default class HeelrReview extends View {
     const heights = this.heights;
     const side = this.side(diff, t);
     const sideClicks = new Map(side.map((row) => [row.key, row.click]));
+    const foot = footText(this.notice, diff);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
 
     return (
@@ -3399,7 +3401,7 @@ export default class HeelrReview extends View {
                 ),
             ),
         )
-        .when(this.notice !== null, (el) =>
+        .when(foot !== null, (el) =>
           el.child(
             div()
               .id("review-notice")
@@ -3411,12 +3413,14 @@ export default class HeelrReview extends View {
               .whitespace_normal()
               .text_size(11)
               .text_color(t.idle)
-              .cursor_pointer()
-              .on_click((_event, cx) => {
-                this.notice = null;
-                cx.notify();
-              })
-              .child(this.notice ?? ""),
+              // The settings' error stays until they can be read.
+              .when(this.notice !== null, (el) =>
+                el.cursor_pointer().on_click((_event, cx) => {
+                  this.notice = null;
+                  cx.notify();
+                }),
+              )
+              .child(foot ?? ""),
           ),
         )
     );

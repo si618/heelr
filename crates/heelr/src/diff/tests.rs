@@ -11,6 +11,7 @@ use crate::reviewer::fixture::{a_finding, name_of, reviewed};
 
 mod comment_rows;
 mod expand;
+mod fallback;
 mod finding_rows;
 mod held;
 mod parse;

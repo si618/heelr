@@ -646,6 +646,14 @@ function recordedId(stdout) {
 }
 
 /**
+ * What the strip at the foot says: the pane's own message, or why the settings can't be read.
+ * @param {string | null} notice
+ * @param {Pick<ReviewDiff, "settings_error"> | null} diff
+ */
+export const footText = (notice, diff) =>
+  notice ?? diff?.settings_error ?? null;
+
+/**
  * What follows when the command a box sent has run. `same` is whether that box is still
  * open, `left` what it goes on with, and `says` what the command did. An error shows in
  * the box it's about, or at the foot.
@@ -2440,12 +2448,15 @@ export function nextLayout(/** @type {string} */ name) {
 }
 
 /**
- * The layout a pane opened with: the first a diff gave it, so a later change to
- * `review.layout` leaves an open pane alone.
+ * The layout a pane opened with, which a later change to `review.layout` leaves alone. A
+ * diff's `unified` beside an error might be only the default, so it isn't kept.
  * @param {string | null} opened
  * @param {ReviewDiff | null} diff
  */
-export const openedLayout = (opened, diff) => opened ?? diff?.layout ?? null;
+export const openedLayout = (opened, diff) =>
+  opened ??
+  (diff?.settings_error && diff.layout === "unified" ? null : diff?.layout) ??
+  null;
 
 /**
  * What the page draws: a file of a round of a review, and its layout. `split` is null for
