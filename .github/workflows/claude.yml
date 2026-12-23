@@ -130,9 +130,8 @@ jobs:
           # which this job doesn't install. It's not a boundary: a recipe runs files Claude can edit, such as the
           # justfile and eslint.config.mjs, and an edited one can run any program.
           #
-          # WebFetch(domain:awesome-humans.net) lets a review read the Rust conventions AGENTS.md links. It matches that
-          # hostname alone, without subdomains. A fetched URL can carry text out to that site, and a page can carry
-          # instructions in, so don't widen it to WebFetch or domain:*.
+          # WebFetch(domain:awesome-humans.net) lets a review read the Rust conventions AGENTS.md links. A URL can send
+          # text out and a page can bring instructions in, so keep the rule to this hostname.
           #
           # Read is denied in the places that hold a token, in the path syntax of code.claude.com/docs/en/permissions.
           # Read(./.git/**), relative to the working directory: .git/config holds the app's token, as above.
