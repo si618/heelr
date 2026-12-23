@@ -153,23 +153,19 @@ export function added(now, base) {
     if (at !== -1) old.splice(at, 1);
     return at === -1;
   };
-  // Headers first, so a copy of one never takes its place, whichever file git lists first.
-  const long = now.filter(isLong);
-  const ordered = [
-    ...long.filter(({ header }) => header),
-    ...long.filter(({ header }) => !header),
-  ];
   // The unchanged ones first, so an edited comment never takes another's place.
-  return (
-    ordered
+  const unmatched = (/** @type {T[]} */ comments) =>
+    comments
       .filter((comment) => {
         const words = wordsOf(comment).join(" ");
         return take(comment, (one) => wordsOf(one).join(" ") === words);
       })
-      .filter((comment) => take(comment, (one) => isEditOf(comment, one)))
-      // Last, so a header still stands for its old self and a copy of it is new.
-      .filter(({ header }) => !header)
-  );
+      .filter((comment) => take(comment, (one) => isEditOf(comment, one)));
+  const long = now.filter(isLong);
+  // Headers go through both passes first, so a copy never takes the place of one that's
+  // unchanged or edited. None is reported.
+  unmatched(long.filter(({ header }) => header));
+  return unmatched(long.filter(({ header }) => !header));
 }
 
 /** Runs git, and returns what it prints. @param {string[]} args */
