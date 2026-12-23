@@ -307,8 +307,6 @@ function startSpace(view, cx) {
     return void cx.notify();
   }
   const where = machine();
-  view.made ??= lateSpace(view.asked, view.form, where, spaces());
-  view.asked = null;
   const sent = sentForm(view.form);
   // No field is there to type in until the start ends.
   view.handle?.focus();
@@ -333,6 +331,9 @@ function startSpace(view, cx) {
       return stop(null);
     }
     view.folderError = null;
+    // Looked for only now, so one made while heelr answered counts, and a press that stopped
+    // above forgets nothing.
+    view.made ??= lateSpace(view.asked, sent, where, spaces());
     if (!view.made) {
       const before = spaces().map((space) => space.id);
       const asked = {
@@ -347,7 +348,10 @@ function startSpace(view, cx) {
         await cx.sleep(100);
         view.made = madeSpace(asked, spaces());
       }
-      if (!view.made) return stop("The app made no space, so nothing started");
+      if (!view.made)
+        return stop(
+          "Can't tell which space the app made, if any, so nothing started. Start makes another.",
+        );
       cx.notify();
     }
     const outcome = upOutcome(
