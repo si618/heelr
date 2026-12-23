@@ -90,7 +90,11 @@ export const MOD_KEYS = [
   {
     mod: "heelr-settings",
     title: "Heelr Settings",
-    keys: [["Esc", "Close an open list, and a second Esc closes the dialog"]],
+    keys: [
+      ["Up / Down", "Move in an open list"],
+      ["Enter", "Pick from an open list"],
+      ["Esc", "Close an open list, and a second Esc closes the dialog"],
+    ],
   },
   {
     mod: "heelr-clean",
@@ -465,6 +469,9 @@ export const ROW_WIDTH = 720;
 
 /** The width of New Space's column of controls. */
 export const CONTROLS = 440;
+
+/** What each of a role's boxes is called: over the card, or over the box in a narrow dialog. */
+export const COLUMNS = ["Agent", "Model", "Effort"];
 
 // The narrowest a row's label is drawn beside the controls.
 const LABEL_MIN = 200;

@@ -4,6 +4,8 @@ import { test } from "node:test";
 import {
   AGENT,
   AGENTS,
+  COLUMNS,
+  listKey,
   CONTROLS,
   EFFORT,
   MODEL_MIN,
@@ -269,6 +271,47 @@ test("a model's row lays out as New Space's does", () => {
         formLayout({ width, compact }),
         menu.formLayout({ width, compact }),
       );
+});
+
+test("a role's boxes have the names New Space gives them", () => {
+  assert.deepEqual(COLUMNS, ["Agent", "Model", "Effort"]);
+  assert.deepEqual(menu.COLUMNS, COLUMNS);
+});
+
+test("listKey moves past what can't be picked, and wraps", () => {
+  const choices = [{}, { off: true }, {}];
+
+  assert.deepEqual(listKey("down", choices, 0), { at: 2 });
+  assert.deepEqual(listKey("down", choices, 2), { at: 0 });
+  assert.deepEqual(listKey("up", choices, -1), { at: 2 });
+  assert.deepEqual(listKey("down", AGENTS, 0), { at: 0 });
+});
+
+test("listKey picks with Enter, closes with Esc, and leaves other keys", () => {
+  const choices = [{}, { off: true }];
+
+  assert.deepEqual(listKey("enter", choices, 0), { pick: 0 });
+  assert.equal(listKey("enter", choices, 1), null);
+  assert.deepEqual(listKey("escape", choices, 0), { close: true });
+  assert.equal(listKey("a", choices, 0), null);
+});
+
+test("listKey does what New Space's does, in every list of up to four lines", () => {
+  const keys = ["up", "down", "enter", "escape", "tab", "a"];
+
+  for (let length = 0; length <= 4; length += 1)
+    for (let greyed = 0; greyed < 2 ** length; greyed += 1) {
+      const choices = Array.from({ length }, (_, index) => ({
+        off: Boolean(greyed & (1 << index)),
+      }));
+      for (let at = -1; at < length; at += 1)
+        for (const key of keys)
+          assert.deepEqual(
+            listKey(key, choices, at),
+            menu.listKey(key, choices, at),
+            `${key} at ${at} of ${JSON.stringify(choices)}`,
+          );
+    }
 });
 
 test("modelWidth is what the agent and the effort leave, down to a floor", () => {

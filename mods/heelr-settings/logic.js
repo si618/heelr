@@ -134,6 +134,29 @@ export const AGENTS = ["Claude Code", "Pi", "Codex", "Antigravity"].map(
   }),
 );
 
+/**
+ * What a key does in an open list with `at` highlighted: move the highlight past what
+ * can't be picked, pick it, or close the list. Null for any other key. New Space's lists
+ * have a copy, in `heelr-menu`, and a test compares the two.
+ * @param {string} key
+ * @param {{ off?: boolean }[]} choices
+ * @param {number} at
+ * @returns {{ at: number } | { pick: number } | { close: true } | null}
+ */
+export function listKey(key, choices, at) {
+  if (key === "escape") return { close: true };
+  if (key === "enter")
+    return choices[at] && !choices[at].off ? { pick: at } : null;
+  const step = key === "down" ? 1 : key === "up" ? -1 : 0;
+  if (step === 0) return null;
+  if (choices.every((one) => one.off)) return { at };
+  // With nothing highlighted, Up starts from the end, as Down does from the start.
+  let next = at < 0 && step < 0 ? 0 : at;
+  do next = (next + step + choices.length) % choices.length;
+  while (choices[next].off && next !== at);
+  return { at: next };
+}
+
 /** Whether a setting is a role's model. @param {string} key */
 const isModel = (key) => key.startsWith("models.");
 
@@ -320,6 +343,9 @@ export const AGENT = 130;
 /** The width of the effort's box. */
 export const EFFORT = 96;
 
+/** What each of a role's boxes is called: over the card, or over the box in a narrow dialog. */
+export const COLUMNS = ["Agent", "Model", "Effort"];
+
 /** The narrowest a model's list is drawn. */
 export const MODEL_MIN = 96;
 
@@ -401,5 +427,7 @@ export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
  * @type {[string, string][]}
  */
 export const KEYS = [
+  ["Up / Down", "Move in an open list"],
+  ["Enter", "Pick from an open list"],
   ["Esc", "Close an open list, and a second Esc closes the dialog"],
 ];
