@@ -83,7 +83,7 @@ To run `just links` locally, install lychee first with `just install-lychee`. `j
 
 The CLI is Rust, and the mods are JavaScript. [PLAN.md: Language](PLAN.md#language) gives the reasons.
 
-When you write Rust code, follow [the Awesome Humans of Rust conventions](https://awesome-humans.net/rust/llms.txt).
+Before you write or change Rust code, load the `follow-rust-opinions` skill. Without that skill, read [the Awesome Humans of Rust conventions](https://awesome-humans.net/rust/llms.txt), and each opinion it links that covers your change. Where this repository's rules differ, they win.
 
 Give a module one topic. When a file holds a second, give each topic a module in a folder named after the file, such as `hc/event.rs`, and re-export from the file so callers keep their paths. Split by what belongs together and not by size: a file past about 1,000 lines is a sign to look for a second topic, and no more than that. Sibling modules depend on each other one way, so when two need the same function, move it to a module both use.
 
