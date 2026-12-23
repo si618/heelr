@@ -61,6 +61,7 @@ just site-build   # build website/build/public/, failing on any broken link
 To run `just links` locally, install lychee first with `just install-lychee`. `just audit` and `just deny`, which `just verify` runs, need cargo-audit and cargo-deny, which `just install-rust-tools` installs. The Rust lint and the tests run on Linux and Windows, and the integration tests under `crates/heelr/tests/` on Linux alone, where CI installs `hc` for them with `just install-hc`.
 
 - `just lint` also lints JavaScript with ESLint, configured in `eslint.config.mjs`. It catches what the type check doesn't: a name nothing reads, `==`, and `var`.
+- `just lint` runs `just comments`, which fails when a comment the branch adds or rewrites has over two lines of prose. [docs/testing.md: The comment check](docs/testing.md#the-comment-check) says what counts.
 - `just typecheck` checks each mod's JavaScript with `tsc`, against the Herdr app's typings and `mods/types/heelr.d.ts`. It copies the app's typings from your Herdr app home first, so it needs the app to have started once on the machine. CI has no app, so it runs `just app-types-released` first, which fetches the typings herdr-app has released at the commit the `justfile` pins. Give a function's parameters their types in a JSDoc comment.
 - When a change alters what the CLI prints as JSON for a mod, run `just types` to write `mods/types/heelr.d.ts` again, and commit it. A test fails while the file is out of date. To let a mod read a type it doesn't yet, derive `ts_rs::TS` on it and add it to `crates/heelr/src/mod_types.rs`.
 - `just test` fails when a test runs under 95% of the branches of a mod's `logic.js`, or leaves a line or a function of it out. Put a mod's decisions in `logic.js`, where a test reaches them. The mods' tests don't depend on the platform, so they run on Linux alone.
@@ -217,7 +218,7 @@ A reader should understand each sentence on the first pass. [docs/writing.md](do
 
 These rules cover comments in the code, the workflows, the `justfile`, and configuration files.
 
-- **Say what the line can't.** Give a setting, a step, or a recipe one or two lines: what it does, and why when the code doesn't show it.
+- **Say what the line can't.** Give a setting, a step, a recipe, or a documented item one or two lines: what it does, and why when the code doesn't show it. That covers `///` and JSDoc comments. It leaves out `//!` and a comment on a file's first line, because each describes a whole file.
 - **Put history, rejected alternatives, and the sources you read in the commit message.** A comment describes the code as it stands. The dated history of what's built goes in the area's `docs/` file, and a finding about Herdr goes in [docs/findings.md](docs/findings.md).
 - **Move a reason longer than two lines to PLAN.md or a `docs/` file,** and name it in the comment.
 
@@ -262,4 +263,4 @@ An agent reads a template or a skill in every session, so each sentence costs to
 
 ### Scope
 
-Spelling is the only rule a check enforces. The others are review guidance: no count can tell whether a contrast or an aside is justified. A reviewer reads the prose a change adds against them, as [REVIEW.md](REVIEW.md) directs. They apply to prose written here, never to a third party's title, quotation, or identifier.
+Checks enforce two rules: `just spell` the spelling, and `just comments` the length of a comment in Rust, JavaScript, the `justfile`, and the workflows. The others are review guidance: no count can tell whether a contrast or an aside is justified. A reviewer reads the prose a change adds against them, as [REVIEW.md](REVIEW.md) directs. They apply to prose written here, never to a third party's title, quotation, or identifier.

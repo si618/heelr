@@ -75,6 +75,17 @@ Not built yet: no `just ui-test` recipe exists, and this section is the plan for
   - Publish a pull request review to a recorded provider
 - **Where they run:** on a developer's machine before a pull request that touches a mod. They stay there, because they need the Herdr app, which a CI runner doesn't have.
 
+## The comment check
+
+`just comments`, which `just lint` runs, fails when a comment the branch adds or rewrites has over two lines of prose. It names the file, the line, and the count. Built on 2026-12-23, in `scripts/comment-length.mjs`.
+
+- **What it reads:** Rust, JavaScript, the `justfile`, and the files under `.github/`. A comment is a run of lines with one mark at one indent, and a blank comment line doesn't end it. A comment after code on its line isn't read.
+- **What doesn't count:** a JSDoc tag and what follows it, a Rust section such as `# Errors`, a code example, a directive such as `cspell:ignore`, a link's address, and a line that ends as code does, in `;`, `{`, or `}`.
+- **What it leaves out:** `//!`, and a comment on a file's first line, which covers a licence header. Each describes a whole file. A workflow's comment under its `name` does count.
+- **What's new:** it compares the long comments in the files the branch changed with the same files at the merge base with `main` or `origin/main`, whichever is later. An old comment passes when it moves, is wrapped again, or is edited with no line added and half its words kept. One that grows or is copied fails.
+- **Why the merge base and not a list of old comments:** a list needs an edit each time an old comment moves, and two branches that shorten comments would conflict in it.
+- **The old comments:** `just comments --all` lists them. On 2026-12-23 `main` had 772: 494 `///`, 167 JSDoc, 88 `//`, and 23 `#`. Another 81 files had a `//!` over two lines, which the check leaves out.
+
 ## The mods' checks
 
 Mods are plain JavaScript, run by the app's embedded QuickJS engine. `just check` type-checks them against the app's `herdr.d.ts` and `gpui-kit.d.ts`, and against types generated from the CLI's JSON output. A change to the CLI's output then fails the check before it breaks a panel.

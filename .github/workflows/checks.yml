@@ -61,7 +61,7 @@ jobs:
     if: github.event_name != 'schedule' && github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
-      # The whole history, so the leak check finds origin/main and reads the branch's messages.
+      # The whole history, so the comment and leak checks can compare the branch with origin/main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
