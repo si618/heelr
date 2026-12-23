@@ -47,6 +47,7 @@ heelr resume                  # tell each stopped agent to carry on
 ```
 
 - `heelr down` also starts a reflector, an agent session that reads what the space's agents learned, when there's something to read. `--no-reflect` starts none.
+- A run delivered after `heelr down` gets no review until `heelr up`, and the inbox shows it as `ready` with no time. `heelr inbox --all` says which spaces are `down`.
 - `heelr down --drover` ends the drover too, and loses its conversation.
 - When `heelr up` or `heelr doctor` warns that the drover's agent can't load a playbook's skill, tell the engineer. Change no agent's settings.
 
@@ -77,7 +78,7 @@ heelr review read    # the findings the latest round handed back to the worker
 heelr review finish  # what finishing the review would send, and what it leaves out
 ```
 
-When the engineer tells you what they decided:
+`heelr review finish` offers `approve` even while reviewers still read. So wait until `heelr inbox` says how the review ended. Then, when the engineer tells you what they decided:
 
 1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note "<their words>"`.
 2. Record each change they ask for that no finding covers: `heelr review comment --body "<their words>" --file <path> --line <n>`.
