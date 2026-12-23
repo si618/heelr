@@ -12,7 +12,7 @@ Report what you find. Change the manual or the code only when the engineer asks.
 
 ## 1. Set up a lab
 
-The lab has an `hc` core and state of its own, so nothing here reaches the engineer's. Set these variables in every shell you use, and run no `hc` or `heelr` command without them.
+The lab has an `hc` core and state of its own, so nothing here changes the engineer's. Set these variables in every shell you use, and run no `hc` or `heelr` command without them. `heelr doctor` still reads each Herdr app home on the machine, and changes none.
 
 1. Build the commit under review: `cargo build --release --locked --workspace`. Record its hash.
 2. Write this to a file outside the repository, with `<checkout>` and `<hc folder>` filled in, and source it in each shell. Give `LAB` a folder that isn't there yet, because an earlier review's state would mislead this one:
@@ -21,10 +21,12 @@ The lab has an `hc` core and state of its own, so nothing here reaches the engin
    export LAB=/tmp/heelr-lab HC_SESSION=heelr-lab
    export XDG_CONFIG_HOME=$LAB/config XDG_STATE_HOME=$LAB/state
    export HEELR_STATE=$LAB/heelr HEELR_CONFIG=$LAB/heelr-config
+   export HERDR_APP_HOME=$LAB/app
    export GIT_AUTHOR_NAME="Ada Example" GIT_AUTHOR_EMAIL=ada@example.com
    export GIT_COMMITTER_NAME="Ada Example" GIT_COMMITTER_EMAIL=ada@example.com
    export PATH=<checkout>/target/release:<hc folder>:$PATH
-   unset HC_TERMINAL_ID HEELR_HC
+   unset HC_TERMINAL_ID HC_TERMINAL_SOCKET HEELR_HC
+   if [ -f "$LAB/act" ]; then export HC_TERMINAL_ID="$(cat "$LAB/act")"; fi
    ```
 
 3. Give every template the fake agent, so no command starts a model, then start the core:
@@ -38,8 +40,8 @@ The lab has an `hc` core and state of its own, so nothing here reaches the engin
    hc server start
    ```
 
-4. Start a terminal to act from, which has a space and no `heelr.role`, as the manual's reader has: `hc run --bg --json --label herdr.space=lab --no-parent -- sleep 7200`. Export its `address` as `HC_TERMINAL_ID`. To act as another role, start one with `--label heelr.role=<role>` too.
-5. Under `$LAB`, make a git repository for the workers with one commit, and push it to a bare repository there. `heelr run done --worktree` refuses a branch no remote holds.
+4. Start a terminal to act from, which has a space and no `heelr.role`, as the manual's reader has: `hc run --bg --json --label herdr.space=lab --no-parent -- sleep 7200`. Write its `address` to `$LAB/act`, and source step 2's file again, which reads it. To act as another role, start one with `--label heelr.role=<role>` too.
+5. Under `$LAB`, make a git repository for the workers with one commit that holds `a.txt`. Copy it with `git clone --bare`, add the copy as the remote `origin`, and fetch from it. `heelr run done --worktree` refuses a branch no remote holds.
 
 A fake agent plays the scenario its brief holds, and [docs/testing.md: The fake agent](../../../docs/testing.md#the-fake-agent) says what each step does. This one commits and delivers:
 
@@ -80,12 +82,12 @@ Run at least these, and look at `heelr status`, `heelr inbox`, and `hc get` afte
 - A worker whose agent never becomes ready: give the `heelr-worker` template the command `sleep 600`, and put the template back after. `heelr run start` takes 60 seconds to give up.
 - A space with no drover, a paused one, and one that's down. Deliver a run in each.
 - Each command of a review while its reviewers still read, not only once they're done.
-- A whole review, with `heelr demo --fake`. Its worktrees are `$HEELR_STATE/demo/alpha` and `beta`, and its space is `heelr-demo-fake`. Outside a demo a fake reviewer can't finish a round, and a fake drover takes no news, so an inbox that says `not told` there is the lab's fault.
+- A whole review, with `heelr demo --fake`. Its worktrees are `$HEELR_STATE/demo/alpha` and `beta`, and its space is `heelr-demo-fake`. Outside a demo, a fake reviewer waits, because its brief is no scenario. Send it one with `hc send <address> "Play <file>"`, whose `run` steps are `heelr review finding`, `heelr review vote`, or `heelr review done`. A fake drover takes no news there, so an inbox that says `not told` is the lab's fault.
 
 `heelr --help` says whether a flag exists. It doesn't show these, which is where the manual goes wrong:
 
 - **An early answer:** a command that shows a state before it's true. Read it in a loop from the moment before the event, and not once after it.
-- **A quiet effect:** copy `$HEELR_STATE` before a command that only seems to read, and `diff -r` it after. Check what each change does to the engineer or another agent.
+- **A quiet effect:** copy `$HEELR_STATE` before a command that only seems to read, and `diff -r` it after. Give the command something to change first, such as an unread learning or a waiting suggestion. `watcher-heartbeat` and `watch.jsonl` change all the time. Check what each change does to the engineer or another agent.
 - **A quiet failure:** a command that prints a warning and exits with 0. Record every exit code.
 - **An end that isn't one:** a wait that returns on a timeout or a block.
 - **A message with no reader:** news or an item the manual says to act on. Find the command that prints it to this reader.
@@ -126,7 +128,7 @@ Group the findings under Missing, Inaccurate, and Too wordy, with the most harmf
 
 Say when the fault is in the code and the manual is right about what should happen. Give the manual's length in words now and with your changes, and list what you didn't check.
 
-Then run `heelr demo end`, and `hc server stop` with `HC_SESSION` still set to `heelr-lab`. Without it, that command ends the engineer's terminals. Run no `hc` command after it, because any of them starts the core again.
+Then source step 2's file and end the lab in one command: `if [ "$HC_SESSION" = heelr-lab ]; then heelr demo end; hc server stop; fi`. In another session, `hc server stop` ends the engineer's terminals. Run no `hc` command after it, because any of them starts the core again.
 
 ## Limits
 
