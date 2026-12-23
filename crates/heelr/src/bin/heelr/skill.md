@@ -84,7 +84,7 @@ heelr review finish  # what finishing the review would send, and what it leaves 
 2. Record each change they ask for that no finding covers: `heelr review comment --body "<their words>" --file <path> --line <n>`.
 3. Show them what `heelr review finish` prints. Once they agree, run the `send` or `approve` command on its last line. A review that stopped, `needs you` in the inbox, goes on the same way.
 
-The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer. The inbox never lists that round, so follow it with `heelr status`, which also starts the watcher it needs. It has ended when `heelr status` lists no reviewer or verifier, and `heelr review show` says `read by` and marks no finding `not verified`.
+The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer. The inbox never lists that round, so follow it with `heelr status`, which also starts the watcher it needs. In a space that's down it starts none, and findings stay `not verified`: tell the engineer the round needs `heelr up`. The round has ended when `heelr status` lists no reviewer or verifier, and `heelr review show` says `read by` and marks no finding `not verified`.
 
 ## Record a learning
 
