@@ -29,19 +29,22 @@ pub fn on_stdout() -> bool {
     wanted(
         io::stdout().is_terminal(),
         std::env::var_os("NO_COLOR").as_deref(),
+        std::env::var_os("TERM").as_deref(),
     ) && drawn()
 }
 
-/// Whether colour is wanted. <https://no-color.org> says an empty `NO_COLOR` turns nothing off.
-fn wanted(terminal: bool, no_color: Option<&OsStr>) -> bool {
-    terminal && no_color.is_none_or(OsStr::is_empty)
+/// Whether colour is wanted. <https://no-color.org> says an empty `NO_COLOR` turns nothing off,
+/// and a terminal that can't draw colour says so with `TERM=dumb`.
+fn wanted(terminal: bool, no_color: Option<&OsStr>, term: Option<&OsStr>) -> bool {
+    terminal && no_color.is_none_or(OsStr::is_empty) && term.is_none_or(|term| term != "dumb")
 }
 
 /// A Windows console prints a colour's code as text until a program turns the codes on, which
 /// `std` can't do.
 #[cfg(windows)]
 fn drawn() -> bool {
-    anstyle_query::windows::enable_ansi_colors() == Some(true)
+    let enabled = anstyle_query::windows::enable_ansi_colors() == Some(true);
+    stdout_draws(enabled, io::stderr().is_terminal())
 }
 
 #[cfg(not(windows))]
@@ -49,20 +52,39 @@ fn drawn() -> bool {
     true
 }
 
+/// Whether stdout draws the codes, from whether they were turned on for both streams.
+/// `anstyle-query` turns them on for stdout first, and then fails when stderr goes elsewhere, so
+/// that failure says nothing of stdout.
+#[cfg(any(windows, test))]
+fn stdout_draws(both_enabled: bool, stderr_is_terminal: bool) -> bool {
+    both_enabled || !stderr_is_terminal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn wanted_takes_a_terminal_and_no_no_color() {
+    fn wanted_takes_a_terminal_that_draws_colour_and_no_no_color() {
         let answers = [
-            (true, None),
-            (true, Some("")),
-            (true, Some("1")),
-            (false, None),
+            (true, None, None),
+            (true, Some(""), Some("xterm-256color")),
+            (true, Some("1"), None),
+            (true, None, Some("dumb")),
+            (false, None, None),
         ]
-        .map(|(terminal, no_color)| wanted(terminal, no_color.map(OsStr::new)));
+        .map(|(terminal, no_color, term)| {
+            wanted(terminal, no_color.map(OsStr::new), term.map(OsStr::new))
+        });
 
-        assert_eq!(answers, [true, true, false, false]);
+        assert_eq!(answers, [true, true, false, false, false]);
+    }
+
+    #[test]
+    fn stdout_draws_when_only_a_redirected_stderr_failed() {
+        let answers =
+            [(true, true), (false, false), (false, true)].map(|(on, err)| stdout_draws(on, err));
+
+        assert_eq!(answers, [true, true, false]);
     }
 }
