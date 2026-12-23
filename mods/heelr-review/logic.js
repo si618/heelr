@@ -3601,7 +3601,8 @@ function codeSpans(line) {
 function saidRows(text, room) {
   let fenced = false;
   return text.split("\n").flatMap((line) => {
-    const fence = /^\s*(```|~~~)/.test(line);
+    // A line with a backtick after its first run holds code, and opens no block.
+    const fence = /^\s*(`{3,}[^`]*$|~~~)/.test(line);
     if (fence) fenced = !fenced;
     const plain = fence || fenced;
     const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);

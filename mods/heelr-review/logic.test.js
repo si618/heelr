@@ -1294,6 +1294,15 @@ test("detailRows tells the code between backticks from the words around it", () 
   assert.equal(spans("`a``b` is one"), "<a``b> is one");
 });
 
+test("detailRows draws the list after a line that starts with a span of backticks", () => {
+  const part = saidIn("```` ``` ```` is never escaped.\n- `a` reads it.", 60);
+
+  assert.deepEqual(itemRows(part), [
+    ["", 0, "<```> is never escaped."],
+    ["•", 14, "<a> reads it."],
+  ]);
+});
+
 test("detailRows cuts a row sooner when it holds code, which is wider", () => {
   const words = "x".repeat(24);
 
