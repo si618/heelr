@@ -65,6 +65,9 @@ pub struct Shown {
     pub demo: Option<u64>,
     /// The reflections written for a reflector, the first first.
     pub reflections: Vec<Reading>,
+    /// How to read what a demo that ended left. `None` for a space.
+    #[serde(skip)]
+    pub to_read: Option<String>,
 }
 
 impl Shown {
@@ -72,11 +75,11 @@ impl Shown {
     pub fn to_text(&self) -> String {
         if self.reflections.is_empty() {
             if let Some(at) = self.demo {
-                return format!(
-                    "no reflector has read the demo of {}: {}",
-                    utc(at),
-                    learnings_of(at)
-                );
+                let mut text = format!("no reflector has read the demo of {}", utc(at));
+                if let Some(to_read) = &self.to_read {
+                    let _ = write!(text, ": {to_read}");
+                }
+                return text;
             }
             return format!(
                 "no reflector has read space {}: `heelr reflect --read --space {}` starts one",
@@ -86,23 +89,31 @@ impl Shown {
         let heading = self
             .demo
             .map(|at| format!("the demo of {}, in space {}", utc(at), self.space));
-        let readings = self
-            .reflections
-            .iter()
-            .map(|reading| reading.to_text(self.demo));
+        let readings = self.reflections.iter().map(|reading| reading.to_text(self));
         let reflections: Vec<String> = heading.into_iter().chain(readings).collect();
         reflections.join("\n\n")
     }
 }
 
-/// How to read what the demo that started at `at` learned, which no later reflection covers.
-fn learnings_of(at: u64) -> String {
-    format!("`heelr state --demo {at} --file learnings.jsonl` prints what it learned")
+/// How to read what's kept of a demo that no later reflection covers: what it learned, or its
+/// runs' news when it learned nothing. `None` for a space, or when it holds neither.
+fn to_read(space: &Space) -> Option<String> {
+    let at = space.kept_demo()?.at;
+    let (file, what) = [
+        (space.learnings(), "what it learned"),
+        (space.news(), "the news of its runs"),
+    ]
+    .into_iter()
+    .find(|(log, _)| log.path().is_file())?;
+    let file = file.path().file_name()?.to_string_lossy();
+    Some(format!(
+        "`heelr state --demo {at} --file {file}` prints {what}"
+    ))
 }
 
 impl Reading {
-    /// The reflection as text, of the demo that started at `demo` when it's of one.
-    fn to_text(&self, demo: Option<u64>) -> String {
+    /// The reflection as text, as one of `shown`.
+    fn to_text(&self, shown: &Shown) -> String {
         let made = count(self.suggestions.len(), "suggestion", "suggestions");
         let mut text = format!("reflection {}: {made}", self.n);
         match &self.progress {
@@ -115,11 +126,10 @@ impl Reading {
             }
             Progress::Unfinished => {
                 text.push_str(", and its reflector didn't finish");
-                match demo {
-                    Some(at) => {
-                        let _ = write!(text, ": {}", learnings_of(at));
-                    }
-                    None => text.push_str(", so the next reflection covers the same learnings"),
+                if let Some(to_read) = &shown.to_read {
+                    let _ = write!(text, ": {to_read}");
+                } else if shown.demo.is_none() {
+                    text.push_str(", so the next reflection covers the same learnings");
                 }
             }
         }
@@ -187,6 +197,7 @@ fn shown(hc: &impl Hc, space: &Space, id: String, n: Option<u32>) -> anyhow::Res
         schema: SCHEMA,
         reflections: readings(hc, space, &id, n)?,
         demo: space.kept_demo().map(|demo| demo.at),
+        to_read: to_read(space),
         space: id,
     })
 }

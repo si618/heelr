@@ -6,7 +6,7 @@ use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{REFLECTION_LABEL, ROLE_LABEL, SPACE_LABEL};
 use crate::reflect::fixture::{
-    AT, finished as is_done, for_reflector, in_terminal, sp1, state, suggested,
+    AT, finished as is_done, for_reflector, in_terminal, learned, sp1, state, suggested,
 };
 
 /// Runs `heelr reflect show` in `hc`.
@@ -340,7 +340,7 @@ fn show_of_a_space_leaves_out_a_demo_that_ended_in_it() {
 #[test]
 fn show_of_a_demo_no_reflector_read_says_so_and_how_to_read_what_it_learned() {
     let state = state();
-    kept(state.path(), 60_000);
+    learned(&kept(state.path(), 60_000), "L1", None, None);
 
     let shown = show(&in_terminal(None), state.path(), Of::Demo(None), None).unwrap();
 
@@ -353,7 +353,9 @@ fn show_of_a_demo_no_reflector_read_says_so_and_how_to_read_what_it_learned() {
 #[test]
 fn show_of_a_demo_whose_reflector_did_not_finish_promises_no_later_reflection() {
     let state = state();
-    for_reflector(&kept(state.path(), 60_000), 1, &["L1"], 0);
+    let demo = kept(state.path(), 60_000);
+    learned(&demo, "L1", None, None);
+    for_reflector(&demo, 1, &["L1"], 0);
 
     let shown = show(&in_terminal(None), state.path(), Of::Demo(None), None).unwrap();
 
@@ -362,5 +364,27 @@ fn show_of_a_demo_whose_reflector_did_not_finish_promises_no_later_reflection() 
         Some(
             "reflection 1: 0 suggestions, and its reflector didn't finish: `heelr state --demo 60000 --file learnings.jsonl` prints what it learned"
         )
+    );
+}
+
+#[test]
+fn show_of_a_demo_that_learned_nothing_names_the_file_that_is_there() {
+    let state = state();
+    let demo = kept(state.path(), 60_000);
+    let shown = || show(&in_terminal(None), state.path(), Of::Demo(None), None).unwrap();
+
+    let empty = shown().to_text();
+    demo.news().append(&"failed").unwrap();
+    let unread = shown().to_text();
+    for_reflector(&demo, 1, &[], 1);
+    let unfinished = shown().to_text();
+
+    let news = ": `heelr state --demo 60000 --file news.jsonl` prints the news of its runs";
+    let no_reflector = "no reflector has read the demo of 1970-01-01 00:01 UTC";
+    assert_eq!(empty, no_reflector);
+    assert_eq!(unread, format!("{no_reflector}{news}"));
+    assert!(
+        unfinished.ends_with(&format!("its reflector didn't finish{news}")),
+        "{unfinished}"
     );
 }

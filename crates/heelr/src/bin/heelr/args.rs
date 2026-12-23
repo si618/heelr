@@ -375,8 +375,8 @@ pub(crate) enum ReflectCommand {
         /// The space to show. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
-        /// Show a demo that ended instead: the newest an agent read, or the one that started at
-        /// this time, as `heelr demo end` and `heelr clean` name it
+        /// Show a demo that ended instead: the newest an agent read, or the newest of all when
+        /// an agent read none, or the one that started at this time, as `heelr demo end` and `heelr clean` name it
         #[arg(long, value_name = "STARTED", num_args = 0..=1, require_equals = true, conflicts_with = "space")]
         demo: Option<Option<u64>>,
         /// Print JSON instead of text. It doesn't count as you reading them
