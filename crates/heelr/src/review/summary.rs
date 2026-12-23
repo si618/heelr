@@ -96,7 +96,7 @@ const SHOWN: usize = 3;
 pub(crate) fn earlier(
     rounds: &[Round],
     threads: &[Thread],
-    clean: impl Fn(u32) -> anyhow::Result<bool>,
+    clean: impl Fn(&Round) -> anyhow::Result<bool>,
 ) -> anyhow::Result<Option<String>> {
     let before = rounds.split_last().map_or(rounds, |(_, before)| before);
     if before.is_empty() {
@@ -109,10 +109,11 @@ pub(crate) fn earlier(
         .cloned()
         .partition(|thread| thread.finding.is_some());
     let mut said = Vec::new();
-    for (found, own) in of(shown, &findings).iter().zip(of(shown, &comments)) {
+    let counted = of(shown, &findings).into_iter().zip(of(shown, &comments));
+    for (round, (found, own)) in shown.iter().zip(counted) {
         let mut parts = found.outcomes();
         if parts.is_empty() {
-            let nothing = if clean(found.n)? {
+            let nothing = if clean(round)? {
                 "found nothing"
             } else {
                 "not read in full"
@@ -369,7 +370,7 @@ mod tests {
         threads.truncate(1);
         let rounds = [round(1, None), round(2, None), round(3, None)];
 
-        let said = earlier(&rounds, &threads, |n| Ok(n == 1)).unwrap();
+        let said = earlier(&rounds, &threads, |round| Ok(round.n == 1)).unwrap();
 
         let expected = "round 1: found nothing, 1 comment; round 2: not read in full";
         assert_eq!(said.as_deref(), Some(expected));

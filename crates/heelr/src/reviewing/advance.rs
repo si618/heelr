@@ -102,7 +102,10 @@ pub(crate) fn earlier(
     rounds: &[Round],
     threads: &[Thread],
 ) -> anyhow::Result<Option<String>> {
-    summary::earlier(rounds, threads, |n| is_clean(space, worktree, n))
+    summary::earlier(rounds, threads, |round| {
+        // A reviewer that never started, such as one whose model Heelr refuses, read nothing.
+        Ok(is_clean(space, worktree, round.n)? && !lacks_reviewer(space, worktree, round)?)
+    })
 }
 
 /// How far [`advance`] got.
@@ -872,9 +875,13 @@ fn to_verify<'a>(
 #[cfg(test)]
 mod tests {
     use super::super::NO_CHANGE;
-    use super::super::fixture::{answered, closed, next_round, rounds_of, stopped_with_one_kept};
+    use super::super::fixture::*;
+    use super::super::of_run;
     use super::*;
 
+    use tempfile::TempDir;
+
+    use crate::git::fixture::repository;
     use crate::reviewer::fixture::{name_of, reviewed};
 
     use crate::state::write_whole;
@@ -890,6 +897,34 @@ mod tests {
 
         assert_eq!(told, news);
         assert_eq!(lines, Vec::<String>::new());
+    }
+
+    #[test]
+    fn with_earlier_says_a_round_with_a_reviewer_that_never_started_was_not_read_in_full() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let user = state.path().join("user.json");
+        let space = Space::own(state.path(), "sp1")
+            .unwrap()
+            .with_settings(Some(user));
+        let refused = r#"{"models": {"reviewers": {"security": "contoso/large"}}}"#;
+        commit_settings(&repo, refused);
+        std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(repo.path()));
+        let hc = watcher();
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+        for reviewer in [Reviewer::Adversary, Reviewer::Standards] {
+            findings::done(&space, repo.path(), None, reviewer, None, 6).unwrap();
+        }
+        next_round(&space, &repo, 7);
+        let news = closed(Close::Ready, "it ended").unwrap();
+
+        let told = with_earlier(&space, &name_of(&repo), news, &mut Vec::new());
+
+        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
+        assert_eq!(
+            told.detail,
+            "it ended. Earlier rounds: round 1: not read in full"
+        );
     }
 
     #[test]
