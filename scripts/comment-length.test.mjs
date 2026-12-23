@@ -94,34 +94,29 @@ test("added passes two lines and fails three", () => {
   assert.deepEqual(added([comment("one", "two"), long], []), [long]);
 });
 
-test("added passes an old comment that moved, was wrapped again, or had a word changed", () => {
+test("added passes an old comment's words, however they're wrapped or often they appear", () => {
   const old = comment("one two", "three four", "five six");
   const wrapped = comment("one", "two three", "four five", "six");
-  const edited = comment("one two", "three four", "five seven");
 
-  assert.deepEqual(added([old], [old]), []);
-  assert.deepEqual(added([wrapped], [old]), []);
-  assert.deepEqual(added([edited], [old]), []);
+  assert.deepEqual(added([old, old, wrapped], [old]), []);
 });
 
-test("added measures an edit by the words the comment has after it", () => {
+test("added passes each edit that adds no line and has half its words from an old comment", () => {
   const old = comment("one two three", "four five six", "seven eight");
+  const edited = comment("one two three", "four five six", "seven nine");
   const cut = comment("one", "two", "three");
-  const filled = comment("one two three a b c", "four five six d e f", "g h i");
 
-  assert.deepEqual(added([cut], [old]), []);
-  assert.deepEqual(added([filled], [old]), [filled]);
+  assert.deepEqual(added([edited, cut, old], [old]), []);
 });
 
-test("added fails an old comment that grew, was rewritten, or was copied", () => {
+test("added fails an old comment that grew, was rewritten, or was filled with new words", () => {
   const old = comment("one two", "three four", "five six");
   const grown = comment("one two", "three four", "five six", "seven");
   const rewritten = comment("one two", "a b", "c d");
-  const copy = { ...old, line: 9 };
+  const filled = comment("one two a b c", "three four d e", "five six f g");
 
-  assert.deepEqual(added([grown], [old]), [grown]);
-  assert.deepEqual(added([rewritten], [old]), [rewritten]);
-  assert.deepEqual(added([old, copy], [old]), [copy]);
+  for (const long of [grown, rewritten, filled])
+    assert.deepEqual(added([long], [old]), [long]);
 });
 
 test("added passes a file's header, and an old one with code added above it", () => {
@@ -130,49 +125,6 @@ test("added passes a file's header, and an old one with code added above it", ()
 
   assert.deepEqual(added(old, []), []);
   assert.deepEqual(added(commentsIn("a.js", `b();\n${source}`), old), []);
-});
-
-test("added fails a copy of a header that's still there", () => {
-  const source = "// one\n// two\n// three\na();\n";
-  const old = commentsIn("a.js", source);
-
-  const long = added(commentsIn("a.js", source + source), old);
-
-  assert.deepEqual(
-    long.map(({ line }) => line),
-    [5],
-  );
-});
-
-test("added fails a copy of a header listed before it, whether or not the header is edited", () => {
-  const prose = ["one two", "three four", "five six"];
-  const header = { ...comment(...prose), header: true, path: "z.js" };
-  const edited = { ...header, prose: ["one two", "three four", "five seven"] };
-  const copy = { ...comment(...prose), path: "a.js" };
-  const editedCopy = { ...edited, header: false, path: "a.js" };
-
-  assert.deepEqual(added([copy, header], [header]), [copy]);
-  assert.deepEqual(added([editedCopy, edited], [header]), [editedCopy]);
-  assert.deepEqual(added([copy, edited], [header]), [copy]);
-});
-
-test("added passes an old comment when a new file's header is like it", () => {
-  const old = { ...comment("one two", "three four", "five six"), path: "z.js" };
-  const edited = { ...old, prose: ["one two", "three four", "five seven"] };
-  const oldHeader = { ...old, header: true };
-  const header = { ...oldHeader, path: "a.js" };
-
-  assert.deepEqual(added([header, old], [old]), []);
-  assert.deepEqual(added([header, edited], [old]), []);
-  assert.deepEqual(added([header, old], [oldHeader]), []);
-});
-
-test("added matches an unchanged comment before an edited one that's like it", () => {
-  const kept = comment("one two", "three four", "five six", "seven eight");
-  const old = comment("one two", "three four", "nine ten");
-  const edited = comment("one two", "three four", "nine eleven");
-
-  assert.deepEqual(added([edited, kept], [kept, old]), []);
 });
 
 test("added fails a short comment that grew past the limit", () => {

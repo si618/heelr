@@ -22,7 +22,7 @@ const NOT_PROSE =
   /^(?:cspell:|eslint-|prettier-ignore|zizmor:|@ts-|\[[^\]]+\]: )|[;{}]$/;
 
 /**
- * @typedef {{ line: number, kind: string, prose: string[], header?: boolean, path?: string }} Comment
+ * @typedef {{ line: number, kind: string, prose: string[], header?: boolean }} Comment
  * `line` is where it starts, `kind` is what opens it, `prose` is its lines that count, and
  * `header` is whether it describes the whole file from the first line
  */
@@ -116,15 +116,16 @@ export function commentsIn(path, text) {
 const wordsOf = ({ prose }) => prose.join(" ").split(/\s+/);
 
 /**
- * Whether a long comment is an old one after an edit: it has no more lines, and at least
- * half of its words now were in the old one.
+ * Whether a comment is an old one: the same words, or an edit with no more lines, where at
+ * least half of its words now were in the old one.
  * @param {Comment} now
  * @param {Comment} old
  */
-function isEditOf(now, old) {
-  if (now.prose.length > old.prose.length) return false;
+function isFrom(now, old) {
   const left = wordsOf(old);
   const words = wordsOf(now);
+  if (words.join(" ") === left.join(" ")) return true;
+  if (now.prose.length > old.prose.length) return false;
   const kept = words.filter((word) => {
     const at = left.indexOf(word);
     if (at !== -1) left.splice(at, 1);
@@ -134,8 +135,8 @@ function isEditOf(now, old) {
 }
 
 /**
- * The long comments that are new since the base. Each old one stands for one comment, in
- * whichever file it's in now.
+ * The long comments that come from no long comment in the base, apart from a file's header.
+ * A copy of an old one passes, because a false alarm costs more than a miss.
  * @template {Comment} T
  * @param {T[]} now
  * @param {Comment[]} base
@@ -144,28 +145,12 @@ function isEditOf(now, old) {
 export function added(now, base) {
   const isLong = (/** @type {Comment} */ { prose }) => prose.length > LIMIT;
   const old = base.filter(isLong);
-  /** @type {(comment: Comment, matches: (old: Comment) => boolean) => boolean} */
-  const take = ({ header, path }, matches) => {
-    // A header stands for its own file's alone, so a new one never takes an old comment's place.
-    const at = old.findIndex(
-      (one) => (!header || (one.header && one.path === path)) && matches(one),
-    );
-    if (at !== -1) old.splice(at, 1);
-    return at === -1;
-  };
-  // The unchanged ones first, so an edited comment never takes another's place.
-  const unmatched = (/** @type {T[]} */ comments) =>
-    comments
-      .filter((comment) => {
-        const words = wordsOf(comment).join(" ");
-        return take(comment, (one) => wordsOf(one).join(" ") === words);
-      })
-      .filter((comment) => take(comment, (one) => isEditOf(comment, one)));
-  const long = now.filter(isLong);
-  // Headers go through both passes first, so a copy never takes the place of one that's
-  // unchanged or edited. None is reported.
-  unmatched(long.filter(({ header }) => header));
-  return unmatched(long.filter(({ header }) => !header));
+  return now.filter(
+    (comment) =>
+      isLong(comment) &&
+      !comment.header &&
+      !old.some((one) => isFrom(comment, one)),
+  );
 }
 
 /** Runs git, and returns what it prints. @param {string[]} args */
