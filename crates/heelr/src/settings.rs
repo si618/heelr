@@ -23,7 +23,6 @@ use serde_json::{Map, Value as Json};
 use crate::checks;
 use crate::error::Error;
 use crate::findings::{Reviewer, kept};
-use crate::git;
 use crate::profile::Runs;
 use crate::state::{Platform, try_write_whole};
 
@@ -589,13 +588,15 @@ pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
 
 /// The settings a new space in `folder` would start with: [`show`]'s, with each value as
 /// [`resolve`] finds it before the space has a level of its own. That's the repository's
-/// nearest `.heelr.json` over the engineer's `file`. A setting that's how the engineer
-/// reads, and no space's own, is left out.
+/// nearest `.heelr.json` over the engineer's `file`. The drover starts in the folder, so its
+/// model is from the `.heelr.json` on disk. The rest are from the one at `HEAD`, which a run's
+/// worktree and its review start from. A setting that's how the engineer reads, and no
+/// space's own, is left out.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NoStartFolder`] when `folder` isn't one, the errors [`show`] does, and
-/// [`Error::Checks`] or [`Error::Settings`] when the `.heelr.json` can't be read or is refused.
+/// [`Error::Checks`] or [`Error::Settings`] when either `.heelr.json` can't be read or is refused.
 pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
     if !folder.is_dir() {
         return Err(Error::NoStartFolder {
@@ -603,36 +604,31 @@ pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
         }
         .into());
     }
-    // A bare clone's top folder has no file of its own: its worktrees start with `HEAD`'s.
-    // The drover starts in the folder itself, so it reads only what's on disk.
-    let bare = || {
-        let root = git::root(folder);
-        root.is_err_and(|error| matches!(error.downcast_ref(), Some(Error::NoWorkTree { .. })))
+    // Only `models` is read from the disk's copy, as the drover's start reads it, so a count
+    // with a mistake there refuses nothing that `heelr up` would start.
+    let on_disk = match checks::nearest(folder)? {
+        Some((text, path)) => parse_models(&text, &path)?,
+        None => Set::default(),
     };
-    let on_disk = checks::nearest(folder)?;
-    let committed = on_disk.is_none() && bare() && git::head(folder)?.is_some();
-    let declared = if committed {
-        checks::nearest_in(folder, "", "HEAD")?
-    } else {
-        on_disk
-    };
-    let project = match declared {
+    let at_head = match checks::nearest_at_head(folder)? {
         Some((text, path)) => parse(&text, &path)?,
         None => Set::default(),
     };
-    let none = Set::default();
     let file = file.ok_or_else(no_config_folder)?;
     let levels = Levels {
         user: read(Some(file))?,
         ..Levels::default()
     };
     // A repository can name a reviewer's model that the engineer's file doesn't.
-    let settings = Key::every(&[&levels.user, &project])
+    let settings = Key::every(&[&levels.user, &at_head])
         .into_iter()
         .filter(|key| key.suits_a_space())
         .map(|key| {
-            let drovers = committed && key == Key::ModelsDrover;
-            let read = if drovers { &none } else { &project };
+            let read = if key == Key::ModelsDrover {
+                &on_disk
+            } else {
+                &at_head
+            };
             let found = levels::find(key, None, read, &levels);
             let from = match found {
                 Some((levels::Source::Repository, _)) => "repository",
@@ -930,7 +926,7 @@ mod tests {
 
     use super::*;
     use crate::error::error_of;
-    use crate::git::fixture::{bare_clone, commit_file};
+    use crate::git::fixture::{bare_clone, commit_file, repository, run};
 
     /// An environment with the given variables and no others.
     fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
@@ -1358,13 +1354,12 @@ mod tests {
             r#"{"news": {"days": 9}, "review": {"rounds": 5}, "clean": {"auto": true}}"#,
         )
         .unwrap();
-        let repo = tempfile::tempdir().unwrap();
-        fs::create_dir(repo.path().join(".git")).unwrap();
-        fs::write(
-            repo.path().join(".heelr.json"),
+        let repo = repository();
+        commit_file(
+            repo.path(),
+            ".heelr.json",
             r#"{"news": {"days": 2}, "review": {"rounds": 2}, "models": {"reviewers": {"sceptic": "opus"}}}"#,
-        )
-        .unwrap();
+        );
 
         let all = show_new(Some(&file), repo.path()).unwrap();
 
@@ -1433,6 +1428,131 @@ mod tests {
         let from = |key: &str| all.settings.iter().find(|one| one.key == key).unwrap().from;
         assert_eq!(from("models.drover"), Some("default"));
         assert_eq!(from("models.worker"), Some("repository"));
+    }
+
+    /// The value `show_new` gives `key` for a new space in `folder`, and where it's from.
+    fn new_value(folder: &Path, key: &str) -> (String, &'static str) {
+        let config = tempfile::tempdir().unwrap();
+        let all = show_new(Some(&config.path().join("settings.json")), folder).unwrap();
+        let setting = all.settings.iter().find(|one| one.key == key).unwrap();
+        (setting.value.to_string(), setting.from.unwrap())
+    }
+
+    #[test]
+    fn show_new_takes_an_uncommitted_edit_for_the_drover_alone() {
+        let repo = repository();
+        commit_file(
+            repo.path(),
+            ".heelr.json",
+            r#"{"review": {"rounds": 2}, "models": {"drover": "haiku", "worker": "haiku"}}"#,
+        );
+        fs::write(
+            repo.path().join(".heelr.json"),
+            r#"{"review": {"rounds": 9}, "models": {"drover": "opus", "worker": "opus"}}"#,
+        )
+        .unwrap();
+
+        let found = |key| new_value(repo.path(), key);
+
+        assert_eq!(found("models.drover"), ("opus".to_string(), "repository"));
+        assert_eq!(found("models.worker"), ("haiku".to_string(), "repository"));
+        assert_eq!(found("review.rounds"), ("2".to_string(), "repository"));
+    }
+
+    #[test]
+    fn show_new_lists_the_reviewers_the_committed_file_names() {
+        let config = tempfile::tempdir().unwrap();
+        let repo = repository();
+        let naming = |name: &str| format!(r#"{{"models": {{"reviewers": {{"{name}": "opus"}}}}}}"#);
+        commit_file(repo.path(), ".heelr.json", &naming("sceptic"));
+        fs::write(repo.path().join(".heelr.json"), naming("security")).unwrap();
+
+        let all = show_new(Some(&config.path().join("settings.json")), repo.path()).unwrap();
+
+        let named: Vec<&str> = all.settings.iter().map(|one| one.key).collect();
+        assert!(named.contains(&"models.reviewers.sceptic"), "{named:?}");
+        assert!(!named.contains(&"models.reviewers.security"), "{named:?}");
+    }
+
+    #[test]
+    fn show_new_reads_the_committed_file_nearest_the_folder() {
+        let repo = repository();
+        let inner = repo.path().join("web");
+        fs::create_dir(&inner).unwrap();
+        commit_file(repo.path(), ".heelr.json", r#"{"review": {"rounds": 2}}"#);
+        commit_file(&inner, ".heelr.json", r#"{"review": {"rounds": 4}}"#);
+
+        assert_eq!(new_value(&inner, "review.rounds").0, "4");
+        assert_eq!(new_value(repo.path(), "review.rounds").0, "2");
+    }
+
+    #[test]
+    fn show_new_gives_a_file_no_commit_holds_to_the_drover_alone() {
+        let text = r#"{"review": {"rounds": 9}, "models": {"drover": "opus"}}"#;
+        let untracked = repository();
+        fs::write(untracked.path().join(".heelr.json"), text).unwrap();
+        let unborn = tempfile::tempdir().unwrap();
+        run(unborn.path(), &["init", "--quiet"]);
+        fs::write(unborn.path().join(".heelr.json"), text).unwrap();
+
+        for folder in [untracked.path(), unborn.path()] {
+            assert_eq!(new_value(folder, "models.drover").0, "opus");
+            assert_eq!(new_value(folder, "review.rounds").1, "default");
+        }
+    }
+
+    #[test]
+    fn show_new_reads_no_repository_file_outside_a_repository() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(
+            folder.path().join(".heelr.json"),
+            r#"{"review": {"rounds": 9}, "models": {"drover": "opus"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(new_value(folder.path(), "models.drover").1, "default");
+        assert_eq!(new_value(folder.path(), "review.rounds").1, "default");
+    }
+
+    #[test]
+    fn show_new_reads_head_past_a_file_beside_a_bare_clone() {
+        let clone = bare_clone();
+        commit_file(
+            &clone.path().join("main"),
+            ".heelr.json",
+            r#"{"review": {"rounds": 2}, "models": {"drover": "haiku"}}"#,
+        );
+        fs::write(
+            clone.path().join(".heelr.json"),
+            r#"{"models": {"drover": "opus"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(new_value(clone.path(), "models.drover").0, "opus");
+        assert_eq!(new_value(clone.path(), "review.rounds").0, "2");
+    }
+
+    #[test]
+    fn show_new_refuses_the_mistake_that_stops_what_reads_that_copy() {
+        let config = tempfile::tempdir().unwrap();
+        let refused = |committed: &str, on_disk: &str| {
+            let repo = repository();
+            commit_file(repo.path(), ".heelr.json", committed);
+            fs::write(repo.path().join(".heelr.json"), on_disk).unwrap();
+            let result = show_new(Some(&config.path().join("settings.json")), repo.path());
+            match error_of(&result) {
+                Some(Error::Settings { path, .. }) => Some(path.starts_with(repo.path())),
+                _ => None,
+            }
+        };
+
+        assert_eq!(refused("{}", "{"), Some(true), "the disk's, by its path");
+        assert_eq!(refused("{", "{}"), Some(false), "the commit's, by its name");
+        assert_eq!(
+            refused("{}", r#"{"review": {"rounds": "x"}}"#),
+            None,
+            "the drover reads no count, and `heelr up` starts it"
+        );
     }
 
     #[test]
