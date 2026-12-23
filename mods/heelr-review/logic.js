@@ -3919,7 +3919,8 @@ export function stretches(rows, heights) {
  * @param {(id: string) => string} colour A thread's colour.
  */
 export function stripOf(found, content, tall, colour) {
-  // A pixel of slack, because the app snaps each row's height to the screen's pixels.
+  // A pixel of slack, because the pane keeps its old height for a change of under a pixel,
+  // so `tall` can be that much short.
   if (tall <= 0 || content <= tall + 1) return null;
   const count = Math.max(1, Math.floor(tall / STRIP.cell));
   /** @type {(Cell | null)[]} */
