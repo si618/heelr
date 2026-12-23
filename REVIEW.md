@@ -36,11 +36,11 @@ Report at most five Nits per review, the ones a reader would notice first. In a 
 
 ## Rust
 
-Judge a change in Rust by [the Awesome Humans of Rust conventions](https://awesome-humans.net/rust/llms.txt) too, reading each opinion that covers it. Where this repository's rules differ, they win, and it names no house profile. A departure is Nit at most, so `consider` in a Heelr round, unless it's also an item under [What Important means here](#what-important-means-here). Quote the opinion's rule.
+Judge a change in Rust by [the Awesome Humans of Rust conventions](https://awesome-humans.net/rust/llms-simon-mckenna.txt) too, reading each opinion that covers it. Include the house opinions of the `simon-mckenna` profile, which this repository follows. Where this repository's rules differ, they win. A departure is Nit at most, so `consider` in a Heelr round, unless it's also an item under [What Important means here](#what-important-means-here). Quote the opinion's rule.
 
 Read the opinions, and don't judge from memory:
 
-- **With `follow-rust-opinions` installed in your home folder,** read its files under `references/opinions/`, such as `~/.claude/skills/follow-rust-opinions/references/opinions/rust.citation-free.md`. You don't need to run the skill. Skip the house blocks.
+- **With `follow-rust-opinions` installed in your home folder,** read its files under `references/opinions/`, such as `~/.claude/skills/follow-rust-opinions/references/opinions/rust.citation-free.md`. You don't need to run the skill.
 - **Otherwise,** fetch the link above and the opinions it links.
 - **When you can do neither,** say so once: as a `note` in a Heelr round, or in your summary on a pull request.
 

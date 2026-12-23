@@ -53,7 +53,7 @@
         "scope": ["crates/**"]
       },
       {
-        "rule": "Judge Rust changes by the Awesome Humans of Rust conventions, which https://awesome-humans.net/rust/llms.txt links, as the Rust section of REVIEW.md says.",
+        "rule": "Judge Rust changes by the Awesome Humans of Rust conventions, which https://awesome-humans.net/rust/llms-simon-mckenna.txt links with the simon-mckenna house profile, as the Rust section of REVIEW.md says.",
         "scope": ["crates/**", "Cargo.toml", "rust-toolchain.toml"]
       },
       {
