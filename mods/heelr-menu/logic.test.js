@@ -1293,7 +1293,7 @@ test("folderLines asks for a folder in the warning colour while there's none", (
   ]);
 });
 
-test("only the reviewers' row has the Alternate switch", () => {
+test("only the reviewers' row has the Alternate reviews switch", () => {
   const rows = settingSections(SETTINGS, {}).flatMap((one) => one.rows);
 
   assert.deepEqual(

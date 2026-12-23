@@ -76,7 +76,7 @@ The engineer's file, a space's own level, the order of the places, the change lo
 - **A row is named for its role:** `Drover`, `Worker`, `Reviewer`, `Verifier`, and one for each named reviewer the file sets. The keys and `heelr settings show` keep their names. The name's tooltip is what `heelr` says the setting decides.
 - **The line under the name says `New agents only`,** because a running agent keeps its model. For a role with no model, it first says what the role takes, such as `Same as Worker: Sonnet`.
 - **The model's list offers New Space's aliases.** `Default` removes the setting. A model written in the file that the list lacks shows as written, under `Default`. The list takes no typed name.
-- **What isn't built is greyed,** with `Not built yet` in its tooltip: the agents other than Claude Code, the effort, and `Alternate` under `Reviewer`.
+- **What isn't built is greyed,** with `Not built yet` in its tooltip: the agents other than Claude Code, the effort, and `Alternate reviews` under `Reviewer`.
 - **The keyboard works in an open list,** as in New Space's: Up and Down move past what's greyed, Enter picks, and Esc closes the list alone. A second Esc closes the dialog. A list opens with the line that's set highlighted, and only the pointer opens one. Until 2026-12-23 the lists took the pointer alone.
 - **In a narrow window each box has its name over it,** and a role's boxes wrap with their names. [docs/dock.md](dock.md#new-space-and-demo) says when.
 - **The names, the words, and the widths are copies of `heelr-menu`'s,** because a mod can't import another's file. Tests in `mods/heelr-settings/logic.test.js` compare them.

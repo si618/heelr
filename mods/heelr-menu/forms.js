@@ -913,7 +913,7 @@ function alternate(t, layout) {
   return field(
     t,
     "space-alternate",
-    "Alternate",
+    "Alternate reviews",
     ["A second reviewer takes every other round"],
     layout.controls,
     [toggle(t, "space-turn-alternate", false, null)],
