@@ -15,6 +15,8 @@ import {
   errorRows,
   diffArgs,
   digits,
+  codeStart,
+  fullColumns,
   drawnSince,
   extendPlace,
   fileAfter,
@@ -913,21 +915,24 @@ test("lines cuts a line of more than 2,000 characters and says how much it left 
   assert.equal(item.text, `${"x".repeat(2000)} … (10 more characters)`);
 });
 
-test("digits is the width of the largest line number, and never under three", () => {
-  const short = { files: [file("a", [row("context", 7, 7, "x")])] };
-  const long = {
-    files: [
-      file("a", [
-        row("hunk", null, null, "@@"),
-        row("removed", 12345, null, "x"),
-      ]),
-      file("b", [row("added", null, 99, "y")]),
-    ],
-  };
+test("digits is the width of the file's largest line number, and never under two", () => {
+  const short = file("a", [row("context", 7, 7, "x")]);
+  const long = file("b", [
+    row("hunk", null, null, "@@"),
+    row("removed", 12345, null, "x"),
+    row("added", null, 99, "y"),
+  ]);
 
-  assert.equal(digits(short), 3);
-  assert.equal(digits(long), 5);
-  assert.equal(digits({ files: [] }), 3);
+  assert.deepEqual([undefined, short, long].map(digits), [2, 2, 5]);
+});
+
+test("digits counts the lines after the last change, on the side with more", () => {
+  // Its last lines are 60 and 40, so the 39 or 40 after them end at 99 or 100.
+  const [ends, passes] = [79, 80].map((lines) =>
+    digits(file("a", [row("context", 60, 40, "x")], { lines })),
+  );
+
+  assert.deepEqual([ends, passes], [2, 3]);
 });
 
 // A file of 30 lines with line 12 changed, as heelr prints it with three lines around.
@@ -4001,8 +4006,8 @@ test("isSplit keeps a new and a deleted file unified in any layout", () => {
 });
 
 test("isSplit for auto splits once each half holds 80 columns", () => {
-  // 80 columns of 9 with a gutter of 30: 2 * (720 + 48 + 30 + 9).
-  const splits = [1613, 1614].map((width) =>
+  // 80 columns of 9 with a gutter of 30: 2 * (720 + 62 + 13).
+  const splits = [1589, 1590].map((width) =>
     isSplit("auto", "modified", width, 30, 9),
   );
 
@@ -4010,9 +4015,21 @@ test("isSplit for auto splits once each half holds 80 columns", () => {
 });
 
 test("halfColumns takes the gutter, the sign, and the edges from half the page", () => {
-  const columns = halfColumns(1614, 30, 9);
+  const columns = halfColumns(1590, 30, 9);
 
   assert.equal(columns, 80);
+});
+
+test("fullColumns takes both gutters, the sign, and the scrollbar from the page", () => {
+  const columns = fullColumns(842, 30, 9);
+
+  assert.equal(columns, 80);
+});
+
+test("codeStart adds up what a row draws before its code", () => {
+  // The bar, an edge, each number, the gap between two, an edge, and the sign in its gaps.
+  assert.equal(codeStart(1, 30, 8.96), 3 + 4 + 30 + 4 + 6 + 9 + 6);
+  assert.equal(codeStart(2, 30, 8.96), 3 + 4 + 30 + 6 + 30 + 4 + 6 + 9 + 6);
 });
 
 const DIFF_FOR_SIDES = {

@@ -1528,16 +1528,19 @@ const saying = (parts) =>
   parts.flatMap((part) => (part.text ? [{ ...part, text: part.text }] : []));
 
 /**
- * How many digits the diff's largest line number has, which is never fewer than 3, so
- * every file's line numbers take the same width.
- * @param {ReviewDiff} diff
+ * How many digits a file's largest line number has, and never fewer than 2. It counts the
+ * lines after the last change too, so showing more of the file never moves its text.
+ * @param {DiffFile | undefined} file
  */
-export function digits(diff) {
-  let largest = 0;
-  for (const file of diff.files)
-    for (const row of file.rows)
-      largest = Math.max(largest, row.old ?? 0, row.new ?? 0);
-  return Math.max(3, String(largest).length);
+export function digits(file) {
+  let [old, next] = [0, 0];
+  for (const row of file?.rows ?? []) {
+    old = Math.max(old, row.old ?? 0);
+    next = Math.max(next, row.new ?? 0);
+  }
+  // Both sides hold the lines after the last change.
+  const after = Math.max(0, (file?.lines ?? 0) - next);
+  return Math.max(2, String(Math.max(old, next) + after).length);
 }
 
 // How many lines a folded file keeps on each side of a change, as heelr's own diff does.
@@ -2510,9 +2513,34 @@ export const stillWaits = (restore, on) =>
     ? restore
     : null;
 
-// What a half of the split view spends beside its line's number and its code, in pixels:
-// its edge, the gaps, the number's padding, and half of the divider and the scrollbar.
-const HALF_SPENT = 48;
+/**
+ * What a row of the diff spends beside its numbers, its sign, and its code, in pixels:
+ * the bar at its left, the numbers' edges, and the gaps between them and around the sign.
+ * `right` is kept clear for the scrollbar, and `half` is a split half's part of it.
+ */
+export const LINE = { bar: 3, edge: 4, gap: 6, right: 24, half: 13 };
+
+/**
+ * Where a line's code starts, from the left edge of its row or of its half.
+ * @param {number} numbers How many line numbers are before it: 2 unified, and 1 split.
+ * @param {number} gutter The width of a line number.
+ * @param {number} mono The width of a character of code.
+ */
+export const codeStart = (numbers, gutter, mono) =>
+  LINE.bar +
+  2 * LINE.edge +
+  numbers * (gutter + LINE.gap) +
+  Math.ceil(mono) +
+  LINE.gap;
+
+/**
+ * How many characters of code a row of the unified view holds.
+ * @param {number} width The page's width.
+ * @param {number} gutter
+ * @param {number} mono
+ */
+export const fullColumns = (width, gutter, mono) =>
+  (width - codeStart(2, gutter, mono) - LINE.right) / mono;
 
 // `auto` splits a page whose halves each hold a line this long.
 const AUTO_COLUMNS = 80;
@@ -2524,7 +2552,7 @@ const AUTO_COLUMNS = 80;
  * @param {number} mono The width of a character of code.
  */
 export const halfColumns = (width, gutter, mono) =>
-  (width / 2 - HALF_SPENT - gutter - Math.ceil(mono)) / mono;
+  (width / 2 - codeStart(1, gutter, mono) - LINE.half) / mono;
 
 /**
  * Whether a file's page is split. A new or a deleted file has one side, so it's unified
@@ -3433,7 +3461,8 @@ export function pageKey(key, held) {
  */
 export function showsMore(key, keys, heights, offset, viewport) {
   if (key !== "pagedown" || !keys.at(-1)?.startsWith("cut|")) return false;
-  // A pixel of slack, because the app snaps each row's height to the screen's pixels.
+  // A pixel of slack, because [`snapped`]'s heights can add up to slightly more than the
+  // list's own.
   const content = heights.reduce((all, height) => all + height, 0);
   return offset + viewport >= content - 1;
 }

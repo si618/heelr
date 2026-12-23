@@ -40,6 +40,9 @@ import {
   refusedNote,
   awaitsRows,
   digits,
+  LINE,
+  codeStart,
+  fullColumns,
   extendPlace,
   fileAfter,
   fileOrder,
@@ -428,10 +431,10 @@ export default class HeelrReview extends View {
     // The file heelr is asked for the rows of, which it held back from a large round.
     /** @type {string | null} */
     this.rowsOf = null;
-    // How many digits the diff's largest line number has, counted once for each diff: a
-    // render has 50 ms, and the count reads every row of every file.
+    // How many digits the shown file's largest line number has, counted when the page is
+    // laid out: a render has 50 ms, and the count reads every row of the file.
     /** @type {number} */
-    this.wide = 3;
+    this.wide = 2;
     // Each Markdown file's document, by the file as the diff gave it. A task makes it,
     // because a long file's document takes longer than a render has.
     /** @type {WeakMap<object, ReturnType<typeof renderedDoc>>} */
@@ -843,9 +846,9 @@ export default class HeelrReview extends View {
    */
   lay(cx) {
     this.order = this.diff ? fileOrder(this.diff) : [];
-    this.wide = this.diff ? digits(this.diff) : 3;
     this.stamps = this.diff ? stamps(this.diff) : {};
     this.file = this.general ? null : shownFile(this.order, this.picked);
+    this.wide = digits(this.diff?.files.find((f) => f.path === this.file));
     this.items = this.diff ? filePage(this.diff, this.file, this.view) : [];
     // A list made for other names forgets the width the engineer dragged it to.
     const fit = sideWidth(this.diff ? tree(this.diff) : []);
@@ -1624,18 +1627,6 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * How many characters of a line of the diff fit on a row of the page.
-   * @param {number} size The font size.
-   * @param {number} gutter The width of a line number.
-   */
-  columns(size, gutter) {
-    // The edge, both numbers and their padding, the sign, the gaps, and room for the
-    // scrollbar.
-    const taken = 3 + 2 * gutter + 12 + Math.ceil(charWidth(size)) + 30 + 24;
-    return (this.width - taken) / charWidth(size);
-  }
-
-  /**
    * One row of a thread's box. The box is a run of rows of the page, because the app takes
    * a click on a row and none inside it, so each row draws its piece of the border. The
    * thread the keys act on has an accent edge. The app cuts a radius to half its
@@ -2068,7 +2059,10 @@ export default class HeelrReview extends View {
       const thread = threadOf(diff, item.id);
       return thread ? this.thread(thread, key, diff, t) : [];
     }
-    const text = wrap(item.text, this.columns(size, gutter));
+    const text = wrap(
+      item.text,
+      fullColumns(this.width, gutter, charWidth(size)),
+    );
     return [
       {
         key,
@@ -2114,19 +2108,19 @@ export default class HeelrReview extends View {
         .flex_basis(0)
         .min_w(0)
         .h_full()
-        .gap(10)
+        .gap(LINE.gap)
         .items_start()
         .overflow_hidden()
-        .border_l(3)
+        .border_l(LINE.bar)
         .border_color(picked ? t.accent : NO_EDGE)
         .when(line === null, (el) => el.bg(t.raised))
         .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
         .when(picked && tint === null, (el) => el.bg(t.selected))
         .child(
           div()
-            .w(gutter + 12)
+            .w(gutter + 2 * LINE.edge)
             .h_full()
-            .px(6)
+            .px(LINE.edge)
             .flex_none()
             .text_right()
             .text_color(tint ? t.foreground : t.dim)
@@ -2432,14 +2426,14 @@ export default class HeelrReview extends View {
       .w_full()
       .h(text.length * height)
       .flex_none()
-      .gap(10)
+      .gap(LINE.gap)
       .items_start()
       .font_family(
         /** @type {string | undefined} */ (settings().font_family) ??
           "JetBrains Mono",
       )
       .text_size(size)
-      .border_l(3)
+      .border_l(LINE.bar)
       .border_color(composing ? t.accent : NO_EDGE)
       .cursor_pointer()
       .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
@@ -2448,8 +2442,8 @@ export default class HeelrReview extends View {
       .child(
         h_flex()
           .h_full()
-          .px(6)
-          .gap(10)
+          .px(LINE.edge)
+          .gap(LINE.gap)
           .flex_none()
           .items_start()
           .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).gutter))
@@ -3121,7 +3115,7 @@ export default class HeelrReview extends View {
 
     const diff = this.diff;
     const size = /** @type {number} */ (settings().font_size);
-    const gutter = Math.ceil(this.wide * charWidth(size)) + 2;
+    const gutter = Math.ceil(this.wide * charWidth(size));
     const shown = diff.files.find((file) => file.path === this.file);
     const rendered = showsRendered(shown, this.markdown);
     // A thread chosen in the rail can be past the rows a long file's page draws, so the page draws as many as it takes. A held file's rows aren't here
@@ -3205,7 +3199,8 @@ export default class HeelrReview extends View {
               ? item.left?.key === last || item.right?.key === last
               : item.key === last,
           );
-    const indent = 2 * gutter + Math.ceil(charWidth(size)) + 45;
+    // Under the code of the left half: only the split view asks for a side.
+    const indent = codeStart(1, gutter, charWidth(size));
     /** @type {Line[]} */
     const rows = rendered
       ? []
