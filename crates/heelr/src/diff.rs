@@ -328,13 +328,12 @@ fn configured(
     let read = reviewing::handed_back(space, worktree, rounds)
         .and_then(|handed| Ok((handed, layout(space)?)));
     if let Some(error @ Error::Settings { .. }) = error_of(&read) {
-        let layout = settings::LAYOUTS[0];
         let allowed = settings::REVIEW_ROUNDS;
         return Ok(Configured {
             handed: reviewing::handed_back_within(space, worktree, rounds, |_| Ok(allowed))?,
-            layout: layout.to_string(),
+            layout: settings::LAYOUTS[0].to_string(),
             settings_error: Some(format!(
-                "{error}. This review uses the defaults: a {layout} layout and {allowed} rounds, so a finding's state can be wrong."
+                "{error}. This review uses the defaults, with {allowed} rounds, so a finding's state can be wrong."
             )),
         });
     }

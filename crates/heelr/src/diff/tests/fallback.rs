@@ -50,7 +50,7 @@ fn assert_defaults(diff: &Diff, file: &str, reason: &str) {
         [("F1", Group::Waiting), ("F2", Group::Decide)]
     );
     let line = format!(
-        "couldn't read the settings in {file}: {reason}. This review uses the defaults: a unified layout and 3 rounds, so a finding's state can be wrong."
+        "couldn't read the settings in {file}: {reason}. This review uses the defaults, with 3 rounds, so a finding's state can be wrong."
     );
     assert_eq!(diff.settings_error.as_ref(), Some(&line));
     assert_eq!(diff.to_text().lines().nth(1), Some(line.as_str()));
