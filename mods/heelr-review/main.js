@@ -53,6 +53,8 @@ import {
   isSlow,
   isViewed,
   keyAction,
+  cellAt,
+  colourOf,
   lastAnswer,
   leftOver,
   letterOf,
@@ -90,7 +92,9 @@ import {
   heldAt,
   isSplit,
   LAYOUTS,
+  markOf,
   markRuns,
+  marksOf,
   nextLayout,
   partners,
   sideButtons,
@@ -114,6 +118,9 @@ import {
   snapped,
   resized,
   stamps,
+  stretches,
+  STRIP,
+  stripOf,
   receipt,
   receiptLine,
   suggestion,
@@ -185,8 +192,9 @@ import {
  * a key scroll it.
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
  * `holds` names the items of the page a row draws, so another layout can find the row, and
- * `lines` the lines it holds on each side, for a drag.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines }} Line
+ * `lines` the lines it holds on each side, for a drag. `mark` is what it is on the strip
+ * beside the scrollbar.
+ * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines, mark?: import("./logic.js").PageMark }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -549,6 +557,11 @@ export default class HeelrReview extends View {
     this.reveal = null;
     /** @type {number} */
     this.width = WIDTH;
+    // How high the page's box is, and the marks beside its scrollbar.
+    /** @type {number} */
+    this.tall = 0;
+    /** @type {ReturnType<typeof stripOf>} */
+    this.strip = null;
     /**
      * How far the pointer last was from the page's left edge, for a row with more than
      * one thing to click.
@@ -2785,6 +2798,76 @@ export default class HeelrReview extends View {
   }
 
   /**
+   * The marks beside the page's scrollbar: where each change and each thread is in the
+   * whole page. The strip is outside the page's box, in the margin at its right, so
+   * neither a press on a line nor the scrollbar hears a press on a mark.
+   * @param {Theme} t
+   */
+  marks(t) {
+    const { changes, threads } = this.strip ?? { changes: [], threads: [] };
+    const share = this.tall / changes.length;
+    const mark = (
+      /** @type {{ from: number, count: number }} */ { from, count },
+      /** @type {number} */ left,
+      /** @type {number} */ width,
+      /** @type {Color} */ colour,
+    ) =>
+      div()
+        .absolute()
+        .top(from * share)
+        .left(left)
+        .w(width)
+        .h(count * share)
+        .bg(colour);
+    const wide = STRIP.changes - 1;
+    return div()
+      .id("review-marks")
+      .absolute()
+      .top(0)
+      .bottom(0)
+      .right(-STRIP.width)
+      .w(STRIP.width)
+      .cursor_pointer()
+      .on_mouse_down("left", (event, cx) => {
+        cx.stop_propagation();
+        this.goTo(event.local_position, cx);
+      })
+      .children(
+        marksOf(changes).flatMap((it) =>
+          it.look === "changed"
+            ? [
+                mark(it, 0, wide / 2, REMOVED),
+                mark(it, wide / 2, wide / 2, ADDED),
+              ]
+            : [mark(it, 0, wide, it.look === "removed" ? REMOVED : ADDED)],
+        ),
+      )
+      .children(
+        marksOf(threads).map((it) =>
+          mark(it, STRIP.changes, STRIP.width - STRIP.changes, t[it.look]),
+        ),
+      );
+  }
+
+  /**
+   * Shows the change or the thread whose mark was pressed, in the middle of the screen.
+   * @param {{ x: number, y: number } | undefined} position
+   * @param {Context} cx
+   */
+  goTo(position, cx) {
+    if (!position || !this.strip || (this.finish && this.sending)) return;
+    const { x, y } = this.modPoint(position);
+    const cell = cellAt(this.strip, x, y, this.tall);
+    // The strip takes the press, so the pane's own handler doesn't.
+    this.attend();
+    if (!cell) return;
+    if (cell.id !== null)
+      this.open({ id: cell.id, path: this.general ? null : this.file }, cx);
+    else this.reveal = { row: cell.row, at: "center" };
+    cx.notify();
+  }
+
+  /**
    * The bar over a file's rows: what the file is, where it is among the round's, and
    * the buttons that move on from it. Over the round's page, it offers a comment on the
    * round.
@@ -3124,6 +3207,7 @@ export default class HeelrReview extends View {
           ...this.item(item, diff, t, size, gutter).map((row) => ({
             ...row,
             lines: linesOf(item),
+            mark: markOf(item),
             holds:
               item.kind === "pair"
                 ? [item.left?.key ?? "", item.right?.key ?? ""]
@@ -3191,6 +3275,17 @@ export default class HeelrReview extends View {
       this.scroll.scroll_to_item(this.reveal.row, this.reveal.at);
     this.reveal = null;
     const heights = this.heights;
+    this.strip = rendered
+      ? null
+      : stripOf(
+          stretches(rows, heights),
+          heights.reduce((all, height) => all + height, 0),
+          this.tall,
+          (id) => {
+            const thread = threadOf(diff, id);
+            return thread ? colourOf(thread) : "muted";
+          },
+        );
     const side = this.side(diff, t);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
 
@@ -3336,6 +3431,7 @@ export default class HeelrReview extends View {
                               .relative()
                               .flex_1()
                               .min_h(0)
+                              .mr(STRIP.width)
                               // A line is cut to the page's width, so a new width lays the
                               // rows out again.
                               // A row takes no handler, so a drag over lines is read here.
@@ -3366,6 +3462,11 @@ export default class HeelrReview extends View {
                                   settings().zoom
                                 );
                                 const width = box.width / (zoom ?? 1);
+                                const tall = box.height / (zoom ?? 1);
+                                if (Math.abs(tall - this.tall) >= 1) {
+                                  this.tall = tall;
+                                  cx.notify();
+                                }
                                 if (Math.abs(width - this.width) < 1) return;
                                 this.width = width;
                                 this.refit = this.widens;
@@ -3420,6 +3521,9 @@ export default class HeelrReview extends View {
                                   .viewport_from_layout()
                                   .absolute()
                                   .inset_0(),
+                              )
+                              .when(this.strip !== null, (el) =>
+                                el.child(this.marks(t)),
                               ),
                       )
                       .when(mode !== null && typed < 0, (el) =>

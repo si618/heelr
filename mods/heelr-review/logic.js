@@ -55,9 +55,9 @@ import Prism from "./prism.js";
 /**
  * One item of the page, which holds one file of the round, or the comments on the round:
  * a gap, what [`lines`] gives for a row, or `cut`, the rows of a long file that aren't
- * drawn yet. Each names its file in `path`, which is empty on the round's page, and a
+ * drawn yet, with the changes in them as `hides`. Each names its file in `path`, which is empty on the round's page, and a
  * `key` that is its own within that file.
- * @typedef {{ key: string, kind: "cut", count: number }} CutItem
+ * @typedef {{ key: string, kind: "cut", count: number, hides: PageMark }} CutItem
  * @typedef {(Item | GapItem | CutItem) & { path: string }} PageItem
  * @typedef {RowItem & { path: string }} PageLine
  * @typedef {{ key: string, kind: "pair", path: string, left: PageLine | null, right: PageLine | null }} PairItem
@@ -857,8 +857,8 @@ const COLOURS = {
 const isSerious = (/** @type {Thread} */ thread) =>
   thread.finding !== null && thread.finding.finding.severity !== "note";
 
-// The theme colour of a thread's id in the rail.
-const colourOf = (/** @type {Thread} */ thread) =>
+/** The theme colour of a thread's id in the rail, and of its mark beside the scrollbar. */
+export const colourOf = (/** @type {Thread} */ thread) =>
   thread.group === "decide" && isSerious(thread)
     ? "blocked"
     : COLOURS[thread.group];
@@ -1314,6 +1314,7 @@ export function keyAction(key, held, again = false) {
 export const MOUSE = [
   ["Drag", "Comment on the lines you drag over, on one side"],
   ["Click, click", "Comment on a line, then stretch the range to another"],
+  ["Click a mark", "Go to the change or the thread it stands for"],
 ];
 
 /** What the `?` in the header shows: each key, and what it does. */
@@ -1717,7 +1718,13 @@ export function filePage(diff, path, view) {
     path,
   }));
   if (all.length > cap)
-    items.push({ key: "cut", kind: "cut", count: all.length - cap, path });
+    items.push({
+      key: "cut",
+      kind: "cut",
+      count: all.length - cap,
+      hides: changeIn(all.slice(cap)),
+      path,
+    });
   return items;
 }
 
@@ -3761,4 +3768,173 @@ export function composerHint(mode, place, stale) {
   return stale
     ? "Esc closes · your suggestion replaces all of these lines"
     : "Esc closes · drag or click for more lines";
+}
+
+/**
+ * How the strip of marks beside the scrollbar is measured, in pixels: how wide it is, how
+ * much of that is for changes, with threads in the rest, and the least height of a mark.
+ * A click within `reach` cells of a mark is on it.
+ */
+export const STRIP = { width: 12, changes: 8, cell: 3, reach: 2 };
+
+// The colours of a thread, the one that waits on you most first.
+const URGENCY = ["blocked", "foreground", "accent", "working", "muted"];
+
+/**
+ * What a row of the page is on the strip: a changed line, a thread's, or null for one that
+ * ends a change. A row with no mark at all, as the composer's, leaves a change open.
+ * @typedef {{ removed: boolean, added: boolean } | { thread: string } | null} PageMark
+ */
+
+/**
+ * A change or a thread as the page draws it: its first row, and where it starts and ends,
+ * in pixels. A box in the middle of a change cuts it into two of these, which share `kinds`.
+ * @typedef {{ row: number, top: number, foot: number, thread: string | null, kinds: { removed: boolean, added: boolean } }} Stretch
+ */
+
+/**
+ * A piece of the strip: the row a click on it goes to, the thread there, and its look,
+ * which is `removed`, `added`, `changed`, or a thread's colour.
+ * @typedef {{ row: number, id: string | null, look: string }} Cell
+ */
+
+/**
+ * @param {PageItem | PairItem} item
+ * @returns {PageMark | undefined}
+ */
+export function markOf(item) {
+  if (item.kind === "thread") return { thread: item.id };
+  // Git's note about the final newline can sit between a change's two sides.
+  if (item.kind === "note") return undefined;
+  // The changes in the rows a long file's page doesn't draw are at the row that shows more.
+  if (item.kind === "cut") return item.hides;
+  return changeIn(item.kind === "pair" ? [item.left, item.right] : [item]);
+}
+
+/**
+ * Whether any of these lines is removed, and any added, or null when neither is.
+ * @param {({ kind: string } | null)[]} lines
+ */
+function changeIn(lines) {
+  const removed = lines.some((line) => line?.kind === "removed");
+  const added = lines.some((line) => line?.kind === "added");
+  return removed || added ? { removed, added } : null;
+}
+
+/**
+ * The changes and the threads of a page whose rows have these `heights`.
+ * @param {{ mark?: PageMark }[]} rows
+ * @param {number[]} heights
+ */
+export function stretches(rows, heights) {
+  /** @type {Stretch[]} */
+  const found = [];
+  /** @type {Stretch["kinds"] | null} */
+  let change = null;
+  /** @type {Stretch | null} */
+  let last = null;
+  let top = 0;
+  for (const [row, { mark }] of rows.entries()) {
+    const foot = top + heights[row];
+    if (mark === null) change = null;
+    if (!mark) last = null;
+    else {
+      /** @type {string | null} */
+      const thread = "thread" in mark ? mark.thread : null;
+      if ("removed" in mark) {
+        change ??= { removed: false, added: false };
+        change.removed ||= mark.removed;
+        change.added ||= mark.added;
+      }
+      if (last && last.thread === thread) last.foot = foot;
+      else {
+        const kinds = change ?? { removed: false, added: false };
+        last = { row, top, foot, thread, kinds };
+        found.push(last);
+      }
+    }
+    top = foot;
+  }
+  return found;
+}
+
+/**
+ * The strip beside the page, as cells from its top to its foot, or null for a page that
+ * fits on the screen. A change or a thread takes each cell it touches, so it has one at
+ * least. A cell that two changes touch goes to the first, and looks changed when they
+ * differ. One that two threads touch is the more urgent one's.
+ * @param {Stretch[]} found
+ * @param {number} content How high the page's rows are in all.
+ * @param {number} tall How much of the page is on screen.
+ * @param {(id: string) => string} colour A thread's colour.
+ */
+export function stripOf(found, content, tall, colour) {
+  // A pixel of slack, because the app snaps each row's height to the screen's pixels.
+  if (tall <= 0 || content <= tall + 1) return null;
+  const count = Math.max(1, Math.floor(tall / STRIP.cell));
+  /** @type {(Cell | null)[]} */
+  const changes = Array(count).fill(null);
+  /** @type {(Cell | null)[]} */
+  const threads = Array(count).fill(null);
+  for (const { row, top, foot, thread, kinds } of found) {
+    const from = Math.floor((top / content) * count);
+    const to = Math.min(count, Math.ceil((foot / content) * count));
+    const look =
+      thread !== null
+        ? colour(thread)
+        : kinds.removed && kinds.added
+          ? "changed"
+          : kinds.removed
+            ? "removed"
+            : "added";
+    for (let at = from; at < to; at++) {
+      const was = (thread === null ? changes : threads)[at];
+      if (thread === null)
+        changes[at] = {
+          row: was?.row ?? row,
+          id: null,
+          look: was && was.look !== look ? "changed" : look,
+        };
+      else if (!was || URGENCY.indexOf(look) < URGENCY.indexOf(was.look))
+        threads[at] = { row, id: thread, look };
+    }
+  }
+  return { changes, threads };
+}
+
+/**
+ * The marks to draw for a side of the strip: each run of cells with one look, as shares of
+ * the strip's height.
+ * @param {(Cell | null)[]} cells
+ */
+export function marksOf(cells) {
+  /** @type {{ from: number, count: number, look: string }[]} */
+  const marks = [];
+  cells.forEach((cell, at) => {
+    const last = marks.at(-1);
+    if (!cell) return;
+    if (last && last.look === cell.look && last.from + last.count === at)
+      last.count++;
+    else marks.push({ from: at, count: 1, look: cell.look });
+  });
+  return marks;
+}
+
+/**
+ * The cell a click on the strip is on, or null for one near no mark. The side clicked
+ * comes first, and then the nearest mark.
+ * @param {NonNullable<ReturnType<typeof stripOf>>} strip
+ * @param {number} x How far the click is from the strip's left edge.
+ * @param {number} y How far down the strip it is.
+ * @param {number} tall The strip's height.
+ */
+export function cellAt({ changes, threads }, x, y, tall) {
+  const at = Math.floor((y / tall) * changes.length);
+  const sides = x < STRIP.changes ? [changes, threads] : [threads, changes];
+  for (const side of sides)
+    for (let off = 0; off <= STRIP.reach; off++) {
+      const cell = side[at - off] ?? side[at + off];
+      if (cell) return cell;
+    }
+  return null;
 }
