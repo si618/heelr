@@ -80,13 +80,13 @@ fn report_reads_each_mod_from_its_own_folder() {
 
     let report = report(&install);
 
-    assert_eq!(check(&report, "mods").summary, reads_own("this machine"));
+    assert_eq!(
+        check(&report, "mods").summary,
+        "the heelr mod works with this heelr"
+    );
     assert_eq!(
         check(&report, "review-mod").summary,
-        format!(
-            "this heelr and the heelr-review mod on the machine windows both use review schema {}",
-            review::SCHEMA
-        )
+        "the heelr-review mod works with this heelr"
     );
 }
 
@@ -158,7 +158,7 @@ fn report_fails_a_stale_mod_here_beside_a_current_one_on_another_machine() {
 }
 
 #[test]
-fn report_names_every_app_home_whose_mod_reads_this_schema() {
+fn report_passes_a_mod_in_two_app_homes_in_one_line() {
     let install = FakeInstall {
         mods: vec![(None, LOGIC), (Some("windows"), LOGIC)],
         ..healthy()
@@ -168,8 +168,5 @@ fn report_names_every_app_home_whose_mod_reads_this_schema() {
 
     let mods = check(&report, "mods");
     assert_eq!(mods.outcome, Outcome::Ok);
-    assert_eq!(
-        mods.summary,
-        reads_own("this machine and the machine windows")
-    );
+    assert_eq!(mods.summary, "the heelr mod works with this heelr");
 }

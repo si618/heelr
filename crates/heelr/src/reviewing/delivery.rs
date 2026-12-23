@@ -37,7 +37,7 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
                 &mut lines,
                 &mut news,
             );
-            let mut said = said(lines, news, advanced, worktree);
+            let mut said = said(space, lines, news, advanced, worktree);
             said.line = format!("run `{run}`: {}", said.line);
             said
         }

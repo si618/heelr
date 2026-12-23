@@ -2,6 +2,7 @@
 //! unfinished draft in a terminal.
 
 use std::path::Path;
+use std::time::Duration;
 
 use super::{Check, Outcome, Report};
 use crate::hc::{DRAFT_WAIT_ADVISED, DRAFT_WAIT_DEFAULT, draft_wait};
@@ -32,8 +33,8 @@ fn check_draft_wait(config: Option<&Path>) -> Check {
             id,
             outcome: Outcome::Ok,
             summary: format!(
-                "hc holds a send for {} seconds while you have an unfinished draft",
-                wait.as_secs()
+                "hc waits up to {} for your unfinished draft before it sends",
+                spoken(wait)
             ),
             fix: None,
         },
@@ -58,4 +59,17 @@ fn check_draft_wait(config: Option<&Path>) -> Check {
             )),
         },
     }
+}
+
+/// `wait` in the largest unit that holds it whole, down to seconds: `30 minutes`, `1 hour`.
+fn spoken(wait: Duration) -> String {
+    let seconds = wait.as_secs();
+    let (count, unit) = if seconds.is_multiple_of(3600) {
+        (seconds / 3600, "hour")
+    } else if seconds.is_multiple_of(60) {
+        (seconds / 60, "minute")
+    } else {
+        (seconds, "second")
+    };
+    format!("{count} {unit}{}", if count == 1 { "" } else { "s" })
 }

@@ -133,6 +133,10 @@ pub struct Review {
     /// The submissions that wait for a blocked worker, which the space's watcher sends
     /// once the worker isn't.
     pub waiting: Vec<Waiting>,
+    /// What each earlier round came to, as `heelr review show` prints it. The JSON of
+    /// `heelr review diff` has the counts.
+    #[serde(skip)]
+    pub earlier: Option<String>,
 }
 
 impl Review {
@@ -178,6 +182,9 @@ impl Review {
         }
         if !self.read_by.is_empty() {
             let _ = write!(text, "\nread by {}", findings::named(&self.read_by));
+        }
+        if let Some(earlier) = &self.earlier {
+            let _ = write!(text, "\nearlier rounds: {earlier}");
         }
         let (own, before): (Vec<&Thread>, Vec<&Thread>) = self
             .threads
@@ -383,6 +390,7 @@ pub fn start(
         read_by: Vec::new(),
         submissions: Vec::new(),
         waiting: Vec::new(),
+        earlier: None,
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
@@ -567,8 +575,10 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     let mut threads = reviewing::threads_of(space, &worktree, &rounds)?;
     let entries = findings::entries(space, &worktree)?;
     let submissions = submit::of_round(&entries, &threads, last.n);
+    let earlier = reviewing::earlier(space, &worktree, &rounds, &threads)?;
     threads.retain(|thread| threads::shown_in(thread, last.n));
     Ok(Review {
+        earlier,
         threads,
         read_by: findings::read_by(&reviewers, &reviewers::of_round(space, &worktree, last.n)?),
         reviewers,

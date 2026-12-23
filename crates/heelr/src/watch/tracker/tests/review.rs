@@ -44,6 +44,22 @@ fn reviewed_is_no_news_twice() {
 }
 
 #[test]
+fn reviewed_is_no_news_when_only_the_counts_of_the_earlier_rounds_changed() {
+    let last = "out. Earlier rounds: round 1: 1 still open";
+    let mut tracker = Tracker::new(&[news(Kind::ReviewStopped, Some(last))]);
+
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::ReviewStopped,
+        "out. Earlier rounds: round 1: 1 fixed".to_string(),
+        20,
+        &mut nothing_done(),
+    );
+
+    assert_eq!(told, None);
+}
+
+#[test]
 fn reviewed_is_news_again_when_a_review_that_stopped_ends_ready() {
     let mut tracker = Tracker::new(&[news(Kind::Reviewing, None)]);
     tracker.reviewed(

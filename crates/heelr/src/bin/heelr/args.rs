@@ -754,7 +754,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Show the latest round for the worktree this runs in, as it was frozen
+    /// Show the latest round for the worktree this runs in, as it was frozen, and what each earlier one came to
     Show {
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
         #[arg(long)]

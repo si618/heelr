@@ -72,7 +72,7 @@ A worker's own commands are `heelr run status`, `heelr run deliver`, and `heelr 
 Run these in the worktree the review is of, which `heelr inbox --json` gives as the run's `folder`.
 
 ```sh
-heelr review show    # the latest round, as it was frozen
+heelr review show    # the latest round, as it was frozen, and what each earlier one came to
 heelr review diff    # its diff, with each finding and comment on its line
 heelr review read    # the findings the latest round handed back to the worker
 heelr review finish  # what finishing the review would send, and what it leaves out
