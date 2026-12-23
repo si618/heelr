@@ -70,8 +70,18 @@ export function commentsIn(path, text) {
     const line = before.length;
     const kind = /^(?:\/\*\*?|\/\/[/!]?|#)/.exec(comment)[0];
     if (kind.startsWith("/*")) {
-      const inner = comment.slice(kind.length, -2).split("\n");
-      const lines = inner.map((row) => row.replace(/^\s*\*?/, ""));
+      const [first, ...rest] = comment.slice(kind.length, -2).split("\n");
+      const bare = rest.filter((row) => /^\s*[^\s*]/.test(row));
+      const least = Math.min(...bare.map((row) => row.search(/\S/)));
+      // A line with no `*` keeps its indent past the least one, after the space a mark has.
+      const lines = [
+        first.trimStart(),
+        ...rest.map((row) =>
+          bare.includes(row)
+            ? ` ${row.slice(least)}`
+            : row.replace(/^\s*\*?/, ""),
+        ),
+      ];
       found.push({ line, column, kind, lines });
       return;
     }

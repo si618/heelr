@@ -71,6 +71,19 @@ test("commentsIn reads JavaScript's comments and stops at a JSDoc tag", () => {
   ]);
 });
 
+test("commentsIn leaves out an indented example in a block comment with no stars", () => {
+  const source =
+    "a();\n/* One\n   two\n\n       b();\n       c()\n\n   three\n*/\n";
+
+  assert.deepEqual(counts("a.js", source), [[2, "/*", 3]]);
+});
+
+test("commentsIn counts prose that a block comment with no stars indents", () => {
+  const source = "a();\n/*\n        One\n        two\n        three\n*/\n";
+
+  assert.deepEqual(counts("a.js", source), [[2, "/*", 3]]);
+});
+
 test("commentsIn leaves out a directive and code that's commented out", () => {
   const source = "a();\n// cspell:ignore abc\n// One\n// b();\n// ----\n";
 
