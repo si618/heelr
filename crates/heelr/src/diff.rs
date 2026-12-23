@@ -362,11 +362,12 @@ fn configured(
         handed,
         layout,
         colours,
-        settings_error: rounds_error.or(reading_error).map(|error| {
+        // In a demo the engineer's file can fail alone, and it doesn't set the rounds.
+        settings_error: rounds_error.map(|error| {
             format!(
                 "{error}. This review uses the default of {allowed} rounds, so a finding's state can be wrong."
             )
-        }),
+        }).or(reading_error.map(|error| format!("{error}. This review uses the default layout and colours."))),
     })
 }
 

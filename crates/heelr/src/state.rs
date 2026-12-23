@@ -144,7 +144,7 @@ pub struct Space {
     demo: Option<Demo>,
     /// Whether the space reads both settings levels. A demo's doesn't.
     reads_settings: bool,
-    /// The engineer's settings file, which a demo keeps for its models alone.
+    /// The engineer's settings file, which a demo keeps for [`Self::settings_file`].
     user_settings: Option<PathBuf>,
 }
 

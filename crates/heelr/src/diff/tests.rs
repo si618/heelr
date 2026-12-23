@@ -79,11 +79,12 @@ fn reading_takes_the_engineers_layout_and_colours_in_a_demo_with_real_agents_alo
     let real = reading(&demo(false)).unwrap();
     let fake = reading(&demo(true)).unwrap();
     fs::write(&file, text.replace("split", "wide")).unwrap();
-    let wrong = reading(&demo(false)).unwrap_err().to_string();
+    let wrong = configured(&demo(false), "sp1", &[]).unwrap();
 
     assert_eq!(real, ["split", "blue-orange"]);
     assert_eq!(fake, ["unified", "green-red"]);
-    assert!(wrong.contains("`review.layout` is \"wide\""), "{wrong}");
+    let said = wrong.settings_error.unwrap();
+    assert!(said.ends_with("`auto`. This review uses the default layout and colours."));
 }
 
 #[test]
