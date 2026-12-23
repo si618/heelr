@@ -53,8 +53,8 @@ export function proseOf(kind, lines) {
 }
 
 /**
- * Each comment on lines of its own in a source, apart from the one on the first line, which
- * describes the whole file, and Rust's `//!`.
+ * Each comment on lines of its own in a source, apart from those that describe a whole
+ * file: Rust's `//!`, and one on the first line that isn't `///`.
  * @param {string} path
  * @param {string} text
  * @returns {Comment[]}
@@ -114,8 +114,8 @@ export function commentsIn(path, text) {
 const wordsOf = ({ prose }) => prose.join(" ").split(/\s+/);
 
 /**
- * Whether a long comment is an old one: the same words, or an edit that keeps half of them
- * and adds no line.
+ * Whether a long comment is an old one after an edit: it has no more lines, and at least
+ * half of its words now were in the old one.
  * @param {Comment} now
  * @param {Comment} old
  */

@@ -81,8 +81,8 @@ Not built yet: no `just ui-test` recipe exists, and this section is the plan for
 
 - **What it reads:** Rust, JavaScript, the `justfile`, and the files under `.github/`. A comment is a run of lines with one mark at one indent, and a blank comment line doesn't end it. A comment after code on its line isn't read.
 - **What doesn't count:** a JSDoc tag and what follows it, a Rust section such as `# Errors`, a code example, a directive such as `cspell:ignore`, a link's address, and a line that ends as code does, in `;`, `{`, or `}`.
-- **What it leaves out:** `//!`, and a comment on a file's first line, which covers a licence header. Each describes a whole file. A workflow's comment under its `name` does count.
-- **What's new:** it compares the long comments in the files the branch changed with the same files at the merge base with `main` or `origin/main`, whichever is later. An old comment passes when it moves, is wrapped again, or is edited with no line added and half its words kept. One that grows or is copied fails.
+- **What it leaves out:** `//!`, and a comment on a file's first line, which covers a licence header. Each describes a whole file. A `///` on the first line does count, because it describes the item under it. A workflow's comment under its `name` does count.
+- **What's new:** it compares the long comments in the files the branch changed with the same files at the merge base with `main` or `origin/main`, whichever is later. An old comment passes when it moves, is wrapped again, or is edited with no line added, as long as at least half the words it has after the edit were in it before. One that grows or is copied fails.
 - **Why the merge base and not a list of old comments:** a list needs an edit each time an old comment moves, and two branches that shorten comments would conflict in it.
 - **The old comments:** `just comments --all` lists them. On 2026-12-23 `main` had 772: 494 `///`, 167 JSDoc, 88 `//`, and 23 `#`. Another 81 files had a `//!` over two lines, which the check leaves out.
 

@@ -42,7 +42,7 @@
         ]
       },
       {
-        "rule": "Apply the Comments rules in the Writing style section of AGENTS.md to each comment the change adds or rewrites. Flag a comment longer than two lines for one setting, step, or recipe, and one that records history, a rejected alternative, or a source read, which belong in the commit message.",
+        "rule": "Apply the Comments rules in the Writing style section of AGENTS.md to each comment the change adds or rewrites. Flag a comment longer than two lines for one setting, step, or recipe only in a file `just comments` doesn't read, because CI checks the others: Rust, JavaScript, the justfile, and the YAML files under .github/. In every file, flag one that records history, a rejected alternative, or a source read, which belong in the commit message.",
         "scope": ["**", ".github/**", ".githooks/**"]
       },
       {

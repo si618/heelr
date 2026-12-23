@@ -41,6 +41,11 @@ test("commentsIn starts a comment where the mark or the indent changes", () => {
   ]);
 });
 
+test("commentsIn leaves out a licence on the first line, and counts an item's comment there", () => {
+  assert.deepEqual(counts("a.rs", "// One\n// two\n"), []);
+  assert.deepEqual(counts("a.rs", "/// One\n/// two\n"), [[1, "///", 2]]);
+});
+
 test("commentsIn reads no comment inside a Rust string", () => {
   const source =
     'fn a() {\n    let a = r#"\n// one "quoted"\n"#;\n    let b = "\\"\n// two\n";\n    let c = (\'"\', \'\\\'\', \'\\\\\');\n    // real\n    let d: &\'static str = "";\n}\n';
@@ -96,6 +101,15 @@ test("added passes an old comment that moved, was wrapped again, or had a word c
   assert.deepEqual(added([old], [old]), []);
   assert.deepEqual(added([wrapped], [old]), []);
   assert.deepEqual(added([edited], [old]), []);
+});
+
+test("added measures an edit by the words the comment has after it", () => {
+  const old = comment("one two three", "four five six", "seven eight");
+  const cut = comment("one", "two", "three");
+  const filled = comment("one two three a b c", "four five six d e f", "g h i");
+
+  assert.deepEqual(added([cut], [old]), []);
+  assert.deepEqual(added([filled], [old]), [filled]);
 });
 
 test("added fails an old comment that grew, was rewritten, or was copied", () => {

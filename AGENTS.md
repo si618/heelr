@@ -218,7 +218,7 @@ A reader should understand each sentence on the first pass. [docs/writing.md](do
 
 These rules cover comments in the code, the workflows, the `justfile`, and configuration files.
 
-- **Say what the line can't.** Give a setting, a step, a recipe, or a documented item one or two lines: what it does, and why when the code doesn't show it. That covers `///` and JSDoc comments. It leaves out `//!` and a comment on a file's first line, because each describes a whole file.
+- **Say what the line can't.** Give a setting, a step, a recipe, or a documented item one or two lines: what it does, and why when the code doesn't show it. That covers `///` and JSDoc comments. It leaves out `//!`, and a comment on a file's first line that isn't `///`, because each describes a whole file.
 - **Put history, rejected alternatives, and the sources you read in the commit message.** A comment describes the code as it stands. The dated history of what's built goes in the area's `docs/` file, and a finding about Herdr goes in [docs/findings.md](docs/findings.md).
 - **Move a reason longer than two lines to PLAN.md or a `docs/` file,** and name it in the comment.
 
