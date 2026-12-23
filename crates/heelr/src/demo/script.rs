@@ -721,22 +721,19 @@ mod tests {
 
     #[test]
     fn route_follows_a_playbook_with_stages_and_counts_its_reviewers() {
-        let staged = |text: &str| Playbook {
-            name: "mine".to_string(),
-            text: text.to_string(),
-            ..playbook::built_in()
+        let following = |text: &str| {
+            let playbook = Playbook {
+                name: "mine".to_string(),
+                text: text.to_string(),
+                ..playbook::built_in()
+            };
+            typed(&["a"], Some(&playbook))
         };
         let follows = "Your playbook is `mine`. Take each run through its stages";
         let gates = "it starts no other agent. Nobody pushes, merges, or opens a pull request here.\n\n1. Start";
 
-        let named = typed(
-            &["a"],
-            Some(&staged("---\nreviewers: spec\n---\n\n## 1. Plan\n")),
-        );
-        let bare = typed(
-            &["a"],
-            Some(&staged("---\nreviewers: spec, standards, rules\n---\n")),
-        );
+        let named = following("---\nreviewers: spec\n---\n\n## 1. Plan\n");
+        let bare = following("---\nreviewers: spec, standards, rules\n---\n");
 
         assert!(named.contains(follows), "{named}");
         assert!(named.contains(gates), "{named}");

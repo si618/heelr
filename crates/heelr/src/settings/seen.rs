@@ -72,23 +72,20 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
         .then(|| parse(&was, &path).ok())
         .flatten();
     // A demo ignores the other keys, so a change to one is no news there.
-    let is_read = |key: &Key| space.demo().is_none() || key.is_in_demo();
+    let is_read = |key: Key| space.demo().is_none() || key.is_in_demo();
     let news: Vec<News> = before
         .iter()
         .flat_map(|before| {
-            Key::every(&[before, &now])
-                .into_iter()
-                .filter(is_read)
-                .filter_map(|key| {
-                    let (old, new) = (key.of(before), key.of(&now));
-                    let is_recorded = recorded(&changes, key, new.as_ref());
-                    (old != new).then(|| {
-                        News::setting(
-                            at,
-                            changed(place.level, key, old.as_ref(), new.as_ref(), is_recorded),
-                        )
-                    })
+            Key::every(&[before, &now]).into_iter().filter_map(|key| {
+                let (old, new) = (key.of(before), key.of(&now));
+                let is_recorded = recorded(&changes, key, new.as_ref());
+                (is_read(key) && old != new).then(|| {
+                    News::setting(
+                        at,
+                        changed(place.level, key, old.as_ref(), new.as_ref(), is_recorded),
+                    )
                 })
+            })
         })
         .collect();
     if was != text {

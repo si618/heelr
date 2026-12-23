@@ -114,10 +114,7 @@ impl Playbook {
     pub fn starts(&self) -> Vec<String> {
         let mut starts = Vec::new();
         for named in self.reviewers().unwrap_or_else(default_reviewers) {
-            let name = match Reviewer::named(&named) {
-                Ok(reviewer) => reviewer.name().to_string(),
-                Err(_) => named,
-            };
+            let name = Reviewer::named(&named).map_or(named, |it| it.name().to_string());
             if !starts.contains(&name) {
                 starts.push(name);
             }

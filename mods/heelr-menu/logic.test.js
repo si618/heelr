@@ -45,6 +45,7 @@ import {
   demoArgs,
   demoPress,
   demoForm,
+  demoKnown,
   demoProblems,
   demoSettings,
   demoOutcome,
@@ -1521,7 +1522,19 @@ test("demoAgents counts a drover, and a worker and the playbook's reviewers a ta
     real.long,
     /each of 1 task a worker and 1 reviewer\..*allowance/,
   );
-  assert.match(demoAgents(one, undefined).short, /^Asking heelr/);
+  assert.match(demoAgents(one, undefined).short, /^heelr hasn't said/);
+});
+
+test("demoKnown lets no demo start while the form lacks an answer, and shows one that runs", () => {
+  const runs = { ok: /** @type {const} */ (true), value: { line: "It runs" } };
+  const none = { ...runs, value: null };
+  const failed = { ok: /** @type {const} */ (false), error: "no answer" };
+
+  assert.deepEqual(demoKnown(none, null), { running: null, error: null });
+  assert.deepEqual(demoKnown(none, "x"), { running: undefined, error: "x" });
+  assert.deepEqual(demoKnown(runs, "x"), { running: runs.value, error: null });
+  assert.equal(demoKnown(failed, null).running, undefined);
+  assert.equal(demoKnown(failed, "x").error, "no answer");
 });
 
 test("demoProblems stops a start with no task or a fourth, from real agents alone", () => {

@@ -101,14 +101,14 @@ fn start_refuses_a_setting_or_a_task_with_fake_agents_and_says_why() {
     let set = [(Key::ReviewRounds, Value::Count(5))];
     let tasks = ["Name each account.".to_string()];
 
-    let setting = refusal(Options {
-        set: &set,
-        ..fake()
-    });
-    let task = refusal(Options {
-        tasks: &tasks,
-        ..fake()
-    });
+    let refused = |asked| {
+        refusal(Options {
+            fake: true,
+            ..asked
+        })
+    };
+    let setting = refused(asks(&set, &[]));
+    let task = refused(asks(&[], &tasks));
 
     assert_eq!(
         setting,

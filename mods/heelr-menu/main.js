@@ -151,8 +151,7 @@ export default class HeelrMenu extends View {
     // The highlighted row of the open list, or null for the picked one.
     /** @type {number | null} */
     this.at = null;
-    /** @type {ReturnType<Context["focus_handle"]> | null} */
-    this.list = null;
+    this.list = cx.focus_handle();
     // The list the current press closed, and whether that press is on its arrow.
     /** @type {string | null} */
     this.closed = null;

@@ -1344,7 +1344,8 @@ export function demoAgents(demo, reviewers) {
   const cost = demo.fake
     ? "They're fake, so they use no model."
     : "They use your Claude allowance.";
-  if (!count) return { short: "Asking heelr which agents start", long: cost };
+  if (!count)
+    return { short: "heelr hasn't said how many agents start", long: cost };
   return {
     short: `Starts at least ${of(count, demo.fake ? "fake agent" : "real agent")}`,
     long: `At least ${of(count, "agent")}: a drover, and for each of ${of(tasks, "task")} a worker and ${of(reviewers.length, "reviewer")}. A review that finds something adds verifiers. ${cost}`,
@@ -1383,6 +1384,18 @@ export function parseDemoStatus(stdout) {
       error: `this mod reads demo schema ${DEMO_SCHEMA}, and heelr printed schema ${status?.schema}`,
     };
   return { ok: true, value: status.demo };
+}
+
+/**
+ * The demo that runs, null for none, or undefined while the form lacks something `heelr`
+ * didn't say, so that nothing starts. A demo that runs shows whatever is `missing`.
+ * @param {ReturnType<typeof parseDemoStatus>} status
+ * @param {string | null} missing Why the settings or the playbooks are missing.
+ */
+export function demoKnown(status, missing) {
+  if (status.ok !== true) return { running: undefined, error: status.error };
+  if (status.value || !missing) return { running: status.value, error: null };
+  return { running: undefined, error: missing };
 }
 
 /**

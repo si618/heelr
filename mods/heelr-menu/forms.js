@@ -36,6 +36,7 @@ import {
   demoAgents,
   demoPress,
   demoArgs,
+  demoKnown,
   demoOutcome,
   demoProblems,
   demoSettings,
@@ -154,25 +155,21 @@ function namePlaceholder(view) {
   old?.release();
 }
 
-/** What New Space and Demo both open with, beside what main.js sets. @param {Menu} view @param {string} section @param {Context} cx */
-function openForm(view, section, cx) {
-  view.section = section;
-  view.list = cx.focus_handle();
-  cx.spawn(async (cx) => {
-    const listed = answerOf(
-      await view.heelr(["playbook", "list", "--json"], ASK_MS),
-      parsePlaybooks,
-    );
-    if (listed.ok === true)
-      ({ playbooks: view.playbooks, reviewers: view.reviewers } = listed.value);
-    else view.error = listed.error;
-    cx.notify();
-  });
+/** Asks for the playbooks, and gives why `heelr` couldn't list them. @param {Menu} view */
+async function askPlaybooks(view) {
+  const ran = await view.heelr(["playbook", "list", "--json"], ASK_MS);
+  const listed = answerOf(ran, parsePlaybooks);
+  if (listed.ok !== true) return listed.error;
+  ({ playbooks: view.playbooks, reviewers: view.reviewers } = listed.value);
+  return null;
 }
 
 /** @param {Menu} view @param {Context} cx */
 export function openSpace(view, cx) {
-  openForm(view, "space", cx);
+  cx.spawn(async (cx) => {
+    view.error = (await askPlaybooks(view)) ?? view.error;
+    cx.notify();
+  });
   // The id of the space the app made, kept so that a second try makes no second one.
   view.made = null;
   view.asked = null;
@@ -402,7 +399,7 @@ function startSpace(view, cx) {
 
 /** @param {Menu} view @param {Context} cx */
 export function openDemo(view, cx) {
-  openForm(view, "demo", cx);
+  view.section = "demo";
   view.prompt = watched(
     view,
     TextareaState.new({ value: view.demo.tasks, rows: 3 }),
@@ -412,30 +409,26 @@ export function openDemo(view, cx) {
   );
   view.submit = (/** @type {Context} */ cx) => pressDemo(view, cx);
   askDemo(view, cx);
-  cx.spawn(async (cx) => {
-    const answer = answerOf(
-      await view.heelr(["settings", "show", "--json"], ASK_MS),
-      parseNewSettings,
-    );
-    if (answer.ok === true)
-      showSettings(view, demoSettings(answer.value.settings));
-    else view.error = answer.error;
-    cx.notify();
-  });
 }
 
-/** @param {Menu} view @param {Context} cx */
+/** Asks for all the form shows, so `Try again` does too. @param {Menu} view @param {Context} cx */
 function askDemo(view, cx) {
   view.busy = true;
   cx.notify();
   cx.spawn(async (cx) => {
-    const answer = answerOf(
-      await view.heelr(["demo", "status", "--json"], ASK_MS),
-      parseDemoStatus,
-    );
+    const [status, shown, unlisted] = await Promise.all([
+      view.heelr(["demo", "status", "--json"], ASK_MS),
+      view.heelr(["settings", "show", "--json"], ASK_MS),
+      askPlaybooks(view),
+    ]);
+    const settings = answerOf(shown, parseNewSettings);
+    if (settings.ok === true)
+      showSettings(view, demoSettings(settings.value.settings));
+    const missing = settings.ok === true ? unlisted : settings.error;
+    const answer = demoKnown(answerOf(status, parseDemoStatus), missing);
     view.busy = false;
-    if (answer.ok === true) view.running = answer.value;
-    else view.error = answer.error;
+    view.running = answer.running;
+    view.error = answer.error ?? view.error;
     cx.notify();
   });
 }
@@ -727,17 +720,17 @@ function show(view, id, cx) {
 }
 
 /**
- * Closes the open list. The keyboard goes back to the Space section's field that had it, or
- * to Folder, and to the dialog where there's no field to type in.
+ * Closes the open list. The keyboard goes back to the first section's field that had it, or
+ * to Folder in New Space, and to the dialog where there's no field to type in.
  * @param {Menu} view
  * @param {Context} cx
  */
 function shut(view, cx) {
   view.picking = null;
   const typed =
-    view.view === "space" &&
-    view.section === "space" &&
-    (!view.made || view.field === view.prompt);
+    view.view === "demo"
+      ? view.section === "demo" && !view.demo.fake && view.field === view.prompt
+      : view.section === "space" && (!view.made || view.field === view.prompt);
   if (typed) (view.field ?? view.folder)?.focus();
   else view.handle?.focus();
   cx.notify();
@@ -1387,6 +1380,10 @@ function spaceHead(view, t, problems) {
 const demoDoing = (view) =>
   view.busy ? (view.starting ? "starts" : "asks") : null;
 
+/** @param {Menu} view */
+const agentsOf = ({ demo, form, reviewers }) =>
+  demoAgents(demo, reviewers[form.playbook ?? "default"]);
+
 /** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size */
 export function demoPage(view, t, size) {
   const title = titleOn("Heelr Demo", machine());
@@ -1409,12 +1406,11 @@ export function demoPage(view, t, size) {
   const { demo, form } = view;
   const layout = formLayout(size);
   const problems = problemsOf(view);
-  const agents = demoAgents(demo, view.reviewers[form.playbook ?? "default"]);
   const why =
     press.why ?? (press.does === "starts" ? startBlock(problems) : null);
   return {
     title,
-    line: press.why ?? agents.short,
+    line: press.why ?? agentsOf(view).short,
     buttons: [
       ...spins,
       keyed(t, "demo-close", "Cancel", "Esc", false, () => close()),
@@ -1433,21 +1429,13 @@ export function demoPage(view, t, size) {
       t,
       layout,
       spaceSections(view.settings, form.changed, problems, demo),
-      (live) => demoRows(view, t, layout, live, agents.long, problems),
+      (live) => demoRows(view, t, layout, live),
     ),
   };
 }
 
-/**
- * The rows of the `Demo` section.
- * @param {Menu} view
- * @param {Theme} t
- * @param {ReturnType<typeof formLayout>} layout
- * @param {boolean} live
- * @param {string} agents What to say of the agents it starts.
- * @param {ReturnType<typeof demoProblems>} problems
- */
-function demoRows(view, t, layout, live, agents, problems) {
+/** The rows of the `Demo` section. @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
+function demoRows(view, t, layout, live) {
   const row = rowIn(t, layout);
   const { fake, artifact, tasks } = view.demo;
   const set =
@@ -1456,7 +1444,7 @@ function demoRows(view, t, layout, live, agents, problems) {
       view.demo = { ...view.demo, ...part };
       cx.notify();
     };
-  const wrong = problems.find((one) => one.field === "tasks");
+  const wrong = problemsOf(view).find((one) => one.field === "tasks");
   const said = fake
     ? "Fake agents play a script, so they do these two alone"
     : `One a line, ${MOST_TASKS} at most. Each has a worker and reviewers of its own`;
@@ -1473,7 +1461,7 @@ function demoRows(view, t, layout, live, agents, problems) {
     row(
       "demo-agents",
       "Agents",
-      [agents],
+      [agentsOf(view).long],
       [
         chip(t, "demo-fake", "Fake", fake, set({ fake: true })),
         chip(t, "demo-real", "Real", !fake, set({ fake: false })),

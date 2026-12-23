@@ -280,12 +280,8 @@ fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
     let user = space.user_settings().unwrap().to_path_buf();
     set(&Place::user(&user), Key::NewsDays, Some(Value::Count(9)), 1);
     let demo = demo_in(root.path(), "sp1", false).with_settings(Some(user));
-    set(
-        &Place::session(&demo),
-        Key::ReviewRounds,
-        Some(Value::Count(5)),
-        1,
-    );
+    let own = Place::session(&demo);
+    set(&own, Key::ReviewRounds, Some(Value::Count(5)), 1);
 
     let read = levels(&demo, 2).unwrap();
     let text = r#"{"review": {"rounds": 9, "layout": "split", "colours": "blue-orange"}, "news": {"days": 1}, "clean": {"auto": true}, "reflect": {"on_down": false}}"#;
@@ -328,17 +324,13 @@ fn named_is_the_level_a_demo_with_real_agents_reads_and_its_news_names_that_spac
     );
     assert_eq!(removes, real);
     let told = broken.news[0].to_text();
-    assert!(
-        told.contains("`heelr settings set --space heelr-demo` writes it afresh"),
-        "{told}"
-    );
+    let fix = "`heelr settings set --space heelr-demo` writes it afresh";
+    assert!(told.contains(fix), "{told}");
     assert_eq!(fixed.session.review_verifiers, Some(2));
     // The value the broken file dropped is news, with the command that sets it again.
     let news = fs::read_to_string(demo.news().path()).unwrap();
-    assert!(
-        news.contains("--space heelr-demo review.rounds 5"),
-        "{news}"
-    );
+    let again = "--space heelr-demo review.rounds 5";
+    assert!(news.contains(again), "{news}");
 }
 
 #[test]

@@ -82,12 +82,12 @@ The button reads one value the app shares between mods, `heelr-signal`, and sets
 
 A button's first letter presses it in every dialog the menus open but New Space and Demo's form, where a letter types into a field. The letter is drawn bolder, and the tooltip names it while the button can be pressed.
 
-| Dialog       | Keys                                                          |
-| ------------ | ------------------------------------------------------------- |
-| `Heelr Down` | `D` for `Down` and `C` for `Cancel`, then `C` for `Close`     |
-| `Doctor`     | `R` for `Run again`, `C` for `Close`                          |
-| `Help`       | `O` for `Open heelr.dev`, `C` for `Close`                     |
-| `Run Demo`   | While a demo runs, `E` for `End the demo` and `C` for `Close` |
+| Dialog       | Keys                                                                          |
+| ------------ | ----------------------------------------------------------------------------- |
+| `Heelr Down` | `D` for `Down` and `C` for `Cancel`, then `C` for `Close`                     |
+| `Doctor`     | `R` for `Run again`, `C` for `Close`                                          |
+| `Help`       | `O` for `Open heelr.dev`, `C` for `Close`                                     |
+| `Run Demo`   | While a demo runs, `E` for `End the demo` and `C` for `Close`, else no letter |
 
 A key does nothing on a greyed button, with a modifier held, or while a list is open, and a key that's held down counts once. `letterPress` in `mods/heelr-menu/logic.js` is the rule. The app doesn't say on X11 that a key is held, so a key pressed again within 1 second without a key-up counts as held. X11 repeats a held key after 660 ms by default. The limit is there because a key-up can go to another window, such as the browser that `Open heelr.dev` opens, and the key would otherwise count as held from then on. `Esc` closes every dialog. `Heelr Up`, `Heelr Pause`, and `Heelr Resume` open no dialog, so they have no keys. Built on 2026-12-23.
 
@@ -113,7 +113,7 @@ Two dialogs under the tab bar's Heelr button start a space or a demo without fla
 - **Only what you change is sent.** Each setting shows the value the new space would get, and where it's from, from `heelr settings show --folder`. An edit to `.heelr.json` that you haven't committed shows for the drover alone. `--playbook`, `--prompt`, `--debug`, and a `--set` for each setting are left out until you fill them in, so a later change to your own setting still counts. `Reset` takes a change back.
 - **The folder is a full path.** `Browse…` opens the system's picker, which is this machine's, so for another machine you type it. A reviewer's own model shows only when a file already sets it: set any other with `heelr settings set --space`.
 - **When `heelr up` fails, the space stays** and the dialog keeps what you typed. `Try again` runs `heelr up` in that space, so `Name` and `Folder` are fixed once it's made. To use another folder, close the dialog. The app can also make the space after the dialog stopped waiting. The next `Start` goes on with that space if the form still has the folder, name, and machine asked for, and no other new space matches. Otherwise `Start` makes a new space, and the late one stays in the sidebar for you to close. A start uses the form as it was at the press, and the fields are dimmed and take no change until it ends. A setting or a playbook that the failed run had already written stays in the space, even if you then reset it.
-- **Demo takes** fake or real agents, fake at first, a playbook, `Tasks`, `Artifact`, `Debug`, models, and three review settings, as [`heelr demo`](demo.md) does. `Tasks` is one task a line, and holds the demo's own two at first. With none or a fourth, `Start` is greyed and says why. Models start from your settings, and the review settings from Heelr's defaults. With fake agents `Models`, `Review`, `Tasks`, and `Artifact` are greyed, and nothing is sent for them. While a demo runs, which `heelr demo status` says, it shows that demo and `End the demo` instead. When `heelr` couldn't say, `Try again` asks again.
+- **Demo takes** fake or real agents, fake at first, a playbook, `Tasks`, `Artifact`, `Debug`, models, and three review settings, as [`heelr demo`](demo.md) does. `Tasks` is one task a line, and holds the demo's own two at first. With none or a fourth, `Start` is greyed and says why. Models start from your settings, and the review settings from Heelr's defaults. With fake agents `Models`, `Review`, `Tasks`, and `Artifact` are greyed, and nothing is sent for them. While a demo runs, which `heelr demo status` says, it shows that demo and `End the demo` instead. When `heelr` couldn't say that, or list the settings or the playbooks, nothing can start, and `Try again` asks for all three.
 - **A start might wait on a question,** such as Claude Code's [trust prompt](demo.md), and the dialog covers the terminal that asks. The command carries on when you close the dialog, and the foot says so.
 - **What isn't built** is greyed, with `Not built yet` in its tooltip: the other agents, the effort on each model's row, and all of `Pull request`, whose rows are what [`heelr pr open`](../PLAN.md#opening-a-pull-request) will take. `PULL_REQUEST` in `mods/heelr-menu/logic.js` lists the rows, and `AGENTS` the agents.
 
