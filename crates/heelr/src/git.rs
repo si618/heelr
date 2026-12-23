@@ -877,7 +877,14 @@ mod tests {
         let found = batches(&paths, 10);
 
         assert_eq!(found, [&["aa", "bb"][..], &["cc", "dd"], &["e"]]);
-        assert!(batches(&[], 10).is_empty());
+    }
+
+    #[test]
+    fn batches_gives_no_run_for_no_paths() {
+        let found = batches(&[], 10);
+
+        // An empty run would have git count every file.
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
