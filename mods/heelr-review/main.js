@@ -382,7 +382,7 @@ export default class HeelrReview extends View {
     // The layout you picked in this pane, or null to open as `review.layout` says.
     /** @type {string | null} */
     this.chosen = null;
-    // The layout the pane opened with, which `review.layout` gave its first diff.
+    // What `review.layout` was in the first diff whose settings could be read. Null until then.
     /** @type {string | null} */
     this.opened = null;
     // The scroll a new layout waits to do.
