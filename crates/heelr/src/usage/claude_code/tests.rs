@@ -708,7 +708,7 @@ fn reply_that_used(id: &str, usage: &str) -> String {
 }
 
 #[test]
-fn read_holds_a_requests_cache_writes_too_large_to_add_at_the_most_a_count_can_be() {
+fn read_holds_cache_writes_of_one_request_too_large_to_add_at_the_most_a_count_can_be() {
     let max = u64::MAX;
     let usage = format!(
         r#"{{"cache_creation_input_tokens":{max},"cache_creation":{{"ephemeral_5m_input_tokens":{max},"5m":{max},"ephemeral_1h_input_tokens":{max}}}}}"#
