@@ -33,10 +33,18 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - **What's left is in closed folds:** when it fails and the evidence, each verifier's answer, and what was said earlier.
   - **A comment of yours that hasn't gone has `Edit` and `Remove`,** on `e` and `r`, and `Remove` asks for a second click.
 - **A row stands for each run of lines the diff doesn't show:** `12 unmodified lines`, with what git says they're in. A click shows all of a run of 40 lines or fewer, and otherwise 20 at each end. The first click in a file asks for the diff again with `--expand <file>`, and the mod then folds that file itself. It keeps three lines around each change, each line with a thread, and the lines you asked for. `Show more lines` under a file's last row shows the 20 that follow, because only Heelr knows where the file ends.
-- **`Expand all lines` beside the file's path draws every line of the file,** and `Fold unchanged lines` folds them again. It asks for the file with `--expand`, as a gap does. A file the round added or removed has no such link, because its diff is all of it, and neither has a Markdown file shown as a document.
+- **`Whole file` in the file's header draws every line of the file,** and a second click folds the unchanged ones again. It asks for the file with `--expand`, as a gap does. A file the round added or removed has no such button, because its diff is all of it, and neither has a Markdown file shown as a document. Until 2026-12-23 it was an `Expand all lines` link.
 - **A tab is padded to the next stop of 4,** because the app's text draws a tab as nothing. Until 2026-12-03 the mod looked for the next tab from each character of a line, which took seconds for the 1,169 long lines of `PLAN.md` as a new file. The app stopped the task, and the page stayed on the message that the file was asked for. A line is now read once: laying that file out went from 87 ms to 4 ms in Node.
-- **A long line wraps,** and one over 2,000 characters is cut, so the page has no sideways scroll. The mod cuts a line into rows itself, after the last space that fits the page's width, which it takes as 0.62 of the font size for each character.
-- **An added line is green and a removed one red,** with a bar at its left, in colours the mod fixes: `#2ea043` and `#f85149`. A theme's own green and red are too pale to tint a line with.
+- **A long line wraps,** and one over 2,000 characters is cut, so the page has no sideways scroll. The mod cuts a line into rows itself, after the last space that fits the page's width, which it takes as 0.64 of the font size for each character.
+- **An added line is green and a removed one red,** in colours the mod fixes, `#2ea043` and `#f85149`, at three strengths: the line, its number, and its changed words. A theme's own green and red are too pale to tint a line with. A line you're commenting on keeps its colour and gains a bar in the accent at its left.
+- **The changed words of a line are marked.** The removed and added lines of a change pair in order, and each side marks the words the other doesn't have. No words are marked when the shorter line keeps under half of its non-space characters, or when more than 80% of either line would be marked, because a line that's nearly all marked says nothing.
+- **The diff is unified or split,** with the old lines on the left. `Unified`, `Split`, and `Auto` in the header, or `s`, change the open pane. A pane opens with [`review.layout`](settings.md#heelrs-settings), which is `unified` when it isn't set.
+  - **`auto` splits once each half holds 80 columns of code,** which is a page about 1,600 pixels wide at a font size of 14.
+  - **A new or a deleted file is unified in any layout,** and a Markdown file shown as a document is one document.
+  - **A click on a row that changed on both sides asks which side the comment is on.** While the composer is open on a side, a click on another row takes that side's line, so a range stays on one side.
+  - **A thread's box and the composer span both columns,** and a change of layout keeps the line at the top where it was.
+  - **The split view is one list,** with both lines on each row, as [Herdr Power Tools](comparisons.md#what-herdr-power-tools-has-that-the-plan-doesnt-cover) does. Over 4,206 rows on 2026-12-23, a frame of a scroll rendered in a median of 16 to 17 ms, and 10 to 11 ms unified.
+- **A file's header has its status, its path, and the lines it added and removed,** then what you can do with the file. It wraps onto a second row in a narrow pane.
 - **The mod colours each part of a line of code by what it is:** a keyword, a string, a comment, a number, a type, and a call, each in one of the theme's `ansi` colours. It does this in Rust, C#, TypeScript, JavaScript, JSX, TSX, Markdown, HTML, XML, CSS, Python, JSON, YAML, TOML, shell, PowerShell, and SQL, and reads a file's language from the end of its name. The app has no highlighter a mod can call for a row of a list. The mod keeps a line's colours until the page is laid out again, because the list draws its rows at every frame of a scroll.
 - **The code font's ligatures are drawn, and a mod can't turn them off.** A backtick before two hyphens draws as one glyph, `=>` as an arrow, and `==` as a double bar, so a reader can't tell `==` from `===` in a diff. The app's `font_ligatures` setting is off here and the terminals follow it, but text a mod draws doesn't, and gpui-kit gives an element `font_family` and nothing for a font's features. Seen on 2026-12-03 with Geist Mono.
   - **To ask Herdr for:** apply `font_ligatures` to a mod's text, or let a mod set it on an element.
@@ -99,8 +107,7 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
 - **It asks again every 5 seconds while the window is visible,** because findings, votes, and replies arrive while a round is open. Only the latest call's answer is drawn, so a comment you just added isn't dropped by an older answer. `earlier` shows the round before, and `latest` goes back.
 - **A thread's colour says what happens to it:** the theme's `blocked` for one to decide, its accent for one you decided, `working` for one that waits for the worker, and muted for one that's settled. A note to decide has the text's own colour. The words beside it say the same.
 - **Not built yet:**
-  - The split view, and a map of the file beside its rows.
-  - A stronger colour behind the words that changed inside a changed line of code.
+  - A map of the file beside its rows.
   - A comment on a block of a Markdown document.
   - A suggestion Heelr applies.
   - The banner for work changed since the round.
@@ -127,14 +134,10 @@ A press in the pane also gives it the keys. In every other case it leaves them w
 Herdr mods can't use HTML or a web view, so the review surface is built in gpui-kit in stages:
 
 1. Unified diff, file list, line and range comments, and finishing a round. All of it is built: [The diff as built](review.md#the-diff-as-built) and [The review surface as built](#the-review-surface-as-built).
-2. Split view, viewed tracking, rounds, suggestions with one-key apply. Viewed tracking is built, and a suggestion as text in a comment.
+2. Split view, viewed tracking, rounds, suggestions with one-key apply. The split view and viewed tracking are built, and a suggestion as text in a comment.
 3. Whole-file view with a code map, rendered markdown diff, keyboard-first navigation. The rendered Markdown diff is built, without comments on it.
 
-The split view is number 4 of [the review refactor](../PLAN.md#the-review-refactor), and comes straight after 1. It was on hold from 2026-12-01 to 2026-12-22, because a row of the page takes one click, so a row with an old line beside a new one can't say which side was clicked.
-
-The design to try first is one list with both lines on each row, whose comment asks which side it's on when both changed, as [Herdr Power Tools](comparisons.md#what-herdr-power-tools-has-that-the-plan-doesnt-cover) does. A thread's box has to sit across both columns and stay in line, and the first step is to show that it can.
-
-The other design is two lists side by side, the base on the left and the snapshot on the right. Each pair of rows is as high as the higher of the two, and both lists share one scroll position. Whether the app lets two lists share a scroll position isn't measured, and this design depends on it. If it doesn't, the split view is for reading alone, and a comment is made in the unified one.
+The split view was number 4 of [the review refactor](../PLAN.md#the-review-refactor), built on 2026-12-23: [The review surface as built](#the-review-surface-as-built). It was on hold from 2026-12-01 to 2026-12-22, because a row of the page takes one click, so a row with an old line beside a new one can't say which side was clicked. Asking the side settled it, without the two lists side by side that were the other design.
 
 Since 2026-12-01 the mod colours code with a library: [Prism](https://prismjs.com/), which is JavaScript alone, under the MIT licence, and whose `Prism.tokenize` gives tokens, which are what the page draws. [The review surface as built](#the-review-surface-as-built) says how the mod uses it.
 
@@ -154,7 +157,7 @@ On 2026-12-03 the engineer compared the pane's keys with those of a browser revi
 | `/`                | Puts the cursor in the box that finds a file    | No key: a click on the filter does              |
 | `Ctrl+Enter`       | Adds the comment, from the box it's typed in    | The same, since 2026-12-22                      |
 | `Ctrl+Shift+Enter` | Opens the submit dialog, from a comment box too | Nothing: a click on `Finish review` does        |
-| `s`                | Switches between the unified and the split view | Nothing, until number 4 builds the split view   |
+| `s`                | Switches between the unified and the split view | Goes through unified, split, and auto           |
 
 - **`Esc` comes first.** One press loses a comment that was typed and not added, so it closes only an empty composer whatever else is decided.
 - **`n` and `p` need a decision.** They walk what was said, and there they walk the changes. Either they change and the findings and comments get other keys, or the changes get other keys.
