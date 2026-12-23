@@ -4447,6 +4447,14 @@ test("openedLayout waits for a diff whose settings can be read", () => {
   assert.equal(openedLayout("split", refused), "split");
 });
 
+test("openedLayout takes the engineer's layout when only another file is refused", () => {
+  const diff = { layout: "split", settings_error: "rounds is 0" };
+
+  const opened = openedLayout(null, diff);
+
+  assert.equal(opened, "split");
+});
+
 test("openedLayout keeps the first layout a diff gave the pane", () => {
   const first = openedLayout(null, { layout: "split" });
   const later = openedLayout(first, { layout: "unified" });

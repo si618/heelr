@@ -142,8 +142,8 @@ pub struct Diff {
     pub waited: Vec<Waited>,
     /// How a surface lays the diff out when it opens: what `review.layout` is here.
     pub layout: String,
-    /// Why the settings can't be read, and the defaults the diff uses in their place. Null
-    /// when they can be read.
+    /// Why the settings can't be read, and the default the diff uses for the rounds. Null when
+    /// they can be read.
     pub settings_error: Option<String>,
 }
 
@@ -317,31 +317,41 @@ struct Configured {
     settings_error: Option<String>,
 }
 
-/// What the settings give the review of `worktree`, or what the defaults give when a settings
-/// file can't be read, so the engineer can still read the review.
+/// What the settings give the review of `worktree`. The layout and the rounds each have their
+/// default when a file they read can't be read, so the engineer can still read the review.
 fn configured(
     space: &Space,
     worktree: &str,
     rounds: &[review::Round],
 ) -> anyhow::Result<Configured> {
-    let read = reviewing::handed_back(space, worktree, rounds)
-        .and_then(|handed| Ok((handed, layout(space)?)));
-    if let Some(error @ Error::Settings { .. }) = error_of(&read) {
-        let allowed = settings::REVIEW_ROUNDS;
-        return Ok(Configured {
-            handed: reviewing::handed_back_within(space, worktree, rounds, |_| Ok(allowed))?,
-            layout: settings::LAYOUTS[0].to_string(),
-            settings_error: Some(format!(
-                "{error}. This review uses the defaults, with {allowed} rounds, so a finding's state can be wrong."
-            )),
-        });
-    }
-    let (handed, layout) = read?;
+    let allowed = settings::REVIEW_ROUNDS;
+    let (layout, layout_error) =
+        unless_refused(layout(space), || Ok(settings::LAYOUTS[0].to_string()))?;
+    let (handed, rounds_error) =
+        unless_refused(reviewing::handed_back(space, worktree, rounds), || {
+            reviewing::handed_back_within(space, worktree, rounds, |_| Ok(allowed))
+        })?;
     Ok(Configured {
         handed,
         layout,
-        settings_error: None,
+        settings_error: rounds_error.or(layout_error).map(|error| {
+            format!(
+                "{error}. This review uses the default of {allowed} rounds, so a finding's state can be wrong."
+            )
+        }),
     })
+}
+
+/// What `read` gives, or `default` and the reason when Heelr refused a settings file. Any
+/// other error is returned.
+fn unless_refused<T>(
+    read: anyhow::Result<T>,
+    default: impl FnOnce() -> anyhow::Result<T>,
+) -> anyhow::Result<(T, Option<String>)> {
+    match error_of(&read) {
+        Some(error @ Error::Settings { .. }) => Ok((default()?, Some(error.to_string()))),
+        _ => Ok((read?, None)),
+    }
 }
 
 /// What `review.layout` is for `space`. A repository can't set it.

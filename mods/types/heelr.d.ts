@@ -917,8 +917,8 @@ waited: Array<Waited>,
  */
 layout: string, 
 /**
- * Why the settings can't be read, and the defaults the diff uses in their place. Null
- * when they can be read.
+ * Why the settings can't be read, and the default the diff uses for the rounds. Null when
+ * they can be read.
  */
 settings_error: string | null, };
 

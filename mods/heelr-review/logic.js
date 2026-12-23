@@ -2448,13 +2448,15 @@ export function nextLayout(/** @type {string} */ name) {
 }
 
 /**
- * The layout a pane opened with, which a later change to `review.layout` leaves alone: that
- * of the first diff whose settings could be read.
+ * The layout a pane opened with, which a later change to `review.layout` leaves alone. A
+ * diff's `unified` beside an error might be only the default, so it isn't kept.
  * @param {string | null} opened
  * @param {ReviewDiff | null} diff
  */
 export const openedLayout = (opened, diff) =>
-  opened ?? (diff?.settings_error ? null : diff?.layout) ?? null;
+  opened ??
+  (diff?.settings_error && diff.layout === "unified" ? null : diff?.layout) ??
+  null;
 
 /**
  * What the page draws: a file of a round of a review, and its layout. `split` is null for

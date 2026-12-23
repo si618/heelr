@@ -41,15 +41,14 @@ fn groups(diff: &Diff) -> Vec<(&str, Group)> {
         .collect()
 }
 
-/// Checks that the diff uses the defaults, and says `reason` about `file`.
-fn assert_defaults(diff: &Diff, file: &str, reason: &str) {
-    assert_eq!(diff.layout, "unified");
+/// Checks that the diff counts 3 rounds, and says `reason` about `file`.
+fn assert_default_rounds(diff: &Diff, file: &str, reason: &str) {
     assert_eq!(
         groups(diff),
         [("F1", Group::Waiting), ("F2", Group::Decide)]
     );
     let line = format!(
-        "couldn't read the settings in {file}: {reason}. This review uses the defaults, with 3 rounds, so a finding's state can be wrong."
+        "couldn't read the settings in {file}: {reason}. This review uses the default of 3 rounds, so a finding's state can be wrong."
     );
     assert_eq!(diff.settings_error.as_ref(), Some(&line));
     assert_eq!(diff.to_text().lines().nth(1), Some(line.as_str()));
@@ -91,12 +90,13 @@ fn of_round_uses_the_defaults_when_heelr_refuses_the_engineers_settings() {
         let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
 
         let file = state.path().join("settings.json");
-        assert_defaults(&diff, &file.display().to_string(), reason);
+        assert_eq!(diff.layout, "unified");
+        assert_default_rounds(&diff, &file.display().to_string(), reason);
     }
 }
 
 #[test]
-fn of_round_uses_the_defaults_when_heelr_refuses_a_heelr_json() {
+fn of_round_keeps_the_engineers_layout_when_heelr_refuses_a_heelr_json() {
     let (_state, repo, space) = three_rounds(
         r#"{"review": {"rounds": 0}}"#,
         r#"{"review": {"rounds": 5, "layout": "split"}}"#,
@@ -104,7 +104,8 @@ fn of_round_uses_the_defaults_when_heelr_refuses_a_heelr_json() {
 
     let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
 
-    assert_defaults(
+    assert_eq!(diff.layout, "split");
+    assert_default_rounds(
         &diff,
         &format!("{}:.heelr.json", diff.base),
         "`review.rounds` is 0, and it takes a whole number from 1 up",
