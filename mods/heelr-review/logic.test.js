@@ -108,6 +108,7 @@ import {
   sideWidth,
   slowFiles,
   snapped,
+  resized,
   stamps,
   receipt,
   receiptLine,
@@ -1227,6 +1228,12 @@ test("rowAtOffset is the row that holds an offset, and the last row past the end
   assert.equal(rowAtOffset([], 5), 0);
 });
 
+test("resized says whether the rows above the top one changed height", () => {
+  assert.equal(resized([20, 20, 40], [20, 20, 20], 2), false);
+  assert.equal(resized([20, 40, 40], [20, 20, 40], 2), true);
+  assert.equal(resized([40, 20], [20, 20], 0), false);
+});
+
 test("pageKey reads Space as Page Down, Shift+Space as Page Up, and any other key as itself", () => {
   assert.equal(pageKey("space", {}), "pagedown");
   assert.equal(pageKey("space", { shift: false }), "pagedown");
@@ -1631,6 +1638,7 @@ test("keyAction names what a key does on the page", () => {
   assert.equal(keyAction("j", {}), "file");
   assert.equal(keyAction("k", {}), "file-back");
   assert.equal(keyAction("v", {}), "viewed");
+  assert.equal(keyAction("h", {}), "list");
 });
 
 test("keyAction leaves a key alone when it's held with another, or does nothing", () => {

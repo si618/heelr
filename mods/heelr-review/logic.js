@@ -1288,7 +1288,7 @@ export function headline(diff) {
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false) {
   if (again && !["n", "p", "j", "k"].includes(key)) return null;
@@ -1300,6 +1300,7 @@ export function keyAction(key, held, again = false) {
   if (key === "k") return "file-back";
   if (key === "m") return "markdown";
   if (key === "s") return "layout";
+  if (key === "h") return "list";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
   if (key === "a") return "ask";
@@ -1327,6 +1328,7 @@ export const KEYS = [
   ["v", "Tick the file as viewed and show the next, or take the tick off"],
   ["m", "A Markdown file as its source, or as a document again"],
   ["s", "The next layout of the diff: unified, split, or auto"],
+  ["h", "Hide the list on the left, or show it again"],
   [
     "Space / Page Down",
     "Scroll the file down by a screen, and at its foot show more of it",
@@ -3340,6 +3342,19 @@ export function snapped(heights, content, zoom) {
   if (off <= 2) return best;
   const by = content / sum(heights);
   return heights.map((height) => height * by);
+}
+
+/**
+ * Whether the rows above row `top` are another height in all than they were, as they are
+ * once a new width wraps their lines elsewhere.
+ * @param {number[]} before
+ * @param {number[]} after
+ * @param {number} top
+ */
+export function resized(before, after, top) {
+  const above = (/** @type {number[]} */ heights) =>
+    heights.slice(0, top).reduce((all, height) => all + height, 0);
+  return above(before) !== above(after);
 }
 
 /**

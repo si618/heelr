@@ -55,6 +55,7 @@ export const MOD_KEYS = [
       ["v", "Tick the file as viewed and show the next, or take the tick off"],
       ["m", "A Markdown file as its source, or as a document again"],
       ["s", "The next layout of the diff: unified, split, or auto"],
+      ["h", "Hide the list on the left, or show it again"],
       [
         "Space / Page Down",
         "Scroll the file down by a screen, and at its foot show more of it",

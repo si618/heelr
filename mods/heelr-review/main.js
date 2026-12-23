@@ -112,6 +112,7 @@ import {
   sideWidth,
   slowFiles,
   snapped,
+  resized,
   stamps,
   receipt,
   receiptLine,
@@ -443,6 +444,12 @@ export default class HeelrReview extends View {
     this.sideFit = SIDE.least;
     /** @type {number} */
     this.sideWidth = SIDE.least;
+    // Whether the list of files is hidden, until the pane closes, and whether the page is
+    // about to have another width for that.
+    this.hidden = false;
+    this.widens = false;
+    // Whether the page just got it, so the row at the top is kept.
+    this.refit = false;
     // How many times the page was laid out, so a task that colours an earlier one stops.
     /** @type {number} */
     this.lays = 0;
@@ -915,6 +922,41 @@ export default class HeelrReview extends View {
   step(back, cx) {
     const to = fileAfter(this.order, this.file, back);
     if (to !== null) this.show(to, cx);
+  }
+
+  /**
+   * Hides the list on the left, or shows it again at the width it had.
+   * @param {Context} cx
+   */
+  hide(cx) {
+    this.hidden = !this.hidden;
+    this.widens = true;
+    // A hidden filter can't keep the keys.
+    if (this.typing === this.filter) this.handle.focus();
+    cx.notify();
+  }
+
+  /**
+   * The icon that hides the list on the left, or shows it again: the one Herdr folds its
+   * own sidebar with.
+   * @param {Theme} t
+   */
+  sideIcon(t) {
+    const says = `${this.hidden ? "Show" : "Hide"} the list. Key: h`;
+    return h_flex()
+      .id("review-side-toggle")
+      .size(26)
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .rounded(6)
+      .text_color(t.dim)
+      .hover((el) => el.bg(t.hover).text_color(t.foreground))
+      .cursor_pointer()
+      .accessibility_label(says)
+      .tooltip(says)
+      .on_click((_event, cx) => this.hide(cx))
+      .child(svg("mods/workspace-chrome/sidebar.svg").size(15).flex_none());
   }
 
   /**
@@ -2761,7 +2803,8 @@ export default class HeelrReview extends View {
       .items_center()
       .bg(t.raised)
       .border_b(1)
-      .border_color(t.border);
+      .border_color(t.border)
+      .when(this.hidden, (el) => el.child(this.sideIcon(t)));
     const path = this.file;
     const file = diff.files.find((f) => f.path === path);
     if (path === null || !file)
@@ -2929,6 +2972,7 @@ export default class HeelrReview extends View {
           this.markdown = markdownControl(this.markdown).next;
           cx.notify();
         } else if (action === "viewed") this.setViewed(cx);
+        else if (action === "list") this.hide(cx);
         else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
         else if (action === "note" || action === "note-back")
@@ -3040,7 +3084,10 @@ export default class HeelrReview extends View {
       isSplit(this.layout(), shown.status, this.width, gutter, charWidth(size));
     // Another layout of the same file keeps the row at the top where it was. The rows and
     // their heights are still the last render's here.
-    const moved = this.drew?.file === this.file && this.drew.split !== split;
+    const same = this.drew?.file === this.file;
+    const turned = same && this.drew?.split !== split;
+    const moved = turned || (same && this.refit);
+    this.refit = false;
     /** @type {import("./logic.js").Showing} */
     const on = {
       review: this.asked,
@@ -3049,10 +3096,11 @@ export default class HeelrReview extends View {
       split: rendered ? null : split,
     };
     this.restore = stillWaits(this.restore, on);
-    const kept = moved
-      ? (this.restore?.keys ??
-        heldAt(this.rows, rowAtOffset(this.drawn(), this.scroll.offset().y)))
-      : [];
+    // A pixel of slack, because a row put at the top can start a fraction above it.
+    const top = moved
+      ? rowAtOffset(this.drawn(), this.scroll.offset().y + 1)
+      : 0;
+    const kept = moved ? (this.restore?.keys ?? heldAt(this.rows, top)) : [];
     if (shown && !rendered) this.drew = { file: this.file, split };
     if (!split || this.sides?.round !== diff.round) this.sides = null;
     const items = split ? pairRows(this.items) : this.items;
@@ -3089,6 +3137,13 @@ export default class HeelrReview extends View {
     const clicks = new Map(rows.map((row) => [row.key, row.click]));
     const line = rowHeight(size);
     this.rows = rows;
+    const before = this.heights;
+    this.heights = rows.map(
+      (row) =>
+        row.height ??
+        HEIGHTS.find(([start]) => row.key.startsWith(start))?.[1] ??
+        line,
+    );
     // A held file's rows have arrived, so its page starts at its top, wherever the page
     // before it was scrolled to.
     if (shown && awaits) this.awaited = shown.path;
@@ -3113,9 +3168,10 @@ export default class HeelrReview extends View {
     const asking = rows.findIndex((row) => row.key === "sides");
     if (this.showSides && asking >= 0) this.reveal = { row: asking, at: "top" };
     this.showSides = false;
+    // Lines that wrap as they did leave the row where it was.
     // The list scrolls only as far as it takes to show a row, so it goes to its foot
     // first, and the row kept is then above it and lands at the top.
-    if (kept.length > 0) {
+    if (kept.length > 0 && (turned || resized(before, this.heights, top))) {
       const restore = { keys: kept, on, due: false };
       this.restore = restore;
       this.scroll.scroll_to_bottom();
@@ -3134,15 +3190,8 @@ export default class HeelrReview extends View {
     if (this.reveal && this.reveal.row < rows.length)
       this.scroll.scroll_to_item(this.reveal.row, this.reveal.at);
     this.reveal = null;
-    this.heights = rows.map(
-      (row) =>
-        row.height ??
-        HEIGHTS.find(([start]) => row.key.startsWith(start))?.[1] ??
-        line,
-    );
     const heights = this.heights;
     const side = this.side(diff, t);
-    const sideClicks = new Map(side.map((row) => [row.key, row.click]));
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
 
     return (
@@ -3263,83 +3312,16 @@ export default class HeelrReview extends View {
             .child(
               // The app keeps a group's sizes under its id, and reads a panel's size
               // only when the id is new. So the id names the width the list is made, and
-              // a round with wider names gets a list made again.
-              h_resizable(`heelr-review-columns-${this.sideFit}`)
+              // a round with wider names, or a list shown again, gets one made again.
+              h_resizable(
+                `heelr-review-columns-${this.hidden ? "alone" : this.sideFit}`,
+              )
                 .size_full()
                 .on_resize((sizes, cx) => {
                   this.sideWidth = sizes[0] ?? this.sideFit;
                   cx.notify();
                 })
-                .child(
-                  resizable_panel()
-                    .size(this.sideFit)
-                    .size_range(SIDE.least, SIDE_DRAG_MOST)
-                    .child(
-                      v_flex()
-                        .size_full()
-                        .min_h(0)
-                        .border_r(1)
-                        .border_color(t.border)
-                        .child(
-                          div()
-                            .id("review-filter")
-                            .flex_none()
-                            .m(8)
-                            .h(30)
-                            .px(8)
-                            .flex()
-                            .items_center()
-                            .rounded(6)
-                            .border_1()
-                            .border_color(
-                              this.typing === this.filter ? t.accent : t.border,
-                            )
-                            .cursor_text()
-                            // The root's own handler would take the keys back.
-                            .on_mouse_down("left", (_event, cx) => {
-                              this.filter.focus();
-                              cx.stop_propagation();
-                            })
-                            .child(
-                              Input.new(this.filter)
-                                .h_full()
-                                .text_size(12)
-                                .text_color(t.foreground),
-                            ),
-                        )
-                        .child(
-                          v_flex()
-                            .id("review-side-box")
-                            .relative()
-                            .flex_1()
-                            .min_h(0)
-                            .child(
-                              v_virtual_list(
-                                "review-side",
-                                side.length,
-                                SIDE_ROW,
-                                (index) => side[index].key,
-                                (range) =>
-                                  side
-                                    .slice(range.start, range.end)
-                                    .map((row) => row.draw()),
-                              )
-                                .size_full()
-                                .on_item_click((key, cx) => {
-                                  if (this.finish && this.sending) return;
-                                  this.handle.focus();
-                                  sideClicks.get(key)?.(cx);
-                                }),
-                            )
-                            .child(
-                              Scrollbar.vertical("review-side")
-                                .viewport_from_layout()
-                                .absolute()
-                                .inset_0(),
-                            ),
-                        ),
-                    ),
-                )
+                .when(!this.hidden, (el) => el.child(this.list(side, t)))
                 .child(
                   resizable_panel().child(
                     v_flex()
@@ -3386,6 +3368,8 @@ export default class HeelrReview extends View {
                                 const width = box.width / (zoom ?? 1);
                                 if (Math.abs(width - this.width) < 1) return;
                                 this.width = width;
+                                this.refit = this.widens;
+                                this.widens = false;
                                 cx.notify();
                               })
                               .child(
@@ -3466,6 +3450,89 @@ export default class HeelrReview extends View {
           ),
         )
     );
+  }
+
+  /**
+   * The list on the left, under the box that filters its files and the icon that hides it.
+   * @param {Line[]} side What [`side`] gives.
+   * @param {Theme} t
+   */
+  list(side, t) {
+    const clicks = new Map(side.map((row) => [row.key, row.click]));
+    return resizable_panel()
+      .size(this.sideWidth)
+      .size_range(SIDE.least, SIDE_DRAG_MOST)
+      .child(
+        v_flex()
+          .size_full()
+          .min_h(0)
+          .border_r(1)
+          .border_color(t.border)
+          .child(
+            h_flex()
+              .flex_none()
+              .m(8)
+              .gap(4)
+              .items_center()
+              .child(
+                div()
+                  .id("review-filter")
+                  .flex_1()
+                  .min_w(0)
+                  .h(30)
+                  .px(8)
+                  .flex()
+                  .items_center()
+                  .rounded(6)
+                  .border_1()
+                  .border_color(
+                    this.typing === this.filter ? t.accent : t.border,
+                  )
+                  .cursor_text()
+                  // The root's own handler would take the keys back.
+                  .on_mouse_down("left", (_event, cx) => {
+                    this.filter.focus();
+                    cx.stop_propagation();
+                  })
+                  .child(
+                    Input.new(this.filter)
+                      .h_full()
+                      .text_size(12)
+                      .text_color(t.foreground),
+                  ),
+              )
+              .child(this.sideIcon(t)),
+          )
+          .child(
+            v_flex()
+              .id("review-side-box")
+              .relative()
+              .flex_1()
+              .min_h(0)
+              .child(
+                v_virtual_list(
+                  "review-side",
+                  side.length,
+                  SIDE_ROW,
+                  (index) => side[index].key,
+                  (range) =>
+                    side.slice(range.start, range.end).map((row) => row.draw()),
+                )
+                  .size_full()
+                  .on_item_click((key, cx) => {
+                    if (this.finish && this.sending) return;
+                    this.handle.focus();
+                    clicks.get(key)?.(cx);
+                  }),
+              )
+              .child(
+                Scrollbar.vertical("review-side")
+                  .viewport_from_layout()
+                  .absolute()
+                  .inset_0(),
+              ),
+          ),
+      );
   }
 
   /** The layout of the open pane: what you picked, or what it opened with. */
