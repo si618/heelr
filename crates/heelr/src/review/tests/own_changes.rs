@@ -226,3 +226,103 @@ fn since_last_shows_a_merged_file_the_run_then_changed() {
 
     assert_eq!(paths(&opened.since_last.unwrap()), ["merged.txt"]);
 }
+
+#[test]
+fn start_shows_a_file_the_run_put_back_to_an_older_merged_copy() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    let main = clone.path().join("main");
+    commit_file(&main, "back.txt", "v1\n");
+    commit_file(&main, "kept_new.txt", "v1\n");
+    merge(&fix, "main");
+    commit_file(&main, "back.txt", "v2\n");
+    commit_file(&main, "kept_new.txt", "v2\n");
+    merge(&fix, "main");
+    commit_file(&fix, "back.txt", "v1\n");
+
+    let opened = start(&space, "sp1", &fix, None, 2).unwrap();
+
+    let round = opened.round.unwrap();
+    assert_eq!(round.merges.len(), 2);
+    assert_eq!(paths(&opened.files), ["back.txt", "own.txt"]);
+    assert_eq!(round.left_out, ["kept_new.txt"]);
+}
+
+#[test]
+fn start_shows_a_conflict_the_run_resolved_by_taking_one_side_whole() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    let (drover, main) = (clone.path().join("space"), clone.path().join("main"));
+    commit_file(&drover, "kept.txt", "the space's\n");
+    merge(&fix, "space");
+    commit_file(&main, "kept.txt", "main's\n");
+    commit_file(&main, "a.txt", "a\n");
+    let takes_mains = ["merge", "--quiet", "--no-edit", "-X", "theirs", "main"];
+    run(&fix, &takes_mains);
+
+    let opened = start(&space, "sp1", &fix, None, 2).unwrap();
+
+    assert_eq!(paths(&opened.files), ["kept.txt", "own.txt"]);
+}
+
+#[test]
+fn start_shows_a_merged_file_that_undoes_what_the_base_had() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    let main = clone.path().join("main");
+    // The base has the space's `spaces.txt`, and `main` made a file of that name too.
+    commit_file(&main, "spaces.txt", "main's\n");
+    run(
+        &fix,
+        &["merge", "--quiet", "--no-edit", "-X", "theirs", "main"],
+    );
+
+    let opened = start(&space, "sp1", &fix, None, 2).unwrap();
+
+    assert_eq!(paths(&opened.files), ["own.txt", "spaces.txt"]);
+}
+
+#[test]
+fn start_leaves_nothing_out_when_the_merged_commit_shares_no_history_with_the_base() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    let main = clone.path().join("main");
+    run(&main, &["switch", "--quiet", "--orphan", "fresh"]);
+    commit_file(&main, "fresh.txt", "fresh\n");
+    run(&main, &["switch", "--quiet", "-C", "main"]);
+    let unrelated = "--allow-unrelated-histories";
+    run(&fix, &["merge", "--quiet", "--no-edit", unrelated, "main"]);
+
+    let opened = start(&space, "sp1", &fix, None, 2).unwrap();
+
+    assert_eq!(opened.round.unwrap().merges.len(), 1);
+    assert_eq!(paths(&opened.files), ["fresh.txt", "own.txt"]);
+}
+
+#[test]
+fn since_last_shows_a_merged_file_the_run_removed_by_a_rename() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    let main = clone.path().join("main");
+    commit_file(&main, "old.txt", "moved\nlines\n");
+    merge(&fix, "main");
+    start(&space, "sp1", &fix, None, 2).unwrap();
+    commit_file(&main, "copy.txt", "moved\nlines\n");
+    merge(&fix, "main");
+    run(&fix, &["rm", "--quiet", "old.txt"]);
+
+    let opened = start(&space, "sp1", &fix, None, 3).unwrap();
+
+    let since_last = opened.since_last.unwrap();
+    assert_eq!(paths(&since_last), ["copy.txt"]);
+    assert_eq!(since_last[0].old_path.as_deref(), Some("old.txt"));
+}
+
+#[test]
+fn start_leaves_out_a_file_both_merged_branches_changed_alike() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    commit_file(&clone.path().join("space"), "same.txt", "same\n");
+    merge(&fix, "space");
+    commit_file(&clone.path().join("main"), "same.txt", "same\n");
+    merge(&fix, "main");
+
+    let opened = start(&space, "sp1", &fix, None, 2).unwrap();
+
+    assert_eq!(opened.round.unwrap().merges.len(), 2);
+    assert_eq!(paths(&opened.files), ["own.txt"]);
+}

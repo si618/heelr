@@ -53,6 +53,11 @@ pub struct Round {
     /// before Heelr recorded it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_from: Option<String>,
+    /// Without `own_from`, the files that differ from the base and are a base branch's work
+    /// alone, which the engineer's side leaves out. A round written before Heelr recorded
+    /// them leaves none out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
 }
 
 impl Round {
@@ -458,6 +463,10 @@ fn open(
 ) -> anyhow::Result<Round> {
     let merges = merged::of(space, root, &base, head.as_deref(), &snapshot)?;
     let own_from = merged::own_from(root, &base, &merges)?;
+    let left_out = match own_from {
+        Some(_) => Vec::new(),
+        None => merged::left_out(root, &base, &snapshot, &merges)?,
+    };
     let round = Round {
         n,
         at,
@@ -469,6 +478,7 @@ fn open(
         head,
         merges,
         own_from,
+        left_out,
     };
     space.review(worktree).append_after(|rounds: Vec<Round>| {
         if rounds.iter().any(|held| held.n >= n) {

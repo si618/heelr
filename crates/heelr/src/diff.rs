@@ -250,7 +250,7 @@ fn read(
     }
     let mut files: Vec<File> = Vec::new();
     for (change, section) in changes.into_iter().zip(sections) {
-        if found.leaves_out(&change)? {
+        if found.leaves_out(&change) {
             continue;
         }
         files.push(File {

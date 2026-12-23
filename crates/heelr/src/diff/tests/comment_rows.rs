@@ -17,6 +17,7 @@ fn comment(id: &str, file: Option<&str>, side: Side, lines: Option<(u32, u32)>) 
         side,
         line: lines.map(|(first, _)| first),
         end_line: lines.map(|(_, last)| last),
+        old_commit: None,
         body: "name this".to_string(),
         code: None,
         asked: false,

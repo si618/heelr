@@ -54,7 +54,8 @@ fn of_round_after_a_merge_has_only_the_runs_lines() {
 
 #[test]
 fn of_round_puts_a_comment_on_the_old_side_on_the_line_it_shows() {
-    let (_state, _repo, fix, space) = merged_round();
+    let (_state, repo, fix, space) = merged_round();
+    let main = git::head(repo.path()).unwrap().unwrap();
     let said = Said {
         file: Some("both.txt".to_string()),
         line: Some(11),
@@ -63,12 +64,28 @@ fn of_round_puts_a_comment_on_the_old_side_on_the_line_it_shows() {
         ..Said::default()
     };
 
-    let commented = comments::add(&space, &fix, said, 3).unwrap();
+    let commented = comments::add(&space, &fix, said.clone(), 3).unwrap();
+    let past = comments::add(
+        &space,
+        &fix,
+        Said {
+            line: Some(12),
+            ..said
+        },
+        3,
+    );
     let diff = of_round(&space, "sp1", &fix, None, &[]).unwrap();
 
     assert_eq!(commented.comment.code.as_deref(), Some("10"));
     let row = diff.files[0].rows.iter().find(|row| row.old == Some(11));
     assert_eq!(row.unwrap().threads, ["C1"]);
+    assert_eq!(
+        comments::place(&commented.comment, 2),
+        format!("`both.txt:11`, in the file as `{main}` has it, a commit your branch merged in")
+    );
+    let refused = format!("{:#}", past.unwrap_err());
+    let holder = format!("has 11 lines in `{main}`, which round 2 is compared with");
+    assert!(refused.contains(&holder), "{refused}");
 }
 
 #[test]
@@ -112,9 +129,10 @@ fn of_round_opens_a_round_written_before_heelr_recorded_what_it_compares_with() 
         ("both.txt", None, Some(1), "top"),
         ("both.txt", Some(10), None, "10"),
         ("both.txt", None, Some(11), "ten"),
+        ("merged.txt", None, Some(1), "from main"),
     ];
     assert_eq!(changed(&diff), own);
-    let note = diff.merged_note.as_deref().unwrap();
-    assert!(note.starts_with("The branch merged `main`."), "{note}");
+    let note = "The branch merged `main`, so the diff can hold merged work.";
+    assert_eq!(diff.merged_note.as_deref(), Some(note));
     assert_eq!(diff.to_text().lines().nth(1), Some(note));
 }

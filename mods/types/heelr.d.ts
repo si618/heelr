@@ -1197,7 +1197,12 @@ line: number | null,
 /**
  * The last line it's about.
  */
-end_line: number | null, body: string, 
+end_line: number | null, 
+/**
+ * The commit an old side's lines are counted in, when it's one the branch merged in and
+ * not the review's base.
+ */
+old_commit?: string, body: string, 
 /**
  * The lines it's about, as its side's commit holds them.
  */
@@ -1293,7 +1298,12 @@ line: number | null,
 /**
  * The last line it's about.
  */
-end_line: number | null, body: string, 
+end_line: number | null, 
+/**
+ * The commit an old side's lines are counted in, when it's one the branch merged in and
+ * not the review's base.
+ */
+old_commit?: string, body: string, 
 /**
  * The lines it's about, as its side's commit holds them.
  */

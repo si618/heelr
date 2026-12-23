@@ -102,6 +102,66 @@ pub(super) fn own_from(
     Ok(git::holds_each(root, &newest.commit, &[base])?.then(|| newest.commit.clone()))
 }
 
+/// The files [`Round::left_out`] records for a round with no [`own_from`]: each that differs
+/// from `base` and is as a merged commit has it, when taking that commit's copy undid nobody
+/// else's work. Another merged commit's copy, or the base's, is undone when it differs and
+/// that commit changed the file since the two parted, as when the run put back an older copy
+/// or took one side of a conflict whole. Such a file is the run's own change.
+///
+/// Git can also read a file the run removed as renamed to a merged one, so a rename is left
+/// out only when the merged commit has no file by the old name.
+pub(super) fn left_out(
+    root: &Path,
+    base: &str,
+    snapshot: &str,
+    merges: &[Merged],
+) -> anyhow::Result<Vec<String>> {
+    let mut left_out = Vec::new();
+    if merges.is_empty() {
+        return Ok(left_out);
+    }
+    let changes = git::changes(root, base, snapshot)?;
+    for merged in merges.iter().filter(|merged| !merged.files.is_empty()) {
+        let mut undone = BTreeSet::new();
+        let others = merges.iter().map(|other| other.commit.as_str());
+        for other in others.chain([base]) {
+            undone.extend(undone_of(root, &merged.commit, other)?);
+        }
+        for change in changes.iter().filter(|change| merged.holds(&change.path)) {
+            let undoes = paths(change.clone()).any(|path| undone.contains(&path));
+            let removes = match &change.old_path {
+                Some(old) => git::lines(root, &merged.commit, old)?.is_some(),
+                None => false,
+            };
+            if !undoes && !removes {
+                left_out.push(change.path.clone());
+            }
+        }
+    }
+    Ok(left_out)
+}
+
+/// The files whose copy in `kept` lacks work that `other` did since the two parted.
+fn undone_of(root: &Path, kept: &str, other: &str) -> anyhow::Result<BTreeSet<String>> {
+    let parted = git::merge_bases(root, kept, other)?;
+    if parted.iter().any(|commit| commit == other) {
+        return Ok(BTreeSet::new());
+    }
+    let between = |from: &str| -> anyhow::Result<BTreeSet<String>> {
+        let changes = git::changes(root, from, other)?;
+        Ok(changes.into_iter().flat_map(paths).collect())
+    };
+    let differs = between(kept)?;
+    if parted.is_empty() {
+        return Ok(differs);
+    }
+    let mut worked_on = BTreeSet::new();
+    for commit in &parted {
+        worked_on.extend(between(commit)?);
+    }
+    Ok(differs.intersection(&worked_on).cloned().collect())
+}
+
 impl Round {
     /// The commit the engineer's side of the review compares the round with, which the old
     /// side's lines are counted in.
@@ -111,37 +171,22 @@ impl Round {
 
     /// The files the run itself changed, from [`Round::compared_with`].
     pub(crate) fn own_changes(&self) -> anyhow::Result<Vec<Change>> {
-        let mut own = Vec::new();
-        for change in git::changes(&self.root, self.compared_with(), &self.snapshot)? {
-            if !self.leaves_out(&change)? {
-                own.push(change);
-            }
-        }
+        let mut own = git::changes(&self.root, self.compared_with(), &self.snapshot)?;
+        own.retain(|change| !self.leaves_out(change));
         Ok(own)
     }
 
     /// Whether `change`, one from [`Round::compared_with`], is a base branch's and not the
-    /// run's. Only a round that compares with the review's base can hold one. A rename counts
-    /// when the merged commit has neither name otherwise, because the run could have removed
-    /// the old file itself.
-    pub(crate) fn leaves_out(&self, change: &Change) -> anyhow::Result<bool> {
-        if self.own_from.is_some() {
-            return Ok(false);
-        }
-        let Some(merged) = self.from_base(&change.path) else {
-            return Ok(false);
-        };
-        match &change.old_path {
-            Some(old) => Ok(git::lines(&self.root, &merged.commit, old)?.is_none()),
-            None => Ok(true),
-        }
+    /// run's, as [`left_out`] found when the round opened.
+    pub(crate) fn leaves_out(&self, change: &Change) -> bool {
+        self.left_out.contains(&change.path)
     }
 
     /// The files that changed since `before`, an earlier round, without those that only a
     /// merge between the two changed. A file the run had changed by either round stays, so
     /// its counts can hold merged lines.
     pub(crate) fn changed_since(&self, before: &Self) -> anyhow::Result<Vec<Change>> {
-        let changes = git::changes(&self.root, &before.snapshot, &self.snapshot)?;
+        let mut changes = git::changes(&self.root, &before.snapshot, &self.snapshot)?;
         let commits = |round: &Self| -> Vec<String> {
             let merges = round.merges.iter();
             merges.map(|merged| merged.commit.clone()).collect()
@@ -154,16 +199,15 @@ impl Round {
             own.extend(self.own_changes()?);
         }
         let own: BTreeSet<String> = own.into_iter().flat_map(paths).collect();
-        let mut kept = Vec::new();
-        for change in changes {
+        changes.retain(|change| {
             let runs = paths(change.clone()).any(|path| own.contains(&path));
-            // With no one commit to compare with, only a file as a merged commit has it is
-            // known not to be the run's.
-            if runs || (self.own_from.is_none() && !self.leaves_out(&change)?) {
-                kept.push(change);
-            }
-        }
-        Ok(kept)
+            // With no one commit to compare with, only a file the round leaves out is known
+            // not to be the run's. A rename can hide that the run removed the old file.
+            let merged =
+                self.own_from.is_some() || (change.old_path.is_none() && self.leaves_out(change));
+            runs || !merged
+        });
+        Ok(changes)
     }
 
     /// What the engineer reads when the round merged base branches and compares with the
@@ -179,9 +223,14 @@ impl Round {
                 branches.push(branch);
             }
         }
+        let branches = branches.join(" and ");
+        if self.left_out.is_empty() {
+            return Some(format!(
+                "The branch merged {branches}, so the diff can hold merged work."
+            ));
+        }
         Some(format!(
-            "The branch merged {}. A file that's as a merged commit has it is left out, and the rest can hold merged work.",
-            branches.join(" and ")
+            "The branch merged {branches}. A file that's as a merged commit has it is left out, and the rest can hold merged work."
         ))
     }
 }
