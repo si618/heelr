@@ -115,6 +115,8 @@ import {
   SIDE,
   sideWidth,
   slowFiles,
+  densityOf,
+  snapAt,
   snapped,
   resized,
   stamps,
@@ -560,6 +562,9 @@ export default class HeelrReview extends View {
     // How high the page's box is, and the marks beside its scrollbar.
     /** @type {number} */
     this.tall = 0;
+    // The screen's density, which says how high the app draws a row.
+    /** @type {number} */
+    this.density = 1;
     /** @type {ReturnType<typeof stripOf>} */
     this.strip = null;
     /**
@@ -3222,6 +3227,9 @@ export default class HeelrReview extends View {
     const line = rowHeight(size);
     this.rows = rows;
     const before = this.heights;
+    const zoom = /** @type {number | undefined} */ (settings().zoom) ?? 1;
+    const laid = this.measure.content_size().height;
+    this.density = densityOf(before, laid, zoom, this.density);
     this.heights = rows.map(
       (row) =>
         row.height ??
@@ -3275,11 +3283,13 @@ export default class HeelrReview extends View {
       this.scroll.scroll_to_item(this.reveal.row, this.reveal.at);
     this.reveal = null;
     const heights = this.heights;
+    // These rows aren't laid out yet, so `drawn` can't say how high the app draws them.
+    const snaps = snapAt(heights, this.density, zoom);
     this.strip = rendered
       ? null
       : stripOf(
-          stretches(rows, heights),
-          heights.reduce((all, height) => all + height, 0),
+          stretches(rows, snaps),
+          snaps.reduce((all, height) => all + height, 0),
           this.tall,
           (id) => {
             const thread = threadOf(diff, id);

@@ -110,6 +110,8 @@ import {
   showsRendered,
   sideWidth,
   slowFiles,
+  densityOf,
+  snapAt,
   snapped,
   resized,
   stamps,
@@ -1316,6 +1318,36 @@ test("snapped shrinks every row alike when no density explains the list's height
   assert.deepEqual(snapped([10, 30], 20, 1), [5, 15]);
   assert.deepEqual(snapped([10, 30], 0, 1), [10, 30]);
   assert.deepEqual(snapped([], 20, 1), []);
+});
+
+test("densityOf finds the screen's density from a page that's laid out", () => {
+  const heights = [18, 18, 34, 28];
+
+  assert.equal(densityOf(heights, 96.25, 0.8, 1.5), 1);
+  assert.equal(densityOf(heights, 99.1667, 0.8, 1), 1.5);
+});
+
+test("densityOf keeps the density it knows for a page that has changed since", () => {
+  assert.equal(densityOf([18, 18, 34, 28], 400, 0.8, 1), 1);
+  assert.equal(densityOf([], 0, 0.8, 1.5), 1.5);
+});
+
+test("densityOf keeps the density it knows when another fits as well", () => {
+  assert.equal(densityOf([20, 40], 60, 1, 2), 2);
+});
+
+test("a page that fits as the app draws it has no marks, whatever the mod stated", () => {
+  const rows = Array(40).fill({ mark: ADDED });
+  const heights = Array(40).fill(18);
+  // At a zoom of 0.8, a row of 18 is drawn 17.5 high, and at 1.25, 18.4.
+  const marks = (/** @type {number} */ zoom, /** @type {number} */ tall) => {
+    const drawn = snapAt(heights, 1, zoom);
+    const content = drawn.reduce((all, height) => all + height, 0);
+    return stripOf(stretches(rows, drawn), content, tall, () => "muted");
+  };
+
+  assert.equal(marks(0.8, 705), null);
+  assert.notEqual(marks(1.25, 730), null);
 });
 
 test("filePage shows the lines of a gap that were asked for", () => {

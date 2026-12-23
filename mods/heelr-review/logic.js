@@ -3324,6 +3324,42 @@ export function rowAtOffset(heights, offset) {
 const DENSITIES = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
 
 /**
+ * These heights with each snapped to whole pixels of a screen of this density.
+ * @param {number[]} heights
+ * @param {number} density
+ * @param {number} zoom
+ */
+export function snapAt(heights, density, zoom) {
+  const by = density * zoom;
+  return heights.map((height) => Math.round(height * by) / by);
+}
+
+/**
+ * The density of the screen, found from a page the app has laid out: the one whose snapped
+ * heights add up to `content`. It's `known` while that one does, or when none comes within
+ * 2 pixels, as when the page has changed since. A render uses it for rows that aren't laid
+ * out yet, where [`snapped`] has no `content` to go by.
+ * @param {number[]} heights
+ * @param {number} content
+ * @param {number} zoom
+ * @param {number} known
+ */
+export function densityOf(heights, content, zoom, known) {
+  const miss = (/** @type {number} */ density) =>
+    Math.abs(
+      snapAt(heights, density, zoom).reduce((all, height) => all + height, 0) -
+        content,
+    );
+  if (heights.length === 0 || miss(known) < 0.5) return known;
+  let [best, off] = [known, 2];
+  for (const density of DENSITIES) {
+    const by = miss(density);
+    if (by < off) [best, off] = [density, by];
+  }
+  return best;
+}
+
+/**
  * The rows' heights as the list draws them. The app snaps each row to whole pixels of
  * the screen, so at a zoom of 0.8 a row of 18 is drawn 17.5 high, and over a thousand
  * rows a sum of the heights the mod stated is hundreds of pixels past the row. The
@@ -3341,8 +3377,7 @@ export function snapped(heights, content, zoom) {
   if (!(content > 0) || heights.length === 0) return heights;
   let [best, off] = [heights, Math.abs(sum(heights) - content)];
   for (const density of DENSITIES) {
-    const by = density * zoom;
-    const tried = heights.map((height) => Math.round(height * by) / by);
+    const tried = snapAt(heights, density, zoom);
     const miss = Math.abs(sum(tried) - content);
     if (miss < off) [best, off] = [tried, miss];
   }
