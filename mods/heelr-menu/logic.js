@@ -25,15 +25,18 @@ export const OPEN_KEY = "heelr-open";
 export const MENU_ROW = 30;
 
 /**
- * The keys this mod handles, in the New Space and Demo dialogs. The app closes the other
- * dialogs and the popup on Esc.
+ * The keys this mod handles in its dialogs. The app closes the popup on Esc.
  * @type {[string, string][]}
  */
 export const KEYS = [
+  [
+    "A button's bolder letter",
+    "Press that button, in any dialog but New Space",
+  ],
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
   ["Up / Down", "Move in an open list"],
   ["Enter", "Pick from an open list"],
-  ["Esc", "Close an open list, New Space, or Demo"],
+  ["Esc", "Close an open list, or the dialog"],
 ];
 
 /**
@@ -98,10 +101,14 @@ export const MOD_KEYS = [
     mod: "heelr-menu",
     title: "The Heelr menu",
     keys: [
+      [
+        "A button's bolder letter",
+        "Press that button, in any dialog but New Space",
+      ],
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
       ["Up / Down", "Move in an open list"],
       ["Enter", "Pick from an open list"],
-      ["Esc", "Close an open list, New Space, or Demo"],
+      ["Esc", "Close an open list, or the dialog"],
     ],
   },
 ];
@@ -250,25 +257,43 @@ export function dialogMachine(signal) {
   return answered[0];
 }
 
-// The theme colour of each outcome of a check: a failure is blocked, and a warning is the
-// theme's ANSI yellow, `ansi3`, as the review pane takes an ANSI colour. The theme has no
-// warning colour, and `idle` already says a turn ended, and is grey in some themes.
-/** @type {Record<string, string>} */
-const OUTCOMES = { ok: "done", warn: "ansi3", fail: "blocked", skipped: "dim" };
+// How each outcome of a check is drawn, and its place in the list: what to fix comes first,
+// as in `heelr doctor`'s text. DESIGN.md says why a pass and a warning take ANSI colours.
+/** @type {Record<string, { icon: string, colour: string, rank: number }>} */
+const OUTCOMES = {
+  fail: { icon: "mods/heelr-menu/circle-x.svg", colour: "blocked", rank: 0 },
+  warn: {
+    icon: "mods/heelr-menu/triangle-alert.svg",
+    colour: "ansi3",
+    rank: 1,
+  },
+  ok: { icon: "mods/heelr-debug/check.svg", colour: "ansi2", rank: 2 },
+  skipped: {
+    icon: "mods/heelr-menu/circle-slash.svg",
+    colour: "dim",
+    rank: 2,
+  },
+};
 
 /**
- * The doctor's checks as rows: each check's outcome in its colour, its summary, and its
- * fix. `headline` says how it went, as the dialog's header does.
+ * The doctor's checks as rows, failures first, then warnings, then the rest, each in the
+ * order they ran. `headline` says how it went, as the dialog's header does.
  * @param {DoctorReport} report
  */
 export function doctorRows(report) {
-  const rows = report.checks.map((check) => ({
-    id: check.id,
-    outcome: check.outcome,
-    colour: OUTCOMES[check.outcome] ?? "dim",
-    summary: capitalised(check.summary),
-    fix: check.fix ? capitalised(check.fix) : null,
-  }));
+  const drawn = (/** @type {{ outcome: string }} */ { outcome }) =>
+    OUTCOMES[outcome] ?? OUTCOMES.skipped;
+  const rows = [...report.checks]
+    .sort((a, b) => drawn(a).rank - drawn(b).rank)
+    .map((check) => ({
+      id: check.id,
+      outcome: check.outcome,
+      word: capitalised(check.outcome),
+      icon: drawn(check).icon,
+      colour: drawn(check).colour,
+      summary: capitalised(check.summary),
+      fix: check.fix ? capitalised(check.fix) : null,
+    }));
   const failed = rows.filter((row) => row.outcome === "fail").length;
   const warned = rows.filter((row) => row.outcome === "warn").length;
   const headline =
@@ -1012,18 +1037,32 @@ export function folderNote(folder, spaces, machine, run) {
 }
 
 /**
- * What's said under `Folder`: what's wrong with it, or else the note about it. Once the
- * dialog's space is made, `Folder` is fixed, and a line says so.
+ * What's said under `Folder`: what's to fix in it, or else the note about it, then that it's
+ * fixed once the dialog's space is made.
  * @param {string | null} made The space's id.
- * @param {string | undefined} wrong
+ * @param {{ reason: string, empty: boolean } | undefined} problem
  * @param {string | null} note
+ * @returns {{ text: string, colour: "ansi3" | "muted" | "foreground" }[]}
  */
-export function folderLines(made, wrong, note) {
+export function folderLines(made, problem, note) {
   const fixed =
     "The space is already made here. Close this to use another folder.";
-  return [wrong ?? (made ? null : note), made ? fixed : null].filter(
-    (line) => typeof line === "string",
-  );
+  const first = problem?.reason ?? (made ? null : note);
+  return [
+    ...(first
+      ? [
+          {
+            text: first,
+            colour: /** @type {"ansi3" | "muted"} */ (
+              problem?.empty ? "ansi3" : "muted"
+            ),
+          },
+        ]
+      : []),
+    ...(made
+      ? [{ text: fixed, colour: /** @type {const} */ ("foreground") }]
+      : []),
+  ];
 }
 
 /**
@@ -1146,6 +1185,15 @@ export function upOutcome(ran) {
   return { error: null, notes };
 }
 
+/**
+ * A dialog's title, with the machine it acts on when that isn't this one, as Heelr Debug's
+ * header says it.
+ * @param {string} title
+ * @param {string | null} machine
+ */
+export const titleOn = (title, machine) =>
+  machine ? `${title} on ${machine}` : title;
+
 /** What the Demo dialog holds. It starts on fake agents, which cost nothing. */
 export const demoForm = () => ({ fake: true, artifact: false, debug: false });
 
@@ -1222,7 +1270,46 @@ export function demoOutcome(ran) {
 }
 
 /**
- * What a key does in New Space and Demo: `Ctrl+Enter` or `Cmd+Enter` starts, and Esc
+ * How long a key that was pressed again counts as held, in ms: docs/dock.md, "Letter keys".
+ */
+export const HELD_MS = 1000;
+
+/**
+ * The button on screen that a letter key presses, or null. A greyed one takes no key, a
+ * modifier stops every key, and a held key counts once.
+ * @template {{ label: string, act: unknown }} T
+ * @param {{ key: string, modifiers: object, is_held?: boolean }} event
+ * @param {{ key: string, at: number } | null} last The key that's down, and when it was last
+ *   seen to be.
+ * @param {number} now
+ * @param {T[]} buttons
+ * @returns {T | null}
+ */
+export function letterPress({ key, modifiers, is_held }, last, now, buttons) {
+  const held = is_held || (last?.key === key && now - last.at < HELD_MS);
+  if (held || Object.values(modifiers).some(Boolean)) return null;
+  return (
+    buttons.find(({ label, act }) => act && label[0].toLowerCase() === key) ??
+    null
+  );
+}
+
+/**
+ * What a button says to a screen reader, and its tooltip. Each names the key only while the
+ * button can be pressed: a greyed one says why it can't, or nothing.
+ * @param {string} label
+ * @param {boolean} live
+ * @param {string | null} why
+ * @returns {{ announced: string, tip: string | null }}
+ */
+export function buttonSays(label, live, why) {
+  return live
+    ? { announced: `${label}, key ${label[0]}`, tip: `Key: ${label[0]}` }
+    : { announced: label, tip: why };
+}
+
+/**
+ * What a key that's no letter does in a dialog: `Ctrl+Enter` or `Cmd+Enter` starts, and Esc
  * closes.
  * @param {{ key: string, modifiers: { control?: boolean, platform?: boolean } }} event
  */

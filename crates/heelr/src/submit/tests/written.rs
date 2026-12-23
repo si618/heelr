@@ -104,7 +104,12 @@ fn submit_sends_nothing_undecided() {
     assert_eq!(submitted.submission.comments, ["C2"]);
     assert_eq!(submitted.submission.decisions, Vec::<String>::new());
     let file = file_of(&space, &repo, "S2");
-    assert!(!file.contains("C1"), "{file}");
+    // The file also names the repository's folder, whose random name can hold `C1`.
+    let threads: Vec<&str> = file
+        .lines()
+        .filter(|line| line.starts_with("### "))
+        .collect();
+    assert_eq!(threads, ["### C2: `work.txt:1`"], "{file}");
 }
 
 #[test]
