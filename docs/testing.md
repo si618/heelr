@@ -91,3 +91,7 @@ Mods are plain JavaScript, run by the app's embedded QuickJS engine. `just check
 - **`just check-mods` runs `herdr-app check` on each mod.** It finds the app on `PATH`, or from WSL under the Windows profile. It isn't part of `just verify`, because it needs the app.
 - **The first run found 257 errors on 2026-11-26.** Most were parameters with no type. Two were faults: the `heelr-review` view had a method named `close`, which the app calls when a copy closes, and the installed app's typings had no `window().visible`, which the mod read.
 - **Not built yet:** the test files aren't type-checked, because their fixtures leave fields out on purpose. `theme()` and `settings()` are typed too loosely in the app to pass as they are, so each mod narrows them in one place.
+
+## Reviewing the manual
+
+The `review-heelr-skill` skill, in `.agents/skills/review-heelr-skill/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command.
