@@ -19,7 +19,12 @@ pub struct Size {
 
 impl Size {
     pub(super) fn of(changes: &[Change]) -> Self {
-        let sum = |count: fn(&Change) -> Option<u32>| changes.iter().filter_map(count).sum();
+        let sum = |count: fn(&Change) -> Option<u32>| {
+            changes
+                .iter()
+                .filter_map(count)
+                .fold(0, u32::saturating_add)
+        };
         Self {
             files: u32::try_from(changes.len()).unwrap_or(u32::MAX),
             added: sum(|change| change.added),
