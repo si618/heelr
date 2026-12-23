@@ -91,8 +91,7 @@ pub(crate) fn of(rounds: &[Round], threads: &[Thread]) -> Vec<Summary> {
 /// The most earlier rounds [`earlier`] says something of.
 const SHOWN: usize = 3;
 
-/// What each round before the latest of `rounds` came to, in the words of the pane's list:
-/// `round 1: 3 fixed, 1 no fix; round 2: 1 fixed`. `None` when there's no earlier round.
+/// What each round before the latest of `rounds` came to, in the words of the pane's list.
 /// `clean` says whether a round was read in full with nothing to fix.
 pub(crate) fn earlier(
     rounds: &[Round],
@@ -104,7 +103,7 @@ pub(crate) fn earlier(
         return Ok(None);
     }
     let more = before.len().saturating_sub(SHOWN);
-    let shown = &before[more..];
+    let shown = before.get(more..).unwrap_or_default();
     let (findings, comments): (Vec<Thread>, Vec<Thread>) = threads
         .iter()
         .cloned()
