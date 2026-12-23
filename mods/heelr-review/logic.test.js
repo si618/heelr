@@ -1303,6 +1303,27 @@ test("detailRows draws the list after a line that starts with a span of backtick
   ]);
 });
 
+test("detailRows keeps a fenced block as it's written, and draws the list after it", () => {
+  for (const block of [
+    "```js\n- a `b`\n```",
+    "- ~~~js\n  - a `b`\n  ~~~",
+    "2. ```rust\n   1. a\n   ```",
+    "````\n```\n- a `b`\n```\n````",
+    "~~~\n```\n- a\n~~~  ",
+    "```\n- ```\n- a\n```",
+    "```\n```js\n- a\n```",
+  ]) {
+    const lines = block.split("\n");
+
+    const rows = itemRows(saidIn(`${block}\n- \`c\` last`, 60));
+
+    assert.deepEqual(rows, [
+      ...lines.map((line) => ["", 0, line]),
+      ["•", 14, "<c> last"],
+    ]);
+  }
+});
+
 test("detailRows cuts a row sooner when it holds code, which is wider", () => {
   const words = "x".repeat(24);
 

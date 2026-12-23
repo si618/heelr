@@ -3591,6 +3591,11 @@ function codeSpans(line) {
   return runs.filter((run) => run.text !== "");
 }
 
+// What opens a fenced block, on an item's line too, and what can close one. A line with a
+// backtick after its first run holds code, and opens no block.
+const OPENS = /^\s*(?:(?:[-*+]|\d{1,3}[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})/;
+const CLOSES = /^\s*(`{3,}|~{3,})\s*$/;
+
 /**
  * A part's text as the rows it's drawn on, `room` pixels wide. An item's rows all start under
  * its text, after its number or bullet. The lines of a fenced block are kept as they are.
@@ -3599,12 +3604,13 @@ function codeSpans(line) {
  * @returns {SaidRow[]}
  */
 function saidRows(text, room) {
-  let fenced = false;
+  // The run that opened the block a line is in, or nothing outside one.
+  let open = "";
   return text.split("\n").flatMap((line) => {
-    // A line with a backtick after its first run holds code, and opens no block.
-    const fence = /^\s*(`{3,}[^`]*$|~~~)/.test(line);
-    if (fence) fenced = !fenced;
-    const plain = fence || fenced;
+    const fence = (open ? CLOSES : OPENS).exec(line)?.[1] ?? "";
+    const plain = open !== "" || fence !== "";
+    if (!open) open = fence;
+    else if (fence.startsWith(open)) open = "";
     const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);
     const mark = item ? item[2].replace(/^[-*+]$/, "•") : "";
     const hang = item
