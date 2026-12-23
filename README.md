@@ -148,6 +148,7 @@ Your own settings are in `settings.json` in Heelr's config folder: `~/.config/he
 | `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false`           |
 | `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`            |
 | `review.layout`   | How a review's diff opens: `unified`, `split`, or `auto`, which splits a wide pane              | `unified`         |
+| `review.colours`  | The colours of a review's diff: `green-red`, or `blue-orange` for a colour-blind reader         | `green-red`       |
 | `models.drover`   | The model the drover starts on, such as `opus`                                                  | Claude Code's own |
 | `models.worker`   | The model a worker starts on                                                                    | Claude Code's own |
 | `models.reviewer` | The model each reviewer starts on, and `models.reviewers.<name>` the model of one               | `models.worker`   |

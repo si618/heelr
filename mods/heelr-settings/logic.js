@@ -15,6 +15,14 @@ export const SCHEMA = 1;
 /** @type {Record<string, string>} */
 const TITLES = { news: "News", review: "Review", clean: "Cleaning up" };
 
+// What the dialog calls a value of a setting that has choices, where it isn't the value's
+// own word with a capital.
+/** @type {Record<string, string>} */
+const CHOICES = {
+  "green-red": "Green and red",
+  "blue-orange": "Blue and orange",
+};
+
 // The icon of a section this mod doesn't know: the app's own for settings.
 const OTHER_ICON = "mods/workspace-chrome/settings.svg";
 
@@ -240,7 +248,7 @@ function settingRow(setting, all) {
     label: model ? roleName(key) : setting.label,
     about: model
       ? `${unset}New agents only.`
-      : `${setting.about}. Default: ${settingText(setting.default)}.`,
+      : `${setting.about}. Default: ${CHOICES[String(setting.default)] ?? settingText(setting.default)}.`,
     tip: model ? `${setting.about}.` : null,
     value: settingText(value),
     on: value === true,
@@ -248,7 +256,8 @@ function settingRow(setting, all) {
     more: count !== null ? to(count + 1) : null,
     turn: typeof value === "boolean" ? to(!value) : null,
     picks: choices.map((choice) => ({
-      label: choice.charAt(0).toUpperCase() + choice.slice(1),
+      label:
+        CHOICES[choice] ?? choice.charAt(0).toUpperCase() + choice.slice(1),
       on: choice === value,
       change: to(choice),
     })),

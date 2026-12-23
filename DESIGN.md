@@ -78,7 +78,19 @@ A view names a colour by what it's for. The table gives each role's value where 
 ### In the Herdr app
 
 - **A mod takes its colours from the app's theme.** The mods read `theme()`, so a Heelr view looks like the rest of the app in any theme. A mod names no brand colour.
-- **A diff's added and removed lines are an exception.** The review pane fixes `#2ea043` and `#f85149`, because a theme's own green and red are too pale to tint a line with. The marks beside its scrollbar have the same two, at full strength. A line's number is tinted more strongly than the line, and its changed words most. A line you pick keeps its tint, and a bar in the accent marks the pick.
+- **A diff's added and removed lines are an exception.** The review pane fixes two pairs of colours, because a theme's own are too pale to tint a line with. [`review.colours`](docs/settings.md#heelrs-settings) picks the pair, from 2026-12-23: `green-red`, the default, or `blue-orange` for a colour-blind reader. The marks beside its scrollbar have the same colours, at full strength. A line's number is tinted more strongly than the line, and its changed words most. A line you pick keeps its tint, and a bar in the accent marks the pick.
+
+  | Pair          | Added     | Removed   | Contrast on `catppuccin-mocha` | Contrast on `paper` |
+  | ------------- | --------- | --------- | ------------------------------ | ------------------- |
+  | `green-red`   | `#2ea043` | `#f85149` | 4.9 and 4.9                    | 3.4 and 3.4         |
+  | `blue-orange` | `#0e8fb8` | `#d9730d` | 4.4 and 5.0                    | 3.7 and 3.3         |
+
+  The first contrast of each cell is the added colour's, and the second the removed one's.
+
+  - **The blue leans to cyan, away from the accent.** Most themes have a blue accent, and it marks a picked line and the thread the keys act on.
+  - **Blue and orange stay apart in each simulated colour blindness.** Their distance in OKLab, times 100, is 20 with protanopia, 24 with deuteranopia, and 29 with tritanopia. Green and red have 10, 6, and 36. The simulation is Machado, Oliveira, and Fernandes's of 2009, at full severity.
+  - **A sign or a place says the same as the colour.** A line has `+` or `−`, a file its letter, and a mark beside the scrollbar its half of the strip. A Markdown document has the colour alone.
+
 - **The panel's label is the other exception.** It draws the brand's mark, `website/pages/assets/brand/panel-mark.svg`, as an image in its own colours, left of the space's name, so the panel's mark matches the one Herdr draws for itself. The mark is the favicon without its tile, so the dog draws on the panel's own background, and the favicon keeps its tile for a browser's tab. It keeps its own colours, so its navy outline has less contrast on a dark theme and its white fur less on a light one. The engineer looked at it on their dark theme and chose it on 2026-12-19. Every other icon a mod draws takes the theme's colours. Decided by the engineer on 2026-12-18.
 - **A colour says one thing in every view.** A finding's colour says what happens to it, and an inbox item's colour says how urgent it is. Don't reuse either for decoration.
 - **The tab bar's Heelr icon takes the colour of the most urgent inbox item in any space:** the theme's `blocked` for what's blocked or failed, then `done` for a run that's ready, then `idle` for a turn that ended or a space you paused. With nothing waiting, it takes `working` while any Heelr agent works, and is muted otherwise. An inbox item's colour wins over `working`, because it waits on you. Its label for a screen reader says the same in words. It has no tooltip, because the popup it opens shows the same, from 2026-12-19. Decided by the engineer on 2026-12-18.
@@ -106,7 +118,7 @@ The review pane has these from 2026-12-22. A mod takes them when it next changes
 - **A key that decides moves on, and a click stays.** In the review pane, `f` and `l` show the next thread to decide, and a click on the same button moves nothing. `a` stays for the answer. A key that's held down counts once, except one that only moves. Decided by the engineer on 2026-12-22.
 - **A chip** is 18 high with a border and no fill. Its colour and its words both say what happens.
 - **A list row** is 28 high.
-- **The marks beside a scrollbar** are a strip 12 wide at the page's right edge, outside the scrollbar. Changes take 7 of it and threads the last 4, so neither covers the other, and a thread's mark has the colour of its id in the list. A mark is at least 3 high. A page that fits on the screen has none, and the strip's room stays empty so the lines don't wrap again.
+- **The marks beside a scrollbar** are a strip 12 wide at the page's right edge, outside the scrollbar. Changes take 7 of it and threads the last 4, so neither covers the other. A removed block's mark is in the left half of the 7, and an added one's in the right, and a thread's mark has the colour of its id in the list. A mark is at least 3 high. A page that fits on the screen has none, and the strip's room stays empty so the lines don't wrap again.
 - **A thread's box, and the composer's,** is `raised` with a border and four round corners. The edge at its left is 2 pixels wide and follows the corners, in the accent for the box the keys act on and in the border's colour for any other. The composer in a thread is part of that thread's box.
 
 ## Not decided yet
