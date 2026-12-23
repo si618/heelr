@@ -316,7 +316,13 @@ fn to_text_colours_the_word_of_each_outcome_but_a_skipped_one() {
 
     assert_eq!(
         text,
-        "\x1b[31mfail \x1b[39m 0\n\x1b[33mwarn \x1b[39m 1\n\x1b[32mok   \x1b[39m 2\nskip  3"
+        format!(
+            "{red}fail {off} 0\n{yellow}warn {off} 1\n{green}ok   {off} 2\nskip  3",
+            red = "\x1b[31m",
+            yellow = "\x1b[33m",
+            green = "\x1b[32m",
+            off = "\x1b[39m",
+        )
     );
 }
 
