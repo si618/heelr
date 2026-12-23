@@ -447,7 +447,7 @@ export default class HeelrReview extends View {
     /** @type {Map<string, import("./logic.js").Run[]>} */
     this.inked = new Map();
     // How wide the list of files is made for the round's names, and how wide it is
-    // now, which differs once the engineer drags its edge.
+    // now, which differs once its edge is dragged or the pane is resized.
     /** @type {number} */
     this.sideFit = SIDE.least;
     /** @type {number} */
@@ -3412,10 +3412,6 @@ export default class HeelrReview extends View {
                 `heelr-review-columns-${this.hidden ? "alone" : this.sideFit}`,
               )
                 .size_full()
-                .on_resize((sizes, cx) => {
-                  this.sideWidth = sizes[0] ?? this.sideFit;
-                  cx.notify();
-                })
                 .when(!this.hidden, (el) => el.child(this.list(side, t)))
                 .child(
                   resizable_panel().child(
@@ -3568,8 +3564,17 @@ export default class HeelrReview extends View {
       .size_range(SIDE.least, SIDE_DRAG_MOST)
       .child(
         v_flex()
+          .id("review-list")
           .size_full()
           .min_h(0)
+          // A drag of its edge gives it another width, and so does a resize of the pane.
+          .on_size_change((box, cx) => {
+            // In the window's pixels, as the panel's size is.
+            const { width } = box;
+            if (Math.abs(width - this.sideWidth) < 1) return;
+            this.sideWidth = width;
+            cx.notify();
+          })
           .border_r(1)
           .border_color(t.border)
           .child(

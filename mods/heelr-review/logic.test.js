@@ -4629,10 +4629,10 @@ test("markOf names a thread, and leaves a change open at git's note", () => {
 test("markOf gives the row that shows more the changes it hides", () => {
   const cut = { key: "cut", kind: "cut", count: 3, path: "a.rs" };
 
-  assert.deepEqual(
-    markOf(/** @type {any} */ ({ ...cut, hides: ADDED })),
-    ADDED,
-  );
+  assert.deepEqual(markOf(/** @type {any} */ ({ ...cut, hides: ADDED })), {
+    ...ADDED,
+    cut: true,
+  });
   assert.equal(markOf(/** @type {any} */ ({ ...cut, hides: null })), null);
 });
 
@@ -4666,6 +4666,31 @@ test("stretches keeps a change's colours on both sides of a box in it", () => {
   assert.deepEqual(found[0].kinds, both);
   assert.deepEqual(found[2].kinds, both);
   assert.deepEqual(found[3].kinds, ADDED);
+});
+
+test("stretches keeps the changes a page hides out of the one drawn above them", () => {
+  const hidden = { removed: true, added: true };
+  const rows = onStrip(ADDED, ADDED, { ...hidden, cut: true });
+
+  const found = stretches(rows, [10, 10, 10]);
+
+  assert.deepEqual(found, [
+    stretch(0, 0, 20, ADDED),
+    { ...stretch(2, 20, 30, hidden), cut: true },
+  ]);
+});
+
+test("stripOf gives the foot to the row that shows more, after a long change", () => {
+  /** @type {any[]} */
+  const found = [
+    stretch(0, 0, 9000, ADDED),
+    { ...stretch(400, 9000, 9010, ADDED), cut: true },
+  ];
+
+  const strip = stripOf(found, 9010, 30, () => "muted");
+
+  assert.equal(strip?.changes.at(-1)?.row, 400);
+  assert.equal(strip?.changes.at(-2)?.row, 0);
 });
 
 test("stretches keeps two threads on one line apart", () => {

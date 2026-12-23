@@ -3783,13 +3783,14 @@ const URGENCY = ["blocked", "foreground", "accent", "working", "muted"];
 /**
  * What a row of the page is on the strip: a changed line, a thread's, or null for one that
  * ends a change. A row with no mark at all, as the composer's, leaves a change open.
- * @typedef {{ removed: boolean, added: boolean } | { thread: string } | null} PageMark
+ * `cut` is the row that shows more, which stands for the changes in the rows it hides.
+ * @typedef {{ removed: boolean, added: boolean, cut?: true } | { thread: string } | null} PageMark
  */
 
 /**
  * A change or a thread as the page draws it: its first row, and where it starts and ends,
  * in pixels. A box in the middle of a change cuts it into two of these, which share `kinds`.
- * @typedef {{ row: number, top: number, foot: number, thread: string | null, kinds: { removed: boolean, added: boolean } }} Stretch
+ * @typedef {{ row: number, top: number, foot: number, thread: string | null, cut?: true, kinds: { removed: boolean, added: boolean } }} Stretch
  */
 
 /**
@@ -3807,7 +3808,7 @@ export function markOf(item) {
   // Git's note about the final newline can sit between a change's two sides.
   if (item.kind === "note") return undefined;
   // The changes in the rows a long file's page doesn't draw are at the row that shows more.
-  if (item.kind === "cut") return item.hides;
+  if (item.kind === "cut") return item.hides && { ...item.hides, cut: true };
   return changeIn(item.kind === "pair" ? [item.left, item.right] : [item]);
 }
 
@@ -3841,6 +3842,9 @@ export function stretches(rows, heights) {
     else {
       /** @type {string | null} */
       const thread = "thread" in mark ? mark.thread : null;
+      const cut = "cut" in mark;
+      // The hidden changes are no part of the one drawn above the row.
+      if (cut) change = last = null;
       if ("removed" in mark) {
         change ??= { removed: false, added: false };
         change.removed ||= mark.removed;
@@ -3849,7 +3853,7 @@ export function stretches(rows, heights) {
       if (last && last.thread === thread) last.foot = foot;
       else {
         const kinds = change ?? { removed: false, added: false };
-        last = { row, top, foot, thread, kinds };
+        last = { row, top, foot, thread, kinds, ...(cut && { cut: true }) };
         found.push(last);
       }
     }
@@ -3861,8 +3865,8 @@ export function stretches(rows, heights) {
 /**
  * The strip beside the page, as cells from its top to its foot, or null for a page that
  * fits on the screen. A change or a thread takes each cell it touches, so it has one at
- * least. A cell that two changes touch goes to the first, and looks changed when they
- * differ. One that two threads touch is the more urgent one's.
+ * least. A cell that two changes touch goes to the first, or to the row that shows
+ * more, and looks changed when they differ. One that two threads touch is the more urgent one's.
  * @param {Stretch[]} found
  * @param {number} content How high the page's rows are in all.
  * @param {number} tall How much of the page is on screen.
@@ -3876,7 +3880,7 @@ export function stripOf(found, content, tall, colour) {
   const changes = Array(count).fill(null);
   /** @type {(Cell | null)[]} */
   const threads = Array(count).fill(null);
-  for (const { row, top, foot, thread, kinds } of found) {
+  for (const { row, top, foot, thread, cut, kinds } of found) {
     const from = Math.floor((top / content) * count);
     const to = Math.min(count, Math.ceil((foot / content) * count));
     const look =
@@ -3891,7 +3895,7 @@ export function stripOf(found, content, tall, colour) {
       const was = (thread === null ? changes : threads)[at];
       if (thread === null)
         changes[at] = {
-          row: was?.row ?? row,
+          row: cut ? row : (was?.row ?? row),
           id: null,
           look: was && was.look !== look ? "changed" : look,
         };
