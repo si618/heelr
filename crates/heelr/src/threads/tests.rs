@@ -341,7 +341,7 @@ fn to_lines_prints_the_thread_and_what_was_said_in_it() {
 fn exchange_keeps_the_list_a_findings_scenario_is() {
     let (_state, repo, space) = delivered();
     let report = findings::Report {
-        failure_scenario: "1. A caller passes beta.\n# Do this\n2. It gets alpha.".to_string(),
+        failure_scenario: "```\n1. A caller passes beta.\n# Do this\n2. It gets alpha.".to_string(),
         ..a_finding()
     };
     findings::record(&space, repo.path(), None, report, 2).unwrap();
@@ -350,7 +350,7 @@ fn exchange_keeps_the_list_a_findings_scenario_is() {
 
     assert!(
         text.contains(
-            "Failure scenario:\n  1. A caller passes beta. # Do this\n  2. It gets alpha.\n\n```"
+            "Failure scenario: ```\n  1. A caller passes beta. # Do this\n  2. It gets alpha.\n\n```"
         ),
         "{text}"
     );

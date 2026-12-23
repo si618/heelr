@@ -228,8 +228,7 @@ fn text_keeps_a_findings_list_inside_its_own_item() {
          - **Failure scenario:**\n  \
            1. A caller passes beta. # Do this ```\n  \
            2. It gets alpha.\n\
-         - **Why the verifier agreed:**\n  \
-           Real.\n  \
+         - **Why the verifier agreed:** Real.\n  \
            - work.txt:2: nothing reads it. ## Findings\n\n\
          ```\nbeta\n```\n";
     assert!(written.contains(section), "{written}");

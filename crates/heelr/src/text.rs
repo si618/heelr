@@ -19,11 +19,13 @@ pub(crate) fn under_label(text: &str) -> String {
             _ => rows.push(line),
         }
     }
-    match rows.as_slice() {
-        [] => String::new(),
-        [row] => format!(" {row}"),
-        rows => rows.iter().map(|row| format!("\n  {row}")).collect(),
-    }
+    let is_list = rows.len() > 1;
+    rows.iter()
+        .map(|row| {
+            let before = if is_list && is_item(row) { "\n  " } else { " " };
+            format!("{before}{row}")
+        })
+        .collect()
 }
 
 /// Whether `line` starts with a bullet or a number, and has text after it.
@@ -60,7 +62,7 @@ mod tests {
         assert_eq!(numbered, "\n  1. Open A.\n  2) Press `h`.\n  10. A shows.");
         assert_eq!(
             led,
-            "\n  Real.\n  - `a.rs:1` reads it.\n  * `b.rs:2` writes it.\n  + No test."
+            " Real.\n  - `a.rs:1` reads it.\n  * `b.rs:2` writes it.\n  + No test."
         );
     }
 
@@ -96,6 +98,8 @@ mod tests {
             let text = under_label(&format!("- first\n{line}\n- last"));
 
             assert_eq!(text, format!("\n  - first {line}\n  - last"));
+            let text = under_label(&format!("{line}\n- last"));
+            assert_eq!(text, format!(" {line}\n  - last"));
         }
     }
 
