@@ -468,7 +468,7 @@ export const LOOK = {
 /** The widest a card is drawn, as `heelr-settings` draws its own. */
 export const ROW_WIDTH = 720;
 
-/** The width of New Space's column of controls. */
+/** The width of New Space's and Demo's column of controls. */
 export const CONTROLS = 440;
 
 /** What each of a role's boxes is called: over the card, or over the box in a narrow dialog. */
@@ -478,7 +478,7 @@ export const COLUMNS = ["Agent", "Model", "Effort"];
 const LABEL_MIN = 200;
 
 /**
- * How New Space lays out in a dialog of `size`. When a row's label and controls don't fit
+ * How New Space and Demo lay out in a dialog of `size`. When a row's label and controls don't fit
  * side by side in the card, the controls go under the label. The list of sections and the
  * padding are then the narrow window's, which leaves the controls more room.
  * @param {{ width: number, compact: boolean }} size
@@ -544,7 +544,7 @@ export const PULL_REQUEST = [
 /** @typedef {{ key: string, label: string, about: string, value: number | boolean | string, from?: string | null }} NewSetting */
 
 /**
- * @typedef {object} SpaceForm What the New Space dialog holds.
+ * @typedef {object} SpaceForm What New Space holds. Demo shares `playbook`, `debug`, and `changed`.
  * @property {string} name
  * @property {string} folder
  * @property {string | null} playbook Null while nobody picked one.

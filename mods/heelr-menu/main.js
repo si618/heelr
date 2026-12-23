@@ -171,7 +171,7 @@ export default class HeelrMenu extends View {
     /** The name an empty `Name` should show, and the one it shows. */
     this.wanted = "";
     this.placeholder = "";
-    /** The field that last had the keyboard in New Space. @type {InputState | TextareaState | null} */
+    /** The field that last had the keyboard in New Space or Demo. @type {InputState | TextareaState | null} */
     this.field = null;
     /** @type {TextareaState | null} */
     this.prompt = null;
@@ -589,8 +589,8 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * A button of a dialog's header, whose first letter is its key, drawn bolder. New Space's
-   * are `keyed` in forms.js, because a letter types into its fields.
+   * A button of a dialog's header, whose first letter is its key, drawn bolder. The forms'
+   * are `keyed` in forms.js, because a letter types into their fields.
    * @param {Theme} t
    * @param {string} id
    * @param {string} label
