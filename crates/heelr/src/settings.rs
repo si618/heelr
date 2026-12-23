@@ -71,6 +71,9 @@ pub const CLEAN_AUTO: bool = false;
 /// Whether `heelr down` starts a reflection when nothing sets `reflect.on_down`.
 pub const REFLECT_ON_DOWN: bool = true;
 
+/// What `review.layout` can be. The first is what it is when nothing sets it.
+pub const LAYOUTS: [&str; 3] = ["unified", "split", "auto"];
+
 /// What the name of each named reviewer's model starts with.
 const NAMED: &str = "models.reviewers.";
 
@@ -155,6 +158,8 @@ pub struct Set {
     pub clean_auto: Option<bool>,
     /// `reflect.on_down`.
     pub reflect_on_down: Option<bool>,
+    /// `review.layout`, one of [`LAYOUTS`].
+    pub review_layout: Option<String>,
     /// `models.*`, each as the file has it. [`Runs`] checks one when a terminal needs it, so
     /// a value it refuses stops nothing else that reads the file.
     pub models: BTreeMap<Key, String>,
@@ -169,6 +174,7 @@ pub enum Key {
     ReviewVerifiers,
     CleanAuto,
     ReflectOnDown,
+    ReviewLayout,
     ModelsDrover,
     ModelsWorker,
     ModelsReviewer,
@@ -179,13 +185,14 @@ pub enum Key {
 
 impl Key {
     /// Every setting but `models.reviewers.<name>`, which has one for each reviewer.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::NewsDays,
         Self::ReviewRounds,
         Self::ReviewCleanRounds,
         Self::ReviewVerifiers,
         Self::CleanAuto,
         Self::ReflectOnDown,
+        Self::ReviewLayout,
         Self::ModelsDrover,
         Self::ModelsWorker,
         Self::ModelsReviewer,
@@ -193,13 +200,14 @@ impl Key {
     ];
 
     /// Each setting's name, in the order of [`Self::ALL`].
-    pub const NAMES: [&'static str; 10] = [
+    pub const NAMES: [&'static str; 11] = [
         "news.days",
         "review.rounds",
         "review.clean_rounds",
         "review.verifiers",
         "clean.auto",
         "reflect.on_down",
+        "review.layout",
         "models.drover",
         "models.worker",
         "models.reviewer",
@@ -215,6 +223,7 @@ impl Key {
             Self::ReviewVerifiers => "review.verifiers",
             Self::CleanAuto => "clean.auto",
             Self::ReflectOnDown => "reflect.on_down",
+            Self::ReviewLayout => "review.layout",
             Self::ModelsDrover => "models.drover",
             Self::ModelsWorker => "models.worker",
             Self::ModelsReviewer => "models.reviewer",
@@ -266,7 +275,7 @@ impl Key {
     }
 
     /// The value the setting has when nothing sets it.
-    pub const fn default(self) -> Value {
+    pub fn default(self) -> Value {
         match self {
             Self::NewsDays => Value::Count(NEWS_DAYS),
             Self::ReviewRounds => Value::Count(REVIEW_ROUNDS),
@@ -274,6 +283,7 @@ impl Key {
             Self::ReviewVerifiers => Value::Count(REVIEW_VERIFIERS),
             Self::CleanAuto => Value::Switch(CLEAN_AUTO),
             Self::ReflectOnDown => Value::Switch(REFLECT_ON_DOWN),
+            Self::ReviewLayout => Value::Text(LAYOUTS[0].to_string()),
             Self::ModelsDrover
             | Self::ModelsWorker
             | Self::ModelsReviewer
@@ -290,6 +300,7 @@ impl Key {
             | Self::ReviewCleanRounds
             | Self::ReviewVerifiers => "a whole number from 1 up",
             Self::CleanAuto | Self::ReflectOnDown => "`true` or `false`",
+            Self::ReviewLayout => "`unified`, `split`, or `auto`",
             Self::ModelsDrover
             | Self::ModelsWorker
             | Self::ModelsReviewer
@@ -305,9 +316,14 @@ impl Key {
     ///
     /// Returns a message that names the setting and what it takes.
     pub fn check(self, value: &Value) -> Result<(), String> {
+        if let (Self::ReviewLayout, Value::Text(text)) = (self, value)
+            && LAYOUTS.contains(&text.as_str())
+        {
+            return Ok(());
+        }
         match (self.default(), value) {
             (Value::Count(_), Value::Count(1..)) | (Value::Switch(_), Value::Switch(_)) => Ok(()),
-            (Value::Text(_), Value::Text(text)) => text
+            (Value::Text(_), Value::Text(text)) if self != Self::ReviewLayout => text
                 .parse::<Runs>()
                 .map(|_| ())
                 .map_err(|reason| format!("`{}` can't be `{text}`: {reason}", self.name())),
@@ -324,6 +340,9 @@ impl Key {
                 .and_then(|count| u32::try_from(count).ok())
                 .map(Value::Count),
             Value::Switch(_) => json.as_bool().map(Value::Switch),
+            Value::Text(_) if self == Self::ReviewLayout => {
+                json.as_str().map(|text| Value::Text(text.to_string()))
+            }
             Value::Text(_) => None,
         }?;
         self.check(&value).ok().map(|()| value)
@@ -353,6 +372,27 @@ impl Key {
         )
     }
 
+    /// Whether the setting names a model.
+    pub const fn takes_model(self) -> bool {
+        matches!(
+            self,
+            Self::ModelsDrover
+                | Self::ModelsWorker
+                | Self::ModelsReviewer
+                | Self::ModelsVerifier
+                | Self::ModelsNamed(_)
+        )
+    }
+
+    /// The values the setting is one of, for a surface to offer. Empty for one that takes
+    /// any value of its kind.
+    pub const fn choices(self) -> &'static [&'static str] {
+        match self {
+            Self::ReviewLayout => &LAYOUTS,
+            _ => &[],
+        }
+    }
+
     /// What a panel calls the setting.
     fn label(self) -> String {
         match self {
@@ -362,6 +402,7 @@ impl Key {
             Self::ReviewVerifiers => "Verifiers",
             Self::CleanAuto => "Clean up on its own",
             Self::ReflectOnDown => "Reflect at the end",
+            Self::ReviewLayout => "Diff layout",
             Self::ModelsDrover => "Drover's model",
             Self::ModelsWorker => "Workers' model",
             Self::ModelsReviewer => "Reviewers' model",
@@ -390,6 +431,9 @@ impl Key {
             Self::ReflectOnDown => {
                 "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
             }
+            Self::ReviewLayout => {
+                "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns"
+            }
             Self::ModelsDrover => {
                 "The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default"
             }
@@ -417,6 +461,7 @@ impl Key {
             Self::ReviewVerifiers => set.review_verifiers.map(Value::Count),
             Self::CleanAuto => set.clean_auto.map(Value::Switch),
             Self::ReflectOnDown => set.reflect_on_down.map(Value::Switch),
+            Self::ReviewLayout => set.review_layout.clone().map(Value::Text),
             Self::ModelsDrover
             | Self::ModelsWorker
             | Self::ModelsReviewer
@@ -450,6 +495,8 @@ pub struct Setting {
     /// The value in effect: the file's, else the default.
     pub value: Value,
     pub default: Value,
+    /// The values the setting is one of, empty for one that takes any value of its kind.
+    pub choices: &'static [&'static str],
     /// Whether the file sets it.
     pub set: bool,
 }
@@ -498,6 +545,7 @@ pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
             about: key.about(),
             value: key.of(&set).unwrap_or_else(|| key.default()),
             default: key.default(),
+            choices: key.choices(),
             set: key.of(&set).is_some(),
         })
         .collect();
@@ -708,6 +756,10 @@ pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
         review_verifiers: held(Key::ReviewVerifiers)?.and_then(|value| value.count()),
         clean_auto: held(Key::CleanAuto)?.and_then(|value| value.switch()),
         reflect_on_down: held(Key::ReflectOnDown)?.and_then(|value| value.switch()),
+        review_layout: match held(Key::ReviewLayout)? {
+            Some(Value::Text(layout)) => Some(layout),
+            _ => None,
+        },
         models: models_in(&file),
     })
 }
@@ -757,7 +809,7 @@ fn models_in(file: &Json) -> BTreeMap<Key, String> {
         .filter_map(|name| Key::from_name(&format!("{NAMED}{name}")));
     Key::ALL
         .into_iter()
-        .filter(|key| matches!(key.default(), Value::Text(_)))
+        .filter(|key| key.takes_model())
         .chain(named)
         .filter_map(|key| {
             let value = match at(file, key)? {
@@ -867,7 +919,7 @@ mod tests {
 
     #[test]
     fn parse_reads_each_setting_and_ignores_a_key_it_does_not_know() {
-        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3}, "clean": {"auto": true}, "reflect": {"on_down": false}, "models": {"worker": "sonnet", "drover": "", "verifier": null, "reviewers": {"sceptic": "opus", "Not A Name": "x"}}, "other": 1}"#;
+        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3, "layout": "auto"}, "clean": {"auto": true}, "reflect": {"on_down": false}, "models": {"worker": "sonnet", "drover": "", "verifier": null, "reviewers": {"sceptic": "opus", "Not A Name": "x"}}, "other": 1}"#;
 
         let set = parse(text, Path::new("settings.json")).unwrap();
 
@@ -880,6 +932,7 @@ mod tests {
                 review_verifiers: Some(3),
                 clean_auto: Some(true),
                 reflect_on_down: Some(false),
+                review_layout: Some("auto".to_string()),
                 models: BTreeMap::from([
                     (Key::ModelsWorker, "sonnet".to_string()),
                     (
@@ -1016,6 +1069,7 @@ mod tests {
             about: key.about(),
             value: Value::Text(String::new()),
             default: Value::Text(String::new()),
+            choices: &[],
             set: false,
         }
     }
@@ -1040,6 +1094,7 @@ mod tests {
                     about: "How many days of news `heelr status` and the panel show",
                     value: Value::Count(days.0),
                     default: Value::Count(7),
+                    choices: &[],
                     set: days.1,
                 },
                 Setting {
@@ -1048,6 +1103,7 @@ mod tests {
                     about: "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it",
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
+                    choices: &[],
                     set: rounds.1,
                 },
                 Setting {
@@ -1056,6 +1112,7 @@ mod tests {
                     about: "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
+                    choices: &[],
                     set: false,
                 },
                 Setting {
@@ -1064,6 +1121,7 @@ mod tests {
                     about: "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
+                    choices: &[],
                     set: false,
                 },
                 Setting {
@@ -1072,6 +1130,7 @@ mod tests {
                     about: "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows",
                     value: Value::Switch(auto.0),
                     default: Value::Switch(false),
+                    choices: &[],
                     set: auto.1,
                 },
                 Setting {
@@ -1080,6 +1139,16 @@ mod tests {
                     about: "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read",
                     value: Value::Switch(true),
                     default: Value::Switch(true),
+                    choices: &[],
+                    set: false,
+                },
+                Setting {
+                    key: "review.layout",
+                    label: "Diff layout".to_string(),
+                    about: "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns",
+                    value: Value::Text("unified".to_string()),
+                    default: Value::Text("unified".to_string()),
+                    choices: &["unified", "split", "auto"],
                     set: false,
                 },
                 no_model(Key::ModelsDrover),
@@ -1088,6 +1157,32 @@ mod tests {
                 no_model(Key::ModelsVerifier),
             ],
         }
+    }
+
+    #[test]
+    fn check_takes_each_layout_and_no_other_text() {
+        let checked: Vec<bool> = ["unified", "split", "auto", "wide", "opus"]
+            .map(|text| Key::ReviewLayout.check(&Value::Text(text.to_string())).is_ok())
+            .to_vec();
+
+        assert_eq!(checked, [true, true, true, false, false]);
+    }
+
+    #[test]
+    fn parse_refuses_a_layout_that_is_none_of_the_three() {
+        let text = r#"{"review": {"layout": "wide"}}"#;
+
+        let refused = parse(text, Path::new("settings.json")).unwrap_err();
+
+        assert_eq!(
+            refused.to_string(),
+            "couldn't read the settings in settings.json: `review.layout` is \"wide\", and it takes `unified`, `split`, or `auto`"
+        );
+    }
+
+    #[test]
+    fn a_repository_file_cant_set_the_layout() {
+        assert!(!Key::ReviewLayout.takes_repository());
     }
 
     #[test]
@@ -1103,6 +1198,7 @@ mod tests {
                 Some(Key::ReviewVerifiers),
                 Some(Key::CleanAuto),
                 Some(Key::ReflectOnDown),
+                Some(Key::ReviewLayout),
                 Some(Key::ModelsDrover),
                 Some(Key::ModelsWorker),
                 Some(Key::ModelsReviewer),
@@ -1160,6 +1256,7 @@ mod tests {
              review.verifiers    1    the default: How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it\n\
              clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows\n\
              reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read\n\
+             review.layout       unified the default: How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns\n\
              models.drover       none the default: The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.worker       none the default: The model a worker starts on, such as `sonnet`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.reviewer     none the default: The model each reviewer starts on. A repository's `.heelr.json` wins over it, and with neither it's the workers' model\n\
