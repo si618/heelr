@@ -4,16 +4,21 @@
 // at once through `heelr settings set` and `heelr settings unset`, with no Save step.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, Popover, Scrollbar } from "gpui-base";
 import { closeOverlay, exec, props, settings, spaces, theme } from "herdr";
 import {
+  AGENT,
+  AGENTS,
+  EFFORT,
   LOOK,
   ROW_WIDTH,
   applied,
   candidates,
   current,
   dialogSize,
+  formLayout,
   kept,
+  modelWidth,
   parseSettings,
   sections,
   settingsArgs,
@@ -24,12 +29,19 @@ import {
 /** @typedef {Record<string, Color>} Theme */
 /** @typedef {import("./logic.js").Change} Change */
 /** @typedef {ReturnType<typeof sections>[number]["rows"][number]} Row */
+/** @typedef {ReturnType<typeof formLayout>} Layout */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
 // string that starts with `#`. Every colour of a theme is one.
 const colours = () => /** @type {Theme} */ (theme());
 
 const CLEAR = "#00000000";
+
+/** The tooltip of what is greyed because Heelr lacks it. */
+const NOT_BUILT = "Not built yet";
+
+/** The narrowest an open list is drawn, so a narrow box's names don't wrap. */
+const LIST_MIN = 200;
 
 export default class HeelrSettings extends View {
   /**
@@ -47,6 +59,9 @@ export default class HeelrSettings extends View {
     // The section the engineer picked, or none while the first one shows.
     /** @type {string | null} */
     this.section = null;
+    // The list that's open, by its id.
+    /** @type {string | null} */
+    this.picking = null;
     // The program that last started the CLI.
     /** @type {string | undefined} */
     this.program = undefined;
@@ -258,6 +273,267 @@ export default class HeelrSettings extends View {
   }
 
   /**
+   * A bordered box with what's picked and the mark of a list.
+   * @param {Theme} t
+   * @param {string} id
+   * @param {number} width
+   * @param {string} text
+   */
+  box(t, id, width, text) {
+    return h_flex()
+      .id(id)
+      .flex_none()
+      .w(width)
+      .gap(6)
+      .items_center()
+      .px(8)
+      .py(4)
+      .rounded(7)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.raised)
+      .text_size(13)
+      .text_color(t.foreground)
+      .child(div().flex_1().min_w(0).truncate().child(text))
+      .child(div().flex_none().text_color(t.muted).child("▾"));
+  }
+
+  /**
+   * A box that opens a list to pick from. Esc closes the list alone.
+   * @param {Theme} t
+   * @param {string} id
+   * @param {number} width
+   * @param {import("./logic.js").Choice[]} choices
+   */
+  select(t, id, width, choices) {
+    const list = v_flex()
+      .id(`${id}-list`)
+      .w(Math.max(width, LIST_MIN))
+      .max_h(300)
+      .overflow_y_scroll()
+      .p(4)
+      .rounded(8)
+      .bg(t.background)
+      .border_1()
+      .border_color(t.border)
+      .text_size(13)
+      .text_color(t.foreground)
+      .children(
+        choices.map((one, index) => {
+          const line = div()
+            .id(`${id}-${index}`)
+            .px(10)
+            .py(4)
+            .rounded(5)
+            .when(one.on, (el) => el.bg(t.selected))
+            .child(one.label);
+          if (one.off) return line.text_color(t.dim).tooltip(NOT_BUILT);
+          return line
+            .cursor_pointer()
+            .hover((el) => el.bg(t.hover))
+            .on_click((_event, cx) => {
+              this.showList(null, cx);
+              if (one.change) this.ask(cx, one.change);
+            });
+        }),
+      );
+    const picked = choices.find((one) => one.on)?.label ?? "";
+    return h_flex()
+      .flex_none()
+      .w(width)
+      .child(
+        Popover.new(id)
+          .open(this.picking === id)
+          .on_open_change(
+            (/** @type {boolean} */ open, /** @type {Context} */ cx) =>
+              this.showList(open ? id : null, cx),
+          )
+          .trigger(this.box(t, `${id}-open`, width, picked).cursor_pointer())
+          .content(list),
+      );
+  }
+
+  /**
+   * Opens the list `id`, or closes the open one. The dialog then has the keyboard, so Esc
+   * closes it.
+   * @param {string | null} id
+   * @param {Context} cx
+   */
+  showList(id, cx) {
+    this.picking = id;
+    if (id === null) this.handle.focus();
+    cx.notify();
+  }
+
+  /**
+   * A row whose controls sit in a column of one width, or under its label in a narrow
+   * dialog.
+   * @param {string} id
+   * @param {Layout} layout
+   * @param {any[]} words The label's column, and `Reset`.
+   * @param {any[]} controls
+   */
+  columnRow(id, layout, words, controls) {
+    const left = h_flex().gap(LOOK.card.gap).items_center().children(words);
+    const right = h_flex()
+      .flex_none()
+      .flex_wrap()
+      .w(layout.controls)
+      .gap(8)
+      .children(controls);
+    const row = layout.stacked
+      ? v_flex().gap(8).child(left)
+      : h_flex()
+          .gap(LOOK.card.gap)
+          .items_center()
+          .child(left.flex_1().min_w(0));
+    return row
+      .id(id)
+      .w_full()
+      .min_h(LOOK.card.min)
+      .px(LOOK.card.x)
+      .py(LOOK.card.y)
+      .child(right);
+  }
+
+  /**
+   * A role's agent, model, and effort. Heelr can't set an effort yet.
+   * @param {Theme} t
+   * @param {Row} row
+   * @param {Layout} layout
+   */
+  modelRow(t, row, layout) {
+    const { key } = row;
+    return this.columnRow(
+      `setting-${key}`,
+      layout,
+      [this.words(t, row), ...this.resets(t, row)],
+      [
+        this.select(t, `setting-agent-${key}`, AGENT, AGENTS),
+        this.select(
+          t,
+          `setting-model-${key}`,
+          modelWidth(layout.controls),
+          row.models,
+        ),
+        this.box(t, `setting-effort-${key}`, EFFORT, "Default")
+          .text_color(t.dim)
+          .tooltip(NOT_BUILT),
+      ],
+    );
+  }
+
+  /**
+   * The switch for a second reviewer on every other round, which Heelr can't do yet.
+   * @param {Theme} t
+   * @param {Layout} layout
+   */
+  alternate(t, layout) {
+    const about = "A second reviewer takes every other round";
+    const off = div()
+      .w(36)
+      .h(20)
+      .rounded(10)
+      .p(2)
+      .bg(t.hover)
+      .opacity(0.4)
+      .child(div().w(16).h(16).rounded(8).bg(t.muted));
+    return this.columnRow(
+      "setting-alternate",
+      layout,
+      [this.words({ ...t, foreground: t.dim }, { label: "Alternate", about })],
+      [
+        h_flex()
+          .w_full()
+          .when(!layout.stacked, (el) => el.justify_end())
+          .child(off),
+      ],
+    ).tooltip(NOT_BUILT);
+  }
+
+  /**
+   * What each column of a model's row holds, over the card: inside its padding and border.
+   * @param {Theme} t
+   * @param {Layout} layout
+   */
+  columns(t, layout) {
+    const names = h_flex()
+      .flex_none()
+      .w(layout.controls)
+      .gap(8)
+      .child(div().flex_none().w(AGENT).child("Agent"))
+      .child(div().flex_none().w(modelWidth(layout.controls)).child("Model"))
+      .child(div().flex_none().w(EFFORT).child("Effort"));
+    return h_flex()
+      .w_full()
+      .px(LOOK.card.x + 1)
+      .pb(6)
+      .when(!layout.stacked, (el) => el.justify_end())
+      .text_size(LOOK.words.about)
+      .text_color(t.muted)
+      .child(names);
+  }
+
+  /**
+   * A section's rows, with a line between each two.
+   * @param {Theme} t
+   * @param {Row[]} rows
+   * @param {Layout} layout
+   */
+  rows(t, rows, layout) {
+    return rows
+      .flatMap((row) => [
+        row.models.length > 0
+          ? this.modelRow(t, row, layout)
+          : this.row(t, row),
+        ...(row.alternates ? [this.alternate(t, layout)] : []),
+      ])
+      .map((row, index) =>
+        index === 0 ? row : row.border_t(1).border_color(t.border),
+      );
+  }
+
+  /**
+   * What a setting is called, and the line under it.
+   * @param {Theme} t
+   * @param {{ label: string, about: string, tip?: string | null }} row
+   */
+  words(t, { label, about, tip }) {
+    const name = div()
+      .id(`setting-name-${label}`)
+      .text_size(LOOK.words.label)
+      .text_color(t.foreground)
+      .child(label);
+    return v_flex()
+      .flex_grow(1)
+      .flex_basis(130)
+      .min_w(0)
+      .gap(LOOK.words.gap)
+      .child(tip ? name.tooltip(tip) : name)
+      .child(
+        div()
+          .text_size(LOOK.words.about)
+          .line_height(LOOK.words.line)
+          .text_color(t.muted)
+          .child(about),
+      );
+  }
+
+  /**
+   * `Reset`, once the file sets the setting.
+   * @param {Theme} t
+   * @param {Row} row
+   */
+  resets(t, { key, reset }) {
+    if (!reset) return [];
+    return [
+      this.button(t, `setting-reset-${key}`, "Reset", (cx) =>
+        this.ask(cx, reset),
+      ).flex_none(),
+    ];
+  }
+
+  /**
    * A setting's control. Text has none, so its value shows alone.
    * @param {Theme} t
    * @param {Row} row
@@ -285,37 +561,8 @@ export default class HeelrSettings extends View {
       .gap(LOOK.card.gap)
       .items_center()
       .flex_wrap()
-      .child(
-        v_flex()
-          .flex_grow(1)
-          .flex_basis(130)
-          .min_w(0)
-          .gap(LOOK.words.gap)
-          .child(
-            div()
-              .text_size(LOOK.words.label)
-              .text_color(t.foreground)
-              .child(row.label),
-          )
-          .child(
-            div()
-              .text_size(LOOK.words.about)
-              .line_height(LOOK.words.line)
-              .text_color(t.muted)
-              .child(row.about),
-          ),
-      )
-      .children(
-        [row.reset].flatMap((reset) =>
-          reset
-            ? [
-                this.button(t, `setting-reset-${row.key}`, "Reset", (cx) =>
-                  this.ask(cx, reset),
-                ).flex_none(),
-              ]
-            : [],
-        ),
-      )
+      .child(this.words(t, row))
+      .children(this.resets(t, row))
       .child(div().flex_none().child(this.control(t, row)));
   }
 
@@ -324,7 +571,7 @@ export default class HeelrSettings extends View {
     const t = colours();
     const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
     const size = dialogSize(globalThis.window?.viewport_size?.(), zoom);
-    const compact = size.compact;
+    const layout = formLayout(size);
     const all = this.shown ? sections(this.shown) : [];
     const section = current(all, this.section);
 
@@ -397,6 +644,7 @@ export default class HeelrSettings extends View {
                 .text_color(t.foreground)
                 .child(section.title),
             )
+            .children(section.id === "models" ? [this.columns(t, layout)] : [])
             .child(
               v_flex()
                 .w_full()
@@ -404,13 +652,7 @@ export default class HeelrSettings extends View {
                 .border_1()
                 .border_color(t.border)
                 .bg(t.surface)
-                .children(
-                  section.rows.map((row, index) =>
-                    index === 0
-                      ? this.row(t, row)
-                      : this.row(t, row).border_t(1).border_color(t.border),
-                  ),
-                ),
+                .children(this.rows(t, section.rows, layout)),
             )
             .child(
               div()
@@ -446,7 +688,7 @@ export default class HeelrSettings extends View {
           div()
             .id("heelr-settings-nav")
             .flex_none()
-            .w(compact ? LOOK.nav.compact : LOOK.nav.wide)
+            .w(layout.nav)
             .h_full()
             .min_h(0)
             .border_r(1)
@@ -467,12 +709,7 @@ export default class HeelrSettings extends View {
                 .id("heelr-settings-body")
                 .size_full()
                 .overflow_y_scroll()
-                .child(
-                  div()
-                    .px(compact ? LOOK.page.compactX : LOOK.page.x)
-                    .py(compact ? LOOK.page.compactY : LOOK.page.y)
-                    .child(content),
-                ),
+                .child(div().px(layout.x).py(layout.y).child(content)),
             )
             .child(
               Scrollbar.vertical("heelr-settings-body")

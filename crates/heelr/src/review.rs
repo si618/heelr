@@ -48,7 +48,15 @@ pub struct Round {
     /// round written before Heelr recorded it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub merges: Vec<Merged>,
-    /// How large its change is. A round written before Heelr recorded it has none.
+    /// The commit the run's own change is the diff from: the newest one merged in, when it holds
+    /// the base and every other one. Older rounds have none, and compare with the base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_from: Option<String>,
+    /// Without `own_from`, the files the engineer's side leaves out, because their change is a
+    /// base branch's work alone. Older rounds leave none out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
+    /// How large the run's own change is. A round written before Heelr recorded it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Size>,
 }
@@ -109,9 +117,10 @@ pub struct Review {
     pub outcome: Outcome,
     /// The latest round. `None` when no round was ever opened.
     pub round: Option<Round>,
-    /// The files that differ between the base and the round's snapshot.
+    /// The files the run changed, up to the round's snapshot. What its merges of a base branch
+    /// brought in is left out.
     pub files: Vec<Change>,
-    /// The files that differ between the round before and this one. `None` in round 1.
+    /// The files the run changed between the round before and this one. `None` in round 1.
     pub since_last: Option<Vec<Change>>,
     /// The round's own threads, and each earlier one that isn't over.
     pub threads: Vec<Thread>,
@@ -146,8 +155,12 @@ impl Review {
             text,
             "\n{} since {} ({})",
             counted(self.files.len()),
-            short(&round.base),
-            round.base_from.words()
+            short(round.compared_with()),
+            match (&round.own_from, round.merges.first()) {
+                (Some(_), Some(merged)) =>
+                    format!("the commit of `{}` the branch last merged", merged.branch),
+                _ => round.base_from.words().to_string(),
+            }
         );
         if let Some(since_last) = &self.since_last {
             let _ = write!(
@@ -156,6 +169,9 @@ impl Review {
                 counted(since_last.len()),
                 round.n - 1
             );
+        }
+        if let Some(note) = round.merged_note() {
+            let _ = write!(text, "\n{note}");
         }
         for change in &self.files {
             let _ = write!(text, "\n  {}", line(change));
@@ -223,7 +239,7 @@ fn counted_threads(threads: usize) -> String {
     }
 }
 
-fn short(commit: &str) -> &str {
+pub(crate) fn short(commit: &str) -> &str {
     commit.get(..10).unwrap_or(commit)
 }
 
@@ -368,36 +384,17 @@ pub fn start(
         submissions: Vec::new(),
         waiting: Vec::new(),
     };
-    let files = git::changes(&root, &base, &snapshot)?;
-    if let Some(last) = last {
-        let since_last = git::changes(&root, &last.snapshot, &snapshot)?;
-        if since_last.is_empty() {
-            let mut unchanged = show(space, space_id, folder)?;
-            unchanged.outcome = Outcome::Unchanged;
-            return Ok(unchanged);
+    // Merged work counts here, so a round opens after a merge that changed nothing else.
+    let from = last.map_or(&base, |last| &last.snapshot);
+    if git::changes(&root, from, &snapshot)?.is_empty() {
+        if last.is_none() {
+            return Ok(report(Outcome::NoChanges, None, Vec::new(), None));
         }
-        let round = open(
-            space,
-            space_id,
-            &worktree,
-            &root,
-            n,
-            at,
-            (base, base_from),
-            (snapshot, head),
-            Size::of(&files),
-        )?;
-        return Ok(report(
-            Outcome::Opened,
-            Some(round),
-            files,
-            Some(since_last),
-        ));
+        let mut unchanged = show(space, space_id, folder)?;
+        unchanged.outcome = Outcome::Unchanged;
+        return Ok(unchanged);
     }
-    if files.is_empty() {
-        return Ok(report(Outcome::NoChanges, None, files, None));
-    }
-    let round = open(
+    let (round, files) = open(
         space,
         space_id,
         &worktree,
@@ -406,9 +403,9 @@ pub fn start(
         at,
         (base, base_from),
         (snapshot, head),
-        Size::of(&files),
     )?;
-    Ok(report(Outcome::Opened, Some(round), files, None))
+    let since_last = last.map(|last| round.changed_since(last)).transpose()?;
+    Ok(report(Outcome::Opened, Some(round), files, since_last))
 }
 
 /// Opens the next round of the review of the worktree at `root` over the work as it is
@@ -432,7 +429,6 @@ pub(crate) fn again(
         .join(format!("{worktree}.index.{}", std::process::id()));
     let message = format!("heelr review of {worktree} in {space_id}, round {n}");
     let snapshot = git::freeze(root, head.as_deref(), &index, &message)?;
-    let size = Size::of(&git::changes(root, &last.base, &snapshot)?);
     open(
         space,
         space_id,
@@ -442,12 +438,11 @@ pub(crate) fn again(
         at,
         (last.base.clone(), last.base_from),
         (snapshot, head),
-        size,
     )
-    .map(Some)
+    .map(|(round, _)| Some(round))
 }
 
-/// Names the snapshot, then records the round. The ref comes first, so a round in the log
+/// Names the snapshot, then records the round, and gives it with the files the run changed. The ref comes first, so a round in the log
 /// always has its commit. Both happen under the log's lock, once the log is seen to hold
 /// no round `n` yet: the watcher and a `heelr review start` can each count the same next
 /// round, and the second ref would replace the first, whose snapshot `git gc` could then
@@ -465,10 +460,14 @@ fn open(
     at: u64,
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
-    size: Size,
-) -> anyhow::Result<Round> {
+) -> anyhow::Result<(Round, Vec<Change>)> {
     let merges = merged::of(space, root, &base, head.as_deref(), &snapshot)?;
-    let round = Round {
+    let own_from = merged::own_from(root, &base, &merges)?;
+    let left_out = match own_from {
+        Some(_) => Vec::new(),
+        None => merged::left_out(root, &base, &snapshot, &merges)?,
+    };
+    let mut round = Round {
         n,
         at,
         root: root.to_path_buf(),
@@ -478,9 +477,13 @@ fn open(
         reference: reference(space_id, worktree, n),
         head,
         merges,
-        size: Some(size),
+        own_from,
+        left_out,
+        size: None,
     };
-    space.review(worktree).append_after(|rounds: Vec<Round>| {
+    let files = round.own_changes()?;
+    round.size = Some(Size::of(&files));
+    let round = space.review(worktree).append_after(|rounds: Vec<Round>| {
         if rounds.iter().any(|held| held.n >= n) {
             return Err(Error::RoundOpened {
                 worktree: worktree.to_string(),
@@ -490,7 +493,8 @@ fn open(
         }
         git::name(root, &round.reference, &round.snapshot)?;
         Ok((Some(round.clone()), round))
-    })
+    })?;
+    Ok((round, files))
 }
 
 /// The commit Heelr recorded when `heelr run start --worktree` made the worktree at `root`,
@@ -577,9 +581,9 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
         space: space_id.to_string(),
         worktree,
         outcome: Outcome::Opened,
-        files: git::changes(&root, &last.base, &last.snapshot)?,
+        files: last.own_changes()?,
         since_last: before
-            .map(|before| git::changes(&root, &before.snapshot, &last.snapshot))
+            .map(|before| last.changed_since(before))
             .transpose()?,
         round: Some(last.clone()),
     })

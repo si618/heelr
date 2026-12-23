@@ -170,7 +170,6 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
         9,
         (head.clone(), BaseFrom::Head),
         (head.clone(), Some(head.clone())),
-        Size::of(&[]),
     );
 
     assert_matches!(error_of(&second), Some(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree);
@@ -200,7 +199,7 @@ fn start_after_a_merge_of_the_base_branch_marks_the_files_only_the_base_branch_c
 
     let round = review.round.unwrap();
     assert_eq!(first.merges, []);
-    assert_eq!(paths(&review.files), ["a.txt", "b.txt", "own.txt"]);
+    assert_eq!(paths(&review.files), ["b.txt", "own.txt"]);
     assert_eq!(
         round.merges,
         [Merged {

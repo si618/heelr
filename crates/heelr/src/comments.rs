@@ -22,7 +22,8 @@ use crate::state::{Amend, Space};
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Side {
-    /// The review's base, for a line the change removed.
+    /// The commit the engineer's diff compares with, [`Round::compared_with`], for a line the
+    /// change removed. After a merge that isn't always the review's base.
     Old,
     /// The round's snapshot.
     #[default]
@@ -46,6 +47,11 @@ pub struct Comment {
     pub line: Option<u32>,
     /// The last line it's about.
     pub end_line: Option<u32>,
+    /// The commit an old side's lines are counted in, when it's one the branch merged in and
+    /// not the review's base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub old_commit: Option<String>,
     pub body: String,
     /// The lines it's about, as its side's commit holds them.
     pub code: Option<String>,
@@ -69,9 +75,10 @@ impl Comment {
     pub fn to_line(&self) -> String {
         let body = self.body.lines().map(str::trim).collect::<Vec<_>>();
         let body = body.join(" ");
-        let base = match self.side {
-            Side::Old => " in the base",
-            Side::New => "",
+        let base = match (self.side, &self.old_commit) {
+            (Side::Old, Some(commit)) => format!(" in `{}`", review::short(commit)),
+            (Side::Old, None) => " in the base".to_string(),
+            (Side::New, _) => String::new(),
         };
         match (&self.file, self.line) {
             (Some(file), Some(line)) => format!("{} at {file}:{line}{base}: {body}", self.id),
@@ -90,7 +97,15 @@ pub(crate) fn place(comment: &Comment, submitted: u32) -> String {
         (None, ..) => "the round".to_string(),
     };
     if comment.side == Side::Old {
-        place.push_str(", in the file as it was before your work");
+        match &comment.old_commit {
+            Some(commit) => {
+                let _ = write!(
+                    place,
+                    ", in the file as `{commit}` has it, a commit your branch merged in"
+                );
+            }
+            None => place.push_str(", in the file as it was before your work"),
+        }
     }
     if comment.round != submitted {
         let _ = write!(place, ", as round {} froze it", comment.round);
@@ -139,12 +154,12 @@ impl Commented {
 /// change removed, so either commit can hold it.
 fn placed(round: &Round, said: &Said, file: &str) -> anyhow::Result<Option<String>> {
     let commit = match said.side {
-        Side::Old => &round.base,
+        Side::Old => round.compared_with(),
         Side::New => &round.snapshot,
     };
     let Some(line) = said.line else {
         let held = git::lines(&round.root, &round.snapshot, file)?.is_some()
-            || git::lines(&round.root, &round.base, file)?.is_some();
+            || git::lines(&round.root, round.compared_with(), file)?.is_some();
         return if held {
             Ok(None)
         } else {
@@ -164,7 +179,10 @@ fn placed(round: &Round, said: &Said, file: &str) -> anyhow::Result<Option<Strin
         .advise(advice::PLACE)
     };
     let holder = match said.side {
-        Side::Old => format!("the base of round {}", round.n),
+        Side::Old => match &round.own_from {
+            Some(commit) => format!("`{commit}`, which round {} is compared with", round.n),
+            None => format!("the base of round {}", round.n),
+        },
         Side::New => format!("round {}", round.n),
     };
     let lines = git::lines(&round.root, commit, file)?
@@ -221,6 +239,10 @@ impl Draft {
             side: self.side,
             line: self.line,
             end_line: self.end_line,
+            old_commit: match self.side {
+                Side::Old => self.round.own_from.clone(),
+                Side::New => None,
+            },
             body: self.body.clone(),
             code: self.code.clone(),
             asked,
@@ -794,6 +816,7 @@ mod tests {
             side,
             line,
             end_line: line,
+            old_commit: None,
             body: "name this\n  and test it".to_string(),
             code: None,
             asked: false,

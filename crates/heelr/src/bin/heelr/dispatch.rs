@@ -11,8 +11,8 @@ use heelr::error::Error;
 use heelr::hc::{CLI_LIMIT, HcCli};
 use heelr::roles::Command as Checked;
 use heelr::{
-    clean, demo, dock, doctor, down, inbox, learn, pause, playbook, reflect, reviewers, roles, run,
-    settings, space_state, state, status, up, watch,
+    clean, colour, demo, dock, doctor, down, inbox, learn, pause, playbook, reflect, reviewers,
+    roles, run, settings, space_state, state, status, up, watch,
 };
 
 use crate::args::{Command, DemoCommand, PlaybookCommand, ReviewerCommand};
@@ -140,7 +140,7 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
             let report =
                 doctor::with_watchers(doctor::Report::empty(), own.as_ref(), found.as_deref());
             Ok((
-                render(&report, json, doctor::Report::to_text),
+                render(&report, json, |report| report.to_text(colour::on_stdout())),
                 ExitCode::SUCCESS,
             ))
         }
@@ -191,7 +191,10 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
             } else {
                 ExitCode::FAILURE
             };
-            Ok((render(&report, json, doctor::Report::to_text), code))
+            Ok((
+                render(&report, json, |report| report.to_text(colour::on_stdout())),
+                code,
+            ))
         }
         Command::Dock {
             layout,

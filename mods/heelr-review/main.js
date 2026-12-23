@@ -517,7 +517,7 @@ export default class HeelrReview extends View {
     // The review and the round the composer's place was counted in. A refresh can bring
     // a later round while the composer is open, and the comment still goes to this one.
     // `thread` is the one it's open in, which another round might not hold.
-    /** @type {{ where: Where, round: number, thread?: Thread } | null} */
+    /** @type {{ where: Where, round: number, commit: string | null, thread?: Thread } | null} */
     this.placed = null;
     /** @type {boolean} */
     this.sending = false;
@@ -1252,11 +1252,12 @@ export default class HeelrReview extends View {
     if (!where || !this.diff) return;
     /** @type {Mode} */
     const mode = { kind: "comment" };
-    const { round } = this.diff;
+    const { round, old_commit: commit } = this.diff;
+    const placed = { where, round, commit };
     const step = this.stepTo({ mode, place, round });
     if (step === "keep") return this.keepText(cx);
     if (step === "move") {
-      this.placed = { where, round };
+      this.placed = placed;
       this.notice = null;
       return this.widen(place, cx);
     }
@@ -1264,7 +1265,7 @@ export default class HeelrReview extends View {
     if (step === "open") {
       this.mode = mode;
       this.place = place;
-      this.placed = { where, round };
+      this.placed = placed;
       this.showComposer = true;
       this.input.focus();
     }
@@ -1496,7 +1497,12 @@ export default class HeelrReview extends View {
     else {
       this.mode = mode;
       this.filled = text;
-      this.placed = { where, round: thread.round, thread };
+      this.placed = {
+        where,
+        round: thread.round,
+        commit: thread.comment?.old_commit ?? null,
+        thread,
+      };
       this.shut[thread.id] = false;
       this.input.set_value(text);
       this.showComposer = true;
@@ -2087,7 +2093,12 @@ export default class HeelrReview extends View {
     const place = this.place ?? (thread ? placeFor(thread) : placeOfFile(null));
     const says = composerLabel(
       mode,
-      placeLabel(place, this.placed?.round ?? round, round),
+      placeLabel(
+        place,
+        this.placed?.round ?? round,
+        round,
+        this.placed?.commit,
+      ),
     );
     return h_flex()
       .id("composer-buttons")

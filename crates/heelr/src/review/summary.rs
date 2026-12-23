@@ -122,6 +122,8 @@ mod tests {
             reference: "ref".to_string(),
             head: None,
             merges: Vec::new(),
+            own_from: None,
+            left_out: Vec::new(),
             size: size.map(|(files, added, deleted)| Size {
                 files,
                 added,

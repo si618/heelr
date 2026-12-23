@@ -25,6 +25,7 @@ import {
   SITE,
   answerAtLeastAfter,
   answerOf,
+  buttonSays,
   capitalised,
   demoForm,
   dialogMachine,
@@ -36,6 +37,7 @@ import {
   downOutcome,
   downStart,
   keySections,
+  letterPress,
   menuRows,
   parseCommands,
   parseDoctor,
@@ -182,9 +184,15 @@ export default class HeelrMenu extends View {
       this.ask(cx, ["--commands", "--json"], parseCommands, HELP_MS);
     if (this.view === "space") openSpace(this, cx);
     if (this.view === "demo") openDemo(this, cx);
-    if (this.view === "space" || this.view === "demo") {
+    // The buttons on screen that a letter presses, from the last render.
+    /** @type {{ label: string, act: ((cx: Context) => void) | null }[]} */
+    this.lettered = [];
+    /** The key that's down, and when it was last seen to be. @type {{ key: string, at: number } | null} */
+    this.pressed = null;
+    if (this.view !== "menu") {
       this.handle = cx.focus_handle();
-      if (this.view === "demo") this.handle.focus();
+      // New Space puts the keyboard in a field.
+      if (this.view !== "space") this.handle.focus();
     }
   }
 
@@ -239,7 +247,7 @@ export default class HeelrMenu extends View {
     this.error = null;
     cx.spawn(async (cx) => {
       // A check that ends at once still shows that it ran. The answer always settles, so
-      // `busy` always ends and `Check again` takes a click again.
+      // `busy` always ends and `Run again` takes a click again.
       const parsed = await answerAtLeastAfter(
         async () => answerOf(await this.heelr(args, timeout), parse),
         {
@@ -264,6 +272,7 @@ export default class HeelrMenu extends View {
   /** @param {Context} cx */
   render(cx) {
     const t = colours();
+    this.lettered = [];
     if (this.view === "menu") return this.menu(t);
     const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
     const size = dialogSize(globalThis.window?.viewport_size?.(), zoom);
@@ -308,7 +317,14 @@ export default class HeelrMenu extends View {
               .child(nav)
               .child(body.min_w(0))
           : body,
-      );
+      )
+      .track_focus(
+        /** @type {ReturnType<Context["focus_handle"]>} */ (this.handle),
+      )
+      .on_key_up(() => {
+        this.pressed = null;
+      })
+      .on_key_down((event, cx) => this.key(event, cx));
     if (!form)
       return (
         panel
@@ -334,12 +350,23 @@ export default class HeelrMenu extends View {
           .border_color(t.border)
           .rounded(8)
           .shadow_lg()
-          .children(foot(this, t))
-          .track_focus(
-            /** @type {ReturnType<Context["focus_handle"]>} */ (this.handle),
-          )
-          .on_key_down((event, cx) => onKey(this, event, cx)),
+          .children(foot(this, t)),
       );
+  }
+
+  /**
+   * A key in a dialog. A letter presses its button, unless a list is open.
+   * @param {{ key: string, modifiers: import("gpui-kit").Modifiers, is_held?: boolean }} event
+   * @param {Context} cx
+   */
+  key(event, cx) {
+    const now = Date.now();
+    const buttons = this.picking === null ? this.lettered : [];
+    const button = letterPress(event, this.pressed, now, buttons);
+    this.pressed = { key: event.key, at: now };
+    if (!button) return onKey(this, event, cx);
+    cx.stop_propagation();
+    button.act?.(cx);
   }
 
   /**
@@ -558,15 +585,20 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * A button of a dialog's header, as `Heelr Clean up` draws one.
+   * A button of a dialog's header, whose first letter is its key, drawn bolder. New Space's
+   * are `keyed` in forms.js, because a letter types into its fields.
    * @param {Theme} t
    * @param {string} id
    * @param {string} label
    * @param {boolean} main
    * @param {((cx: Context) => void) | null} act Null while it can't be pressed.
+   * @param {string | null} [why] Why not, for its tooltip.
    */
-  button(t, id, label, main, act) {
-    const base = div()
+  button(t, id, label, main, act, why = null) {
+    this.lettered.push({ label, act });
+    const [letter, rest] = [label[0], label.slice(1)];
+    const { announced, tip } = buttonSays(label, act !== null, why);
+    const base = h_flex()
       .whitespace_nowrap()
       .id(id)
       .flex_none()
@@ -577,7 +609,16 @@ export default class HeelrMenu extends View {
       .border_color(main && act ? t.accent : t.border)
       .bg(main && act ? t.accent : t.raised)
       .text_size(13)
-      .child(label);
+      .accessibility_label(announced)
+      .when(tip !== null, (el) => el.tooltip(tip ?? ""))
+      // The app's text font has one weight, so the letter is drawn twice to be bolder.
+      .child(
+        div()
+          .relative()
+          .child(letter)
+          .child(div().absolute().top(0).left(0.8).child(letter)),
+      )
+      .child(rest);
     if (!act) return base.text_color(t.dim);
     return base
       .text_color(main ? t.accent_foreground : t.foreground)
@@ -608,7 +649,7 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * The Doctor dialog: each check's outcome, its summary, and its fix.
+   * The Doctor dialog: an icon for each check's outcome, its summary, and its fix.
    * @param {Theme} t
    */
   doctor(t) {
@@ -636,7 +677,13 @@ export default class HeelrMenu extends View {
         .items_start()
         .py(4)
         .child(
-          div().w(56).flex_none().text_color(t[row.colour]).child(row.outcome),
+          div()
+            .id(`doctor-outcome-${row.id}`)
+            .flex_none()
+            .pt(2)
+            .tooltip(row.word)
+            .accessibility_label(row.word)
+            .child(svg(row.icon).size(15).text_color(t[row.colour])),
         )
         .child(
           v_flex()
@@ -664,7 +711,7 @@ export default class HeelrMenu extends View {
       buttons: [
         // The spinner is beside the button that started the check.
         ...(this.busy ? [spinner(t)] : []),
-        this.button(t, "doctor-again", "Check again", false, again),
+        this.button(t, "doctor-again", "Run again", false, again),
         this.closeButton(t),
       ],
       content,
@@ -738,7 +785,7 @@ export default class HeelrMenu extends View {
       title: "Heelr Help",
       line,
       buttons: [
-        this.button(t, "help-site", "heelr.dev", false, (cx) =>
+        this.button(t, "help-site", "Open heelr.dev", false, (cx) =>
           cx.open_url(SITE),
         ),
         this.closeButton(t),

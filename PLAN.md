@@ -370,7 +370,7 @@ The design:
 
 Each finding is its own record, which a program can sort and follow between rounds.
 
-A review keeps round 1's base, so once the run's branch merges its base branch, the diff holds the base branch's changes too. Each round records each commit the branch merged in from a base branch, and the files that are as that commit has them. The briefs mark those files, and a note on one is refused. A real fault in one is pre-existing unless the run's own change causes it, which the verifier decides, so the base branch's own faults wait for the engineer and don't go to the worker. The files stay in the diff, because some of those faults are real and worth keeping: leaving them out would hide them. A run has two base branches: the one its worktree started from, the branch `HEAD` named in the drover's folder, which `worktrees.jsonl` records, and the repository's default branch. A run started from a space's own branch can merge either, or both, and once the two merge each other, which one a commit came from can't always be told. So a round counts every commit merged in, and a file is the base branches' when it's as any of them has it. Decided on 2026-12-16: [heelr#130](https://github.com/si618/heelr/issues/130).
+A review keeps round 1's base, so once the run's branch merges its base branch, the diff the reviewers read holds the base branch's changes too. Each round records each commit the branch merged in from a base branch, and the files that are as that commit has them. The briefs mark those files, and a note on one is refused. A real fault in one is pre-existing unless the run's own change causes it, which the verifier decides, so the base branch's own faults wait for the engineer and don't go to the worker. The files stay in the reviewers' diff, because some of those faults are real and worth keeping: leaving them out would hide them. The engineer's diff leaves them out, because the engineer decides on the run's own change. Decided on 2026-12-23. A finding in such a file still shows in the review. A run has two base branches: the one its worktree started from, the branch `HEAD` named in the drover's folder, which `worktrees.jsonl` records, and the repository's default branch. A run started from a space's own branch can merge either, or both, and once the two merge each other, which one a commit came from can't always be told. So a round counts every commit merged in, and a file is the base branches' when it's as any of them has it. Decided on 2026-12-16: [heelr#130](https://github.com/si618/heelr/issues/130).
 
 [docs/review.md: The reviewer's design](docs/review.md#the-reviewers-design) has each part. It covers the three reviewers and the verifier, when a review runs, what the reviewer is told, a finding, verifying, where findings go, the settings, a brief's own read, and what it costs.
 
@@ -1102,7 +1102,7 @@ Heelr decides a terminal's agent and model when it starts the terminal, and labe
 
 ### Alternating reviewers
 
-A review reads each round with the same reviewers on the same models. This lets a second one take turns. New Space has its switch, greyed, and Heelr can't alternate yet.
+A review reads each round with the same reviewers on the same models. This lets a second one take turns. New Space and `Heelr Settings` each have its switch, greyed, and Heelr can't alternate yet.
 
 **Asked for,** by the engineer on 2026-12-23: reviewers can have a second agent, model, and effort. Odd rounds use the first, and even rounds the second.
 

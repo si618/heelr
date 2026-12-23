@@ -333,22 +333,32 @@ export function placeOfFile(path) {
 }
 
 /**
+ * How a line of the old side names what it's counted in: the commit the branch merged in,
+ * when the diff compares with one, or the review's base.
+ * @param {string | null | undefined} commit
+ */
+const inOld = (commit) =>
+  commit ? ` in ${commit.slice(0, 10)}` : " in the base";
+
+/**
  * What the composer says it comments on: "Comment on src/a.rs:12 in the base", or
  * "Comment on src/a.rs:12 to 15" for a range. `round`
  * is the round the place was counted in. When the pane has since moved to `shown`, the
- * label names both, because the comment still goes to `round`.
+ * label names both, because the comment still goes to `round`. `commit` is the merged one
+ * its old lines are counted in, if any.
  * @param {Place} place
  * @param {number} round
  * @param {number} [shown]
+ * @param {string | null} [commit]
  */
-export function placeLabel(place, round, shown = round) {
+export function placeLabel(place, round, shown = round, commit = null) {
   const moved =
     shown === round ? "" : ` · of round ${round}, and the pane shows ${shown}`;
   if (!place.file) return `Comment on round ${round}${moved}`;
   if (place.line === null) return `Comment on ${place.file}${moved}`;
   const end =
     lastLine(place.line, place.end) > place.line ? ` to ${place.end}` : "";
-  return `Comment on ${place.file}:${place.line}${end}${place.old ? " in the base" : ""}${moved}`;
+  return `Comment on ${place.file}:${place.line}${end}${place.old ? inOld(commit) : ""}${moved}`;
 }
 
 /**
@@ -682,12 +692,13 @@ function recordedId(stdout) {
 }
 
 /**
- * What the strip at the foot says: the pane's own message, or why the settings can't be read.
+ * What the strip at the foot says: the pane's own message, why the settings can't be read, or
+ * that the diff can hold merged work.
  * @param {string | null} notice
- * @param {Pick<ReviewDiff, "settings_error"> | null} diff
+ * @param {Pick<ReviewDiff, "settings_error" | "merged_note"> | null} diff
  */
 export const footText = (notice, diff) =>
-  notice ?? diff?.settings_error ?? null;
+  notice ?? diff?.settings_error ?? diff?.merged_note ?? null;
 
 /**
  * What follows when the command a box sent has run. `same` is whether that box is still
@@ -851,7 +862,7 @@ function placeOf(thread) {
   if (thread.line === null) return thread.file;
   const last = lastLine(thread.line, thread.end_line);
   const end = last > thread.line ? ` to ${last}` : "";
-  const base = thread.side === "old" ? " in the base" : "";
+  const base = thread.side === "old" ? inOld(thread.comment?.old_commit) : "";
   return `${thread.file}:${thread.line}${end}${base}`;
 }
 

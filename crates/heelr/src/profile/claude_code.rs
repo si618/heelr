@@ -1,5 +1,5 @@
-//! Renders a role's limits as Claude Code's arguments: its tools, and a permission rule for
-//! each command and path. Claude Code ignores a rule it can't read, with a warning at most.
+//! Renders a role's limits as Claude Code's arguments, with the one setting every role gets.
+//! Claude Code ignores a rule it can't read, with a warning at most.
 
 use serde_json::json;
 
@@ -8,9 +8,8 @@ use crate::limits::{Limits, Pattern};
 /// The tools that read and search files, which a role that only reads may use on any file.
 const READ_TOOLS: [&str; 3] = ["Read", "Grep", "Glob"];
 
-/// The arguments that give Claude Code `limits`. A deny wins over an allow. `--tools`,
-/// `--allowedTools`, and `--disallowedTools` each take every word up to the next option, so
-/// `--settings`, which takes one, comes last, and no list takes a word that follows these.
+/// The arguments that give Claude Code `limits`, and turn its prompt suggestions off.
+/// `--settings` comes last, because a list takes every word that follows it: docs/drover.md.
 pub(super) fn arguments(limits: &Limits) -> Vec<String> {
     let mut arguments = Vec::new();
     if let Some(allow) = &limits.allow {
@@ -45,7 +44,10 @@ pub(super) fn arguments(limits: &Limits) -> Vec<String> {
         .map(|path| format!("Edit({path})"))
         .collect();
     arguments.push("--settings".to_string());
-    arguments.push(json!({ "permissions": { "deny": deny } }).to_string());
+    // Claude Code shows its guess at your next message in grey, which in a space reads as
+    // something you or Heelr typed.
+    let settings = json!({ "promptSuggestionEnabled": false, "permissions": { "deny": deny } });
+    arguments.push(settings.to_string());
     arguments
 }
 

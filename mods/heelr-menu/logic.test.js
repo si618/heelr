@@ -38,6 +38,7 @@ import {
   spaceSections,
   startBlock,
   startProblems,
+  titleOn,
   changedWith,
   demoAgents,
   demoArgs,
@@ -48,6 +49,9 @@ import {
   effective,
   folderProblem,
   formKey,
+  HELD_MS,
+  buttonSays,
+  letterPress,
   lateSpace,
   madeSpace,
   newSpaceArgs,
@@ -268,17 +272,42 @@ test("doctorRows gives each check's outcome in its colour, its summary, and its 
   const { rows, headline } = doctorRows(report);
 
   assert.deepEqual(
-    rows.map((row) => [row.id, row.colour, row.fix]),
+    rows.map((row) => [row.id, row.word, row.colour, row.fix]),
     [
-      ["hc-found", "done", null],
-      ["mods", "ansi3", "just install-mods"],
-      ["layout", "blocked", "heelr dock"],
-      ["demo", "dim", null],
-      ["new", "dim", null],
+      ["layout", "Fail", "blocked", "heelr dock"],
+      ["mods", "Warn", "ansi3", "just install-mods"],
+      ["hc-found", "Ok", "ansi2", null],
+      ["demo", "Skipped", "dim", null],
+      ["new", "Later", "dim", null],
     ],
   );
+  assert.deepEqual(
+    rows.map((row) => row.icon.split("/").at(-1)),
+    [
+      "circle-x.svg",
+      "triangle-alert.svg",
+      "check.svg",
+      "circle-slash.svg",
+      "circle-slash.svg",
+    ],
+  );
+  for (const { icon } of rows)
+    assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon);
   assert.equal(rows[1].summary, "Old mod");
   assert.equal(headline, "1 failed, 1 warning");
+});
+
+test("doctorRows keeps the order checks ran in within each outcome", () => {
+  const checks = ["ok", "warn", "fail", "skipped", "warn", "fail", "ok"].map(
+    (outcome, at) => ({ id: String(at), outcome, summary: "", fix: null }),
+  );
+
+  const { rows } = doctorRows({ checks });
+
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["2", "5", "1", "4", "0", "3", "6"],
+  );
 });
 
 test("doctorRows says every check passed, or counts the warnings alone", () => {
@@ -1235,13 +1264,28 @@ test("demoPress is greyed while heelr works, and says at what", () => {
 test("folderLines says a made space's folder is fixed, after what's wrong with it", () => {
   const note = "A space already works in this folder";
 
+  const bad = { reason: "bad", empty: false };
+  const fixed = folderLines("sp1", undefined, note);
+
   assert.deepEqual(folderLines(null, undefined, null), []);
-  assert.deepEqual(folderLines(null, undefined, note), [note]);
-  assert.deepEqual(folderLines(null, "bad", note), ["bad"]);
-  assert.deepEqual(folderLines("sp1", undefined, note).length, 1);
-  assert.match(folderLines("sp1", undefined, note)[0], /already made here/);
-  assert.equal(folderLines("sp1", "bad", null)[0], "bad");
-  assert.match(folderLines("sp1", "bad", null)[1], /another folder/);
+  assert.deepEqual(folderLines(null, undefined, note), [
+    { text: note, colour: "muted" },
+  ]);
+  assert.deepEqual(folderLines(null, bad, note), [
+    { text: "bad", colour: "muted" },
+  ]);
+  assert.equal(fixed.length, 1);
+  assert.match(fixed[0].text, /already made here/);
+  assert.equal(folderLines("sp1", bad, null)[0].text, "bad");
+  assert.match(folderLines("sp1", bad, null)[1].text, /another folder/);
+});
+
+test("folderLines asks for a folder in the warning colour while there's none", () => {
+  const [problem] = startProblems(form({ folder: "" }), null, null);
+
+  assert.deepEqual(folderLines(null, problem, null), [
+    { text: "Choose a folder", colour: "ansi3" },
+  ]);
 });
 
 test("only the reviewers' row has the Alternate switch", () => {
@@ -1475,6 +1519,56 @@ test("demoOutcome gives the space to show, or why the demo didn't start", () => 
     space: null,
     notes: [],
   });
+});
+
+// A dialog's buttons, the last of them greyed.
+const BUTTONS = [
+  { label: "Close", act: () => {} },
+  { label: "Down", act: () => {} },
+  { label: "Start", act: null },
+];
+
+const press = (key, more = {}, last = null, now = 5000) =>
+  letterPress({ key, modifiers: {}, ...more }, last, now, BUTTONS)?.label ??
+  null;
+
+test("letterPress presses the button whose label starts with the key", () => {
+  assert.equal(press("d"), "Down");
+  assert.equal(press("c"), "Close");
+  assert.equal(press("o"), null);
+});
+
+test("letterPress presses no greyed button, and none with a modifier held", () => {
+  assert.equal(press("s"), null);
+  for (const held of ["control", "alt", "platform", "shift"])
+    assert.equal(press("d", { modifiers: { [held]: true } }), null, held);
+  assert.equal(press("d", { modifiers: { control: false } }), "Down");
+});
+
+test("letterPress counts a held key once, also where the app doesn't say it's held", () => {
+  const down = (key, ago) => ({ key, at: 5000 - ago });
+
+  assert.equal(press("d", { is_held: true }), null);
+  assert.equal(press("d", {}, down("d", HELD_MS - 1)), null);
+  assert.equal(press("d", {}, down("d", HELD_MS)), "Down");
+  assert.equal(press("d", {}, down("c", 1)), "Down");
+});
+
+test("titleOn names the machine a dialog acts on when it isn't this one", () => {
+  assert.equal(titleOn("New Space", "wsl"), "New Space on wsl");
+  assert.equal(titleOn("New Space", null), "New Space");
+});
+
+test("buttonSays names a button's key only while it can be pressed", () => {
+  assert.deepEqual(buttonSays("Run again", true, null), {
+    announced: "Run again, key R",
+    tip: "Key: R",
+  });
+  assert.deepEqual(buttonSays("Run again", false, null), {
+    announced: "Run again",
+    tip: null,
+  });
+  assert.equal(buttonSays("Start", false, "Asking heelr").tip, "Asking heelr");
 });
 
 test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {
