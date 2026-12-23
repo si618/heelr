@@ -56,7 +56,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
                     at,
                     format!(
                         "{error:#}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
-                        space_id(space)
+                        place.space
                     ),
                 )];
                 post(space, &news, &mut copy, &text, &path)?;
@@ -71,13 +71,15 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
     let before = (!was.trim().is_empty())
         .then(|| parse(&was, &path).ok())
         .flatten();
+    // A demo ignores the other keys, so a change to one is no news there.
+    let is_read = |key: Key| space.demo().is_none() || key.is_in_demo();
     let news: Vec<News> = before
         .iter()
         .flat_map(|before| {
             Key::every(&[before, &now]).into_iter().filter_map(|key| {
                 let (old, new) = (key.of(before), key.of(&now));
                 let is_recorded = recorded(&changes, key, new.as_ref());
-                (old != new).then(|| {
+                (is_read(key) && old != new).then(|| {
                     News::setting(
                         at,
                         changed(place.level, key, old.as_ref(), new.as_ref(), is_recorded),
@@ -110,15 +112,6 @@ pub(super) fn open_copy(path: &Path) -> Result<(File, String), Error> {
     let mut text = String::new();
     copy.read_to_string(&mut text).map_err(failed)?;
     Ok((copy, text))
-}
-
-/// The space's id: its folder's name.
-fn space_id(space: &Space) -> String {
-    space
-        .dir()
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// Posts `news` in `space`, and then makes the locked `copy` at `path` hold `text`. In that

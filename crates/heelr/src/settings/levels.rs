@@ -1,7 +1,7 @@
 //! The two levels the engineer writes, the user's and a space's, with the change log each
 //! keeps, and the one function that resolves a setting from every place that sets it.
 //!
-//! Only `heelr settings set` and `unset` and `heelr up --set` write a level, through
+//! Only `heelr settings set` and `unset`, `heelr up --set`, and `heelr demo --set` write a level, through
 //! [`write`], which refuses a terminal that carries `heelr.role`, and records each change
 //! in the level's change log. A value written into the file by hand still counts: the
 //! space's news says its change log doesn't record it, through [`seen`].
@@ -61,6 +61,25 @@ pub struct Change {
 pub struct Place {
     pub level: Level,
     pub file: PathBuf,
+    /// The id `--space` takes for a session level's space. Empty at the user level.
+    pub(super) space: String,
+}
+
+impl Key {
+    /// Whether a demo with real agents reads the setting from its own level: a model, or how a
+    /// review runs. How a diff reads is the engineer's in every space.
+    pub(crate) fn is_in_demo(self) -> bool {
+        let is_of = |part| self.name().starts_with(part);
+        self.suits_a_space() && (is_of("models.") || is_of("review."))
+    }
+
+    /// Why a demo refuses the setting, for [`Error::DemoOption`].
+    pub(crate) fn not_in_demo(self) -> String {
+        format!(
+            "`{}` isn't `models.*`, `review.rounds`, `review.clean_rounds`, or `review.verifiers`, which are all a demo reads",
+            self.name()
+        )
+    }
 }
 
 impl Place {
@@ -69,15 +88,45 @@ impl Place {
         Self {
             level: Level::User,
             file: file.to_path_buf(),
+            space: String::new(),
         }
     }
 
-    /// The session level of `space`, in its own state folder.
+    /// The session level of `space`, in its own state folder, or in its demo's.
     pub fn session(space: &Space) -> Self {
+        let folder = || Some(space.dir().file_name()?.to_string_lossy().into_owned());
         Self {
             level: Level::Session,
             file: space.dir().join(FILE),
+            space: match space.demo() {
+                Some(demo) => demo.space.clone(),
+                None => folder().unwrap_or_default(),
+            },
         }
+    }
+
+    /// The session level that `--space <space>` names, under `root`, to give `set` a value in:
+    /// a demo's while the space runs one with real agents, and otherwise the space's own.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SpaceName`] when `space` can't be a folder name, and [`Error::State`]
+    /// when its `demo.json` can't be read. Returns [`Error::DemoOption`] for a setting that
+    /// a demo with real agents doesn't read. Removing one is never refused, so `set` is `None`.
+    pub fn named(root: &Path, space: &str, set: Option<Key>) -> Result<Self, Error> {
+        let shown = Space::new(root, space)?;
+        let unread = set.filter(|key| !key.is_in_demo());
+        if let (Some(key), Some(false)) = (unread, shown.demo().map(|demo| demo.fake)) {
+            return Err(Error::DemoOption {
+                option: key.name(),
+                reason: key.not_in_demo(),
+            });
+        }
+        Ok(if shown.demo().is_some_and(|demo| demo.fake) {
+            Self::session(&Space::own(root, space)?)
+        } else {
+            Self::session(&shown)
+        })
     }
 
     /// The level's change log.
@@ -133,8 +182,9 @@ pub struct Levels {
     pub news: Vec<News>,
 }
 
-/// The levels `space` reads. A space that reads no settings, as a demo's, gets none. Each level's file is compared with
-/// the space's last-seen copy of it, and a difference is news in the space: [`seen`].
+/// The levels `space` reads. Each level's file is compared with the space's last-seen copy of
+/// it, and a difference is news in the space: [`seen`]. A demo with real agents gets its own
+/// level alone, and one with fake agents gets none, as does a space given no settings.
 ///
 /// # Errors
 ///
@@ -142,6 +192,23 @@ pub struct Levels {
 /// Returns [`Error::Settings`] when a level's file can't be read, or the engineer's file isn't
 /// settings.
 pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
+    if space.demo().is_some_and(|demo| !demo.fake) {
+        let session = Place::session(space);
+        let news = seen::compare(space, &session, at)?;
+        let own = session.read()?;
+        return Ok(Levels {
+            // The keys `Key::is_in_demo` names. Any other sets nothing, even written by hand.
+            session: Set {
+                review_rounds: own.review_rounds,
+                review_clean_rounds: own.review_clean_rounds,
+                review_verifiers: own.review_verifiers,
+                models: own.models,
+                ..Set::default()
+            },
+            user: Set::default(),
+            news,
+        });
+    }
     if !space.reads_settings() {
         return Ok(Levels::default());
     }
@@ -322,10 +389,6 @@ fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> anyhow::Result<()
     let Some(folder) = place.file.parent() else {
         return Ok(());
     };
-    let space = folder
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let news = Log::new(folder.join(NEWS));
     for change in dropped {
         let (Some(key), Some(value)) = (Key::from_name(&change.key), &change.old) else {
@@ -337,7 +400,7 @@ fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> anyhow::Result<()
                 "`{name}` was {value} at the {level} level, and writing its file afresh dropped it, so Heelr no longer counts it: set it again with `{command}`",
                 name = change.key,
                 level = place.level,
-                command = set_command(place.level, &space, key, Some(value)),
+                command = set_command(place.level, &place.space, key, Some(value)),
             ),
         ))?;
     }

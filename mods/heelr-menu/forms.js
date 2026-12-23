@@ -26,15 +26,21 @@ import {
   ROW_WIDTH,
   AGENTS,
   COLUMNS,
-  WIP,
+  DEMO_TASKS,
+  MOST_TASKS,
+  NOT_BUILT,
+  PULL_REQUEST,
   answerOf,
   capitalised,
   changedWith,
   demoAgents,
   demoPress,
   demoArgs,
-  demoForm,
+  demoKnown,
+  demoUnread,
   demoOutcome,
+  demoProblems,
+  demoSettings,
   folderGone,
   folderLines,
   folderNote,
@@ -58,7 +64,6 @@ import {
   playbookChoices,
   refusal,
   sentForm,
-  spaceForm,
   spaceName,
   spaceSections,
   startBlock,
@@ -87,9 +92,6 @@ const MODEL_MIN = 96;
 const LIST_MIN = 200;
 const AGENT = 130;
 const EFFORT = 96;
-const DEMO_CONTROLS = AGENT;
-/** The tooltip of what is greyed because Heelr lacks it. */
-const NOT_BUILT = "Not built yet";
 // A five-row text box's height, for the one that only holds its place.
 const PROMPT = 116;
 /** What an empty `Name` says until its folder is chosen. */
@@ -154,26 +156,28 @@ function namePlaceholder(view) {
   old?.release();
 }
 
+/** Asks for the playbooks, and gives why `heelr` couldn't list them. @param {Menu} view */
+async function askPlaybooks(view) {
+  const ran = await view.heelr(["playbook", "list", "--json"], ASK_MS);
+  const listed = answerOf(ran, parsePlaybooks);
+  if (listed.ok !== true) return listed.error;
+  ({ playbooks: view.playbooks, reviewers: view.reviewers } = listed.value);
+  return null;
+}
+
 /** @param {Menu} view @param {Context} cx */
 export function openSpace(view, cx) {
-  view.form = spaceForm();
-  view.settings = [];
-  view.playbooks = [];
+  cx.spawn(async (cx) => {
+    view.error = (await askPlaybooks(view)) ?? view.error;
+    cx.notify();
+  });
   // The id of the space the app made, kept so that a second try makes no second one.
   view.made = null;
   view.asked = null;
   view.done = false;
-  view.said = [];
   view.folderError = null;
-  view.refused = null;
-  view.nudge = null;
   view.readFolder = null;
-  view.models = new Map();
-  view.section = "space";
-  view.picking = null;
   view.gone = new Set();
-  view.list = cx.focus_handle();
-  view.field = null;
   view.wanted = UNNAMED;
   view.placeholder = UNNAMED;
   view.name = nameInput(view);
@@ -201,15 +205,6 @@ export function openSpace(view, cx) {
   view.folder?.focus();
   readSettings(view, cx);
   dropGone(view, cx);
-  cx.spawn(async (cx) => {
-    const listed = answerOf(
-      await view.heelr(["playbook", "list", "--json"], ASK_MS),
-      parsePlaybooks,
-    );
-    if (listed.ok === true) view.playbooks = listed.value;
-    else view.error = listed.error;
-    cx.notify();
-  });
 }
 
 /**
@@ -249,6 +244,14 @@ async function askSettings(view, folder) {
   );
 }
 
+/** Shows `settings`, with a text box for each model. @param {Menu} view @param {import("./logic.js").NewSetting[]} settings */
+function showSettings(view, settings) {
+  view.settings = settings;
+  for (const { key, value } of settings)
+    if (typeof value === "string" && !view.models.has(key))
+      view.models.set(key, modelInput(view, key));
+}
+
 /** @param {Menu} view @param {Context} cx */
 function readSettings(view, cx) {
   const folder = view.form.folder.trim();
@@ -263,13 +266,8 @@ function readSettings(view, cx) {
     // A later folder's answer is on its way.
     if (folder !== view.readFolder) return;
     if (answer.ok === true) {
-      view.settings = answer.value.settings;
+      showSettings(view, answer.value.settings);
       view.folderError = null;
-      for (const setting of view.settings) {
-        if (typeof setting.value !== "string" || view.models.has(setting.key))
-          continue;
-        view.models.set(setting.key, modelInput(view, setting.key));
-      }
     } else {
       view.folderError = answer.error;
       // Leaving the box asks again, since the cause can be fixed outside the dialog.
@@ -319,9 +317,11 @@ function modelInput(view, key) {
   );
 }
 
-/** What's to fix in New Space as it stands. @param {Menu} view */
+/** What's to fix in the dialog as it stands. @param {Menu} view */
 const problemsOf = (view) =>
-  startProblems(view.form, view.folderError, view.refused);
+  view.view === "demo"
+    ? demoProblems(view.form, view.demo, view.refused)
+    : startProblems(view.form, view.folderError, view.refused);
 
 /** @param {Menu} view @param {Context} cx */
 function startSpace(view, cx) {
@@ -400,42 +400,71 @@ function startSpace(view, cx) {
 
 /** @param {Menu} view @param {Context} cx */
 export function openDemo(view, cx) {
-  view.demo = demoForm();
-  view.running = undefined;
-  view.said = [];
-  view.picking = null;
-  view.list = cx.focus_handle();
+  view.section = "demo";
+  view.prompt = watched(
+    view,
+    TextareaState.new({ value: view.demo.tasks, rows: 3 }),
+    (value) => {
+      view.demo.tasks = value;
+    },
+  );
   view.submit = (/** @type {Context} */ cx) => pressDemo(view, cx);
   askDemo(view, cx);
 }
 
-/** @param {Menu} view @param {Context} cx */
+/** Asks for all the form shows, so `Try again` does too. @param {Menu} view @param {Context} cx */
 function askDemo(view, cx) {
   view.busy = true;
   cx.notify();
   cx.spawn(async (cx) => {
-    const answer = answerOf(
-      await view.heelr(["demo", "status", "--json"], ASK_MS),
-      parseDemoStatus,
-    );
+    const [status, shown, unlisted] = await Promise.all([
+      view.heelr(["demo", "status", "--json"], ASK_MS),
+      view.heelr(["settings", "show", "--json"], ASK_MS),
+      askPlaybooks(view),
+    ]);
+    const settings = answerOf(shown, parseNewSettings);
+    if (settings.ok === true)
+      showSettings(view, demoSettings(settings.value.settings));
+    view.unread = settings.ok === true ? null : settings.error;
+    const answer = demoKnown(answerOf(status, parseDemoStatus), unlisted);
     view.busy = false;
-    if (answer.ok === true) view.running = answer.value;
-    else view.error = answer.error;
+    view.running = answer.running;
+    view.error = answer.error ?? view.error;
     cx.notify();
   });
 }
 
+/** Why the settings stop the demo in the form, or null. @param {Menu} view */
+const unreadOf = (view) => demoUnread(view.unread, view.demo, view.running);
+
+/** The main button, which asks again while the settings stop it. @param {Menu} view */
+const pressOf = (view) =>
+  demoPress(demoDoing(view), unreadOf(view) ? undefined : view.running);
+
 /** @param {Menu} view @param {Context} cx */
 function pressDemo(view, cx) {
-  const { does } = demoPress(demoDoing(view), view.running);
+  const { does } = pressOf(view);
   if (does === "starts") startDemo(view, cx);
   if (does !== "asks") return;
   view.error = null;
+  view.unread = null;
   askDemo(view, cx);
 }
 
 /** @param {Menu} view @param {Context} cx */
 function startDemo(view, cx) {
+  view.picking = null;
+  view.nudge = startBlock(problemsOf(view));
+  if (view.nudge) {
+    // Only the tasks stop a start.
+    view.section = "demo";
+    view.prompt?.focus();
+    return void cx.notify();
+  }
+  const sent = sentForm(view.form);
+  // No field is there to type in until the start ends.
+  view.handle?.focus();
+  view.refused = null;
   view.busy = true;
   view.starting = true;
   view.error = null;
@@ -443,12 +472,14 @@ function startDemo(view, cx) {
   cx.notify();
   cx.spawn(async (cx) => {
     const outcome = demoOutcome(
-      await view.heelr(demoArgs(view.demo), START_MS),
+      await view.heelr(demoArgs(view.demo, sent, view.settings), START_MS),
     );
     view.busy = false;
     view.starting = false;
     if (outcome.error !== null) {
       view.error = outcome.error;
+      view.refused = refusal(outcome.error, view.settings, sent, "demo");
+      view.section = view.refused?.section ?? view.section;
       // A start that failed part way can leave a demo, which only `End the demo` removes.
       askDemo(view, cx);
       return;
@@ -698,17 +729,17 @@ function show(view, id, cx) {
 }
 
 /**
- * Closes the open list. The keyboard goes back to the Space section's field that had it, or
- * to Folder, and to the dialog where there's no field to type in.
+ * Closes the open list. The keyboard goes back to the first section's field that had it, or
+ * to Folder in New Space, and to the dialog where there's no field to type in.
  * @param {Menu} view
  * @param {Context} cx
  */
 function shut(view, cx) {
   view.picking = null;
   const typed =
-    view.view === "space" &&
-    view.section === "space" &&
-    (!view.made || view.field === view.prompt);
+    view.view === "demo"
+      ? view.section === "demo" && !view.demo.fake && view.field === view.prompt
+      : view.section === "space" && (!view.made || view.field === view.prompt);
   if (typed) (view.field ?? view.folder)?.focus();
   else view.handle?.focus();
   cx.notify();
@@ -882,7 +913,7 @@ function alternate(t, layout) {
   return field(
     t,
     "space-alternate",
-    "Alternate",
+    "Alternate reviews",
     ["A second reviewer takes every other round"],
     layout.controls,
     [toggle(t, "space-turn-alternate", false, null)],
@@ -1020,19 +1051,43 @@ function setting(view, t, row, layout, live) {
   ).when(row.changed, (el) => el.font_semibold());
 }
 
-/** @param {Menu} view @param {Theme} t @param {[string, string][]} rows */
-function wip(view, t, rows) {
-  return [
-    heading(t, "Not built yet").pt(4),
-    card(
-      t,
-      rows.map(([label, about]) =>
-        field(t, `wip-${label}`, label, [about], 0, [])
-          .tooltip(NOT_BUILT)
-          .text_color(t.dim),
-      ),
-    ),
-  ];
+/** Draws a section's row, `under` its label or beside it. @param {Theme} t @param {ReturnType<typeof formLayout>} layout */
+const rowIn =
+  (t, { controls, stacked }) =>
+  (
+    /** @type {string} */ id,
+    /** @type {string} */ label,
+    /** @type {Parameters<typeof field>[3]} */ lines,
+    /** @type {any[]} */ boxes,
+    wrong = false,
+    under = stacked,
+  ) =>
+    field(t, id, label, lines, controls, boxes, [], under, wrong);
+
+/** @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
+function playbookRow(view, t, layout, live) {
+  const choices = playbookChoices(view.playbooks, view.form.playbook).map(
+    (one) => ({ ...one, value: one.name }),
+  );
+  const playbook = choices.find((one) => one.on);
+  const pick = (/** @type {string | null} */ name) => {
+    view.form.playbook = name;
+  };
+  const box = live
+    ? select(view, t, "form-playbooks", layout.controls, choices, pick)
+    : boxed(t).child(playbook?.label ?? " ");
+  const about = [playbook?.about ?? ""];
+  return rowIn(t, layout)("form-playbook", "Playbook", about, [box]);
+}
+
+/** @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout */
+function debugRow(view, t, layout) {
+  const turn = toggle(t, "form-turn-debug", view.form.debug, (cx) => {
+    view.form.debug = !view.form.debug;
+    cx.notify();
+  });
+  const about = ["Start the watcher with --debug"];
+  return rowIn(t, layout)("form-debug", "Debug", about, [turn]);
 }
 
 /**
@@ -1047,11 +1102,10 @@ export function foot(view, t) {
   const waiting = waits
     ? waitingNote(/** @type {"space" | "demo"} */ (view.view), view.demo.fake)
     : null;
-  const nudge =
-    view.view === "space" && startBlock(problemsOf(view)) === view.nudge
-      ? view.nudge
-      : null;
-  const failed = [view.error, nudge].flatMap((line) => (line ? [line] : []));
+  const nudge = startBlock(problemsOf(view)) === view.nudge ? view.nudge : null;
+  const failed = [view.error, unreadOf(view), nudge].flatMap((line) =>
+    line ? [line] : [],
+  );
   const lines = [...failed, ...(waiting ? [waiting] : []), ...view.said];
   if (lines.length === 0) return [];
   return [
@@ -1082,21 +1136,11 @@ export function foot(view, t) {
 /** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size */
 export function spacePage(view, t, size) {
   const layout = formLayout(size);
-  const { stacked, nav, controls: column } = layout;
-  const row = (
-    /** @type {string} */ id,
-    /** @type {string} */ label,
-    /** @type {Parameters<typeof field>[3]} */ lines,
-    /** @type {any[]} */ controls,
-    wrong = false,
-  ) => field(t, id, label, lines, column, controls, [], stacked, wrong);
+  const column = layout.controls;
+  const row = rowIn(t, layout);
   const problems = problemsOf(view);
   const sections = spaceSections(view.settings, view.form.changed, problems);
   const folderIs = problems.find((one) => one.field === "folder");
-  const section =
-    sections.find((one) => one.id === view.section) ?? sections[0];
-  const choices = playbookChoices(view.playbooks, view.form.playbook);
-  const playbook = choices.find((one) => one.on);
   const chose = (/** @type {string} */ folder, /** @type {Context} */ cx) => {
     view.folder?.set_value(folder);
     view.form.folder = folder;
@@ -1168,35 +1212,11 @@ export function spacePage(view, t, size) {
       ],
       folderIs?.empty === false,
     ).when(fixed, (el) => el.opacity(0.5)),
+    playbookRow(view, t, layout, live),
     row(
-      "space-playbook",
-      "Playbook",
-      [playbook?.about ?? ""],
-      [
-        !live
-          ? boxed(t).child(playbook?.label ?? " ")
-          : select(
-              view,
-              t,
-              "space-playbooks",
-              column,
-              choices.map((one) => ({
-                value: one.name,
-                label: one.label,
-                on: one.on,
-              })),
-              (name) => {
-                view.form.playbook = name;
-              },
-            ),
-      ],
-    ),
-    field(
-      t,
       "space-prompt",
       "First request",
       [],
-      column,
       [
         live
           ? box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt)))
@@ -1206,21 +1226,30 @@ export function spacePage(view, t, size) {
               .overflow_hidden()
               .child(div().min_w(0).child(view.form.prompt)),
       ],
-      [],
+      false,
       true,
     ),
-    row(
-      "space-debug",
-      "Debug",
-      ["Start the watcher with --debug"],
-      [
-        toggle(t, "space-turn-debug", view.form.debug, (cx) => {
-          view.form.debug = !view.form.debug;
-          cx.notify();
-        }),
-      ],
-    ),
+    debugRow(view, t, layout),
   ];
+  return {
+    ...spaceHead(view, t, problems),
+    ...sectioned(view, t, layout, sections, space),
+  };
+}
+
+/**
+ * The list of sections, and the shown one's card.
+ * @param {Menu} view
+ * @param {Theme} t
+ * @param {ReturnType<typeof formLayout>} layout
+ * @param {ReturnType<typeof spaceSections>} sections
+ * @param {(live: boolean) => any[]} first The first section's rows, which can take a change
+ *   while `live`.
+ */
+function sectioned(view, t, layout, sections, first) {
+  const { stacked, nav, controls: column } = layout;
+  const section =
+    sections.find((one) => one.id === view.section) ?? sections[0];
   // Over the card, each above its column: inside the card's padding and border.
   const columns = () =>
     h_flex()
@@ -1243,6 +1272,14 @@ export function spacePage(view, t, size) {
           ),
       );
   const panes = [section, ...sections.filter((one) => one !== section)];
+  const live = (/** @type {typeof section} */ pane) =>
+    pane === section && !view.busy && !pane.off;
+  // Over rows that are greyed, so a press changes nothing.
+  const cover = () =>
+    div()
+      .absolute()
+      .inset_0()
+      .on_mouse_down("left", (_event, cx) => cx.stop_propagation());
   // Side by side, with the shown one in view, so the row is as tall as the tallest.
   const content = [
     h_flex()
@@ -1257,37 +1294,54 @@ export function spacePage(view, t, size) {
           v_flex()
             .flex_none()
             .w_full()
+            .relative()
+            .when(pane.off !== null, (el) => el.opacity(0.5))
             .children([
               heading(t, pane.title),
               ...(pane.id === "models" && !stacked ? [columns()] : []),
               card(
                 t,
-                pane.id === "space"
-                  ? space(pane === section && !view.busy)
-                  : pane.rows.flatMap((one) => [
-                      setting(
-                        view,
-                        t,
-                        one,
-                        layout,
-                        pane === section && !view.busy,
-                      ),
-                      ...(one.alternates ? [alternate(t, layout)] : []),
-                    ]),
+                pane === sections[0]
+                  ? first(live(pane))
+                  : pane.id === "pull"
+                    ? PULL_REQUEST.map(([label, about, turns]) =>
+                        rowIn(t, layout)(
+                          `pull-${label}`,
+                          label,
+                          [about],
+                          [
+                            turns
+                              ? toggle(t, `turn-${label}`, false, null)
+                              : boxed(t).child(" "),
+                          ],
+                        ),
+                      )
+                    : pane.rows.flatMap((one) => [
+                        setting(view, t, one, layout, live(pane)),
+                        ...(one.alternates ? [alternate(t, layout)] : []),
+                      ]),
               ),
+              ...(pane.off
+                ? [cover().id(`off-${pane.id}`).tooltip(pane.off)]
+                : []),
             ]),
         ),
       )
-      // Over the rows while a start runs, so a press changes nothing.
-      .when(view.busy, (el) =>
-        el.child(
-          div()
-            .absolute()
-            .inset_0()
-            .on_mouse_down("left", (_event, cx) => cx.stop_propagation()),
-        ),
-      ),
+      .when(view.busy, (el) => el.child(cover())),
   ];
+  return {
+    nav: sectionList(t, sections, section.id, nav, (id, cx) => {
+      view.section = id;
+      view.picking = null;
+      cx.notify();
+    }),
+    pad: { x: layout.x, y: layout.y },
+    content,
+  };
+}
+
+/** New Space's title and buttons. @param {Menu} view @param {Theme} t @param {ReturnType<typeof startProblems>} problems */
+function spaceHead(view, t, problems) {
   const why = view.busy
     ? view.made
       ? "Starting the drover"
@@ -1330,13 +1384,6 @@ export function spacePage(view, t, size) {
             ),
           ]),
     ],
-    nav: sectionList(t, sections, section.id, nav, (id, cx) => {
-      view.section = id;
-      view.picking = null;
-      cx.notify();
-    }),
-    pad: { x: layout.x, y: layout.y },
-    content,
   };
 }
 
@@ -1344,142 +1391,110 @@ export function spacePage(view, t, size) {
 const demoDoing = (view) =>
   view.busy ? (view.starting ? "starts" : "asks") : null;
 
-/** @param {Menu} view @param {Theme} t */
-export function demoPage(view, t) {
-  const form = view.demo;
+/** @param {Menu} view */
+const agentsOf = ({ demo, form, reviewers }) =>
+  demoAgents(demo, reviewers[form.playbook ?? "default"]);
+
+/** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size */
+export function demoPage(view, t, size) {
+  const title = titleOn("Heelr Demo", machine());
+  const press = pressOf(view);
+  const spins = view.busy ? [view.spinner(t)] : [];
+  const { running, busy } = view;
+  if (running) {
+    const end = (/** @type {Context} */ cx) => endDemo(view, cx);
+    return {
+      title,
+      line: press.why ?? "A demo is running",
+      buttons: [
+        ...spins,
+        view.closeButton(t),
+        view.button(t, "demo-end", "End the demo", true, busy ? null : end),
+      ],
+      content: [div().whitespace_normal().child(capitalised(running.line))],
+    };
+  }
+  const { demo, form } = view;
+  const layout = formLayout(size);
+  const problems = problemsOf(view);
+  const why =
+    press.why ?? (press.does === "starts" ? startBlock(problems) : null);
+  return {
+    title,
+    line: press.why ?? agentsOf(view).short,
+    buttons: [
+      ...spins,
+      keyed(t, "demo-close", "Cancel", "Esc", false, () => close()),
+      keyed(
+        t,
+        "demo-start",
+        press.label,
+        "Ctrl+Enter",
+        true,
+        why ? null : (cx) => pressDemo(view, cx),
+        why,
+      ),
+    ],
+    ...sectioned(
+      view,
+      t,
+      layout,
+      spaceSections(view.settings, form.changed, problems, demo),
+      (live) => demoRows(view, t, layout, live),
+    ),
+  };
+}
+
+/** The rows of the `Demo` section. @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
+function demoRows(view, t, layout, live) {
+  const row = rowIn(t, layout);
+  const { fake, artifact, tasks } = view.demo;
   const set =
-    (/** @type {Partial<ReturnType<typeof demoForm>>} */ part) =>
+    (/** @type {Partial<Menu["demo"]>} */ part) =>
     (/** @type {Context} */ cx) => {
       view.demo = { ...view.demo, ...part };
       cx.notify();
     };
-  const running = view.running ?? null;
-  const content = running
-    ? [div().whitespace_normal().child(capitalised(running.line))]
-    : [
-        heading(t, "Demo"),
-        card(t, [
-          field(
-            t,
-            "demo-agents",
-            "Agents",
-            [demoAgents(form.fake)],
-            DEMO_CONTROLS,
-            [
-              chip(t, "demo-fake", "Fake", form.fake, set({ fake: true })),
-              chip(t, "demo-real", "Real", !form.fake, set({ fake: false })),
-            ],
-          ),
-          ...(form.fake
-            ? []
-            : [
-                field(
-                  t,
-                  "demo-agent",
-                  "Agent",
-                  ["What the drover, workers, and reviewers run"],
-                  DEMO_CONTROLS,
-                  [
-                    select(
-                      view,
-                      t,
-                      "demo-agent-list",
-                      DEMO_CONTROLS,
-                      AGENTS,
-                      () => {},
-                    ),
-                  ],
-                ),
-              ]),
-          // A demo can't take a playbook yet.
-          field(
-            t,
-            "demo-playbook",
-            "Playbook",
-            ["A demo runs the default playbook"],
-            DEMO_CONTROLS,
-            [
-              boxed(t)
-                .id("demo-playbook-box")
-                .tooltip(NOT_BUILT)
-                .flex_none()
-                .w(DEMO_CONTROLS)
-                .text_color(t.dim)
-                .child(div().flex_1().child("default"))
-                .child(arrow(t)),
-            ],
-          ),
-          field(
-            t,
-            "demo-artifact",
-            "Artifact",
-            [
-              form.fake
-                ? "Fake agents can't publish an artifact"
-                : "The drover also publishes the progress report as an artifact, a page outside this machine",
-            ],
-            DEMO_CONTROLS,
-            [
-              toggle(
-                t,
-                "demo-turn-artifact",
-                !form.fake && form.artifact,
-                form.fake ? null : set({ artifact: !form.artifact }),
-              ),
-            ],
-          ),
-          field(
-            t,
-            "demo-debug",
-            "Debug",
-            ["Start the watcher with --debug"],
-            DEMO_CONTROLS,
-            [
-              toggle(
-                t,
-                "demo-turn-debug",
-                form.debug,
-                set({ debug: !form.debug }),
-              ),
-            ],
-          ),
-        ]),
-        ...wip(view, t, WIP),
-      ];
-  const press = demoPress(demoDoing(view), view.running);
-  return {
-    title: titleOn("Heelr Demo", machine()),
-    line: view.busy
-      ? (press.why ?? "")
-      : running
-        ? "A demo is running"
-        : "Heelr's features, on work that doesn't matter",
-    buttons: [
-      ...(view.busy ? [view.spinner(t)] : []),
-      view.closeButton(t),
-      ...(running
-        ? [
-            view.button(
-              t,
-              "demo-end",
-              "End the demo",
-              true,
-              view.busy ? null : (cx) => endDemo(view, cx),
-            ),
-          ]
-        : [
-            view.button(
-              t,
-              "demo-start",
-              press.label,
-              true,
-              press.does ? (cx) => pressDemo(view, cx) : null,
-              press.why,
-            ),
-          ]),
-    ],
-    content,
-  };
+  const wrong = problemsOf(view).find((one) => one.field === "tasks");
+  const said = fake
+    ? "Fake agents play a script, so they do these two alone"
+    : `One a line, ${MOST_TASKS} at most. Each has a worker and reviewers of its own`;
+  const published = fake
+    ? "Fake agents can't publish an artifact"
+    : "The drover also publishes the progress report as an artifact, a page outside this machine";
+  const shown = fake ? DEMO_TASKS.join("\n") : tasks;
+  const typed =
+    live && !fake
+      ? box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt)))
+      : boxed(t).child(div().min_w(0).whitespace_normal().child(shown));
+  const publish = fake ? null : set({ artifact: !artifact });
+  return [
+    row(
+      "demo-agents",
+      "Agents",
+      [agentsOf(view).long],
+      [
+        chip(t, "demo-fake", "Fake", fake, set({ fake: true })),
+        chip(t, "demo-real", "Real", !fake, set({ fake: false })),
+      ],
+    ),
+    playbookRow(view, t, layout, live),
+    row(
+      "demo-tasks",
+      "Tasks",
+      [said, ...(wrong ? [{ text: wrong.reason, colour: "ansi3" }] : [])],
+      [typed],
+      wrong?.empty === false,
+      true,
+    ).when(fake, (el) => el.opacity(0.5)),
+    row(
+      "demo-artifact",
+      "Artifact",
+      [published],
+      [toggle(t, "demo-turn-artifact", !fake && artifact, publish)],
+    ),
+    debugRow(view, t, layout),
+  ];
 }
 
 /** @param {Menu} view @param {{ key: string, modifiers: any }} event @param {Context} cx */

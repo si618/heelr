@@ -53,12 +53,12 @@ impl Key {
 }
 
 /// The levels `space` reads for its models, with nothing but `models` from the engineer's file.
-/// A demo reads that file alone, and one with fake agents reads none.
+/// A demo with fake agents reads neither level.
 pub(crate) fn levels_with_models(space: &Space) -> anyhow::Result<Levels> {
     if space.demo().is_some_and(|demo| demo.fake) {
         return Ok(Levels::default());
     }
-    let session = if space.reads_settings() {
+    let session = if space.reads_settings() || space.demo().is_some() {
         Place::session(space).read()?
     } else {
         Set::default()

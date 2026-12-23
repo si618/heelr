@@ -4,6 +4,7 @@
 //! playbook. Heelr ships some, and the engineer adds their own beside them. `heelr up
 //! --playbook <name>` copies one into the space, and the drover's task names that copy.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -12,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::error::Error;
+use crate::findings::Reviewer;
 
 /// The folder that holds the playbooks, beside the engineer's settings file.
 pub const FOLDER: &str = "playbooks";
@@ -106,6 +108,19 @@ impl Playbook {
     pub fn reviewers(&self) -> Option<Vec<String>> {
         reviewers(&self.text)
     }
+
+    /// The reviewers each round of a review starts with this playbook, each once, as
+    /// [`crate::reviewers::of_space`] finds them. A name that's no reviewer's stays as written.
+    pub fn starts(&self) -> Vec<String> {
+        let mut starts = Vec::new();
+        for named in self.reviewers().unwrap_or_else(default_reviewers) {
+            let name = Reviewer::named(&named).map_or(named, |it| it.name().to_string());
+            if !starts.contains(&name) {
+                starts.push(name);
+            }
+        }
+        starts
+    }
 }
 
 /// The playbooks in one folder, by name.
@@ -113,6 +128,8 @@ impl Playbook {
 pub struct Listed {
     pub folder: PathBuf,
     pub playbooks: Vec<Playbook>,
+    /// The reviewers each round starts with each playbook, by its name.
+    pub reviewers: BTreeMap<String, Vec<String>>,
 }
 
 impl Listed {
@@ -310,9 +327,14 @@ pub fn list(folder: &Path) -> anyhow::Result<Listed> {
         playbooks.push(built_in());
         playbooks.sort_by(|a, b| a.name.cmp(&b.name));
     }
+    let reviewers = playbooks
+        .iter()
+        .map(|playbook| (playbook.name.clone(), playbook.starts()))
+        .collect();
     Ok(Listed {
         folder: folder.to_path_buf(),
         playbooks,
+        reviewers,
     })
 }
 
@@ -540,12 +562,29 @@ mod tests {
         let listed = list(&parent.path().join("playbooks")).unwrap();
 
         assert_eq!(listed.playbooks, [built_in()]);
+        assert_eq!(listed.reviewers[DEFAULT], default_reviewers());
         assert!(
             listed
                 .to_text()
                 .starts_with("default  Heelr's standard review")
         );
         assert!(listed.to_text().contains("just install-playbooks"));
+    }
+
+    #[test]
+    fn list_gives_the_reviewers_a_review_has_with_each_playbook() {
+        let mine = folder_with(&[
+            ("mine.md", "---\nreviewers: spec\n---\n"),
+            ("plain.md", "## 1. Plan\n"),
+            ("twice.md", "---\nreviewers: standards, spec, rules\n---\n"),
+        ]);
+
+        let listed = list(mine.path()).unwrap();
+
+        assert_eq!(listed.reviewers["mine"], ["spec"]);
+        assert_eq!(listed.reviewers["plain"], default_reviewers());
+        // `rules` is a name `standards` had, so a round starts one reviewer for both.
+        assert_eq!(listed.reviewers["twice"], ["standards", "spec"]);
     }
 
     #[test]
@@ -568,6 +607,7 @@ mod tests {
                     text: String::new(),
                 },
             ],
+            reviewers: BTreeMap::new(),
         };
 
         let text = listed.to_text();

@@ -34,7 +34,7 @@ fn start_with_real_agents_does_not_say_they_are_fake() {
     assert!(!started.to_text().contains("fake"));
     assert!(
         started.to_text().contains(
-            "each run ends with a review of yours: the drover says when both are ready, and how to review them"
+            "each run ends with a review of yours: the drover says when each is ready, and how to review it"
         ),
         "{}",
         started.to_text()

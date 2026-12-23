@@ -32,7 +32,7 @@ import {
   folderLines,
   folderNote,
   modelValue,
-  WIP,
+  NOT_BUILT,
   modelChoices,
   refusal,
   sentForm,
@@ -45,6 +45,10 @@ import {
   demoArgs,
   demoPress,
   demoForm,
+  demoKnown,
+  demoUnread,
+  demoProblems,
+  demoSettings,
   demoOutcome,
   DEMO_SCHEMA,
   effective,
@@ -986,6 +990,7 @@ test("each section has an icon, and Review has the one Heelr Settings draws", ()
       "mods/workspace-chrome/settings.svg",
       "mods/heelr-settings/review.svg",
       "mods/workspace-chrome/layers.svg",
+      "mods/workspace-chrome/git-branch.svg",
     ].slice(0, sections.length),
   );
   const [review] = settingsSections({
@@ -1069,6 +1074,7 @@ test("spaceSections lists Space first, with no row of its own", () => {
       ["models", "Models"],
       ["review", "Review"],
       ["other", "Other settings"],
+      ["pull", "Pull request"],
     ],
   );
   assert.deepEqual(sections[0].rows, []);
@@ -1145,15 +1151,12 @@ test("spaceSections marks a section red for something wrong, and warns for an em
 
   assert.deepEqual(marks(empty), [
     { colour: "ansi3", why: "Choose a folder" },
-    null,
-    null,
-    null,
+    ...[null, null, null, null],
   ]);
   assert.deepEqual(marks(wrong), [
     null,
     { colour: "blocked", why: REFUSED.reason },
-    null,
-    null,
+    ...[null, null, null],
   ]);
   assert.deepEqual(marks(both)[0], { colour: "blocked", why: "bad" });
 });
@@ -1208,6 +1211,7 @@ test("refusal finds the field heelr names, and the value it was sent", () => {
     refusal("no playbook `x` in /p: it's empty", settings, sent)?.reason,
     "heelr refused Playbook: x",
   );
+  assert.equal(refusal("no playbook `x`", [], sent, "demo")?.section, "demo");
   assert.equal(
     refusal(
       "can't start a drover in /src/shop: it isn't a folder",
@@ -1289,7 +1293,7 @@ test("folderLines asks for a folder in the warning colour while there's none", (
   ]);
 });
 
-test("only the reviewers' row has the Alternate switch", () => {
+test("only the reviewers' row has the Alternate reviews switch", () => {
   const rows = settingSections(SETTINGS, {}).flatMap((one) => one.rows);
 
   assert.deepEqual(
@@ -1399,7 +1403,7 @@ test("the New Space and Demo readers take what heelr prints, and say why they ca
   assert.equal(parseNewSettings("{}").ok, false);
   assert.deepEqual(parsePlaybooks('{"playbooks":[{"name":"tdd"}]}'), {
     ok: true,
-    value: [{ name: "tdd" }],
+    value: { playbooks: [{ name: "tdd" }], reviewers: {} },
   });
   assert.equal(parsePlaybooks("{}").ok, false);
   assert.equal(parsePlaybooks("no").ok, false);
@@ -1478,21 +1482,135 @@ test("upOutcome keeps what the engineer still has to read", () => {
   ]);
 });
 
-test("a demo starts on fake agents, and only real ones can publish an artifact", () => {
-  assert.deepEqual(demoArgs(demoForm()), ["demo", "--json", "--fake"]);
-  assert.deepEqual(demoArgs({ fake: true, artifact: true, debug: true }), [
-    "demo",
-    "--json",
-    "--fake",
-    "--debug",
+const demo = (/** @type {Partial<ReturnType<typeof demoForm>>} */ part) => ({
+  ...demoForm(),
+  ...part,
+});
+
+test("a demo starts on fake agents, and sends them only what they can take", () => {
+  const changed = { "review.rounds": "5", "news.days": "1" };
+  const sent = form({ playbook: "mine", debug: true, changed });
+  const settings = [{ key: "review.rounds" }];
+  const asked = { artifact: true, tasks: " One. \n\nTwo." };
+  const both = ["--playbook=mine", "--debug"];
+
+  const plain = demoArgs(demoForm(), form({}), []);
+  const fake = demoArgs(demo(asked), sent, settings);
+  const real = demoArgs(demo({ ...asked, fake: false }), sent, settings);
+  const own = demoArgs(demo({ fake: false }), form({}), []);
+
+  assert.deepEqual(plain, ["demo", "--json", "--fake"]);
+  assert.deepEqual(fake, ["demo", "--json", ...both, "--fake"]);
+  const told = ["--artifact", "--task=One.", "--task=Two."];
+  const set = ["--set", "review.rounds=5"];
+  assert.deepEqual(real, ["demo", "--json", ...both, ...told, ...set]);
+  assert.deepEqual(own, ["demo", "--json"]);
+});
+
+test("demoAgents counts a drover, and a worker and the playbook's reviewers a task", () => {
+  const one = demo({ fake: false, tasks: "One." });
+
+  const fake = demoAgents(demo({ tasks: "" }), ["a", "b", "c"]);
+  const real = demoAgents(one, ["a"]);
+
+  assert.equal(fake.short, "Starts at least 9 fake agents");
+  assert.match(
+    fake.long,
+    /each of 2 tasks a worker and 3 reviewers\..* no model/,
+  );
+  assert.equal(real.short, "Starts at least 3 real agents");
+  assert.match(
+    real.long,
+    /each of 1 task a worker and 1 reviewer\..*allowance/,
+  );
+  assert.match(demoAgents(one, undefined).short, /^heelr hasn't said/);
+});
+
+test("demoKnown lets no demo start while the form lacks an answer, and shows one that runs", () => {
+  const runs = { ok: /** @type {const} */ (true), value: { line: "It runs" } };
+  const none = { ...runs, value: null };
+  const failed = { ok: /** @type {const} */ (false), error: "no answer" };
+
+  assert.deepEqual(demoKnown(none, null), { running: null, error: null });
+  assert.deepEqual(demoKnown(none, "x"), { running: undefined, error: "x" });
+  assert.deepEqual(demoKnown(runs, "x"), { running: runs.value, error: null });
+  assert.equal(demoKnown(failed, null).running, undefined);
+  assert.equal(demoKnown(failed, "x").error, "no answer");
+});
+
+test("demoProblems stops a start with no task or a fourth, from real agents alone", () => {
+  const block = (/** @type {string} */ tasks, fake = false) =>
+    startBlock(demoProblems(form({}), demo({ fake, tasks }), null));
+
+  assert.equal(block(" \n"), "Write a task");
+  assert.equal(block("a\nb\n\nc"), null);
+  assert.equal(
+    block("a\nb\nc\nd"),
+    "A demo takes 3 tasks at most, and this has 4",
+  );
+  assert.equal(block("", true), null);
+});
+
+test("a refused setting is nothing to fix with fake agents, and a refused playbook is", () => {
+  const sections = (fake = false, section = "models") =>
+    demoProblems(held(), demo({ fake }), { ...REFUSED, section }).map(
+      (one) => one.section,
+    );
+
+  assert.deepEqual(sections(), ["models"]);
+  assert.deepEqual(sections(true), []);
+  assert.deepEqual(sections(true, "demo"), ["demo"]);
+});
+
+test("settings that can't be read stop a demo with real agents alone", () => {
+  const real = demo({ fake: false });
+
+  assert.equal(demoUnread("bad", real, null), "bad");
+  assert.equal(demoUnread("bad", demoForm(), null), null);
+  assert.equal(demoUnread("bad", real, { line: "It runs" }), null);
+});
+
+test("demoSettings has the engineer's models, and Heelr's own review settings", () => {
+  const listed = [
+    { key: "models.worker", value: "opus", default: "", set: true },
+    { key: "models.drover", value: "", default: "", set: false },
+    { key: "review.rounds", value: 5, default: 3, set: true },
+    { key: "review.verifiers", value: 1 },
+    { key: "review.colours", value: "green-red", default: "green-red" },
+    { key: "news.days", value: 9, default: 7 },
+  ].map((one) => ({ label: "", about: "", ...one }));
+
+  const settings = demoSettings(listed);
+
+  assert.deepEqual(
+    settings.map((one) => [one.key, one.value, one.from]),
+    [
+      ["models.worker", "opus", "yours"],
+      ["models.drover", "", "default"],
+      ["review.rounds", 3, "default"],
+      ["review.verifiers", 1, "default"],
+    ],
+  );
+});
+
+test("the Demo dialog greys Models and Review with fake agents, and Pull request always", () => {
+  const off = (/** @type {boolean} */ fake) =>
+    spaceSections(SETTINGS.slice(0, -1), {}, [], { fake }).map((one) => [
+      one.id,
+      one.off?.split(" ")[0] ?? null,
+    ]);
+
+  assert.deepEqual(off(true).slice(0, 3), [
+    ["demo", null],
+    ["models", "Fake"],
+    ["review", "Fake"],
   ]);
-  assert.deepEqual(demoArgs({ fake: false, artifact: true, debug: false }), [
-    "demo",
-    "--json",
-    "--artifact",
-  ]);
-  assert.match(demoAgents(true), /no model/);
-  assert.match(demoAgents(false), /your Claude allowance/);
+  assert.ok(
+    off(false)
+      .slice(0, -1)
+      .every(([, why]) => why === null),
+  );
+  assert.equal(spaceSections([], {}, []).at(-1)?.off, NOT_BUILT);
 });
 
 test("demoOutcome gives the space to show, or why the demo didn't start", () => {
@@ -1563,7 +1681,7 @@ test("titleOn names the machine a dialog acts on when it isn't this one", () => 
 test("buttonSays names a button's key only while it can be pressed", () => {
   assert.deepEqual(buttonSays("Run again", true, null), {
     announced: "Run again, key R",
-    tip: "Key: R",
+    tip: null,
   });
   assert.deepEqual(buttonSays("Run again", false, null), {
     announced: "Run again",
@@ -1581,13 +1699,6 @@ test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {
   assert.equal(key("enter", { platform: true }), "start");
   assert.equal(key("enter"), null);
   assert.equal(key("s", { control: true }), null);
-});
-
-test("each row Heelr lacks says what it will do", () => {
-  for (const [label, about] of [...WIP]) {
-    assert.ok(label && about);
-  }
-  assert.equal(WIP.length, 2);
 });
 
 test("waitingNote says to close the dialog and answer, when an agent might ask", () => {

@@ -2,13 +2,16 @@ use super::fixture::folders;
 use super::*;
 
 /// Every path denied on a machine with each folder where its platform puts it.
-const USUAL: [&str; 14] = [
+const USUAL: [&str; 17] = [
     ".config/heelr/settings.json",
     "Library/Application Support/heelr/settings.json",
     "AppData/Roaming/heelr/settings.json",
     ".local/state/heelr/spaces/*/settings.json",
     "Library/Application Support/heelr/spaces/*/settings.json",
     "AppData/Local/heelr/spaces/*/settings.json",
+    ".local/state/heelr/demo/state/settings.json",
+    "Library/Application Support/heelr/demo/state/settings.json",
+    "AppData/Local/heelr/demo/state/settings.json",
     ".config/heelr/agents/**",
     "Library/Application Support/heelr/agents/**",
     "AppData/Roaming/heelr/agents/**",
@@ -128,11 +131,12 @@ fn denied_writes_adds_each_folder_that_a_variable_moves() {
         [
             "/srv/config/settings.json",
             "/srv/state/spaces/*/settings.json",
+            "/srv/state/demo/state/settings.json",
             "/srv/config/agents/**",
             "/srv/reavr/**",
         ]
     );
-    assert_eq!(folders.denied_writes().len(), USUAL.len() + 4);
+    assert_eq!(folders.denied_writes().len(), USUAL.len() + 5);
 }
 
 #[test]
@@ -151,6 +155,7 @@ fn denied_writes_adds_the_folders_the_platforms_own_variables_move() {
         [
             "/xdg/config/heelr/settings.json",
             "/xdg/state/heelr/spaces/*/settings.json",
+            "/xdg/state/heelr/demo/state/settings.json",
             "/xdg/config/heelr/agents/**",
             "/xdg/state/reavr/**",
             "/xdg/config/reavr/**",

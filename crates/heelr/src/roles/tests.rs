@@ -136,6 +136,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr reflect done", vec!["reflector"]),
             ("heelr settings set", vec!["the engineer"]),
             ("heelr settings unset", vec!["the engineer"]),
+            ("heelr demo --set", vec!["the engineer"]),
             ("heelr watch", vec!["watch"]),
         ]
     );

@@ -31,9 +31,10 @@ const GIT_READS: [&str; 9] = [
 
 /// The paths no role writes: a folder, and what under it is denied, where `*` is any one
 /// name and `**` is everything below.
-const DENIED_WRITES: [(Folder, &str); 5] = [
+const DENIED_WRITES: [(Folder, &str); 6] = [
     (Folder::HeelrConfig, "settings.json"),
     (Folder::HeelrState, "spaces/*/settings.json"),
+    (Folder::HeelrState, "demo/state/settings.json"),
     (Folder::HeelrConfig, "agents/**"),
     (Folder::ReavrState, "**"),
     (Folder::ReavrConfig, "**"),
