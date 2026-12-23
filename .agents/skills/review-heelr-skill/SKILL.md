@@ -1,6 +1,6 @@
 ---
 name: review-heelr-skill
-description: Review the manual that `heelr --skill` prints for what's missing, inaccurate, or too wordy. Run each claim against a build with fake agents, look for side effects it doesn't mention, have an agent that knows only the manual answer situations from it, and report each finding with its evidence and new wording. Use when the engineer asks to review, check, or shorten Heelr's manual, or after several changes to what `heelr` commands do.
+description: Review the manual that `heelr --skill` prints for what's missing, inaccurate, or too wordy. Run each claim against a build with fake agents, and look for side effects it doesn't mention. Have an agent that knows only the manual answer situations from it. Report each finding with its evidence and new wording. Use when the engineer asks to review, check, or shorten Heelr's manual, or after several changes to what `heelr` commands do.
 compatibility: Needs hc on PATH, git, jq, and the Rust toolchain, on Linux. It needs no model for the fake agents, and one agent session for each cold read.
 ---
 
@@ -82,7 +82,8 @@ Run at least these, and look at `heelr status`, `heelr inbox`, and `hc get` afte
 - A worker whose agent never becomes ready: give the `heelr-worker` template the command `sleep 600`, and put the template back after. `heelr run start` takes 60 seconds to give up.
 - A space with no drover, a paused one, and one that's down. Deliver a run in each.
 - Each command of a review while its reviewers still read, not only once they're done.
-- A whole review, with `heelr demo --fake`. Its worktrees are `$HEELR_STATE/demo/alpha` and `beta`, and its space is `heelr-demo-fake`. Outside a demo, a fake reviewer waits, because its brief is no scenario. Send it one with `hc send <address> "Play <file>"`, whose `run` steps are `heelr review finding`, `heelr review vote`, or `heelr review done`. A fake drover takes no news there, so an inbox that says `not told` is the lab's fault.
+- A drover that's told of each run. Outside a demo, the watcher holds a fake drover's news until it has played a scenario, because its first task names none. Send it one, such as `{ "steps": [{ "say": "ready" }] }`, with `hc send <address> "Play <file>"`. An inbox that says `not told` before that is the lab's fault, and one that says it later is a finding.
+- A whole review, with `heelr demo --fake`. Its worktrees are `$HEELR_STATE/demo/alpha` and `beta`, and its space is `heelr-demo-fake`. Outside a demo, a fake reviewer waits, because its brief is no scenario. Send it one with `hc send <address> "Play <file>"`, whose `run` steps are `heelr review finding`, `heelr review vote`, or `heelr review done`.
 
 `heelr --help` says whether a flag exists. It doesn't show these, which is where the manual goes wrong:
 
