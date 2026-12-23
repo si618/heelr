@@ -1927,7 +1927,7 @@ export default class HeelrReview extends View {
           .flex_1()
           .min_w(0)
           .children(
-            this.ink(id, item, text).map((runs) =>
+            this.ink(item, text).map((runs) =>
               h_flex()
                 .h(height)
                 .flex_none()
@@ -1950,15 +1950,15 @@ export default class HeelrReview extends View {
   /**
    * A line's runs of colour on each row it's drawn on. A line is read once, because the
    * list draws its rows again at every frame of a scroll.
-   * @param {string} id The row's key.
    * @param {Extract<PageItem, { old: string }>} item
    * @param {string[]} text The line's text, cut into the rows it's drawn on.
    */
-  ink(id, item, text) {
-    let runs = this.inked.get(id);
+  ink(item, text) {
+    // Under the key Prism's task stores a line's runs, so its colours are drawn.
+    let runs = this.inked.get(item.key);
     if (!runs) {
       runs = tokens(item.text, languageOf(item.path));
-      this.inked.set(id, runs);
+      this.inked.set(item.key, runs);
     }
     // A row that is only spaces still needs a character to be a row.
     return runRows(runs, text).map((row) =>
