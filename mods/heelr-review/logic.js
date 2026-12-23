@@ -1603,6 +1603,25 @@ export function bodyParts(body) {
   return parts;
 }
 
+/** Whether a comment's body holds a suggestion, which is code. @param {string} body */
+export const suggests = (body) => bodyParts(body).some((it) => it.suggests);
+
+/** The box a comment is typed in, in pixels: its fewest rows, a row, and its frame. */
+export const TYPED = { rows: 4, line: 19, frame: 18 };
+
+/**
+ * How high the box a comment is typed in is, in whole rows. It holds all of its text until
+ * it's half the pane high, and then scrolls.
+ * @param {number} text How high the text is, with its long lines wrapped.
+ * @param {number} pane How high the pane is, under its header.
+ */
+export function typedHeight(text, pane) {
+  const { rows, line, frame } = TYPED;
+  const most = Math.max(rows, Math.floor((pane / 2 - frame) / line));
+  const takes = Math.max(rows, Math.round(text / line));
+  return Math.min(takes, most) * line + frame;
+}
+
 /**
  * One part of a finding's or a comment's box: a label over its text. `code` says the
  * text is lines of the file, drawn in the file's `language`: `added` for lines the

@@ -130,6 +130,9 @@ import {
   footText,
   stretches,
   STRIP,
+  suggests,
+  TYPED,
+  typedHeight,
   stripOf,
   receipt,
   receiptLine,
@@ -246,6 +249,14 @@ const TINTS = {
     word: `${REMOVED}59`,
   },
 };
+// The window's zoom, which an element's measured size is multiplied by.
+const zoomOf = () => /** @type {number | undefined} */ (settings().zoom) ?? 1;
+
+// The font of code, as the app's settings name it.
+const codeFont = () =>
+  /** @type {string | undefined} */ (settings().font_family) ??
+  "JetBrains Mono";
+
 // The edge of a line nothing is picked on.
 /** @type {Color} */
 const NO_EDGE = "#00000000";
@@ -329,8 +340,8 @@ const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", 
 const spinner = (t) =>
   div().flex_none().text_color(t.working).child(" ").frames(SPINNER, 90);
 
-// How high the row is that holds the composer's text under a line.
-const COMPOSER = 108;
+// The space around the composer's box in the row that holds it.
+const COMPOSER_PAD = 16;
 
 // How high the row is that holds the composer's buttons, under its text.
 const COMPOSER_BUTTONS = 36;
@@ -556,6 +567,14 @@ export default class HeelrReview extends View {
         cx.notify();
       });
     }
+    // The box grows with its text, and the pane is what draws it higher.
+    this.input.on("change", (_event, cx) => cx.notify());
+    // The composer's text as last measured, how high it was, and the pane's height.
+    this.measured = "";
+    /** @type {number} */
+    this.typedText = 0;
+    /** @type {number} */
+    this.pane = 0;
     // Ctrl+Enter, or Cmd+Enter, does the composer's first button.
     this.input.on("submit", (event, cx) => {
       if (event.secondary && this.mode)
@@ -1976,10 +1995,7 @@ export default class HeelrReview extends View {
       .flex_none()
       .px(6)
       .whitespace_nowrap()
-      .font_family(
-        /** @type {string | undefined} */ (settings().font_family) ??
-          "JetBrains Mono",
-      )
+      .font_family(codeFont())
       .text_size(/** @type {number} */ (settings().font_size))
       .when(added, (el) => el.bg(TINTS.added.line))
       .children(
@@ -2005,7 +2021,8 @@ export default class HeelrReview extends View {
     const at = { marked: marked ?? true, indent: BOX_LEFT };
     const buttons = composerButtons(mode, this.offered() !== null);
     const error = this.composerErrors(this.width - BOX_INNER - 25);
-    const text = COMPOSER + (alone ? 6 : 0);
+    const text =
+      typedHeight(this.typedText, this.pane) + COMPOSER_PAD + (alone ? 6 : 0);
     const foot = COMPOSER_BUTTONS + (alone ? BOX.under : 0);
     return [
       {
@@ -2138,16 +2155,55 @@ export default class HeelrReview extends View {
    * @param {Theme} t
    */
   composerText(t) {
-    return Textarea.new(this.input)
+    return this.typedLook(Textarea.new(this.input))
       .w_full()
-      .h(COMPOSER - 16)
+      .h(typedHeight(this.typedText, this.pane))
       .p(8)
       .rounded(8)
       .border_1()
       .border_color(this.typing === this.input ? t.accent : t.border)
       .bg(t.background)
-      .text_size(13)
       .text_color(t.foreground);
+  }
+
+  /**
+   * The composer's text as it's set, in the code font once it holds a suggestion.
+   * @template {Drawn} E
+   * @param {E} el
+   * @returns {E}
+   */
+  typedLook(el) {
+    return el
+      .text_size(13)
+      .line_height(`${TYPED.line}px`)
+      .when(suggests(this.input.value()), (it) => it.font_family(codeFont()));
+  }
+
+  /**
+   * The composer's text again, unseen, because the app tells a mod how high an element is
+   * and not how many rows a box's text takes. Its sides are where that text wraps.
+   * @param {boolean} foot Whether the composer is at the foot of the page.
+   */
+  typedMeasure(foot) {
+    return this.typedLook(div())
+      .id("composer-measure")
+      .absolute()
+      .top(0)
+      .left(foot ? 21 : BOX_LEFT + 23)
+      .right(foot ? 31 : STRIP.width + 44)
+      .invisible()
+      .whitespace_normal()
+      .on_size_change((box, cx) => {
+        const high = typedHeight(this.typedText, this.pane);
+        const typed = this.input.value() !== this.measured;
+        this.measured = this.input.value();
+        this.typedText = box.height / zoomOf();
+        if (typedHeight(this.typedText, this.pane) === high) return;
+        // The buttons stay on screen as the text grows, and a new width moves nothing.
+        if (typed) this.showComposer = true;
+        cx.notify();
+      })
+      .child(`${this.input.value()} `);
   }
 
   /**
@@ -2359,10 +2415,7 @@ export default class HeelrReview extends View {
             .w_full()
             .h(rows * height)
             .flex_none()
-            .font_family(
-              /** @type {string | undefined} */ (settings().font_family) ??
-                "JetBrains Mono",
-            )
+            .font_family(codeFont())
             .text_size(size)
             .cursor_pointer()
             .hover((el) => el.bg(t.hover))
@@ -2639,10 +2692,7 @@ export default class HeelrReview extends View {
       .flex_none()
       .gap(LINE.gap)
       .items_start()
-      .font_family(
-        /** @type {string | undefined} */ (settings().font_family) ??
-          "JetBrains Mono",
-      )
+      .font_family(codeFont())
       .text_size(size)
       .border_l(LINE.bar)
       .border_color(composing ? t.accent : NO_EDGE)
@@ -3646,8 +3696,15 @@ export default class HeelrReview extends View {
                 .child(
                   resizable_panel().child(
                     v_flex()
+                      .id("review-column")
+                      .relative()
                       .size_full()
                       .min_h(0)
+                      .on_size_change((box, cx) => {
+                        this.pane = box.height / zoomOf();
+                        cx.notify();
+                      })
+                      .child(this.typedMeasure(typed < 0))
                       .child(this.fileBar(diff, t))
                       .child(
                         rendered

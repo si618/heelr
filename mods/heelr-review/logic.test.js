@@ -126,6 +126,8 @@ import {
   stretches,
   STRIP,
   stripOf,
+  suggests,
+  typedHeight,
   receipt,
   receiptLine,
   suggestion,
@@ -5126,4 +5128,27 @@ test("composerStep tells what you typed in a thread from what it opened with", (
   );
   assert.equal(composerStep(opened, { mode: null }), "open");
   assert.equal(composerStep(opened, commentOn(onLine2, 2)), "open");
+});
+
+test("typedHeight grows by whole rows from four, and shrinks again", () => {
+  const heights = [0, 19, 76, 95, 190].map((text) => typedHeight(text, 1000));
+
+  assert.deepEqual(heights, [94, 94, 94, 113, 208]);
+});
+
+test("typedHeight takes a text laid out a fraction of a pixel off as its rows", () => {
+  assert.equal(typedHeight(95.4, 1000), 113);
+  assert.equal(typedHeight(94.6, 1000), 113);
+});
+
+test("typedHeight stops inside half the pane, and never under four rows", () => {
+  assert.equal(typedHeight(1200, 1000), 493);
+  assert.equal(typedHeight(1200, 100), 94);
+  assert.equal(typedHeight(1200, 0), 94);
+});
+
+test("suggests finds a suggestion's block, and no other", () => {
+  assert.equal(suggests("why?\n\n```suggestion\n  a\n```"), true);
+  assert.equal(suggests("why?\n\n```js\n  a\n```"), false);
+  assert.equal(suggests(""), false);
 });
