@@ -54,7 +54,7 @@
       },
       {
         "rule": "Judge Rust changes by the Awesome Humans of Rust conventions, which https://awesome-humans.net/rust/llms-simon-mckenna.txt links with the simon-mckenna house profile, as the Rust section of REVIEW.md says.",
-        "scope": ["crates/**", "Cargo.toml", "rust-toolchain.toml"]
+        "scope": ["crates/**", "Cargo.toml", "rust-toolchain.toml", "deny.toml"]
       },
       {
         "rule": "A mod calls the heelr CLI and never writes state itself. Its decisions belong in logic.js, where a test reaches them, and its JavaScript gives each function's parameters their types in a JSDoc comment.",
