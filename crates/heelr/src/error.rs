@@ -284,7 +284,8 @@ pub enum Error {
     DemoRunning { what: &'static str, line: String },
     /// A demo already runs on this machine, in `space`.
     DemoExists { space: String },
-    /// `heelr demo` was given `option`, which this demo can't take.
+    /// A demo can't take `option`: an option of `heelr demo`, or the name of a setting that
+    /// `heelr settings set` or `unset` was given for the demo's space.
     DemoOption {
         option: &'static str,
         reason: String,
