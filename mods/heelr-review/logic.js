@@ -4099,11 +4099,20 @@ export function composerHint(mode, place, stale) {
     : "Esc closes · drag or click for more lines";
 }
 
+// How wide the changes' part of the strip is, with a pixel of space at its right.
+const CHANGES = 8;
+
 /**
  * The strip of marks beside the scrollbar, in pixels. `half` is the width of one side of a
  * change, and a click within `reach` cells of a mark is on it.
  */
-export const STRIP = { width: 12, changes: 8, half: 3.5, cell: 3, reach: 2 };
+export const STRIP = {
+  width: 12,
+  changes: CHANGES,
+  half: (CHANGES - 1) / 2,
+  cell: 3,
+  reach: 2,
+};
 
 // The colours of a thread, the one that waits on you most first.
 const URGENCY = ["blocked", "foreground", "accent", "working", "muted"];
