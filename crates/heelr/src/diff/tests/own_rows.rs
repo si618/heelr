@@ -137,7 +137,7 @@ fn of_round_opens_a_round_written_before_heelr_recorded_what_it_compares_with() 
         ("merged.txt", None, Some(1), "from main"),
     ];
     assert_eq!(changed(&diff), own);
-    let note = "The branch merged `main`, so the diff can hold merged work.";
+    let note = "The branch merged `main`, so this list can hold merged work, and can leave out a file the run put back as it was.";
     assert_eq!(diff.merged_note.as_deref(), Some(note));
     assert_eq!(diff.old_commit, None);
     assert_eq!(diff.to_text().lines().nth(1), Some(note));

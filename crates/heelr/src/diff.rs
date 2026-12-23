@@ -121,7 +121,8 @@ pub struct Diff {
     /// `base` again when it's a commit the branch merged in, for a surface to name on an old
     /// line. Null when it's the review's base.
     pub old_commit: Option<String>,
-    /// Why the diff can still hold work merged in from a base branch. Null when it can't.
+    /// Why the diff can still hold work merged in from a base branch, and leave out a file the
+    /// run put back. Null when it can't.
     pub merged_note: Option<String>,
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,

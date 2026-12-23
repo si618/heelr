@@ -223,14 +223,9 @@ impl Round {
                 branches.push(branch);
             }
         }
-        let branches = branches.join(" and ");
-        if self.left_out.is_empty() {
-            return Some(format!(
-                "The branch merged {branches}, so the diff can hold merged work."
-            ));
-        }
         Some(format!(
-            "The branch merged {branches}. A file that's as a merged commit has it is left out, and the rest can hold merged work."
+            "The branch merged {}, so this list can hold merged work, and can leave out a file the run put back as it was.",
+            branches.join(" and ")
         ))
     }
 }

@@ -142,7 +142,7 @@ fn start_after_merges_no_one_commit_holds_leaves_out_unchanged_merged_files_and_
     let round = opened.round.as_ref().unwrap();
     assert_eq!(round.compared_with(), round.base);
     assert_eq!(paths(&opened.files), ["edited.txt", "own.txt"]);
-    let note = "The branch merged `main` and `space`. A file that's as a merged commit has it is left out, and the rest can hold merged work.";
+    let note = "The branch merged `main` and `space`, so this list can hold merged work, and can leave out a file the run put back as it was.";
     assert_eq!(opened.to_text().lines().nth(2), Some(note));
     assert_eq!(paths(&opened.since_last.unwrap()), ["edited.txt"]);
 }
@@ -172,6 +172,20 @@ fn start_shows_a_file_the_run_removed_when_git_reads_it_as_renamed_to_a_merged_o
 
     assert_eq!(paths(&opened.files), ["copy.txt", "own.txt"]);
     assert_eq!(opened.files[0].old_path.as_deref(), Some("kept.txt"));
+}
+
+#[test]
+fn start_leaves_out_a_file_a_base_branch_renamed() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    let main = clone.path().join("main");
+    run(&main, &["mv", "kept.txt", "moved.txt"]);
+    run(&main, &["commit", "--quiet", "--message", "rename"]);
+    merge(&fix, "main");
+
+    let opened = start(&space, "sp1", &fix, None, 2).unwrap();
+
+    assert_eq!(paths(&opened.files), ["own.txt"]);
+    assert_eq!(opened.round.unwrap().left_out, ["moved.txt"]);
 }
 
 #[test]

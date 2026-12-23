@@ -892,7 +892,8 @@ base: string,
  */
 old_commit: string | null, 
 /**
- * Why the diff can still hold work merged in from a base branch. Null when it can't.
+ * Why the diff can still hold work merged in from a base branch, and leave out a file the
+ * run put back. Null when it can't.
  */
 merged_note: string | null, 
 /**
