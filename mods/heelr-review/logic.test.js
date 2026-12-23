@@ -39,6 +39,14 @@ import {
   rowHolding,
   sideButtons,
   splitPick,
+  staleSuggestion,
+  composerHint,
+  dragEnd,
+  dragPlace,
+  grownSuggestion,
+  linesOf,
+  pressAt,
+  rowUnder,
   asksOn,
   wordsOf,
   isSlow,
@@ -4215,4 +4223,205 @@ test("pairRows leaves a note about both versions as it is", () => {
   const notes = noted("context", "note");
 
   assert.deepEqual(notes, ["No newline"]);
+});
+
+test("linesOf gives the key a line row has on each side", () => {
+  const found = ["removed", "added", "context"].map((kind) =>
+    linesOf(line(kind, "row-0")),
+  );
+
+  assert.deepEqual(found, [
+    { path: "a.rs", old: "row-0", new: null, split: false },
+    { path: "a.rs", old: null, new: "row-0", split: false },
+    { path: "a.rs", old: "row-0", new: "row-0", split: false },
+  ]);
+});
+
+test("linesOf gives a row of the split view the line on each half", () => {
+  const found = linesOf({
+    kind: "pair",
+    path: "a.rs",
+    left: line("removed", "row-0"),
+    right: null,
+  });
+
+  assert.deepEqual(found, {
+    path: "a.rs",
+    old: "row-0",
+    new: null,
+    split: true,
+  });
+});
+
+test("linesOf finds no line on a row that isn't one", () => {
+  const found = linesOf(line("note", "row-0"));
+
+  assert.equal(found, undefined);
+});
+
+const unified = (old, now) => ({ path: "a.rs", old, new: now, split: false });
+const halves = (old, now) => ({ path: "a.rs", old, new: now, split: true });
+
+test("pressAt takes a removed line's old side, and an added or a kept line's new one", () => {
+  const found = [
+    unified("row-0", null),
+    unified(null, "row-1"),
+    unified("row-2", "row-2"),
+  ].map((lines) => pressAt(lines, 100, 800));
+
+  assert.deepEqual(found, [
+    { path: "a.rs", key: "row-0", old: true },
+    { path: "a.rs", key: "row-1", old: false },
+    { path: "a.rs", key: "row-2", old: false },
+  ]);
+});
+
+test("pressAt takes the side of the half pressed in the split view", () => {
+  const found = [399, 400].map((x) =>
+    pressAt(halves("row-0", "row-1"), x, 800),
+  );
+
+  assert.deepEqual(
+    found.map((press) => [press?.key, press?.old]),
+    [
+      ["row-0", true],
+      ["row-1", false],
+    ],
+  );
+});
+
+test("pressAt starts nothing on an empty half, on the scrollbar, or off a line", () => {
+  const found = [
+    pressAt(halves(null, "row-1"), 100, 800),
+    pressAt(unified(null, "row-1"), 790, 800),
+    pressAt(undefined, 100, 800),
+  ];
+
+  assert.deepEqual(found, [null, null, null]);
+});
+
+const dragged = [
+  { lines: unified("row-0", "row-0") },
+  { lines: unified("row-1", null) },
+  {},
+  { lines: unified(null, "row-3") },
+  { lines: unified("row-4", null) },
+];
+
+test("dragEnd takes the line under the pointer on the side the press began", () => {
+  const found = [dragEnd(dragged, 0, 3, false), dragEnd(dragged, 4, 0, true)];
+
+  assert.deepEqual(found, ["row-3", "row-0"]);
+});
+
+test("dragEnd takes the nearest line towards the press where the row has none on its side", () => {
+  const found = [
+    dragEnd(dragged, 0, 4, false),
+    dragEnd(dragged, 0, 2, false),
+    dragEnd(dragged, 4, 3, true),
+  ];
+
+  assert.deepEqual(found, ["row-3", "row-0", "row-4"]);
+});
+
+test("dragEnd stays in the file the press was in", () => {
+  const rows = [
+    ...dragged,
+    { lines: { ...unified("row-9", "row-9"), path: "b.rs" } },
+  ];
+
+  assert.equal(dragEnd(rows, 0, 5, false), "row-3");
+});
+
+test("dragEnd finds nothing with no press row", () => {
+  const found = dragEnd(dragged, -1, 2, false);
+
+  assert.equal(found, null);
+});
+
+test("rowUnder finds the row at an offset, and none past the last", () => {
+  const found = [0, 17, 18, 35, 36, -1].map((offset) =>
+    rowUnder([18, 18], offset),
+  );
+
+  assert.deepEqual(found, [0, 0, 1, 1, -1, -1]);
+});
+
+test("dragPlace covers the lines between the two, on the side of the press", () => {
+  const places = [
+    dragPlace(DIFF_FOR_SIDES, "a.rs", "row-2", "row-4", false),
+    dragPlace(DIFF_FOR_SIDES, "a.rs", "row-2", "row-0", true),
+    dragPlace(DIFF_FOR_SIDES, "a.rs", "row-2", "row-2", true),
+  ];
+
+  assert.deepEqual(
+    places.map((place) => [place?.line, place?.end, place?.old, place?.anchor]),
+    [
+      [2, 3, false, 2],
+      [1, 2, true, 2],
+      [2, null, true, 2],
+    ],
+  );
+});
+
+test("dragPlace is null for a press on a line its side doesn't have", () => {
+  const place = dragPlace(DIFF_FOR_SIDES, "a.rs", "row-0", "row-2", false);
+
+  assert.equal(place, null);
+});
+
+test("grownSuggestion swaps an untouched block for the longer one and keeps the text around it", () => {
+  const body = grownSuggestion(
+    "Say $& why.\n\nBLOCK-1\nmore",
+    "BLOCK-1",
+    "BLOCK-$&",
+  );
+
+  assert.equal(body, "Say $& why.\n\nBLOCK-$&\nmore");
+});
+
+test("grownSuggestion leaves a block you edited, and a range with none to offer", () => {
+  const bodies = [
+    grownSuggestion("mine", "BLOCK-1", "BLOCK-2"),
+    grownSuggestion("BLOCK-1", "BLOCK-1", null),
+    grownSuggestion("text", null, "BLOCK-2"),
+  ];
+
+  assert.deepEqual(bodies, ["mine", "BLOCK-1", "text"]);
+});
+
+test("staleSuggestion is a suggestion put in for other lines than these", () => {
+  const body = "```suggestion\nc\n```";
+
+  const stale = [
+    staleSuggestion(body, onSide(1, false), onSide(2, false)),
+    staleSuggestion(body, onSide(1, false), onSide(1, false)),
+    staleSuggestion("no block", onSide(1, false), onSide(2, false)),
+    staleSuggestion(body, null, onSide(2, false)),
+  ];
+
+  assert.deepEqual(stale, [true, false, false, false]);
+});
+
+test("composerHint warns that an edited suggestion replaces the lines picked now", () => {
+  const hint = composerHint({ kind: "comment" }, onSide(1, false), true);
+
+  assert.equal(
+    hint,
+    "Esc closes · your suggestion replaces all of these lines",
+  );
+});
+
+test("composerHint says more lines can be picked on a comment on a line, and on nothing else", () => {
+  const hints = [
+    composerHint({ kind: "comment" }, onSide(1, false)),
+    composerHint({ kind: "comment" }, placeOfFile("a.rs")),
+    composerHint({ kind: "ask", id: "F1" }, onSide(1, false)),
+  ];
+
+  assert.deepEqual(hints, [
+    "Esc closes · drag or click for more lines",
+    "Esc closes",
+    "Esc closes",
+  ]);
 });

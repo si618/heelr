@@ -58,6 +58,7 @@ import {
   letterOf,
   markdownControl,
   KEYS,
+  MOUSE,
   languageOf,
   markViewed,
   middle,
@@ -123,6 +124,14 @@ import {
   withSlow,
   withSuggestion,
   wrap,
+  composerHint,
+  dragEnd,
+  dragPlace,
+  grownSuggestion,
+  linesOf,
+  pressAt,
+  rowUnder,
+  staleSuggestion,
   askedNote,
   BUTTON_GAP,
   boxOf,
@@ -168,8 +177,9 @@ import {
  * fix it: the list is told every row's height before it draws one, which is what lets
  * a key scroll it.
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
- * `holds` names the items of the page a row draws, so another layout can find the row.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[] }} Line
+ * `holds` names the items of the page a row draws, so another layout can find the row, and
+ * `lines` the lines it holds on each side, for a drag.
+ * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -514,6 +524,18 @@ export default class HeelrReview extends View {
      * @type {number | null}
      */
     this.pointer = null;
+    /**
+     * The drag over the diff's lines, from the press to the release.
+     * @type {{ path: string, key: string, to: string, old: boolean } | null}
+     */
+    this.drag = null;
+    // Whether the last press became a drag, so the click that follows it is ignored.
+    this.dragged = false;
+    /**
+     * The block `Suggest a change` last put in the composer, and the lines it was for.
+     * @type {{ block: string, place: Place } | null}
+     */
+    this.suggested = null;
     // The program that last started the CLI, for each machine.
     /** @type {Record<string, string>} */
     this.program = {};
@@ -986,14 +1008,133 @@ export default class HeelrReview extends View {
     /** @type {Place | null} */
     const range = steady ? extendPlace(this.diff, path, key, this.place) : null;
     if (range && !samePlace(range, this.place)) {
-      this.place = range;
-      this.showComposer = true;
-      this.input.focus();
-      cx.notify();
+      this.widen(range, cx);
       return;
     }
     const place = range ?? placeOfRow(this.diff, path, key);
     if (place) this.compose(place, cx);
+  }
+
+  /**
+   * Puts the open composer on another range, keeping its text.
+   * @param {Place} place
+   * @param {Context} cx
+   */
+  widen(place, cx) {
+    this.sides = null;
+    this.place = place;
+    const block = this.offered();
+    const body = this.input.value();
+    const grown = grownSuggestion(body, this.suggested?.block ?? null, block);
+    if (block && grown !== body) {
+      this.input.set_value(grown);
+      // Setting the text puts the cursor at its start, where typing would go on.
+      this.input.set_selected_range({ start: grown.length, end: grown.length });
+      this.suggested = { block, place };
+    }
+    this.showComposer = true;
+    this.input.focus();
+    cx.notify();
+  }
+
+  /**
+   * The pointer's place against the page, in the mod's pixels.
+   * @param {{ x: number, y: number }} point
+   */
+  modPoint(point) {
+    const zoom = /** @type {number | undefined} */ (settings().zoom) ?? 1;
+    return { x: point.x / zoom, y: point.y / zoom };
+  }
+
+  /** @param {number} y How far down the page's box, in the mod's pixels. */
+  rowAtPointer(y) {
+    return rowUnder(this.drawn(), y + this.scroll.offset().y);
+  }
+
+  /**
+   * A press on the page, which starts a drag when it's on a line.
+   * @param {{ x: number, y: number } | undefined} position
+   */
+  press(position) {
+    this.drag = null;
+    this.dragged = false;
+    const busy =
+      !this.diff ||
+      this.finish ||
+      this.going() ||
+      (this.mode !== null && this.mode.kind !== "comment");
+    if (busy || !position) return;
+    const { x, y } = this.modPoint(position);
+    const row = this.rows[this.rowAtPointer(y)];
+    const press = pressAt(row?.lines, x, this.width);
+    if (press) this.drag = { ...press, to: press.key };
+  }
+
+  /**
+   * The pointer moved with the button held.
+   * @param {{ x: number, y: number }} position
+   * @param {number} height The height of the page's box.
+   * @param {Context} cx
+   */
+  dragTo(position, height, cx) {
+    const { drag } = this;
+    if (!drag) return;
+    const { path, key, old } = drag;
+    const from = this.rows.findIndex(
+      ({ lines }) =>
+        lines?.path === path && (old ? lines.old : lines.new) === key,
+    );
+    // A pointer outside the pane counts as on its nearest edge.
+    const { y } = this.modPoint({
+      x: 0,
+      y: Math.min(Math.max(position.y, 0), height - 1),
+    });
+    const under = this.rowAtPointer(y);
+    const to = dragEnd(
+      this.rows,
+      from,
+      under < 0 ? this.rows.length - 1 : under,
+      old,
+    );
+    if (to === null || to === drag.to) return;
+    drag.to = to;
+    this.dragged = true;
+    cx.notify();
+  }
+
+  /**
+   * The button came up: a drag that moved opens the composer on its lines.
+   * @param {Context} cx
+   */
+  release(cx) {
+    const { drag, diff } = this;
+    this.drag = null;
+    if (!drag || !this.dragged || !diff) return;
+    const { path, key, to, old } = drag;
+    const place = dragPlace(diff, path, key, to, old);
+    if (!place) return cx.notify();
+    const open =
+      this.mode !== null &&
+      this.place !== null &&
+      this.place.line !== null &&
+      !movedOn(this.placed?.round ?? null, diff);
+    if (open) return this.widen(place, cx);
+    // `compose` closes the composer for the place it's already on.
+    this.closeOpen();
+    this.compose(place, cx);
+  }
+
+  /**
+   * The lines to draw as picked: a drag's while it runs, and otherwise the composer's.
+   * @param {import("../types/heelr").ReviewDiff} diff
+   * @returns {Place | null}
+   */
+  lit(diff) {
+    const { drag } = this;
+    if (drag && this.dragged)
+      return dragPlace(diff, drag.path, drag.key, drag.to, drag.old);
+    // A place counted in an earlier round is on another row of this one, or on none.
+    return movedOn(this.placed?.round ?? null, diff) ? null : this.place;
   }
 
   /**
@@ -1279,6 +1420,8 @@ export default class HeelrReview extends View {
   // focus. A render can call it: the app refuses a render the focus, but not plain text.
   closeOpen() {
     this.sides = null;
+    this.drag = null;
+    this.suggested = null;
     this.mode = null;
     this.place = null;
     this.placed = null;
@@ -1340,7 +1483,11 @@ export default class HeelrReview extends View {
     }
     if (name === "suggest") {
       const block = this.offered();
-      this.input.set_value(withSuggestion(this.input.value(), block ?? ""));
+      const body = this.input.value();
+      const filled = withSuggestion(body, block ?? "");
+      if (block && this.place && filled !== body)
+        this.suggested = { block, place: this.place };
+      this.input.set_value(filled);
       this.input.focus();
       return cx.notify();
     }
@@ -1664,7 +1811,11 @@ export default class HeelrReview extends View {
           .truncate()
           .text_size(11)
           .text_color(t.muted)
-          .child(this.sending ? "Sending" : `${says} · Esc closes`),
+          .child(
+            this.sending
+              ? "Sending"
+              : `${says} · ${composerHint(mode, this.place, staleSuggestion(this.input.value(), this.suggested?.place ?? null, this.place))}`,
+          ),
       );
   }
 
@@ -1840,11 +1991,11 @@ export default class HeelrReview extends View {
       /** @type {boolean} */ base,
     ) => {
       // A line both sides hold is drawn twice, and only the side you're on is marked.
+      const place = this.lit(diff);
       const picked =
         line !== null &&
-        !movedOn(this.placed?.round ?? null, diff) &&
-        inPlace(diff, line.path, line.key, this.place) &&
-        (line.kind !== "context" || base === (this.place?.old === true));
+        inPlace(diff, line.path, line.key, place) &&
+        (line.kind !== "context" || base === (place?.old === true));
       const [colour, sign, tint] = this.tone(line, t);
       return h_flex()
         .flex_1()
@@ -2155,10 +2306,7 @@ export default class HeelrReview extends View {
    */
   line(id, item, text, diff, t, size, gutter) {
     const height = rowHeight(size);
-    // A place counted in an earlier round is on another row of this one, or on none.
-    const composing =
-      !movedOn(this.placed?.round ?? null, diff) &&
-      inPlace(diff, item.path, item.key, this.place);
+    const composing = inPlace(diff, item.path, item.key, this.lit(diff));
     const [colour, sign, tint] = this.tone(item, t);
     const number = (/** @type {string} */ text) =>
       div()
@@ -2867,6 +3015,7 @@ export default class HeelrReview extends View {
       : items.flatMap((item, index) => [
           ...this.item(item, diff, t, size, gutter).map((row) => ({
             ...row,
+            lines: linesOf(item),
             holds:
               item.kind === "pair"
                 ? [item.left?.key ?? "", item.right?.key ?? ""]
@@ -3032,7 +3181,7 @@ export default class HeelrReview extends View {
               .bg(t.raised)
               .text_size(11)
               .children(
-                KEYS.map(([keys, does]) =>
+                [...MOUSE, ...KEYS].map(([keys, does]) =>
                   h_flex()
                     .gap(10)
                     .child(div().w(140).flex_none().child(keys))
@@ -3144,6 +3293,21 @@ export default class HeelrReview extends View {
                               .min_h(0)
                               // A line is cut to the page's width, so a new width lays the
                               // rows out again.
+                              // A row takes no handler, so a drag over lines is read here.
+                              .on_mouse_down("left", (event) =>
+                                this.press(event.local_position),
+                              )
+                              .on_window_mouse_move((event, cx) => {
+                                if (event.pressed_button === "left")
+                                  this.dragTo(
+                                    event.local_position,
+                                    event.bounds.height,
+                                    cx,
+                                  );
+                              })
+                              .on_window_mouse_up("left", (_event, cx) =>
+                                this.release(cx),
+                              )
                               // A click on a row doesn't say where in the row it was.
                               .on_mouse_move((event) => {
                                 const zoom = /** @type {number | undefined} */ (
@@ -3176,6 +3340,7 @@ export default class HeelrReview extends View {
                                   .track_scroll(this.scroll)
                                   // A row in a list takes no handler of its own.
                                   .on_item_click((key, cx) => {
+                                    if (this.dragged) return;
                                     if (this.finish && this.sending) return;
                                     // The page takes the keys again, unless the click opens
                                     // the composer.

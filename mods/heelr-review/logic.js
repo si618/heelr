@@ -256,6 +256,10 @@ const lineOn = (/** @type {DiffRow} */ row, /** @type {boolean} */ old) =>
   (old ? row.old : row.new) ?? null;
 
 /**
+ * @typedef {{ path: string, old: string | null, new: string | null, split: boolean }} Lines
+ */
+
+/**
  * The line an item of the diff pane holds on the side `place` is on, or null: for an
  * item that holds no line, a line of the other side alone, or another file.
  * @param {ReviewDiff} diff
@@ -1302,6 +1306,12 @@ export function keyAction(key, held, again = false) {
   if (key === "r") return "remove";
   return key === "v" ? "viewed" : null;
 }
+
+/** What the mouse does on a line, above the keys in the box that lists them. */
+export const MOUSE = [
+  ["Drag", "Comment on the lines you drag over, on one side"],
+  ["Click, click", "Comment on a line, then stretch the range to another"],
+];
 
 /** What the `?` in the header shows: each key, and what it does. */
 export const KEYS = [
@@ -3483,4 +3493,140 @@ export function candidates(known) {
   return known && all.includes(known)
     ? [known, ...all.filter((name) => name !== known)]
     : all;
+}
+
+// How wide a press at the page's right edge is left to the scrollbar.
+const SCROLLBAR = 16;
+
+/**
+ * The keys a row of the page has for a line, on each side, or undefined for a row that
+ * holds no line. A drag finds its lines by these.
+ * @param {PageItem | PairItem} item
+ * @returns {Lines | undefined}
+ */
+export function linesOf(item) {
+  if (item.kind === "pair") {
+    const { path, left, right } = item;
+    return {
+      path,
+      old: left?.key ?? null,
+      new: right?.key ?? null,
+      split: true,
+    };
+  }
+  const { kind, key, path } = item;
+  if (kind !== "removed" && kind !== "added" && kind !== "context")
+    return undefined;
+  return {
+    path,
+    old: kind === "added" ? null : key,
+    new: kind === "removed" ? null : key,
+    split: false,
+  };
+}
+
+/**
+ * The line a press starts a drag on, and its side: the half pressed in the split view,
+ * and otherwise the new side wherever the line has one. Null off a line, on an empty
+ * half, and on the scrollbar.
+ * @param {Lines | undefined} lines
+ * @param {number} x How far the press is from the page's left edge.
+ * @param {number} width The page's width.
+ */
+export function pressAt(lines, x, width) {
+  if (!lines || x >= width - SCROLLBAR) return null;
+  const old = lines.split ? x < width / 2 : lines.new === null;
+  const key = old ? lines.old : lines.new;
+  return key === null ? null : { path: lines.path, key, old };
+}
+
+/**
+ * The key of the line a drag has reached, with the pointer on row `to`: that row's line
+ * on the drag's side, or the nearest one back towards the row `from` it began on.
+ * @param {{ lines?: Lines }[]} rows
+ * @param {number} from
+ * @param {number} to
+ * @param {boolean} old
+ */
+export function dragEnd(rows, from, to, old) {
+  const start = rows[from]?.lines;
+  if (!start) return null;
+  const back = to < from ? 1 : -1;
+  for (let at = to; at !== from; at += back) {
+    const lines = rows[at]?.lines;
+    const key =
+      lines?.path === start.path ? (old ? lines.old : lines.new) : null;
+    if (key !== null) return key;
+  }
+  return old ? start.old : start.new;
+}
+
+/**
+ * The row that holds the pixel `offset` down a list of these `heights`, or -1 for one
+ * above the first row or past the last.
+ * @param {number[]} heights
+ * @param {number} offset
+ */
+export function rowUnder(heights, offset) {
+  if (offset < 0) return -1;
+  let top = 0;
+  return heights.findIndex((height) => (top += height) > offset);
+}
+
+/**
+ * The place a drag from one line to another covers, on the side it began, or null.
+ * @param {ReviewDiff} diff
+ * @param {string} path
+ * @param {string} from
+ * @param {string} to
+ * @param {boolean} old
+ * @returns {LinePlace | null}
+ */
+export function dragPlace(diff, path, from, to, old) {
+  const at = rowAt(diff, path, from);
+  const line = at ? lineOn(at.row, old) : null;
+  if (!at || line === null) return null;
+  const file = old ? (at.file.old_path ?? at.file.path) : at.file.path;
+  return extendPlace(diff, path, to, { file, line, end: null, old });
+}
+
+/**
+ * The composer's text once its range changed: a suggestion you haven't edited is swapped
+ * for one of the new lines, and anything you typed stays.
+ * @param {string} body
+ * @param {string | null} before The block `Suggest a change` put in.
+ * @param {string | null} block The block for the lines the composer covers now.
+ */
+export function grownSuggestion(body, before, block) {
+  if (!before || !block) return body;
+  // A function, so a `$` in the code isn't read as a pattern.
+  return body.replace(before, () => block);
+}
+
+/**
+ * Whether the text holds a suggestion that was put in for other lines than the composer
+ * now covers, because you edited it before the range changed.
+ * @param {string} body
+ * @param {Place | null} suggested Where `Suggest a change` last filled the block.
+ * @param {Place | null} place
+ */
+export function staleSuggestion(body, suggested, place) {
+  return (
+    suggested !== null &&
+    !samePlace(suggested, place) &&
+    bodyParts(body).some((part) => part.suggests)
+  );
+}
+
+/**
+ * What follows the place on the composer's line of buttons.
+ * @param {Mode} mode
+ * @param {Place | null} place
+ * @param {boolean} stale
+ */
+export function composerHint(mode, place, stale) {
+  if (mode.kind !== "comment" || !onLine(place)) return "Esc closes";
+  return stale
+    ? "Esc closes · your suggestion replaces all of these lines"
+    : "Esc closes · drag or click for more lines";
 }
