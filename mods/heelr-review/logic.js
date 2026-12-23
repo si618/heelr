@@ -2641,6 +2641,64 @@ export const openedLayout = (opened, diff) =>
   null;
 
 /**
+ * The colours of one side of a change: at full strength, and tinting its line, the line's
+ * number, and its changed words. `letter` is a file's letter in the list, or the theme's.
+ * @typedef {`#${string}`} Hex
+ * @typedef {{ full: Hex, line: Hex, gutter: Hex, word: Hex, letter: Hex | "ansi1" | "ansi2" }} Tone
+ */
+
+// The colours each value of `review.colours` names. They're fixed, because a theme's own
+// are too pale to tint a line with. DESIGN.md has the contrast of each.
+/** @type {Record<string, { added: Tone, removed: Tone }>} */
+const DIFF_COLOURS = {
+  "green-red": {
+    added: toneOf("#2ea043", ["26", "55", "66"], "ansi2"),
+    removed: toneOf("#f85149", ["20", "4a", "59"], "ansi1"),
+  },
+  "blue-orange": {
+    added: toneOf("#0e8fb8", ["26", "55", "66"]),
+    removed: toneOf("#d9730d", ["20", "4a", "59"]),
+  },
+};
+
+/**
+ * @param {Hex} full
+ * @param {[string, string, string]} strengths How opaque each tint is, in hex.
+ * @param {Tone["letter"]} [letter]
+ * @returns {Tone}
+ */
+function toneOf(full, [line, gutter, word], letter = full) {
+  return {
+    full,
+    line: `${full}${line}`,
+    gutter: `${full}${gutter}`,
+    word: `${full}${word}`,
+    letter,
+  };
+}
+
+/**
+ * The colours the pane draws a change in, which follow `review.colours` at each refresh.
+ * An older heelr names none, and a newer one might name a pair this mod doesn't have.
+ * @param {{ colours?: string } | null} diff
+ */
+export const coloursOf = (diff) =>
+  DIFF_COLOURS[diff?.colours ?? ""] ?? DIFF_COLOURS["green-red"];
+
+/**
+ * The colour of a file's letter in the list.
+ * @param {string | undefined} mark
+ * @param {ReturnType<typeof coloursOf>} colours
+ * @param {Record<string, Hex>} theme
+ * @returns {Hex}
+ */
+export function letterColour(mark, colours, theme) {
+  if (mark !== "A" && mark !== "D") return theme.blocked;
+  const { letter } = mark === "A" ? colours.added : colours.removed;
+  return theme[letter] ?? letter;
+}
+
+/**
  * What the page draws: a file of a round of a review, and its layout. `split` is null for
  * a page that isn't a diff.
  * @typedef {{ review: string | null, round: number, file: string | null, split: boolean | null }} Showing
@@ -4013,10 +4071,10 @@ export function composerHint(mode, place, stale) {
 }
 
 /**
- * The strip of marks beside the scrollbar, in pixels: its width, the changes' part of it,
- * and a cell's height. A click within `reach` cells of a mark is on it.
+ * The strip of marks beside the scrollbar, in pixels. `half` is the width of one side of a
+ * change, and a click within `reach` cells of a mark is on it.
  */
-export const STRIP = { width: 12, changes: 8, cell: 3, reach: 2 };
+export const STRIP = { width: 12, changes: 8, half: 3.5, cell: 3, reach: 2 };
 
 // The colours of a thread, the one that waits on you most first.
 const URGENCY = ["blocked", "foreground", "accent", "working", "muted"];
@@ -4161,6 +4219,21 @@ export function marksOf(cells) {
     else marks.push({ from: at, count: 1, look: cell.look });
   });
   return marks;
+}
+
+/**
+ * What a change's mark draws, as the side of the change and how far from the strip's left
+ * it starts. A side keeps its place, so its colour isn't all that tells the two apart.
+ * @param {string} look
+ * @returns {{ side: "removed" | "added", left: number }[]}
+ */
+export function halvesOf(look) {
+  /** @type {{ side: "removed" | "added", left: number }[]} */
+  const halves = [
+    { side: "removed", left: 0 },
+    { side: "added", left: STRIP.half },
+  ];
+  return halves.filter(({ side }) => look === side || look === "changed");
 }
 
 /**

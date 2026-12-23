@@ -56,12 +56,15 @@ fn assert_default_rounds(diff: &Diff, file: &str, reason: &str) {
 
 #[test]
 fn of_round_uses_settings_it_can_read_and_reports_no_error() {
-    let (_state, repo, space) =
-        three_rounds("{}", r#"{"review": {"rounds": 5, "layout": "split"}}"#);
+    let (_state, repo, space) = three_rounds(
+        "{}",
+        r#"{"review": {"rounds": 5, "layout": "split", "colours": "blue-orange"}}"#,
+    );
 
     let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
 
     assert_eq!(diff.layout, "split");
+    assert_eq!(diff.colours, "blue-orange");
     assert_eq!(
         groups(&diff),
         [("F1", Group::Waiting), ("F2", Group::Waiting)]
@@ -77,12 +80,12 @@ fn of_round_uses_the_defaults_when_heelr_refuses_the_engineers_settings() {
             "`review.layout` is \"wide\", and it takes `unified`, `split`, or `auto`",
         ),
         (
-            r#"{"news": {"days": 0}, "review": {"rounds": 5, "layout": "split"}}"#,
+            r#"{"news": {"days": 0}, "review": {"rounds": 5, "layout": "split", "colours": "blue-orange"}}"#,
             "`news.days` is 0, and it takes a whole number from 1 up",
         ),
         (
-            r#"{"review": {"rounds": 5, "layout": "split"},}"#,
-            "trailing comma at line 1 column 45",
+            r#"{"review": {"rounds": 5, "layout": "split", "colours": "blue-orange"},}"#,
+            "trailing comma at line 1 column 71",
         ),
     ] {
         let (state, repo, space) = three_rounds("{}", engineer);
@@ -91,6 +94,7 @@ fn of_round_uses_the_defaults_when_heelr_refuses_the_engineers_settings() {
 
         let file = state.path().join("settings.json");
         assert_eq!(diff.layout, "unified");
+        assert_eq!(diff.colours, "green-red");
         assert_default_rounds(&diff, &file.display().to_string(), reason);
     }
 }
@@ -99,12 +103,13 @@ fn of_round_uses_the_defaults_when_heelr_refuses_the_engineers_settings() {
 fn of_round_keeps_the_engineers_layout_when_heelr_refuses_a_heelr_json() {
     let (_state, repo, space) = three_rounds(
         r#"{"review": {"rounds": 0}}"#,
-        r#"{"review": {"rounds": 5, "layout": "split"}}"#,
+        r#"{"review": {"rounds": 5, "layout": "split", "colours": "blue-orange"}}"#,
     );
 
     let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
 
     assert_eq!(diff.layout, "split");
+    assert_eq!(diff.colours, "blue-orange");
     assert_default_rounds(
         &diff,
         &format!("{}:.heelr.json", diff.base),

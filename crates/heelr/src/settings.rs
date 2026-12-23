@@ -75,6 +75,9 @@ pub const REFLECT_ON_DOWN: bool = true;
 /// What `review.layout` can be. The first is what it is when nothing sets it.
 pub const LAYOUTS: [&str; 3] = ["unified", "split", "auto"];
 
+/// What `review.colours` can be. The first is what it is when nothing sets it.
+pub const COLOURS: [&str; 2] = ["green-red", "blue-orange"];
+
 /// What the name of each named reviewer's model starts with.
 const NAMED: &str = "models.reviewers.";
 
@@ -162,6 +165,8 @@ pub struct Set {
     pub reflect_on_down: Option<bool>,
     /// `review.layout`, one of [`LAYOUTS`].
     pub review_layout: Option<String>,
+    /// `review.colours`, one of [`COLOURS`].
+    pub review_colours: Option<String>,
     /// `models.*`, each as the file has it. [`Runs`] checks one when a terminal needs it, so
     /// a value it refuses stops nothing else that reads the file.
     pub models: BTreeMap<Key, String>,
@@ -177,6 +182,7 @@ pub enum Key {
     CleanAuto,
     ReflectOnDown,
     ReviewLayout,
+    ReviewColours,
     ModelsDrover,
     ModelsWorker,
     ModelsReviewer,
@@ -187,7 +193,7 @@ pub enum Key {
 
 impl Key {
     /// Every setting but `models.reviewers.<name>`, which has one for each reviewer.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::NewsDays,
         Self::ReviewRounds,
         Self::ReviewCleanRounds,
@@ -195,6 +201,7 @@ impl Key {
         Self::CleanAuto,
         Self::ReflectOnDown,
         Self::ReviewLayout,
+        Self::ReviewColours,
         Self::ModelsDrover,
         Self::ModelsWorker,
         Self::ModelsReviewer,
@@ -202,7 +209,7 @@ impl Key {
     ];
 
     /// Each setting's name, in the order of [`Self::ALL`].
-    pub const NAMES: [&'static str; 11] = [
+    pub const NAMES: [&'static str; 12] = [
         "news.days",
         "review.rounds",
         "review.clean_rounds",
@@ -210,6 +217,7 @@ impl Key {
         "clean.auto",
         "reflect.on_down",
         "review.layout",
+        "review.colours",
         "models.drover",
         "models.worker",
         "models.reviewer",
@@ -226,6 +234,7 @@ impl Key {
             Self::CleanAuto => "clean.auto",
             Self::ReflectOnDown => "reflect.on_down",
             Self::ReviewLayout => "review.layout",
+            Self::ReviewColours => "review.colours",
             Self::ModelsDrover => "models.drover",
             Self::ModelsWorker => "models.worker",
             Self::ModelsReviewer => "models.reviewer",
@@ -286,6 +295,7 @@ impl Key {
             Self::CleanAuto => Value::Switch(CLEAN_AUTO),
             Self::ReflectOnDown => Value::Switch(REFLECT_ON_DOWN),
             Self::ReviewLayout => Value::Text(LAYOUTS[0].to_string()),
+            Self::ReviewColours => Value::Text(COLOURS[0].to_string()),
             Self::ModelsDrover
             | Self::ModelsWorker
             | Self::ModelsReviewer
@@ -303,6 +313,7 @@ impl Key {
             | Self::ReviewVerifiers => "a whole number from 1 up",
             Self::CleanAuto | Self::ReflectOnDown => "`true` or `false`",
             Self::ReviewLayout => "`unified`, `split`, or `auto`",
+            Self::ReviewColours => "`green-red` or `blue-orange`",
             Self::ModelsDrover
             | Self::ModelsWorker
             | Self::ModelsReviewer
@@ -312,20 +323,20 @@ impl Key {
     }
 
     /// Checks that `value` is one the setting takes: a count from 1 up for a count, a switch
-    /// for a switch, and text that [`Runs`] reads for a model.
+    /// for a switch, one of [`Self::choices`], and text that [`Runs`] reads for a model.
     ///
     /// # Errors
     ///
     /// Returns a message that names the setting and what it takes.
     pub fn check(self, value: &Value) -> Result<(), String> {
-        if let (Self::ReviewLayout, Value::Text(text)) = (self, value)
-            && LAYOUTS.contains(&text.as_str())
+        if let Value::Text(text) = value
+            && self.choices().contains(&text.as_str())
         {
             return Ok(());
         }
         match (self.default(), value) {
             (Value::Count(_), Value::Count(1..)) | (Value::Switch(_), Value::Switch(_)) => Ok(()),
-            (Value::Text(_), Value::Text(text)) if self != Self::ReviewLayout => text
+            (Value::Text(_), Value::Text(text)) if self.takes_model() => text
                 .parse::<Runs>()
                 .map(|_| ())
                 .map_err(|reason| format!("`{}` can't be `{text}`: {reason}", self.name())),
@@ -342,7 +353,7 @@ impl Key {
                 .and_then(|count| u32::try_from(count).ok())
                 .map(Value::Count),
             Value::Switch(_) => json.as_bool().map(Value::Switch),
-            Value::Text(_) if self == Self::ReviewLayout => {
+            Value::Text(_) if !self.takes_model() => {
                 json.as_str().map(|text| Value::Text(text.to_string()))
             }
             Value::Text(_) => None,
@@ -357,10 +368,8 @@ impl Key {
         matches!(self, Self::NewsDays)
     }
 
-    /// Whether a repository's `.heelr.json` can set it. `news.days`, `clean.auto`,
-    /// `reflect.on_down`, and `review.layout` are the engineer's alone, because a space's
-    /// state, its news, a reflection it pays for, and how it reads are theirs, in a space
-    /// that can hold several repositories.
+    /// Whether a repository's `.heelr.json` can set it. The rest are the engineer's
+    /// alone, because a space can hold several repositories. docs/settings.md says why for each.
     pub const fn takes_repository(self) -> bool {
         matches!(
             self,
@@ -375,9 +384,8 @@ impl Key {
         )
     }
 
-    /// Whether a new space is offered the setting as one of its own. `review.layout` is how
-    /// the engineer reads, wherever the review is, so it isn't. The match names every
-    /// setting, so a new one has to answer too.
+    /// Whether a new space is offered the setting as one of its own. How the engineer reads is
+    /// theirs in every space. The match names every setting, so a new one has to answer too.
     const fn suits_a_space(self) -> bool {
         match self {
             Self::NewsDays
@@ -391,7 +399,7 @@ impl Key {
             | Self::ModelsReviewer
             | Self::ModelsVerifier
             | Self::ModelsNamed(_) => true,
-            Self::ReviewLayout => false,
+            Self::ReviewLayout | Self::ReviewColours => false,
         }
     }
 
@@ -412,6 +420,7 @@ impl Key {
     pub const fn choices(self) -> &'static [&'static str] {
         match self {
             Self::ReviewLayout => &LAYOUTS,
+            Self::ReviewColours => &COLOURS,
             _ => &[],
         }
     }
@@ -426,6 +435,7 @@ impl Key {
             Self::CleanAuto => "Clean up on its own",
             Self::ReflectOnDown => "Reflect at the end",
             Self::ReviewLayout => "Diff layout",
+            Self::ReviewColours => "Diff colours",
             Self::ModelsDrover => "Drover's model",
             Self::ModelsWorker => "Workers' model",
             Self::ModelsReviewer => "Reviewers' model",
@@ -457,6 +467,9 @@ impl Key {
             Self::ReviewLayout => {
                 "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns"
             }
+            Self::ReviewColours => {
+                "The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart"
+            }
             Self::ModelsDrover => {
                 "The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default"
             }
@@ -485,6 +498,7 @@ impl Key {
             Self::CleanAuto => set.clean_auto.map(Value::Switch),
             Self::ReflectOnDown => set.reflect_on_down.map(Value::Switch),
             Self::ReviewLayout => set.review_layout.clone().map(Value::Text),
+            Self::ReviewColours => set.review_colours.clone().map(Value::Text),
             Self::ModelsDrover
             | Self::ModelsWorker
             | Self::ModelsReviewer
@@ -847,6 +861,12 @@ pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
             ))
         }),
     };
+    let word = |key: Key| {
+        Ok(match held(key)? {
+            Some(Value::Text(word)) => Some(word),
+            _ => None,
+        })
+    };
     Ok(Set {
         news_days: held(Key::NewsDays)?.and_then(|value| value.count()),
         review_rounds: held(Key::ReviewRounds)?.and_then(|value| value.count()),
@@ -854,10 +874,8 @@ pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
         review_verifiers: held(Key::ReviewVerifiers)?.and_then(|value| value.count()),
         clean_auto: held(Key::CleanAuto)?.and_then(|value| value.switch()),
         reflect_on_down: held(Key::ReflectOnDown)?.and_then(|value| value.switch()),
-        review_layout: match held(Key::ReviewLayout)? {
-            Some(Value::Text(layout)) => Some(layout),
-            _ => None,
-        },
+        review_layout: word(Key::ReviewLayout)?,
+        review_colours: word(Key::ReviewColours)?,
         models: models_in(&file),
     })
 }
@@ -1018,7 +1036,7 @@ mod tests {
 
     #[test]
     fn parse_reads_each_setting_and_ignores_a_key_it_does_not_know() {
-        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3, "layout": "auto"}, "clean": {"auto": true}, "reflect": {"on_down": false}, "models": {"worker": "sonnet", "drover": "", "verifier": null, "reviewers": {"sceptic": "opus", "Not A Name": "x"}}, "other": 1}"#;
+        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3, "layout": "auto", "colours": "blue-orange"}, "clean": {"auto": true}, "reflect": {"on_down": false}, "models": {"worker": "sonnet", "drover": "", "verifier": null, "reviewers": {"sceptic": "opus", "Not A Name": "x"}}, "other": 1}"#;
 
         let set = parse(text, Path::new("settings.json")).unwrap();
 
@@ -1032,6 +1050,7 @@ mod tests {
                 clean_auto: Some(true),
                 reflect_on_down: Some(false),
                 review_layout: Some("auto".to_string()),
+                review_colours: Some("blue-orange".to_string()),
                 models: BTreeMap::from([
                     (Key::ModelsWorker, "sonnet".to_string()),
                     (
@@ -1258,6 +1277,16 @@ mod tests {
                     set: false,
                     from: None,
                 },
+                Setting {
+                    key: "review.colours",
+                    label: "Diff colours".to_string(),
+                    about: "The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart",
+                    value: Value::Text("green-red".to_string()),
+                    default: Value::Text("green-red".to_string()),
+                    choices: &["green-red", "blue-orange"],
+                    set: false,
+                    from: None,
+                },
                 no_model(Key::ModelsDrover),
                 no_model(Key::ModelsWorker),
                 no_model(Key::ModelsReviewer),
@@ -1280,6 +1309,29 @@ mod tests {
     }
 
     #[test]
+    fn check_takes_both_colours_and_no_other_text() {
+        let checked = ["green-red", "blue-orange", "unified", "opus"].map(|text| {
+            Key::ReviewColours
+                .check(&Value::Text(text.to_string()))
+                .is_ok()
+        });
+
+        assert_eq!(checked, [true, true, false, false]);
+    }
+
+    #[test]
+    fn parse_refuses_colours_that_are_neither_pair() {
+        let text = r#"{"review": {"colours": "red-green"}}"#;
+
+        let refused = parse(text, Path::new("settings.json")).unwrap_err();
+
+        assert_eq!(
+            refused.to_string(),
+            "couldn't read the settings in settings.json: `review.colours` is \"red-green\", and it takes `green-red` or `blue-orange`"
+        );
+    }
+
+    #[test]
     fn parse_refuses_a_layout_that_is_none_of_the_three() {
         let text = r#"{"review": {"layout": "wide"}}"#;
 
@@ -1292,8 +1344,9 @@ mod tests {
     }
 
     #[test]
-    fn a_repository_file_cant_set_the_layout() {
+    fn a_repository_file_cant_set_the_layout_or_the_colours() {
         assert!(!Key::ReviewLayout.takes_repository());
+        assert!(!Key::ReviewColours.takes_repository());
     }
 
     #[test]
@@ -1310,6 +1363,7 @@ mod tests {
                 Some(Key::CleanAuto),
                 Some(Key::ReflectOnDown),
                 Some(Key::ReviewLayout),
+                Some(Key::ReviewColours),
                 Some(Key::ModelsDrover),
                 Some(Key::ModelsWorker),
                 Some(Key::ModelsReviewer),
@@ -1377,7 +1431,7 @@ mod tests {
     }
 
     #[test]
-    fn show_new_leaves_out_the_layout_alone_of_what_show_lists() {
+    fn show_new_leaves_out_how_a_diff_reads_alone_of_what_show_lists() {
         let config = tempfile::tempdir().unwrap();
         let file = config.path().join("settings.json");
         fs::write(&file, r#"{"review": {"layout": "split"}}"#).unwrap();
@@ -1387,7 +1441,7 @@ mod tests {
 
         let keys = |all: Shown| -> Vec<&str> { all.settings.iter().map(|one| one.key).collect() };
         let mut listed = keys(show(Some(&file)).unwrap());
-        listed.retain(|key| *key != "review.layout");
+        listed.retain(|key| !["review.layout", "review.colours"].contains(key));
         assert_eq!(keys(new), listed);
     }
 
@@ -1602,6 +1656,7 @@ mod tests {
              clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows\n\
              reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read\n\
              review.layout       unified the default: How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns\n\
+             review.colours      green-red the default: The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart\n\
              models.drover       none the default: The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.worker       none the default: The model a worker starts on, such as `sonnet`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.reviewer     none the default: The model each reviewer starts on. A repository's `.heelr.json` wins over it, and with neither it's the workers' model\n\

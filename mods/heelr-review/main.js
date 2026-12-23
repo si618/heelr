@@ -27,6 +27,9 @@ import { exec, panes, props, settings, spaces, theme, window } from "herdr";
 import {
   candidates,
   canExpand,
+  coloursOf,
+  halvesOf,
+  letterColour,
   buttonAt,
   composerButtons,
   composerAt,
@@ -235,21 +238,8 @@ const visible = () =>
 const rowHeight = (/** @type {number} */ size) => Math.ceil(size * 1.6);
 const charWidth = (/** @type {number} */ size) => size * 0.64;
 
-// The green and the red of an added and a removed line, and how strongly each tints the
-// line, its numbers, and its changed words. A theme's own green and red are too pale to
-// tint a line with, and these read on a dark and on a light background.
-const ADDED = "#2ea043";
-const REMOVED = "#f85149";
-/** @typedef {{ line: Color, gutter: Color, word: Color }} Tint */
-/** @type {{ added: Tint, removed: Tint }} */
-const TINTS = {
-  added: { line: `${ADDED}26`, gutter: `${ADDED}55`, word: `${ADDED}66` },
-  removed: {
-    line: `${REMOVED}20`,
-    gutter: `${REMOVED}4a`,
-    word: `${REMOVED}59`,
-  },
-};
+/** @typedef {import("./logic.js").Tone} Tint */
+
 // The window's zoom, which an element's measured size is multiplied by.
 const zoomOf = () => /** @type {number | undefined} */ (settings().zoom) ?? 1;
 
@@ -2001,7 +1991,7 @@ export default class HeelrReview extends View {
       .whitespace_nowrap()
       .font_family(codeFont())
       .text_size(/** @type {number} */ (settings().font_size))
-      .when(added, (el) => el.bg(TINTS.added.line))
+      .when(added, (el) => el.bg(coloursOf(this.diff).added.line))
       .children(
         (runs.length > 0 ? runs : [{ text: " ", kind: null }]).map((run) =>
           run.kind
@@ -2444,10 +2434,11 @@ export default class HeelrReview extends View {
    * @returns {[Color, string, Tint | null]}
    */
   tone(line, t) {
+    const { added, removed } = coloursOf(this.diff);
     return line?.kind === "added"
-      ? [ADDED, "+", TINTS.added]
+      ? [added.full, "+", added]
       : line?.kind === "removed"
-        ? [REMOVED, "−", TINTS.removed]
+        ? [removed.full, "−", removed]
         : [t.dim, " ", null];
   }
 
@@ -2792,9 +2783,7 @@ export default class HeelrReview extends View {
           .w(12)
           .flex_none()
           .text_size(11)
-          .text_color(
-            row.mark === "A" ? t.ansi2 : row.mark === "D" ? t.ansi1 : t.blocked,
-          )
+          .text_color(letterColour(row.mark, coloursOf(this.diff), t))
           .child(row.mark),
       )
       .child(
@@ -3058,11 +3047,12 @@ export default class HeelrReview extends View {
     let view = TextView.markdown(`document-${path}`, doc.source).selectable(
       true,
     );
+    const colours = coloursOf(this.diff);
     for (const mark of doc.marks)
       view = view.highlight_range(
         mark.start,
         mark.end,
-        (mark.kind === "added" ? TINTS.added : TINTS.removed).word,
+        (mark.kind === "added" ? colours.added : colours.removed).word,
       );
     return box.child(view);
   }
@@ -3088,7 +3078,7 @@ export default class HeelrReview extends View {
         .w(width)
         .h(count * share)
         .bg(colour);
-    const wide = STRIP.changes - 1;
+    const colours = coloursOf(this.diff);
     return div()
       .id("review-marks")
       .absolute()
@@ -3103,12 +3093,9 @@ export default class HeelrReview extends View {
       })
       .children(
         marksOf(changes).flatMap((it) =>
-          it.look === "changed"
-            ? [
-                mark(it, 0, wide / 2, REMOVED),
-                mark(it, wide / 2, wide / 2, ADDED),
-              ]
-            : [mark(it, 0, wide, it.look === "removed" ? REMOVED : ADDED)],
+          halvesOf(it.look).map(({ side, left }) =>
+            mark(it, left, STRIP.half, colours[side].full),
+          ),
         ),
       )
       .children(
@@ -3171,8 +3158,8 @@ export default class HeelrReview extends View {
     const viewed = isViewed(this.stamps, this.viewed, path);
     const added = file.added ?? 0;
     const deleted = file.deleted ?? 0;
-    const kind =
-      row?.mark === "A" ? t.ansi2 : row?.mark === "D" ? t.ansi1 : t.blocked;
+    const colours = coloursOf(diff);
+    const kind = letterColour(row?.mark, colours, t);
     const count = (/** @type {string} */ text, /** @type {Color} */ colour) =>
       div().flex_none().text_size(11).text_color(colour).child(text);
     const name = h_flex()
@@ -3194,8 +3181,8 @@ export default class HeelrReview extends View {
           .child(row?.mark ?? ""),
       )
       .child(div().min_w(0).truncate().font_semibold().child(file.path))
-      .child(count(`+${added}`, ADDED))
-      .child(count(`−${deleted}`, REMOVED));
+      .child(count(`+${added}`, colours.added.full))
+      .child(count(`−${deleted}`, colours.removed.full));
     const controls = h_flex()
       .flex_wrap()
       .justify_end()

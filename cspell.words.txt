@@ -29,6 +29,7 @@ dontAsk
 expiries
 extrahead
 fabrikam
+Fernandes
 firstmate
 followable
 Forgejo
@@ -62,6 +63,7 @@ lockups
 lossy
 lycheecache
 lycheeverse
+Machado
 Macroscope
 McKenna
 Menlo
@@ -76,6 +78,7 @@ nocapture
 NOSYSTEM
 Noto
 numstat
+Oliveira
 opusplan
 Osmani
 pathspec

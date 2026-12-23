@@ -39,6 +39,9 @@ import {
   markOf,
   markRuns,
   marksOf,
+  halvesOf,
+  coloursOf,
+  letterColour,
   nextLayout,
   partners,
   rowHolding,
@@ -4903,6 +4906,67 @@ test("marksOf joins the cells beside each other that look the same", () => {
     { from: 2, count: 1, look: "removed" },
     { from: 4, count: 1, look: "removed" },
   ]);
+});
+
+test("halvesOf keeps a removed side at the left and an added one at the right", () => {
+  const removed = { side: "removed", left: 0 };
+  const added = { side: "added", left: STRIP.half };
+
+  assert.deepEqual(halvesOf("removed"), [removed]);
+  assert.deepEqual(halvesOf("added"), [added]);
+  assert.deepEqual(halvesOf("changed"), [removed, added]);
+});
+
+test("coloursOf gives the pair a diff names, at each strength", () => {
+  const { added, removed } = coloursOf({ colours: "blue-orange" });
+
+  assert.deepEqual(added, {
+    full: "#0e8fb8",
+    line: "#0e8fb826",
+    gutter: "#0e8fb855",
+    word: "#0e8fb866",
+    letter: "#0e8fb8",
+  });
+  assert.deepEqual(removed, {
+    full: "#d9730d",
+    line: "#d9730d20",
+    gutter: "#d9730d4a",
+    word: "#d9730d59",
+    letter: "#d9730d",
+  });
+});
+
+test("coloursOf gives green and red for a diff that names no pair this mod has", () => {
+  const { added, removed } = coloursOf({ colours: "green-red" });
+
+  assert.deepEqual(added, {
+    full: "#2ea043",
+    line: "#2ea04326",
+    gutter: "#2ea04355",
+    word: "#2ea04366",
+    letter: "ansi2",
+  });
+  assert.deepEqual(removed, {
+    full: "#f85149",
+    line: "#f8514920",
+    gutter: "#f851494a",
+    word: "#f8514959",
+    letter: "ansi1",
+  });
+  for (const diff of [null, {}, { colours: "pink-grey" }])
+    assert.deepEqual(coloursOf(diff), { added, removed });
+});
+
+test("letterColour takes the theme's green and red, or the pair's own colours", () => {
+  /** @type {Record<string, `#${string}`>} */
+  const theme = { ansi1: "#a1", ansi2: "#a2", blocked: "#b" };
+  const letters = (/** @type {string} */ colours) =>
+    ["A", "D", "M", undefined].map((mark) =>
+      letterColour(mark, coloursOf({ colours }), theme),
+    );
+
+  assert.deepEqual(letters("green-red"), ["#a2", "#a1", "#b", "#b"]);
+  assert.deepEqual(letters("blue-orange"), ["#0e8fb8", "#d9730d", "#b", "#b"]);
 });
 
 test("cellAt takes the side clicked first, and then the nearest mark", () => {
