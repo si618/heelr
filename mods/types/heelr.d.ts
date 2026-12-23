@@ -580,6 +580,10 @@ about: string,
  */
 value: SettingValue, default: SettingValue, 
 /**
+ * The values the setting is one of, empty for one that takes any value of its kind.
+ */
+choices: Array<string>, 
+/**
  * Whether the file sets it.
  */
 set: boolean, };
@@ -907,7 +911,11 @@ waiting: Array<string>,
  * What became of each submission of the review that waited for a blocked worker and
  * waits no longer: the worker the watcher sent it to, or the run that ended.
  */
-waited: Array<Waited>, };
+waited: Array<Waited>, 
+/**
+ * How a surface lays the diff out when it opens: what `review.layout` is here.
+ */
+layout: string, };
 
 export type DiffFile = { status: FileStatus, 
 /**

@@ -28,6 +28,34 @@ import {
   inkLines,
   inkRows,
   inPlace,
+  pairRows,
+  changedWords,
+  halfColumns,
+  heldAt,
+  isSplit,
+  markRuns,
+  nextLayout,
+  partners,
+  rowHolding,
+  sideButtons,
+  splitPick,
+  staleSuggestion,
+  composerHint,
+  dragEnd,
+  dragPlace,
+  dragAfter,
+  dropAt,
+  takesDrag,
+  withinBox,
+  openedLayout,
+  restoredRow,
+  stillWaits,
+  grownSuggestion,
+  linesOf,
+  pressAt,
+  rowUnder,
+  asksOn,
+  wordsOf,
   isSlow,
   isViewed,
   keyAction,
@@ -2530,10 +2558,7 @@ test("renderedDoc marks only the words a line gained, or only the ones it lost",
     marked(gained),
     "- `post` takes from it. {+It gives back the+}\n  {+new balance.+}\n",
   );
-  assert.equal(
-    marked(lost),
-    "It {-works, and nothing depends on it.-} {+works.+}\n",
-  );
+  assert.equal(marked(lost), "It works{-, and nothing depends on it-}.\n");
 });
 
 test("renderedDoc leaves a table's rows unmarked when only their spaces changed", () => {
@@ -2820,11 +2845,12 @@ test("the mod handles no key its KEYS leaves out", () => {
   const sources = ["main.js", "logic.js"].map((file) =>
     readSource(new URL(`./${file}`, import.meta.url), "utf8"),
   );
-  // `composer` is the key of the composer's row in the page's list, and no key on the keyboard.
+  // `composer` and `sides` are keys of rows in the page's list, and no keys on the keyboard.
 
   const left = undeclared(sources, declaredKeys, [
     "composer",
     "composer-buttons",
+    "sides",
   ]);
 
   assert.deepEqual(left, []);
@@ -3666,4 +3692,876 @@ test("keyAction gives each action on a thread its key", () => {
     ["fix", "leave", "ask", "edit", "undo", "remove"],
   );
   assert.equal(keyAction("f", { control: true }), null);
+});
+
+const code = (kind, key) => ({ key, kind, path: "a.rs" });
+const said = (id) => ({
+  key: `thread-${id}`,
+  kind: "thread",
+  id,
+  path: "a.rs",
+});
+const sides = (items) =>
+  pairRows(items).map((item) =>
+    item.kind === "pair"
+      ? [item.left?.key ?? null, item.right?.key ?? null]
+      : item.key,
+  );
+
+test("pairRows puts a run's removed lines beside its added ones, and leaves the rest of the longer side alone", () => {
+  const items = [
+    code("context", "row-0"),
+    code("removed", "row-1"),
+    code("removed", "row-2"),
+    code("added", "row-3"),
+    code("added", "row-4"),
+    code("added", "row-5"),
+    code("context", "row-6"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    ["row-0", "row-0"],
+    ["row-1", "row-3"],
+    ["row-2", "row-4"],
+    [null, "row-5"],
+    ["row-6", "row-6"],
+  ]);
+});
+
+test("pairRows starts a change anew at a removed line that follows an added one", () => {
+  const items = [code("added", "row-0"), code("removed", "row-1")];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    [null, "row-0"],
+    ["row-1", null],
+  ]);
+});
+
+test("pairRows puts what was said on either line under the row that holds it", () => {
+  const items = [
+    code("removed", "row-0"),
+    said("C1"),
+    code("removed", "row-1"),
+    code("added", "row-2"),
+    said("F1"),
+    code("context", "row-3"),
+    said("F2"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    ["row-0", "row-2"],
+    "thread-C1",
+    "thread-F1",
+    ["row-1", null],
+    ["row-3", "row-3"],
+    "thread-F2",
+  ]);
+});
+
+test("pairRows ends a change at a gap, and keeps the gap", () => {
+  const items = [
+    code("removed", "row-0"),
+    { key: "gap-4", kind: "gap", path: "a.rs" },
+    code("added", "row-9"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [["row-0", null], "gap-4", [null, "row-9"]]);
+});
+
+const markedIn = (text, spans) =>
+  spans.map(([from, to]) => text.slice(from, to));
+const words = (old, next) => {
+  const { removed, added } = changedWords(old, next);
+  return { removed: markedIn(old, removed), added: markedIn(next, added) };
+};
+
+const PLAIN = "Prints a label.";
+const LONGER = "Prints a label, with a postcode when the address has one.";
+
+test("changedWords marks the words added to a line, and nothing on the removed one", () => {
+  const marked = words(PLAIN, LONGER);
+
+  assert.deepEqual(marked, {
+    removed: [],
+    added: [", with a postcode when the address has one"],
+  });
+});
+
+test("changedWords marks the words removed from a line, and nothing on the added one", () => {
+  const marked = words(LONGER, PLAIN);
+
+  assert.deepEqual(marked, {
+    removed: [", with a postcode when the address has one"],
+    added: [],
+  });
+});
+
+test("changedWords marks a word changed in the middle of a line, on both", () => {
+  const marked = words(
+    "let code = self.postcode.clone();",
+    "let code = self.address.clone();",
+  );
+
+  assert.deepEqual(marked, { removed: ["postcode"], added: ["address"] });
+});
+
+const LONG =
+  "A parcel for a country with no postcodes prints its name, its street, and its town, and the sorter reads all three of them before it leaves.";
+
+test("changedWords marks one small change in a long line, where it wraps to", () => {
+  const next = LONG.replace("three", "four");
+
+  const marked = words(LONG, next);
+  const rows = markRuns(
+    wrap(next, 40).map((text) => [{ text, kind: null }]),
+    changedWords(LONG, next).added,
+  );
+
+  assert.deepEqual(marked, { removed: ["three"], added: ["four"] });
+  assert.deepEqual(
+    rows.map((row) => row.filter((run) => run.mark).map((run) => run.text)),
+    [[], [], ["four"], []],
+  );
+});
+
+test("changedWords marks each of two changes apart", () => {
+  const marked = words("send(a, parcel, b)", "send(x, parcel, y)");
+
+  assert.deepEqual(marked, { removed: ["a", "b"], added: ["x", "y"] });
+});
+
+test("changedWords marks nothing where the shorter line keeps under half of itself", () => {
+  const marked = words("let price = x;", "let weight = grams.max(one);");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("changedWords marks nothing where most of a line would be marked", () => {
+  const marked = words("}", "} else { return the_price_of(parcel, grams) }");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("changedWords marks nothing for a line that differs in its spaces alone", () => {
+  const marked = words("    return price;", "        return price;");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("markRuns cuts a run at the start and the end of a changed span, and keeps its colour", () => {
+  const rows = [[{ text: "let code", kind: "keyword" }]];
+
+  const marked = markRuns(rows, [[4, 6]]);
+
+  assert.deepEqual(marked, [
+    [
+      { text: "let ", kind: "keyword", mark: false },
+      { text: "co", kind: "keyword", mark: true },
+      { text: "de", kind: "keyword", mark: false },
+    ],
+  ]);
+});
+
+test("markRuns carries a span over two rows and two runs", () => {
+  const rows = [[{ text: "ab", kind: null }], [{ text: "cd", kind: null }]];
+
+  const marked = markRuns(rows, [[1, 3]]);
+
+  assert.deepEqual(
+    marked.map((row) => row.map((run) => [run.text, run.mark])),
+    [
+      [
+        ["a", false],
+        ["b", true],
+      ],
+      [
+        ["c", true],
+        ["d", false],
+      ],
+    ],
+  );
+});
+
+test("markRuns gives the rows as they are with no span", () => {
+  const rows = [[{ text: "ab", kind: null }]];
+
+  const marked = markRuns(rows, []);
+
+  assert.equal(marked, rows);
+});
+
+const line = (kind, key, text = key) => ({ key, kind, text, path: "a.rs" });
+
+test("partners gives each line of a change the two texts, removed first", () => {
+  const found = partners([
+    line("removed", "row-0", "old"),
+    line("removed", "row-1", "alone"),
+    line("added", "row-2", "new"),
+    line("context", "row-3", "same"),
+  ]);
+
+  const both = {
+    removed: { key: "row-0", text: "old" },
+    added: { key: "row-2", text: "new" },
+  };
+  assert.deepEqual(
+    [...found],
+    [
+      ["row-0", both],
+      ["row-2", both],
+    ],
+  );
+});
+
+test("nextLayout goes through unified, split, and auto, and starts again", () => {
+  const after = ["unified", "split", "auto"].map(nextLayout);
+
+  assert.deepEqual(after, ["split", "auto", "unified"]);
+});
+
+test("isSplit splits a changed file when the layout is split, and not when it's unified", () => {
+  const splits = ["split", "unified"].map((layout) =>
+    isSplit(layout, "modified", 100, 30, 9),
+  );
+
+  assert.deepEqual(splits, [true, false]);
+});
+
+test("isSplit keeps a new and a deleted file unified in any layout", () => {
+  const splits = ["added", "deleted"].map((status) =>
+    isSplit("split", status, 3000, 30, 9),
+  );
+
+  assert.deepEqual(splits, [false, false]);
+});
+
+test("isSplit for auto splits once each half holds 80 columns", () => {
+  // 80 columns of 9 with a gutter of 30: 2 * (720 + 48 + 30 + 9).
+  const splits = [1613, 1614].map((width) =>
+    isSplit("auto", "modified", width, 30, 9),
+  );
+
+  assert.deepEqual(splits, [false, true]);
+});
+
+test("halfColumns takes the gutter, the sign, and the edges from half the page", () => {
+  const columns = halfColumns(1614, 30, 9);
+
+  assert.equal(columns, 80);
+});
+
+const DIFF_FOR_SIDES = {
+  files: [
+    {
+      path: "a.rs",
+      old_path: null,
+      rows: [
+        { kind: "removed", old: 1, new: null, text: "a" },
+        { kind: "added", old: null, new: 1, text: "b" },
+        { kind: "context", old: 2, new: 2, text: "c" },
+        { kind: "removed", old: 3, new: null, text: "d" },
+        { kind: "added", old: null, new: 3, text: "e" },
+      ],
+    },
+  ],
+};
+const at = (row) => line("context", `row-${row}`);
+const pair = (left, right) => ({
+  kind: "pair",
+  path: "a.rs",
+  left: left === null ? null : at(left),
+  right: right === null ? null : at(right),
+});
+const onSide = (line, old) => ({ file: "a.rs", line, end: null, old });
+
+test("splitPick asks which side for a row that changed on both", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(0, 1), null);
+
+  assert.deepEqual(picked, {
+    ask: {
+      old: { file: "a.rs", line: 1, old: true },
+      new: { file: "a.rs", line: 1, old: false },
+    },
+  });
+});
+
+test("splitPick picks the one line of a row that changed on one side", () => {
+  const picked = [pair(0, null), pair(null, 1)].map((row) =>
+    splitPick(DIFF_FOR_SIDES, row, null),
+  );
+
+  assert.deepEqual(picked, [{ key: "row-0" }, { key: "row-1" }]);
+});
+
+test("splitPick asks nothing for a line both sides hold", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(2, 2), null);
+
+  assert.deepEqual(picked, { key: "row-2" });
+});
+
+test("splitPick keeps a range on the side the composer is on", () => {
+  const picked = [true, false].map((old) =>
+    splitPick(DIFF_FOR_SIDES, pair(3, 4), onSide(1, old)),
+  );
+
+  assert.deepEqual(picked, [{ key: "row-3" }, { key: "row-4" }]);
+});
+
+test("splitPick asks again when the composer's side has no line on the row", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(3, 4), {
+    file: "other.rs",
+    line: 1,
+    end: null,
+    old: true,
+  });
+
+  assert.deepEqual([picked.ask?.old.line, picked.ask?.new.line], [3, 3]);
+});
+
+test("sideButtons names each side's line, and can cancel", () => {
+  const buttons = sideButtons(3, 7).map(({ name, label }) => [name, label]);
+
+  assert.deepEqual(buttons, [
+    ["old", "Old line 3"],
+    ["new", "New line 7"],
+    ["cancel", "Cancel"],
+  ]);
+});
+
+test("heldAt takes the lines of the first row at or under the top that holds any", () => {
+  const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
+
+  const held = [0, 1].map((top) => heldAt(rows, top));
+
+  assert.deepEqual(held, [["row-0"], ["row-1", "row-2"]]);
+});
+
+test("heldAt is empty under the last row that holds a line", () => {
+  const held = heldAt([{ holds: ["row-0"] }, {}], 1);
+
+  assert.deepEqual(held, []);
+});
+
+test("rowHolding finds the first row that holds any of the lines", () => {
+  const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
+
+  const found = [["row-2"], ["row-9"]].map((keys) => rowHolding(rows, keys));
+
+  assert.deepEqual(found, [2, -1]);
+});
+
+test("keyAction gives layout for s", () => {
+  assert.equal(keyAction("s", {}), "layout");
+});
+
+test("changedWords finds a change near either end of a line with too many words to compare whole", () => {
+  const long = Array.from({ length: 600 }, (_, n) => `w${n}`).join(" ");
+
+  const marked = ["w10 ", "w590 "].map((word) =>
+    words(long, long.replace(word, "new ")),
+  );
+
+  assert.deepEqual(marked, [
+    { removed: ["w10"], added: ["new"] },
+    { removed: ["w590"], added: ["new"] },
+  ]);
+});
+
+test("renderedDoc marks only the words added before the stop that ends a sentence", () => {
+  const doc = renderedDoc(
+    prose([row("removed", 1, null, PLAIN), row("added", null, 1, LONGER)]),
+  );
+
+  assert.equal(doc.source, `${LONGER}\n`);
+  assert.deepEqual(
+    doc.marks.map((m) => [m.kind, doc.source.slice(m.start, m.end)]),
+    [["added", ", with a postcode when the address has one"]],
+  );
+});
+
+test("wrap cuts to fewer than 20 columns where a half of the split view holds fewer", () => {
+  const rows = wrap("/// Where a parcel goes.", 10, 1);
+
+  assert.deepEqual(rows, ["/// Where ", "a parcel ", "goes."]);
+});
+
+test("wrap keeps at least one column, so a pane with no room still ends", () => {
+  const rows = wrap("abc", -3, 1);
+
+  assert.deepEqual(rows, ["a", "b", "c"]);
+});
+
+const numbered = (key, old, now) => ({
+  ...line("context", key),
+  old: String(old ?? ""),
+  new: String(now ?? ""),
+});
+const asked = {
+  path: "a.rs",
+  old: { file: "a.rs", line: 7, end: null, old: true },
+  new: { file: "a.rs", line: 8, end: null, old: false },
+};
+const changedRow = (left, right, old, now) => ({
+  kind: "pair",
+  path: "a.rs",
+  left: numbered(left, old, null),
+  right: numbered(right, null, now),
+});
+
+test("asksOn finds the row asked about by its lines, whatever keys the file's rows now have", () => {
+  const found = [
+    changedRow("row-20", "row-21", 7, 8),
+    changedRow("row-5", "row-6", 2, 3),
+    changedRow("row-5", "row-6", 7, 3),
+    changedRow("row-5", "row-6", 2, 8),
+    { ...changedRow("row-20", "row-21", 7, 8), path: "b.rs" },
+  ].map((row) => asksOn(asked, row));
+
+  assert.deepEqual(found, [true, false, false, false, false]);
+});
+
+test("asksOn is false with no question, and for a row that's no pair", () => {
+  const found = [
+    asksOn(null, changedRow("row-20", "row-21", 7, 8)),
+    asksOn(asked, line("context", "row-1")),
+  ];
+
+  assert.deepEqual(found, [false, false]);
+});
+
+test("wordsOf works out both lines of a pair from one comparison", () => {
+  const pairs = partners([
+    line("removed", "row-0", "send(a)"),
+    line("added", "row-1", "send(b)"),
+  ]);
+  const cache = new Map();
+
+  const removed = wordsOf(pairs, cache, "row-0");
+
+  assert.deepEqual(removed, [[5, 6]]);
+  assert.deepEqual(
+    [...cache],
+    [
+      ["row-0", [[5, 6]]],
+      ["row-1", [[5, 6]]],
+    ],
+  );
+});
+
+test("wordsOf marks nothing on a line with no partner", () => {
+  const spans = wordsOf(new Map(), new Map(), "row-0");
+
+  assert.deepEqual(spans, []);
+});
+
+test("pairRows pairs a change across the note that the old file has no final newline", () => {
+  const rows = pairRows([
+    line("removed", "row-0"),
+    line("note", "row-1"),
+    line("added", "row-2"),
+    line("note", "row-3"),
+    line("context", "row-4"),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) =>
+      row.kind === "pair" ? [row.left?.key, row.right?.key] : row.key,
+    ),
+    [["row-0", "row-2"], "row-1", "row-3", ["row-4", "row-4"]],
+  );
+});
+
+test("pairRows keeps a note that follows no change where it is", () => {
+  const rows = pairRows([
+    line("context", "row-0"),
+    line("note", "row-1"),
+    line("added", "row-2"),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) => row.key),
+    ["pair-row-0", "row-1", "pair-row-2"],
+  );
+});
+
+test("renderedDoc keeps a renumbered step a step of its list", () => {
+  const doc = renderedDoc(
+    prose([
+      row("removed", 1, null, "  3. Commit."),
+      row("added", null, 1, "  4. Commit."),
+    ]),
+  );
+
+  assert.equal(doc.source, "  3. 4. Commit.\n");
+});
+
+const noted = (...kinds) =>
+  pairRows(
+    kinds.map((kind, at) =>
+      line(kind, `row-${at}`, kind === "note" ? "No newline" : kind),
+    ),
+  )
+    .filter((row) => row.kind === "note")
+    .map((row) => row.text);
+
+test("pairRows says which version a note inside a change is about", () => {
+  const notes = [
+    noted("removed", "note", "added"),
+    noted("removed", "added", "note"),
+    noted("removed", "note", "added", "note"),
+  ];
+
+  assert.deepEqual(notes, [
+    ["No newline, in the old version"],
+    ["No newline, in the new version"],
+    ["No newline, in the old version", "No newline, in the new version"],
+  ]);
+});
+
+test("pairRows leaves a note about both versions as it is", () => {
+  const notes = noted("context", "note");
+
+  assert.deepEqual(notes, ["No newline"]);
+});
+
+const heldLine = (kind, old, now) => ({
+  ...line(kind, "row-0"),
+  old,
+  new: now,
+});
+
+test("linesOf gives the line a row has on each side", () => {
+  const found = [
+    heldLine("removed", "7", ""),
+    heldLine("added", "", "8"),
+    heldLine("context", "9", "10"),
+  ].map(linesOf);
+
+  assert.deepEqual(found, [
+    { path: "a.rs", old: 7, new: null, split: false },
+    { path: "a.rs", old: null, new: 8, split: false },
+    { path: "a.rs", old: 9, new: 10, split: false },
+  ]);
+});
+
+test("linesOf gives a row of the split view the line on each half", () => {
+  const context = heldLine("context", "9", "10");
+  const pairs = [
+    { left: context, right: context },
+    { left: heldLine("removed", "7", ""), right: null },
+  ];
+
+  const found = pairs.map((halves) =>
+    linesOf({ kind: "pair", path: "a.rs", ...halves }),
+  );
+
+  assert.deepEqual(found, [
+    { path: "a.rs", old: 9, new: 10, split: true },
+    { path: "a.rs", old: 7, new: null, split: true },
+  ]);
+});
+
+test("linesOf finds no line on a row that isn't one", () => {
+  const found = linesOf(heldLine("note", "", ""));
+
+  assert.equal(found, undefined);
+});
+
+const unified = (old, now) => ({ path: "a.rs", old, new: now, split: false });
+const halves = (old, now) => ({ path: "a.rs", old, new: now, split: true });
+
+test("pressAt takes a removed line's old side, and an added or a kept line's new one", () => {
+  const found = [unified(0, null), unified(null, 1), unified(2, 2)].map(
+    (lines) => pressAt(lines, 100, 800),
+  );
+
+  assert.deepEqual(found, [
+    { path: "a.rs", line: 0, to: 0, old: true },
+    { path: "a.rs", line: 1, to: 1, old: false },
+    { path: "a.rs", line: 2, to: 2, old: false },
+  ]);
+});
+
+test("pressAt takes the side of the half pressed in the split view", () => {
+  const found = [399, 400].map((x) => pressAt(halves(0, 1), x, 800));
+
+  assert.deepEqual(
+    found.map((press) => [press?.line, press?.old]),
+    [
+      [0, true],
+      [1, false],
+    ],
+  );
+});
+
+test("pressAt starts nothing on an empty half, on the scrollbar, or off a line", () => {
+  const found = [
+    pressAt(halves(null, 1), 100, 800),
+    pressAt(unified(null, 1), 790, 800),
+    pressAt(undefined, 100, 800),
+  ];
+
+  assert.deepEqual(found, [null, null, null]);
+});
+
+const dragged = [
+  { lines: unified(0, 0) },
+  { lines: unified(1, null) },
+  {},
+  { lines: unified(null, 3) },
+  { lines: unified(4, null) },
+];
+
+const dragFrom = (line, old) => ({ path: "a.rs", line, to: line, old });
+
+test("dragEnd takes the line under the pointer on the side the press began", () => {
+  const found = [
+    dragEnd(dragged, dragFrom(0, false), 3),
+    dragEnd(dragged, dragFrom(4, true), 0),
+  ];
+
+  assert.deepEqual(found, [3, 0]);
+});
+
+test("dragEnd takes the nearest line towards the press where the row has none on its side", () => {
+  const found = [
+    dragEnd(dragged, dragFrom(0, false), 4),
+    dragEnd(dragged, dragFrom(0, false), 2),
+    dragEnd(dragged, dragFrom(4, true), 3),
+  ];
+
+  assert.deepEqual(found, [3, 0, 4]);
+});
+
+test("dragEnd takes the last line for a pointer past the last row", () => {
+  assert.equal(dragEnd(dragged, dragFrom(0, true), -1), 4);
+});
+
+test("dragEnd stays in the file the press was in", () => {
+  const other = { lines: { ...unified(0, 9), path: "b.rs" } };
+
+  const found = dragEnd([other, ...dragged, other], dragFrom(0, false), 6);
+
+  assert.equal(found, 3);
+});
+
+test("dragEnd finds nothing once the page doesn't draw the line pressed", () => {
+  assert.equal(dragEnd(dragged, dragFrom(7, false), 2), null);
+});
+
+test("withinBox puts a pointer outside the box on its nearest edge", () => {
+  const found = [-5, 40, 100].map((y) => withinBox(y, 100));
+
+  assert.deepEqual(found, [0, 40, 99]);
+});
+
+test("takesDrag takes a press with nothing open, or a comment's composer", () => {
+  const idle = { finish: null, going: false, mode: null };
+
+  const taken = [
+    takesDrag(DIFF_FOR_SIDES, idle),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, mode: { kind: "comment" } }),
+    takesDrag(null, idle),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, finish: {} }),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, going: true }),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, mode: { kind: "ask", id: "F1" } }),
+  ];
+
+  assert.deepEqual(taken, [true, true, false, false, false, false]);
+});
+
+test("dragAfter ends a drag when another round arrives, or no diff does", () => {
+  const drag = dragFrom(1, false);
+
+  const after = [{ round: 1 }, { round: 2 }, null].map((diff) =>
+    dragAfter(drag, 1, diff),
+  );
+
+  assert.deepEqual(after, [drag, null, null]);
+});
+
+test("dropAt keeps the text of a composer that's open on a line of this round", () => {
+  const diff = { ...DIFF_FOR_SIDES, round: 2 };
+  const drag = { path: "a.rs", line: 1, to: 3, old: false };
+  const open = { mode: { kind: "comment" }, place: onSide(9, true), round: 2 };
+
+  const keeps = [
+    open,
+    { ...open, round: 1 },
+    { ...open, place: placeOfFile("a.rs") },
+    { mode: null, place: null, round: null },
+  ].map((composer) => dropAt(diff, drag, true, composer));
+
+  assert.deepEqual(
+    keeps.map((drop) => [drop?.place.line, drop?.place.end, drop?.keeps]),
+    [
+      [1, 3, true],
+      [1, 3, false],
+      [1, 3, false],
+      [1, 3, false],
+    ],
+  );
+});
+
+test("dropAt does nothing for a click, with no drag, or in a file that's gone", () => {
+  const diff = { ...DIFF_FOR_SIDES, round: 1 };
+  const closed = { mode: null, place: null, round: null };
+  const drag = dragFrom(1, false);
+
+  const drops = [
+    dropAt(diff, drag, false, closed),
+    dropAt(diff, null, true, closed),
+    dropAt(null, drag, true, closed),
+    dropAt(diff, { ...drag, path: "gone.rs" }, true, closed),
+  ];
+
+  assert.deepEqual(drops, [null, null, null, null]);
+});
+
+test("openedLayout keeps the first layout a diff gave the pane", () => {
+  const first = openedLayout(null, { layout: "split" });
+  const later = openedLayout(first, { layout: "unified" });
+
+  assert.equal(first, "split");
+  assert.equal(later, "split");
+  assert.equal(openedLayout(null, null), null);
+});
+
+const SHOWING = { review: "r", round: 1, file: "a.rs", split: true };
+const ELSEWHERE = [
+  { ...SHOWING, review: "other" },
+  { ...SHOWING, round: 2 },
+  { ...SHOWING, file: "b.rs" },
+];
+
+test("restoredRow finds the kept row once the wait is over", () => {
+  const rows = [{}, { holds: ["row-1"] }];
+  const restore = { keys: ["row-1"], on: SHOWING, due: true };
+
+  const found = [restore, { ...restore, due: false }, null].map((it) =>
+    restoredRow(it, { ...SHOWING }, rows),
+  );
+
+  assert.deepEqual(found, [1, -1, -1]);
+});
+
+test("restoredRow leaves another review, round, file, or layout where it is", () => {
+  const rows = [{ holds: ["row-1"] }];
+  const restore = { keys: ["row-1"], on: SHOWING, due: true };
+
+  const found = [...ELSEWHERE, { ...SHOWING, split: false }].map((on) =>
+    restoredRow(restore, on, rows),
+  );
+
+  assert.deepEqual(found, [-1, -1, -1, -1]);
+});
+
+test("stillWaits keeps a scroll through another layout, and through nothing else", () => {
+  const restore = { keys: ["row-1"], on: SHOWING, due: false };
+
+  const kept = stillWaits(restore, { ...SHOWING, split: false });
+  const left = ELSEWHERE.map((on) => stillWaits(restore, on));
+
+  assert.equal(kept, restore);
+  assert.deepEqual(left, [null, null, null]);
+  assert.equal(stillWaits(null, SHOWING), null);
+});
+
+test("rowUnder finds the row at an offset, and none past the last", () => {
+  const found = [0, 17, 18, 35, 36, -1].map((offset) =>
+    rowUnder([18, 18], offset),
+  );
+
+  assert.deepEqual(found, [0, 0, 1, 1, -1, -1]);
+});
+
+test("dragPlace covers the lines between the two, on the side of the press", () => {
+  const renamed = { files: [{ path: "a.rs", old_path: "was.rs", rows: [] }] };
+  const drag = (line, to, old) => ({ path: "a.rs", line, to, old });
+
+  const places = [drag(2, 5, false), drag(5, 2, true), drag(2, 2, true)].map(
+    (dragged) => dragPlace(renamed, dragged),
+  );
+
+  assert.deepEqual(places, [
+    { file: "a.rs", line: 2, end: 5, old: false, anchor: 2 },
+    { file: "was.rs", line: 2, end: 5, old: true, anchor: 5 },
+    { file: "was.rs", line: 2, end: null, old: true, anchor: 2 },
+  ]);
+});
+
+test("dragPlace names the file when its old name is the same", () => {
+  const drag = { path: "a.rs", line: 1, to: 1, old: true };
+
+  assert.equal(dragPlace(DIFF_FOR_SIDES, drag)?.file, "a.rs");
+});
+
+test("dragPlace is null for a file the diff no longer holds", () => {
+  const drag = { path: "gone.rs", line: 1, to: 2, old: false };
+
+  assert.equal(dragPlace(DIFF_FOR_SIDES, drag), null);
+});
+
+test("grownSuggestion swaps an untouched block for the longer one and keeps the text around it", () => {
+  const body = grownSuggestion(
+    "Say $& why.\n\nBLOCK-1\nmore",
+    "BLOCK-1",
+    "BLOCK-$&",
+  );
+
+  assert.equal(body, "Say $& why.\n\nBLOCK-$&\nmore");
+});
+
+test("grownSuggestion leaves a block you edited, and a range with none to offer", () => {
+  const bodies = [
+    grownSuggestion("mine", "BLOCK-1", "BLOCK-2"),
+    grownSuggestion("BLOCK-1", "BLOCK-1", null),
+    grownSuggestion("text", null, "BLOCK-2"),
+  ];
+
+  assert.deepEqual(bodies, ["mine", "BLOCK-1", "text"]);
+});
+
+test("staleSuggestion is a suggestion put in for other lines than these", () => {
+  const body = "```suggestion\nc\n```";
+
+  const stale = [
+    staleSuggestion(body, onSide(1, false), onSide(2, false)),
+    staleSuggestion(body, onSide(1, false), onSide(1, false)),
+    staleSuggestion("no block", onSide(1, false), onSide(2, false)),
+    staleSuggestion(body, null, onSide(2, false)),
+  ];
+
+  assert.deepEqual(stale, [true, false, false, false]);
+});
+
+test("composerHint warns that an edited suggestion replaces the lines picked now", () => {
+  const hint = composerHint({ kind: "comment" }, onSide(1, false), true);
+
+  assert.equal(
+    hint,
+    "Esc closes · your suggestion replaces all of these lines",
+  );
+});
+
+test("composerHint says more lines can be picked on a comment on a line, and on nothing else", () => {
+  const hints = [
+    composerHint({ kind: "comment" }, onSide(1, false)),
+    composerHint({ kind: "comment" }, placeOfFile("a.rs")),
+    composerHint({ kind: "ask", id: "F1" }, onSide(1, false)),
+  ];
+
+  assert.deepEqual(hints, [
+    "Esc closes · drag or click for more lines",
+    "Esc closes",
+    "Esc closes",
+  ]);
 });

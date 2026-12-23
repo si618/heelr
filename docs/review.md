@@ -99,7 +99,7 @@ A reviewer that works alone reports false findings. Each finding goes to a verif
 
 ### Settings
 
-Every key under `review` can be set in four places, and the first that sets it wins. `review.rounds`, `review.clean_rounds` and `review.verifiers` are the exceptions so far, and take no flag: [Heelr's settings](settings.md#heelrs-settings).
+Every key under `review` can be set in four places, and the first that sets it wins. `review.rounds`, `review.clean_rounds` and `review.verifiers` are the exceptions so far, and take no flag. `review.layout` takes no flag either, and a `.heelr.json` can't set it: [Heelr's settings](settings.md#heelrs-settings).
 
 1. **A flag on the command,** such as `heelr up --model reviewer=opus`.
 2. **The space's own `settings.json`** in its state folder, for what the engineer decides for one space. `heelr settings set --space <id>` and `heelr up --set` write it. Built on 2026-12-17.

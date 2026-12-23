@@ -58,6 +58,7 @@ import {
   letterOf,
   markdownControl,
   KEYS,
+  MOUSE,
   languageOf,
   markViewed,
   middle,
@@ -83,6 +84,18 @@ import {
   keysStep,
   NO_KEYS,
   openAbove,
+  pairRows,
+  asksOn,
+  halfColumns,
+  heldAt,
+  isSplit,
+  LAYOUTS,
+  markRuns,
+  nextLayout,
+  partners,
+  sideButtons,
+  splitPick,
+  wordsOf,
   ranOut,
   renderedDoc,
   reveal,
@@ -110,6 +123,21 @@ import {
   withSlow,
   withSuggestion,
   wrap,
+  composerHint,
+  dragEnd,
+  dragPlace,
+  dragAfter,
+  dropAt,
+  takesDrag,
+  withinBox,
+  openedLayout,
+  restoredRow,
+  stillWaits,
+  grownSuggestion,
+  linesOf,
+  pressAt,
+  rowUnder,
+  staleSuggestion,
   askedNote,
   BUTTON_GAP,
   boxOf,
@@ -138,6 +166,8 @@ import {
 /** @typedef {import("gpui-kit").Color} Color */
 /** @typedef {import("./logic.js").Place} Place */
 /** @typedef {import("./logic.js").PageItem} PageItem */
+/** @typedef {import("./logic.js").PairItem} PairItem */
+/** @typedef {import("./logic.js").PageLine} RowItem */
 /** @typedef {import("./logic.js").PageView} PageView */
 /** @typedef {import("./logic.js").TreeRow} TreeRow */
 /** @typedef {import("./logic.js").Mode} Mode */
@@ -153,7 +183,9 @@ import {
  * fix it: the list is told every row's height before it draws one, which is what lets
  * a key scroll it.
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string }} Line
+ * `holds` names the items of the page a row draws, so another layout can find the row, and
+ * `lines` the lines it holds on each side, for a drag.
+ * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -179,12 +211,24 @@ const visible = () =>
 const rowHeight = (/** @type {number} */ size) => Math.ceil(size * 1.6);
 const charWidth = (/** @type {number} */ size) => size * 0.64;
 
-// The green and the red of an added and a removed line: the bar at its left, and with
-// TINT, the alpha of its background. A theme's own green and red are too pale to tint a
-// line with, and these read on a dark and on a light background.
+// The green and the red of an added and a removed line, and how strongly each tints the
+// line, its numbers, and its changed words. A theme's own green and red are too pale to
+// tint a line with, and these read on a dark and on a light background.
 const ADDED = "#2ea043";
 const REMOVED = "#f85149";
-const TINT = "40";
+/** @typedef {{ line: Color, gutter: Color, word: Color }} Tint */
+/** @type {{ added: Tint, removed: Tint }} */
+const TINTS = {
+  added: { line: `${ADDED}26`, gutter: `${ADDED}55`, word: `${ADDED}66` },
+  removed: {
+    line: `${REMOVED}20`,
+    gutter: `${REMOVED}4a`,
+    word: `${REMOVED}59`,
+  },
+};
+// The edge of a line nothing is picked on.
+/** @type {Color} */
+const NO_EDGE = "#00000000";
 
 // How high each kind of row is drawn, by the start of its key. A line of the diff and the
 // box of a finding's parts say their own.
@@ -334,6 +378,28 @@ export default class HeelrReview extends View {
     this.help = false;
     // Whether to scroll the composer's text onto the screen at the next render.
     this.showComposer = false;
+    // The layout you picked in this pane, or null to open as `review.layout` says.
+    /** @type {string | null} */
+    this.chosen = null;
+    // The layout the pane opened with, which `review.layout` gave its first diff.
+    /** @type {string | null} */
+    this.opened = null;
+    // The scroll a new layout waits to do.
+    /** @type {import("./logic.js").Restore | null} */
+    this.restore = null;
+    // The file and the layout last drawn, so a change of layout can keep the top row.
+    /** @type {{ file: string | null, split: boolean } | null} */
+    this.drew = null;
+    // The row of the split view that's asking which side a comment is on, or null.
+    /** @type {{ path: string, old: Place, new: Place, round: number } | null} */
+    this.sides = null;
+    this.showSides = false;
+    // Each changed line that has a partner, with it, and the changed words of each line
+    // drawn so far, by key.
+    /** @type {Map<string, import("./logic.js").Partners>} */
+    this.pairs = new Map();
+    /** @type {Map<string, import("./logic.js").Span[]>} */
+    this.changed = new Map();
     // How a Markdown file is shown: `rendered`, as a document, or `source`, as its diff.
     /** @type {string} */
     this.markdown = "rendered";
@@ -404,6 +470,7 @@ export default class HeelrReview extends View {
     // a later round while the composer is open, and the comment still goes to this one.
     /** @type {{ where: Where, round: number } | null} */
     this.placed = null;
+    /** @type {boolean} */
     this.sending = false;
     /** @type {string | null} */
     this.sendError = null;
@@ -451,6 +518,10 @@ export default class HeelrReview extends View {
     // The page's scroll position, which Page Up, Page Down, Home, and End move.
     /** @type {VirtualListScrollHandle} */
     this.scroll = VirtualListScrollHandle.new();
+    // The page's rows again in a list one pixel high, which says how high they are in all.
+    // The page's own list says no less than the pane's height.
+    /** @type {VirtualListScrollHandle} */
+    this.measure = VirtualListScrollHandle.new();
     // How high each row of the page was last drawn, and how wide the page is.
     /** @type {number[]} */
     this.heights = [];
@@ -470,6 +541,19 @@ export default class HeelrReview extends View {
      * @type {number | null}
      */
     this.pointer = null;
+    /**
+     * The drag over the diff's lines, from the press to the release.
+     * @type {import("./logic.js").Drag | null}
+     */
+    this.drag = null;
+    // Whether the last press became a drag, so the click that follows it is ignored.
+    /** @type {boolean} */
+    this.dragged = false;
+    /**
+     * The block `Suggest a change` last put in the composer, and the lines it was for.
+     * @type {{ block: string, place: Place } | null}
+     */
+    this.suggested = null;
     // The program that last started the CLI, for each machine.
     /** @type {Record<string, string>} */
     this.program = {};
@@ -635,7 +719,10 @@ export default class HeelrReview extends View {
         return;
       }
       this.printed = result && parsed.ok === true ? result.stdout : null;
+      const before = this.diff?.round ?? null;
       this.diff = parsed.ok === true ? parsed.diff : null;
+      this.opened = openedLayout(this.opened, this.diff);
+      this.drag = dragAfter(this.drag, before, this.diff);
       this.error = parsed.ok === false ? parsed.error : null;
       this.lay(cx);
       if (this.receipt && this.diff && !receiptLine(this.receipt, this.diff))
@@ -676,7 +763,7 @@ export default class HeelrReview extends View {
   drawn() {
     return snapped(
       this.heights,
-      this.scroll.content_size().height,
+      this.measure.content_size().height,
       /** @type {number | undefined} */ (settings().zoom) ?? 1,
     );
   }
@@ -732,6 +819,8 @@ export default class HeelrReview extends View {
     if (fit !== this.sideFit) this.sideWidth = fit;
     this.sideFit = fit;
     this.inked.clear();
+    this.pairs = partners(this.items);
+    this.changed.clear();
     this.colour(cx);
   }
 
@@ -802,6 +891,7 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   show(path, cx) {
+    this.sides = null;
     this.picked = path;
     this.general = path === null;
     this.at = null;
@@ -939,14 +1029,195 @@ export default class HeelrReview extends View {
     /** @type {Place | null} */
     const range = steady ? extendPlace(this.diff, path, key, this.place) : null;
     if (range && !samePlace(range, this.place)) {
-      this.place = range;
-      this.showComposer = true;
-      this.input.focus();
-      cx.notify();
+      this.widen(range, cx);
       return;
     }
     const place = range ?? placeOfRow(this.diff, path, key);
     if (place) this.compose(place, cx);
+  }
+
+  /**
+   * Puts the open composer on another range, keeping its text.
+   * @param {Place} place
+   * @param {Context} cx
+   */
+  widen(place, cx) {
+    this.sides = null;
+    this.place = place;
+    const block = this.offered();
+    const body = this.input.value();
+    const grown = grownSuggestion(body, this.suggested?.block ?? null, block);
+    if (block && grown !== body) {
+      this.input.set_value(grown);
+      // Setting the text puts the cursor at its start, where typing would go on.
+      this.input.set_selected_range({ start: grown.length, end: grown.length });
+      this.suggested = { block, place };
+    }
+    this.showComposer = true;
+    this.input.focus();
+    cx.notify();
+  }
+
+  /**
+   * The pointer's place against the page, in the mod's pixels.
+   * @param {{ x: number, y: number }} point
+   */
+  modPoint(point) {
+    const zoom = /** @type {number | undefined} */ (settings().zoom) ?? 1;
+    return { x: point.x / zoom, y: point.y / zoom };
+  }
+
+  /** @param {number} y How far down the page's box, in the mod's pixels. */
+  rowAtPointer(y) {
+    return rowUnder(this.drawn(), y + this.scroll.offset().y);
+  }
+
+  /**
+   * A press on the page, which starts a drag when it's on a line.
+   * @param {{ x: number, y: number } | undefined} position
+   */
+  press(position) {
+    this.drag = null;
+    this.dragged = false;
+    const { diff, finish, mode } = this;
+    if (!position || !takesDrag(diff, { finish, mode, going: this.going() }))
+      return;
+    const { x, y } = this.modPoint(position);
+    const row = this.rows[this.rowAtPointer(y)];
+    this.drag = pressAt(row?.lines, x, this.width);
+  }
+
+  /**
+   * Takes a drag to the line now under the pointer.
+   * @param {{ x: number, y: number }} position
+   * @param {number} height The height of the page's box.
+   * @param {Context} cx
+   */
+  dragTo(position, height, cx) {
+    const { drag } = this;
+    if (!drag) return;
+    const { y } = this.modPoint({ x: 0, y: withinBox(position.y, height) });
+    const to = dragEnd(this.rows, drag, this.rowAtPointer(y));
+    if (to === null || to === drag.to) return;
+    drag.to = to;
+    this.dragged = true;
+    cx.notify();
+  }
+
+  /**
+   * The button came up: a drag that moved opens the composer on its lines.
+   * @param {import("gpui-kit").MouseButtonEvent} event
+   * @param {Context} cx
+   */
+  release(event, cx) {
+    const { drag, diff } = this;
+    // The wheel moves the lines under a pointer that hasn't moved.
+    if (event.local_position && event.bounds)
+      this.dragTo(event.local_position, event.bounds.height, cx);
+    this.drag = null;
+    const drop = dropAt(diff, drag, this.dragged, {
+      mode: this.mode,
+      place: this.place,
+      round: this.placed?.round ?? null,
+    });
+    // Every release in the window comes here, and most end no drag.
+    if (!drop) return drag ? cx.notify() : undefined;
+    if (drop.keeps) return this.widen(drop.place, cx);
+    // `compose` closes the composer for the place it's already on.
+    this.closeOpen();
+    this.compose(drop.place, cx);
+  }
+
+  /**
+   * The lines to draw as picked: a drag's while it runs, and otherwise the composer's.
+   * @param {import("../types/heelr").ReviewDiff} diff
+   * @returns {Place | null}
+   */
+  lit(diff) {
+    const { drag } = this;
+    if (drag && this.dragged) return dragPlace(diff, drag);
+    // A place counted in an earlier round is on another row of this one, or on none.
+    return movedOn(this.placed?.round ?? null, diff) ? null : this.place;
+  }
+
+  /**
+   * A click on a row of the split view: a comment on its line, or first the question of
+   * which of its two lines.
+   * @param {PairItem} pair
+   * @param {Context} cx
+   */
+  pickPair(pair, cx) {
+    // The composer keeps its thread while it's open in one.
+    if (!this.diff || (this.mode && this.mode.kind !== "comment")) return;
+    const steady =
+      !this.sending && !movedOn(this.placed?.round ?? null, this.diff);
+    const picked = splitPick(this.diff, pair, steady ? this.place : null);
+    if (picked.key !== undefined) {
+      this.sides = null;
+      this.pick(pair.path, picked.key, cx);
+      return;
+    }
+    if (this.going()) return;
+    const again = asksOn(this.sides, pair);
+    this.dismiss();
+    if (!again) {
+      const { path } = pair;
+      this.sides = { path, ...picked.ask, round: this.diff.round };
+      this.showSides = true;
+    }
+    cx.notify();
+  }
+
+  /**
+   * The row under one that changed on both sides, which asks which side the comment is
+   * on.
+   * @param {PairItem} pair
+   * @param {Theme} t
+   * @param {number} indent
+   * @returns {Line}
+   */
+  sideRow(pair, t, indent) {
+    const buttons = sideButtons(
+      Number(pair.left?.old),
+      Number(pair.right?.new),
+    );
+    return {
+      key: "sides",
+      height: COMPOSER_BUTTONS,
+      draw: () =>
+        h_flex()
+          .id("review-sides")
+          .w_full()
+          .h(COMPOSER_BUTTONS)
+          .flex_none()
+          .pl(indent)
+          .pr(12)
+          .gap(BUTTON_GAP)
+          .items_center()
+          .children(
+            buttons.map((button) =>
+              this.push(button.label, t, null, { width: button.width }),
+            ),
+          )
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_size(11)
+              .text_color(t.muted)
+              .child("Which side is the comment on? · Esc closes"),
+          ),
+      click: (cx) => {
+        const button = buttonAt(buttons, this.pointer, indent);
+        const asked = this.sides;
+        if (!button || !asked || !this.diff) return;
+        this.sides = null;
+        if (button.name !== "cancel")
+          this.compose(button.name === "old" ? asked.old : asked.new, cx);
+        cx.notify();
+      },
+    };
   }
 
   /**
@@ -1151,6 +1422,9 @@ export default class HeelrReview extends View {
   // Closes the composer and the finish list, and discards the text, without taking the
   // focus. A render can call it: the app refuses a render the focus, but not plain text.
   closeOpen() {
+    this.sides = null;
+    this.drag = null;
+    this.suggested = null;
     this.mode = null;
     this.place = null;
     this.placed = null;
@@ -1212,7 +1486,11 @@ export default class HeelrReview extends View {
     }
     if (name === "suggest") {
       const block = this.offered();
-      this.input.set_value(withSuggestion(this.input.value(), block ?? ""));
+      const body = this.input.value();
+      const filled = withSuggestion(body, block ?? "");
+      if (block && this.place && filled !== body)
+        this.suggested = { block, place: this.place };
+      this.input.set_value(filled);
       this.input.focus();
       return cx.notify();
     }
@@ -1283,10 +1561,10 @@ export default class HeelrReview extends View {
    * @param {number} gutter The width of a line number.
    */
   columns(size, gutter) {
-    // The bar, both numbers, the sign, the gaps between the four parts, and room for the
-    // scrollbar. A character of a fixed-width font is about 0.6 of its size wide.
-    const taken = 4 + 2 * gutter + Math.ceil(charWidth(size)) + 30 + 24;
-    return (this.width - taken) / (size * 0.62);
+    // The edge, both numbers and their padding, the sign, the gaps, and room for the
+    // scrollbar.
+    const taken = 3 + 2 * gutter + 12 + Math.ceil(charWidth(size)) + 30 + 24;
+    return (this.width - taken) / charWidth(size);
   }
 
   /**
@@ -1415,7 +1693,7 @@ export default class HeelrReview extends View {
           "JetBrains Mono",
       )
       .text_size(/** @type {number} */ (settings().font_size))
-      .when(added, (el) => el.bg(`${ADDED}${TINT}`))
+      .when(added, (el) => el.bg(TINTS.added.line))
       .children(
         (runs.length > 0 ? runs : [{ text: " ", kind: null }]).map((run) =>
           run.kind
@@ -1536,7 +1814,11 @@ export default class HeelrReview extends View {
           .truncate()
           .text_size(11)
           .text_color(t.muted)
-          .child(this.sending ? "Sending" : `${says} · Esc closes`),
+          .child(
+            this.sending
+              ? "Sending"
+              : `${says} · ${composerHint(mode, this.place, staleSuggestion(this.input.value(), this.suggested?.place ?? null, this.place))}`,
+          ),
       );
   }
 
@@ -1611,7 +1893,7 @@ export default class HeelrReview extends View {
   /**
    * The rows of the page's list for one item of the page: the item, and under it
    * whatever is open on it.
-   * @param {PageItem} item
+   * @param {PageItem | PairItem} item
    * @param {import("../types/heelr").ReviewDiff} diff
    * @param {Theme} t
    * @param {number} size The font size.
@@ -1621,6 +1903,8 @@ export default class HeelrReview extends View {
   item(item, diff, t, size, gutter) {
     const height = rowHeight(size);
     const key = `${item.kind}|${item.path}|${item.key}`;
+    if (item.kind === "pair")
+      return this.pairRow(item, key, diff, t, size, gutter);
     if (item.kind === "gap")
       return [
         {
@@ -1684,6 +1968,150 @@ export default class HeelrReview extends View {
         click: (cx) => this.pick(item.path, item.key, cx),
       },
     ];
+  }
+
+  /**
+   * A row of the split view: a line of the base on the left and a line of the snapshot
+   * on the right. Each half wraps on its own, and the row is as high as the higher one.
+   * @param {PairItem} item
+   * @param {string} key
+   * @param {import("../types/heelr").ReviewDiff} diff
+   * @param {Theme} t
+   * @param {number} size
+   * @param {number} gutter
+   * @returns {Line[]}
+   */
+  pairRow(item, key, diff, t, size, gutter) {
+    const height = rowHeight(size);
+    const columns = halfColumns(this.width, gutter, charWidth(size));
+    // A half of a narrow pane holds few columns, and a longer row would be cut off.
+    const left = item.left ? wrap(item.left.text, columns, 1) : [];
+    const right = item.right ? wrap(item.right.text, columns, 1) : [];
+    const rows = Math.max(left.length, right.length);
+    const half = (
+      /** @type {RowItem | null} */ line,
+      /** @type {string[]} */ text,
+      /** @type {boolean} */ base,
+    ) => {
+      // A line both sides hold is drawn twice, and only the side you're on is marked.
+      const place = this.lit(diff);
+      const picked =
+        line !== null &&
+        inPlace(diff, line.path, line.key, place) &&
+        (line.kind !== "context" || base === (place?.old === true));
+      const [colour, sign, tint] = this.tone(line, t);
+      return h_flex()
+        .flex_1()
+        .flex_basis(0)
+        .min_w(0)
+        .h_full()
+        .gap(10)
+        .items_start()
+        .overflow_hidden()
+        .border_l(3)
+        .border_color(picked ? t.accent : NO_EDGE)
+        .when(line === null, (el) => el.bg(t.raised))
+        .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
+        .when(picked && tint === null, (el) => el.bg(t.selected))
+        .child(
+          div()
+            .w(gutter + 12)
+            .h_full()
+            .px(6)
+            .flex_none()
+            .text_right()
+            .text_color(tint ? t.foreground : t.dim)
+            .when(tint !== null, (el) =>
+              el.bg(/** @type {Tint} */ (tint).gutter),
+            )
+            .child((base ? line?.old : line?.new) ?? ""),
+        )
+        .child(
+          div()
+            .w(Math.ceil(charWidth(size)))
+            .flex_none()
+            .text_color(colour)
+            .child(sign),
+        )
+        .child(line ? this.code(line, text, t, height) : div());
+    };
+    return [
+      {
+        key,
+        height: rows * height,
+        draw: () =>
+          h_flex()
+            .id(key)
+            .w_full()
+            .h(rows * height)
+            .flex_none()
+            .font_family(
+              /** @type {string | undefined} */ (settings().font_family) ??
+                "JetBrains Mono",
+            )
+            .text_size(size)
+            .cursor_pointer()
+            .hover((el) => el.bg(t.hover))
+            .child(half(item.left, left, true))
+            .child(div().w(1).h_full().flex_none().bg(t.border))
+            .child(half(item.right, right, false)),
+        click: (cx) => this.pickPair(item, cx),
+      },
+    ];
+  }
+
+  /**
+   * The colour of a line's sign, its sign, and its tints, or null for a line the change
+   * kept.
+   * @param {RowItem | null} line
+   * @param {Theme} t
+   * @returns {[Color, string, Tint | null]}
+   */
+  tone(line, t) {
+    return line?.kind === "added"
+      ? [ADDED, "+", TINTS.added]
+      : line?.kind === "removed"
+        ? [REMOVED, "−", TINTS.removed]
+        : [t.dim, " ", null];
+  }
+
+  /**
+   * A line's text, coloured, on as many rows as it takes.
+   * @param {RowItem} item
+   * @param {string[]} text
+   * @param {Theme} t
+   * @param {number} height The height of a row.
+   */
+  code(item, text, t, height) {
+    const [, , tint] = this.tone(item, t);
+    const rows = markRuns(
+      this.ink(item, text),
+      wordsOf(this.pairs, this.changed, item.key),
+    );
+    return v_flex()
+      .flex_1()
+      .min_w(0)
+      .children(
+        rows.map((runs) =>
+          h_flex()
+            .h(height)
+            .flex_none()
+            .whitespace_nowrap()
+            .children(
+              runs.map((run) =>
+                div()
+                  .flex_none()
+                  .when(run.kind !== null, (el) =>
+                    el.text_color(t[INK[run.kind ?? "comment"]]),
+                  )
+                  .when("mark" in run && run.mark === true, (el) =>
+                    el.bg(/** @type {Tint} */ (tint).word),
+                  )
+                  .child(run.text),
+              ),
+            ),
+        ),
+      );
   }
 
   /**
@@ -1881,19 +2309,15 @@ export default class HeelrReview extends View {
    */
   line(id, item, text, diff, t, size, gutter) {
     const height = rowHeight(size);
-    // A place counted in an earlier round is on another row of this one, or on none.
-    const composing =
-      !movedOn(this.placed?.round ?? null, diff) &&
-      inPlace(diff, item.path, item.key, this.place);
+    const composing = inPlace(diff, item.path, item.key, this.lit(diff));
+    const [colour, sign, tint] = this.tone(item, t);
     const number = (/** @type {string} */ text) =>
-      div().w(gutter).flex_none().text_right().text_color(t.dim).child(text);
-    /** @type {[Color, string]} */
-    const [bar, sign] =
-      item.kind === "added"
-        ? [ADDED, "+"]
-        : item.kind === "removed"
-          ? [REMOVED, "−"]
-          : [t.background, " "];
+      div()
+        .w(gutter)
+        .flex_none()
+        .text_right()
+        .text_color(tint ? t.foreground : t.dim)
+        .child(text);
     return h_flex()
       .id(id)
       .w_full()
@@ -1906,59 +2330,45 @@ export default class HeelrReview extends View {
           "JetBrains Mono",
       )
       .text_size(size)
-      .border_l(4)
-      .border_color(composing ? t.accent : bar)
+      .border_l(3)
+      .border_color(composing ? t.accent : NO_EDGE)
       .cursor_pointer()
-      .when(item.kind === "added", (el) => el.bg(`${ADDED}${TINT}`))
-      .when(item.kind === "removed", (el) => el.bg(`${REMOVED}${TINT}`))
-      .when(composing, (el) => el.bg(t.selected))
-      .hover((el) => el.bg(t.hover))
-      .child(number(item.old))
-      .child(number(item.new))
+      .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
+      .when(composing && tint === null, (el) => el.bg(t.selected))
+      .when(tint === null, (el) => el.hover((over) => over.bg(t.hover)))
+      .child(
+        h_flex()
+          .h_full()
+          .px(6)
+          .gap(10)
+          .flex_none()
+          .items_start()
+          .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).gutter))
+          .child(number(item.old))
+          .child(number(item.new)),
+      )
       .child(
         div()
           .w(Math.ceil(charWidth(size)))
           .flex_none()
-          .text_color(bar)
+          .text_color(colour)
           .child(sign),
       )
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w(0)
-          .children(
-            this.ink(id, item, text).map((runs) =>
-              h_flex()
-                .h(height)
-                .flex_none()
-                .whitespace_nowrap()
-                .children(
-                  runs.map((run) =>
-                    run.kind
-                      ? div()
-                          .flex_none()
-                          .text_color(t[INK[run.kind]])
-                          .child(run.text)
-                      : div().flex_none().child(run.text),
-                  ),
-                ),
-            ),
-          ),
-      );
+      .child(this.code(item, text, t, height));
   }
 
   /**
    * A line's runs of colour on each row it's drawn on. A line is read once, because the
    * list draws its rows again at every frame of a scroll.
-   * @param {string} id The row's key.
    * @param {Extract<PageItem, { old: string }>} item
    * @param {string[]} text The line's text, cut into the rows it's drawn on.
    */
-  ink(id, item, text) {
-    let runs = this.inked.get(id);
+  ink(item, text) {
+    // Under the key Prism's task stores a line's runs, so its colours are drawn.
+    let runs = this.inked.get(item.key);
     if (!runs) {
       runs = tokens(item.text, languageOf(item.path));
-      this.inked.set(id, runs);
+      this.inked.set(item.key, runs);
     }
     // A row that is only spaces still needs a character to be a row.
     return runRows(runs, text).map((row) =>
@@ -2279,7 +2689,7 @@ export default class HeelrReview extends View {
       view = view.highlight_range(
         mark.start,
         mark.end,
-        `${mark.kind === "added" ? ADDED : REMOVED}${TINT}`,
+        (mark.kind === "added" ? TINTS.added : TINTS.removed).word,
       );
     return box.child(view);
   }
@@ -2292,9 +2702,12 @@ export default class HeelrReview extends View {
    * @param {Theme} t
    */
   fileBar(diff, t) {
+    // It wraps in a narrow pane, so the path is never squeezed out.
     const bar = h_flex()
-      .h(40)
+      .min_h(40)
+      .py(6)
       .flex_none()
+      .flex_wrap()
       .px(12)
       .gap(10)
       .items_center()
@@ -2315,42 +2728,42 @@ export default class HeelrReview extends View {
     const viewed = isViewed(this.stamps, this.viewed, path);
     const added = file.added ?? 0;
     const deleted = file.deleted ?? 0;
-    return bar
+    const kind =
+      row?.mark === "A" ? t.ansi2 : row?.mark === "D" ? t.ansi1 : t.blocked;
+    const count = (/** @type {string} */ text, /** @type {Color} */ colour) =>
+      div().flex_none().text_size(11).text_color(colour).child(text);
+    const name = h_flex()
+      .flex_1()
+      .min_w(220)
+      .gap(10)
+      .items_center()
       .child(
-        div()
+        h_flex()
+          .h(18)
+          .px(5)
           .flex_none()
+          .items_center()
+          .rounded(4)
+          .border_1()
+          .border_color(kind)
           .text_size(11)
-          .text_color(
-            row?.mark === "A"
-              ? t.ansi2
-              : row?.mark === "D"
-                ? t.ansi1
-                : t.blocked,
-          )
+          .text_color(kind)
           .child(row?.mark ?? ""),
       )
-      .child(
-        div().flex_1().min_w(0).truncate().font_semibold().child(file.path),
-      )
+      .child(div().min_w(0).truncate().font_semibold().child(file.path))
+      .child(count(`+${added}`, ADDED))
+      .child(count(`−${deleted}`, REMOVED));
+    const controls = h_flex()
+      .flex_wrap()
+      .justify_end()
+      .gap(10)
+      .items_center()
       .when(canExpand(file) && !showsRendered(file, this.markdown), (el) =>
         el.child(
-          this.link(
-            "↕",
-            t,
-            (_event, cx) => this.expand(path, cx),
-            this.view.all?.[path] ? "Fold unchanged lines" : "Expand all lines",
-          ),
+          this.push("Whole file", t, (_event, cx) => this.expand(path, cx), {
+            on: this.view.all?.[path] === true,
+          }),
         ),
-      )
-      .child(
-        div().flex_none().text_size(11).text_color(ADDED).child(`+${added}`),
-      )
-      .child(
-        div()
-          .flex_none()
-          .text_size(11)
-          .text_color(REMOVED)
-          .child(`−${deleted}`),
       )
       .when(languageOf(path) === "markdown" && !file.binary, (el) =>
         el.child(this.markdownSwitch(t)),
@@ -2391,6 +2804,7 @@ export default class HeelrReview extends View {
           { key: "v" },
         ),
       );
+    return bar.child(name).child(controls);
   }
 
   /** @param {Context} cx */
@@ -2419,7 +2833,7 @@ export default class HeelrReview extends View {
         // The app doesn't say on X11 that a key is held, so the pane remembers it.
         const again = event.is_held || this.down === event.key;
         this.down = event.key;
-        const open = this.mode || this.finish || this.typing;
+        const open = this.mode || this.finish || this.typing || this.sides;
         if (event.key === "escape" && open) {
           if (!this.going()) this.dismiss();
           cx.stop_propagation();
@@ -2460,7 +2874,10 @@ export default class HeelrReview extends View {
         }
         const action = keyAction(event.key, event.modifiers, again);
         if (action === null) return;
-        if (action === "markdown") {
+        if (action === "layout") {
+          this.chosen = nextLayout(this.layout());
+          cx.notify();
+        } else if (action === "markdown") {
           this.markdown = markdownControl(this.markdown).next;
           cx.notify();
         } else if (action === "viewed") this.setViewed(cx);
@@ -2565,15 +2982,60 @@ export default class HeelrReview extends View {
     // The composer's text is under the last line it covers. A place counted in an
     // earlier round is on other rows of this one.
     // Text in a thread is in its box, which `thread` draws.
-    const under =
+    const below =
       rendered || movedOn(this.placed?.round ?? null, diff)
         ? -1
         : composerAt(diff, this.items, place);
-    const indent = 2 * gutter + Math.ceil(charWidth(size)) + 43;
+    const split =
+      !rendered &&
+      shown !== undefined &&
+      isSplit(this.layout(), shown.status, this.width, gutter, charWidth(size));
+    // Another layout of the same file keeps the row at the top where it was. The rows and
+    // their heights are still the last render's here.
+    const moved = this.drew?.file === this.file && this.drew.split !== split;
+    /** @type {import("./logic.js").Showing} */
+    const on = {
+      review: this.asked,
+      round: diff.round,
+      file: shown?.path ?? null,
+      split: rendered ? null : split,
+    };
+    this.restore = stillWaits(this.restore, on);
+    const kept = moved
+      ? (this.restore?.keys ??
+        heldAt(this.rows, rowAtOffset(this.drawn(), this.scroll.offset().y)))
+      : [];
+    if (shown && !rendered) this.drew = { file: this.file, split };
+    if (!split || this.sides?.round !== diff.round) this.sides = null;
+    const items = split ? pairRows(this.items) : this.items;
+    // Unfolding the file can push the row asked about past the most rows a page draws.
+    if (!items.some((item) => asksOn(this.sides, item))) this.sides = null;
+    // The row that holds the line the composer is under.
+    const last = this.items[below]?.key;
+    const under =
+      below < 0
+        ? -1
+        : items.findIndex((item) =>
+            item.kind === "pair"
+              ? item.left?.key === last || item.right?.key === last
+              : item.key === last,
+          );
+    const indent = 2 * gutter + Math.ceil(charWidth(size)) + 45;
+    /** @type {Line[]} */
     const rows = rendered
       ? []
-      : this.items.flatMap((item, index) => [
-          ...this.item(item, diff, t, size, gutter),
+      : items.flatMap((item, index) => [
+          ...this.item(item, diff, t, size, gutter).map((row) => ({
+            ...row,
+            lines: linesOf(item),
+            holds:
+              item.kind === "pair"
+                ? [item.left?.key ?? "", item.right?.key ?? ""]
+                : [item.key],
+          })),
+          ...(item.kind === "pair" && asksOn(this.sides, item)
+            ? [this.sideRow(item, t, indent)]
+            : []),
           ...(index === under && mode
             ? this.composerRows(mode, t, indent)
             : []),
@@ -2602,6 +3064,25 @@ export default class HeelrReview extends View {
     if (this.showComposer && typed >= 0)
       this.reveal = { row: typed, at: "top" };
     this.showComposer = false;
+    const asking = rows.findIndex((row) => row.key === "sides");
+    if (this.showSides && asking >= 0) this.reveal = { row: asking, at: "top" };
+    this.showSides = false;
+    // The list scrolls only as far as it takes to show a row, so it goes to its foot
+    // first, and the row kept is then above it and lands at the top.
+    if (kept.length > 0) {
+      const restore = { keys: kept, on, due: false };
+      this.restore = restore;
+      this.scroll.scroll_to_bottom();
+      cx.spawn(async (cx) => {
+        await cx.sleep(30);
+        restore.due = true;
+        cx.notify();
+      });
+    }
+    const back = restoredRow(this.restore, on, rows);
+    // A row asked for since then, such as a thread's, is the one to show.
+    if (back >= 0 && !this.reveal) this.reveal = { row: back, at: "top" };
+    if (this.restore?.due || this.reveal) this.restore = null;
     // The row to show is asked for once the list has it: a box that just opened is a
     // row the list didn't have when the click came.
     if (this.reveal && this.reveal.row < rows.length)
@@ -2638,6 +3119,7 @@ export default class HeelrReview extends View {
             .when(this.round !== null, (el) =>
               el.child(this.button("Latest", t, null)),
             )
+            .child(this.layoutSwitch(t))
             .child(
               this.push("?", t, (_event, cx) => {
                 this.help = !this.help;
@@ -2716,7 +3198,7 @@ export default class HeelrReview extends View {
               .bg(t.raised)
               .text_size(11)
               .children(
-                KEYS.map(([keys, does]) =>
+                [...MOUSE, ...KEYS].map(([keys, does]) =>
                   h_flex()
                     .gap(10)
                     .child(div().w(140).flex_none().child(keys))
@@ -2828,6 +3310,21 @@ export default class HeelrReview extends View {
                               .min_h(0)
                               // A line is cut to the page's width, so a new width lays the
                               // rows out again.
+                              // A row takes no handler, so a drag over lines is read here.
+                              .on_mouse_down("left", (event) =>
+                                this.press(event.local_position),
+                              )
+                              .on_window_mouse_move((event, cx) => {
+                                if (event.pressed_button === "left")
+                                  this.dragTo(
+                                    event.local_position,
+                                    event.bounds.height,
+                                    cx,
+                                  );
+                              })
+                              .on_window_mouse_up("left", (event, cx) =>
+                                this.release(event, cx),
+                              )
                               // A click on a row doesn't say where in the row it was.
                               .on_mouse_move((event) => {
                                 const zoom = /** @type {number | undefined} */ (
@@ -2860,6 +3357,7 @@ export default class HeelrReview extends View {
                                   .track_scroll(this.scroll)
                                   // A row in a list takes no handler of its own.
                                   .on_item_click((key, cx) => {
+                                    if (this.dragged) return;
                                     if (this.finish && this.sending) return;
                                     // The page takes the keys again, unless the click opens
                                     // the composer.
@@ -2868,6 +3366,24 @@ export default class HeelrReview extends View {
                                     this.handle.focus();
                                     clicks.get(key)?.(cx);
                                   }),
+                              )
+                              .child(
+                                v_virtual_list(
+                                  "review-measure",
+                                  rows.length,
+                                  heights,
+                                  (index) => rows[index].key,
+                                  (range) =>
+                                    rows
+                                      .slice(range.start, range.end)
+                                      .map(() => div()),
+                                )
+                                  .absolute()
+                                  .top(0)
+                                  .left(0)
+                                  .w(1)
+                                  .h(1)
+                                  .track_scroll(this.measure),
                               )
                               .child(
                                 Scrollbar.vertical("review-page")
@@ -2904,6 +3420,46 @@ export default class HeelrReview extends View {
           ),
         )
     );
+  }
+
+  /** The layout of the open pane: what you picked, or what it opened with. */
+  layout() {
+    return this.chosen ?? this.opened ?? "unified";
+  }
+
+  /**
+   * The joined control of the three layouts, with the one in use filled in.
+   * @param {Theme} t
+   */
+  layoutSwitch(t) {
+    const on = this.layout();
+    return h_flex()
+      .id("layout-switch")
+      .h(24)
+      .flex_none()
+      .rounded(6)
+      .border_1()
+      .border_color(t.border)
+      .overflow_hidden()
+      .children(
+        LAYOUTS.map(({ name, label }) =>
+          h_flex()
+            .id(`layout-${name}`)
+            .h_full()
+            .px(8)
+            .items_center()
+            .text_size(12)
+            .cursor_pointer()
+            .bg(name === on ? t.accent : t.background)
+            .text_color(name === on ? t.accent_foreground : t.muted)
+            .tooltip("Key: s for the next")
+            .on_click((_event, cx) => {
+              this.chosen = name;
+              cx.notify();
+            })
+            .child(label),
+        ),
+      );
   }
 
   /**

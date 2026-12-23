@@ -15,6 +15,8 @@ use crate::finish;
 use crate::git::{self, Change};
 use crate::review;
 use crate::reviewers;
+use crate::run;
+use crate::settings::{self, Key, Set};
 use crate::state::Space;
 use crate::threads::{self, Thread};
 use crate::waiting::{self, Waited};
@@ -136,6 +138,8 @@ pub struct Diff {
     /// What became of each submission of the review that waited for a blocked worker and
     /// waits no longer: the worker the watcher sent it to, or the run that ended.
     pub waited: Vec<Waited>,
+    /// How a surface lays the diff out when it opens: what `review.layout` is here.
+    pub layout: String,
 }
 
 /// The diff of round `round` of the review of the worktree `folder` is in, or of its
@@ -291,7 +295,14 @@ fn read(
         finish,
         waiting,
         waited,
+        layout: layout(space)?,
     })
+}
+
+/// What `review.layout` is for `space`. A repository can't set it.
+fn layout(space: &Space) -> anyhow::Result<String> {
+    let levels = settings::levels(space, run::now())?;
+    Ok(settings::resolve(Key::ReviewLayout, None, &Set::default(), &levels).to_string())
 }
 
 /// What a file's rows add to the printed JSON, near enough to compare files and to keep a

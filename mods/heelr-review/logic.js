@@ -59,6 +59,10 @@ import Prism from "./prism.js";
  * `key` that is its own within that file.
  * @typedef {{ key: string, kind: "cut", count: number }} CutItem
  * @typedef {(Item | GapItem | CutItem) & { path: string }} PageItem
+ * @typedef {RowItem & { path: string }} PageLine
+ * @typedef {{ key: string, kind: "pair", path: string, left: PageLine | null, right: PageLine | null }} PairItem
+ * @typedef {[number, number]} Span
+ * @typedef {{ removed: { key: string, text: string }, added: { key: string, text: string } }} Partners
  */
 
 /**
@@ -250,6 +254,12 @@ const onLine = (place) =>
 // hunk's heading holds none, and a line the change kept is on both sides.
 const lineOn = (/** @type {DiffRow} */ row, /** @type {boolean} */ old) =>
   (old ? row.old : row.new) ?? null;
+
+/**
+ * The line of each side that a row of the page holds. They're numbers and not the row's
+ * key, because a refresh that brings more of the file gives its rows other keys.
+ * @typedef {{ path: string, old: number | null, new: number | null, split: boolean }} Lines
+ */
 
 /**
  * The line an item of the diff pane holds on the side `place` is on, or null: for an
@@ -1278,7 +1288,7 @@ export function headline(diff) {
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false) {
   if (again && !["n", "p", "j", "k"].includes(key)) return null;
@@ -1289,6 +1299,7 @@ export function keyAction(key, held, again = false) {
   if (key === "j") return "file";
   if (key === "k") return "file-back";
   if (key === "m") return "markdown";
+  if (key === "s") return "layout";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
   if (key === "a") return "ask";
@@ -1297,6 +1308,12 @@ export function keyAction(key, held, again = false) {
   if (key === "r") return "remove";
   return key === "v" ? "viewed" : null;
 }
+
+/** What the mouse does on a line, above the keys in the box that lists them. */
+export const MOUSE = [
+  ["Drag", "Comment on the lines you drag over, on one side"],
+  ["Click, click", "Comment on a line, then stretch the range to another"],
+];
 
 /** What the `?` in the header shows: each key, and what it does. */
 export const KEYS = [
@@ -1309,6 +1326,7 @@ export const KEYS = [
   ["j / k", "The next file, and the one before"],
   ["v", "Tick the file as viewed and show the next, or take the tick off"],
   ["m", "A Markdown file as its source, or as a document again"],
+  ["s", "The next layout of the diff: unified, split, or auto"],
   [
     "Space / Page Down",
     "Scroll the file down by a screen, and at its foot show more of it",
@@ -2338,6 +2356,374 @@ export function inkLines(text, grammar) {
  * @typedef {{ grammar: string, text: string, keys: (string | null)[] }} InkJob
  */
 
+/**
+ * The page's items as the split view draws them: a row with a line of the base on its
+ * left and a line of the snapshot on its right. In a run of removed and added lines, the
+ * first removed sits beside the first added, and so on, and the side that runs out is
+ * empty. A line both hold is on both sides. What was said on either line follows its row.
+ * Every other item stays as it is.
+ * @param {PageItem[]} items
+ * @returns {(PageItem | PairItem)[]}
+ */
+export function pairRows(items) {
+  /** @type {(PageItem | PairItem)[]} */
+  const paired = [];
+  /** @typedef {{ line: PageLine, said: PageItem[] }} Held */
+  /** @type {Held[]} */
+  let old = [];
+  /** @type {Held[]} */
+  let next = [];
+  /** @type {PageItem[] | null} */
+  let said = null;
+  // Git's note that a side has no final newline can sit inside a change, so it waits for
+  // the change's end, and there says which version it's about.
+  /** @type {PageItem[]} */
+  let notes = [];
+  const pair = (
+    /** @type {PageLine | null} */ left,
+    /** @type {PageLine | null} */ right,
+  ) => {
+    const line = /** @type {PageLine} */ (right ?? left);
+    paired.push({
+      key: `pair-${line.key}`,
+      kind: "pair",
+      path: line.path,
+      left,
+      right,
+    });
+  };
+  const close = () => {
+    for (let at = 0; at < Math.max(old.length, next.length); at++) {
+      pair(old[at]?.line ?? null, next[at]?.line ?? null);
+      paired.push(...(old[at]?.said ?? []), ...(next[at]?.said ?? []));
+    }
+    paired.push(...notes);
+    [old, next, notes] = [[], [], []];
+  };
+  for (const item of items) {
+    if (item.kind === "removed" || item.kind === "added") {
+      const line = /** @type {PageLine} */ (item);
+      // A removed line after an added one starts another change.
+      if (item.kind === "removed" && next.length > 0) close();
+      said = [];
+      (item.kind === "removed" ? old : next).push({ line, said });
+    } else if (item.kind === "thread" && said) said.push(item);
+    else if (item.kind === "note" && (old.length > 0 || next.length > 0))
+      notes.push({
+        ...item,
+        text: `${item.text}, in the ${next.length > 0 ? "new" : "old"} version`,
+      });
+    else {
+      close();
+      said = null;
+      if (item.kind === "context") {
+        const line = /** @type {PageLine} */ (item);
+        pair(line, line);
+      } else paired.push(item);
+    }
+  }
+  close();
+  return paired;
+}
+
+// The layouts, in the order the header lists them and `s` goes through them.
+export const LAYOUTS = [
+  { name: "unified", label: "Unified" },
+  { name: "split", label: "Split" },
+  { name: "auto", label: "Auto" },
+];
+
+/** The layout after `name`, and the first after the last. */
+export function nextLayout(/** @type {string} */ name) {
+  const at = LAYOUTS.findIndex((layout) => layout.name === name);
+  return LAYOUTS[(at + 1) % LAYOUTS.length].name;
+}
+
+/**
+ * The layout a pane opened with: the first a diff gave it, so a later change to
+ * `review.layout` leaves an open pane alone.
+ * @param {string | null} opened
+ * @param {ReviewDiff | null} diff
+ */
+export const openedLayout = (opened, diff) => opened ?? diff?.layout ?? null;
+
+/**
+ * What the page draws: a file of a round of a review, and its layout. `split` is null for
+ * a page that isn't a diff.
+ * @typedef {{ review: string | null, round: number, file: string | null, split: boolean | null }} Showing
+ */
+
+/** @param {Showing} a @param {Showing} b */
+const sameShowing = (a, b) =>
+  a.review === b.review &&
+  a.round === b.round &&
+  a.file === b.file &&
+  a.split === b.split;
+
+/**
+ * The scroll that a new layout waits to do: the items to put back at the top, the page
+ * they're for, and whether the wait is over.
+ * @typedef {{ keys: string[], on: Showing, due: boolean }} Restore
+ */
+
+/**
+ * The row a waiting scroll goes to, or -1: while it waits, and on any other page than its
+ * own.
+ * @param {Restore | null} restore
+ * @param {Showing} on
+ * @param {{ holds?: string[] }[]} rows
+ */
+export const restoredRow = (restore, on, rows) =>
+  restore?.due && sameShowing(restore.on, on)
+    ? rowHolding(rows, restore.keys)
+    : -1;
+
+/**
+ * The scroll still waiting once the page draws `on`: none for another file or round.
+ * Another layout keeps it, because the list is still at its foot and can't say which row
+ * was at the top.
+ * @param {Restore | null} restore
+ * @param {Showing} on
+ */
+export const stillWaits = (restore, on) =>
+  restore && sameShowing({ ...restore.on, split: on.split }, on)
+    ? restore
+    : null;
+
+// What a half of the split view spends beside its line's number and its code, in pixels:
+// its edge, the gaps, the number's padding, and half of the divider and the scrollbar.
+const HALF_SPENT = 48;
+
+// `auto` splits a page whose halves each hold a line this long.
+const AUTO_COLUMNS = 80;
+
+/**
+ * How many characters of code a half of the split view holds.
+ * @param {number} width The page's width.
+ * @param {number} gutter The width of a line number.
+ * @param {number} mono The width of a character of code.
+ */
+export const halfColumns = (width, gutter, mono) =>
+  (width / 2 - HALF_SPENT - gutter - Math.ceil(mono)) / mono;
+
+/**
+ * Whether a file's page is split. A new or a deleted file has one side, so it's unified
+ * in any layout.
+ * @param {string} layout `unified`, `split`, or `auto`.
+ * @param {string | undefined} status The file's.
+ * @param {number} width
+ * @param {number} gutter
+ * @param {number} mono
+ */
+export function isSplit(layout, status, width, gutter, mono) {
+  if (status === "added" || status === "deleted") return false;
+  if (layout === "auto")
+    return halfColumns(width, gutter, mono) >= AUTO_COLUMNS;
+  return layout === "split";
+}
+
+/**
+ * What a click on a row of the split view is on: the key of the line it picks, or the
+ * places of the two to ask between, for a row with another line on each side. While the composer is open on
+ * a side, a row with a line there picks that one, so a range stays on its side.
+ * @param {ReviewDiff} diff
+ * @param {PairItem} pair
+ * @param {Place | null} place
+ * @returns {{ key: string, ask?: undefined } | { key?: undefined, ask: { old: Place, new: Place } }}
+ */
+export function splitPick(diff, pair, place) {
+  const { left, right, path } = pair;
+  if (onLine(place)) {
+    const beside = place.old ? left : right;
+    if (beside && extendPlace(diff, path, beside.key, place))
+      return { key: beside.key };
+  }
+  if (left && right && left.key !== right.key) {
+    const old = placeOfRow(diff, path, left.key);
+    const next = placeOfRow(diff, path, right.key);
+    if (old && next) return { ask: { old, new: next } };
+  }
+  return { key: /** @type {PageLine} */ (right ?? left).key };
+}
+
+/**
+ * Whether `item` is the row the split view is asking about. It's found by its two lines,
+ * because a row's key changes when more of its file arrives.
+ * @param {{ path: string, old: Place, new: Place } | null} asked
+ * @param {PageItem | PairItem} item
+ */
+export const asksOn = (asked, item) =>
+  asked !== null &&
+  item.kind === "pair" &&
+  item.path === asked.path &&
+  item.left?.old === String(asked.old.line) &&
+  item.right?.new === String(asked.new.line);
+
+/**
+ * The buttons that ask which side a comment is on, each with its line.
+ * @param {number | null} old
+ * @param {number | null} line
+ */
+export const sideButtons = (old, line) =>
+  sized([
+    { name: "old", label: `Old line ${old}` },
+    { name: "new", label: `New line ${line}` },
+    { name: "cancel", label: "Cancel" },
+  ]);
+
+// A word, or one character that's neither a word's nor a space.
+const TOKEN = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+
+// No words are marked where two lines share little: when the shorter keeps under this
+// much of its characters, or more of either line than `MOST_MARKED` would be marked.
+const LEAST_KEPT = 0.5;
+const MOST_MARKED = 0.8;
+
+/**
+ * The words that differ between a removed line and the added line beside it, on each as
+ * the start and the end of each run of them. Spaces don't count, so a line that differs
+ * in its spaces alone has none, and nor have two lines that share little: a line that's
+ * nearly all marked says nothing.
+ * @param {string} old
+ * @param {string} next
+ * @returns {{ removed: Span[], added: Span[] }}
+ */
+export function changedWords(old, next) {
+  const none = { removed: [], added: [] };
+  const a = [...old.matchAll(TOKEN)];
+  const b = [...next.matchAll(TOKEN)];
+  // What both start and end with is matched first, so the longest common list is only
+  // looked for between them.
+  const most = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < most && a[head][0] === b[head][0]) head++;
+  let tail = 0;
+  while (tail < most - head && a.at(-1 - tail)?.[0] === b.at(-1 - tail)?.[0])
+    tail++;
+  const middle = (/** @type {RegExpExecArray[]} */ all) =>
+    all.slice(head, all.length - tail).map((match) => match[0]);
+  const between = common(middle(a), middle(b));
+  const sides = [a, b].map((all, side) => {
+    const kept = new Set(between.map((pair) => pair[side] + head));
+    for (let at = 0; at < head; at++) kept.add(at);
+    for (let at = all.length - tail; at < all.length; at++) kept.add(at);
+    /** @type {Span[]} */
+    const spans = [];
+    let [total, marked, open] = [0, 0, false];
+    all.forEach((match, at) => {
+      const end = match.index + match[0].length;
+      total += match[0].length;
+      if (kept.has(at)) {
+        open = false;
+        return;
+      }
+      marked += match[0].length;
+      if (open) spans[spans.length - 1][1] = end;
+      else spans.push([match.index, end]);
+      open = true;
+    });
+    return { spans, total, marked };
+  });
+  const [was, now] = sides;
+  const shared = was.total - was.marked;
+  if (
+    shared < LEAST_KEPT * Math.min(was.total, now.total) ||
+    sides.some((side) => side.marked > MOST_MARKED * side.total)
+  )
+    return none;
+  return { removed: was.spans, added: now.spans };
+}
+
+/**
+ * The line beside each removed and each added line of a page, by key: the two of them.
+ * A line with no other side is left out.
+ * @param {PageItem[]} items
+ * @returns {Map<string, Partners>}
+ */
+export function partners(items) {
+  /** @type {Map<string, Partners>} */
+  const found = new Map();
+  for (const item of pairRows(items)) {
+    if (item.kind !== "pair") continue;
+    const { left, right } = item;
+    if (!left || !right || left.key === right.key) continue;
+    const both = {
+      removed: { key: left.key, text: left.text },
+      added: { key: right.key, text: right.text },
+    };
+    found.set(left.key, both);
+    found.set(right.key, both);
+  }
+  return found;
+}
+
+/**
+ * Where the line `key`'s changed words are. One comparison gives both lines of a pair
+ * theirs, which `cache` keeps.
+ * @param {Map<string, Partners>} pairs
+ * @param {Map<string, Span[]>} cache
+ * @param {string} key
+ * @returns {Span[]}
+ */
+export function wordsOf(pairs, cache, key) {
+  const known = cache.get(key);
+  if (known) return known;
+  const both = pairs.get(key);
+  if (!both) return [];
+  const { removed, added } = changedWords(both.removed.text, both.added.text);
+  cache.set(both.removed.key, removed);
+  cache.set(both.added.key, added);
+  return cache.get(key) ?? [];
+}
+
+/**
+ * A line's runs on each row it's drawn on, cut where its changed words start and end,
+ * with `mark` on those.
+ * @param {Run[][]} rows
+ * @param {Span[]} spans
+ * @returns {(Run & { mark?: boolean })[][]}
+ */
+export function markRuns(rows, spans) {
+  if (spans.length === 0) return rows;
+  let at = 0;
+  return rows.map((row) =>
+    row.flatMap((run) => {
+      const from = at;
+      at += run.text.length;
+      const cuts = spans
+        .flat()
+        .filter((cut) => cut > from && cut < at)
+        .map((cut) => cut - from);
+      const ends = [...cuts, run.text.length];
+      return ends.map((end, index) => {
+        const start = index === 0 ? 0 : ends[index - 1];
+        return {
+          text: run.text.slice(start, end),
+          kind: run.kind,
+          mark: spans.some(([s, e]) => from + start >= s && from + start < e),
+        };
+      });
+    }),
+  );
+}
+
+/**
+ * The lines the row at the top of the screen holds, or the first row under it that holds
+ * any, so another layout can put them back there.
+ * @param {{ holds?: string[] }[]} rows
+ * @param {number} top
+ */
+export const heldAt = (rows, top) =>
+  rows.slice(top).find((row) => row.holds?.length)?.holds ?? [];
+
+/**
+ * The first row that holds any of `keys`, or -1.
+ * @param {{ holds?: string[] }[]} rows
+ * @param {string[]} keys
+ */
+export const rowHolding = (rows, keys) =>
+  rows.findIndex((row) => row.holds?.some((key) => keys.includes(key)));
+
 // The rows of a diff that hold a line of the file.
 const CODE_ROWS = new Set(["context", "added", "removed"]);
 
@@ -2694,6 +3080,11 @@ const whole = (/** @type {string} */ piece) =>
   (piece.split("`").length - 1) % 2 === 0 &&
   (piece.split("**").length - 1) % 2 === 0;
 
+// Match spaces, list markers, sentence punctuation, and words separately. This keeps
+// extended sentences and renumbered lists readable.
+const PROSE =
+  /\s+|(?<=^\s*)\d+[.)](?=\s)|[.,;:!?]+(?=\s|$)|(?:(?![.,;:!?]+(?:\s|$))\S)+/g;
+
 /**
  * A reworded line as one line: the words both versions start with, the old words between,
  * the new words between, and the words both end with. Null for a row of a table, a
@@ -2705,8 +3096,8 @@ const whole = (/** @type {string} */ piece) =>
  */
 function merged(old, next) {
   if ([old, next].some((line) => /^\s*(\||#|```|~~~)/.test(line))) return null;
-  const a = old.match(/\S+|\s+/g) ?? [];
-  const b = next.match(/\S+|\s+/g) ?? [];
+  const a = old.match(PROSE) ?? [];
+  const b = next.match(PROSE) ?? [];
   const most = Math.min(a.length, b.length);
   let head = 0;
   while (head < most && a[head] === b[head]) head++;
@@ -2820,9 +3211,10 @@ export function renderedDoc(file) {
  * height before it draws one.
  * @param {string} text
  * @param {number} columns
+ * @param {number} [least] The fewest characters a row is cut to.
  */
-export function wrap(text, columns) {
-  const width = Math.max(20, Math.floor(columns));
+export function wrap(text, columns, least = 20) {
+  const width = Math.max(least, Math.floor(columns));
   const rows = [];
   let rest = text;
   while (rest.length > width) {
@@ -3153,4 +3545,205 @@ export function candidates(known) {
   return known && all.includes(known)
     ? [known, ...all.filter((name) => name !== known)]
     : all;
+}
+
+// How wide a press at the page's right edge is left to the scrollbar.
+const SCROLLBAR = 16;
+
+/**
+ * The line a row of the page holds on each side, or undefined for a row that holds no
+ * line. A drag finds its lines by these.
+ * @param {PageItem | PairItem} item
+ * @returns {Lines | undefined}
+ */
+export function linesOf(item) {
+  const number = (/** @type {string | undefined} */ text) =>
+    text ? Number(text) : null;
+  if (item.kind === "pair") {
+    const { path, left, right } = item;
+    return {
+      path,
+      old: number(left?.old),
+      new: number(right?.new),
+      split: true,
+    };
+  }
+  if (
+    item.kind !== "removed" &&
+    item.kind !== "added" &&
+    item.kind !== "context"
+  )
+    return undefined;
+  return {
+    path: item.path,
+    old: number(item.old),
+    new: number(item.new),
+    split: false,
+  };
+}
+
+/**
+ * The drag a press starts, on its line and side: the half pressed in the split view,
+ * and otherwise the new side wherever the line has one. Null off a line, on an empty
+ * half, and on the scrollbar.
+ * @param {Lines | undefined} lines
+ * @param {number} x How far the press is from the page's left edge.
+ * @param {number} width The page's width.
+ */
+export function pressAt(lines, x, width) {
+  if (!lines || x >= width - SCROLLBAR) return null;
+  const old = lines.split ? x < width / 2 : lines.new === null;
+  const line = old ? lines.old : lines.new;
+  return line === null ? null : { path: lines.path, line, to: line, old };
+}
+
+/**
+ * Whether a press on the page can start a drag: not while the finish list is open, a
+ * comment is being sent, or the composer is open on anything but a comment of its own.
+ * @param {ReviewDiff | null} diff
+ * @param {{ finish: unknown, going: boolean, mode: Mode | null }} pane
+ */
+export function takesDrag(diff, { finish, going, mode }) {
+  return (
+    diff !== null &&
+    !finish &&
+    !going &&
+    (mode === null || mode.kind === "comment")
+  );
+}
+
+/**
+ * How far down the page's box a pointer counts as: one outside it is on its nearest edge.
+ * @param {number} y
+ * @param {number} height
+ */
+export const withinBox = (y, height) => Math.min(Math.max(y, 0), height - 1);
+
+/**
+ * The line a drag has reached, with the pointer on row `under`, or on none past the last
+ * row when it's -1: that row's line on the drag's side, or the nearest one back towards
+ * the row it began on. Null when the page no longer draws that row.
+ * @param {{ lines?: Lines }[]} rows
+ * @param {Drag} drag
+ * @param {number} under
+ */
+export function dragEnd(rows, { path, line, old }, under) {
+  const lineAt = (/** @type {number} */ at) => {
+    const lines = rows[at]?.lines;
+    return lines?.path === path ? (old ? lines.old : lines.new) : null;
+  };
+  const from = rows.findIndex((_, at) => lineAt(at) === line);
+  if (from < 0) return null;
+  const to = under < 0 ? rows.length - 1 : under;
+  const back = to < from ? 1 : -1;
+  for (let at = to; at !== from; at += back) {
+    const reached = lineAt(at);
+    if (reached !== null) return reached;
+  }
+  return line;
+}
+
+/**
+ * The drag that goes on once a refresh has brought `diff`: none in another round than
+ * `before`, because a drag's lines are counted in the round it began in.
+ * @param {Drag | null} drag
+ * @param {number | null} before
+ * @param {ReviewDiff | null} diff
+ */
+export const dragAfter = (drag, before, diff) =>
+  diff === null || movedOn(before, diff) ? null : drag;
+
+/**
+ * The row that holds the pixel `offset` down a list of these `heights`, or -1 for one
+ * above the first row or past the last.
+ * @param {number[]} heights
+ * @param {number} offset
+ */
+export function rowUnder(heights, offset) {
+  if (offset < 0) return -1;
+  let top = 0;
+  return heights.findIndex((height) => (top += height) > offset);
+}
+
+/**
+ * A drag over the lines of a file: the line it began on, the one it has reached, and
+ * whether they're lines of the base.
+ * @typedef {{ path: string, line: number, to: number, old: boolean }} Drag
+ */
+
+/**
+ * The place a drag covers, or null when the diff doesn't hold its file.
+ * @param {ReviewDiff} diff
+ * @param {Drag} drag
+ * @returns {LinePlace | null}
+ */
+export function dragPlace(diff, { path, line, to, old }) {
+  const file = diff.files.find((f) => f.path === path);
+  if (!file) return null;
+  const last = Math.max(line, to);
+  return {
+    file: old ? (file.old_path ?? path) : path,
+    line: Math.min(line, to),
+    end: line === to ? null : last,
+    old,
+    anchor: line,
+  };
+}
+
+/**
+ * What a release does: the place the composer goes to, and whether it keeps its text,
+ * which it does when it's open on a line of the round shown. Null for a press that never
+ * reached another line, which is a click.
+ * @param {ReviewDiff | null} diff
+ * @param {Drag | null} drag
+ * @param {boolean} dragged Whether the drag has reached another line.
+ * @param {{ mode: Mode | null, place: Place | null, round: number | null }} composer
+ */
+export function dropAt(diff, drag, dragged, { mode, place, round }) {
+  if (!diff || !drag || !dragged) return null;
+  const to = dragPlace(diff, drag);
+  if (!to) return null;
+  const keeps = mode !== null && onLine(place) && !movedOn(round, diff);
+  return { place: to, keeps };
+}
+
+/**
+ * The composer's text once its range changed: a suggestion you haven't edited is swapped
+ * for one of the new lines, and anything you typed stays.
+ * @param {string} body
+ * @param {string | null} before The block `Suggest a change` put in.
+ * @param {string | null} block The block for the lines the composer covers now.
+ */
+export function grownSuggestion(body, before, block) {
+  if (!before || !block) return body;
+  // A function, so a `$` in the code isn't read as a pattern.
+  return body.replace(before, () => block);
+}
+
+/**
+ * Whether the text holds a suggestion that was put in for other lines than the composer
+ * now covers, because you edited it before the range changed.
+ * @param {string} body
+ * @param {Place | null} suggested Where `Suggest a change` last filled the block.
+ * @param {Place | null} place
+ */
+export function staleSuggestion(body, suggested, place) {
+  return (
+    suggested !== null &&
+    !samePlace(suggested, place) &&
+    bodyParts(body).some((part) => part.suggests)
+  );
+}
+
+/**
+ * What follows the place on the composer's line of buttons.
+ * @param {Mode} mode
+ * @param {Place | null} place
+ * @param {boolean} stale
+ */
+export function composerHint(mode, place, stale) {
+  if (mode.kind !== "comment" || !onLine(place)) return "Esc closes";
+  return stale
+    ? "Esc closes · your suggestion replaces all of these lines"
+    : "Esc closes · drag or click for more lines";
 }
