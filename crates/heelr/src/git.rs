@@ -369,18 +369,38 @@ pub fn changes(root: &Path, from: &str, to: &str) -> anyhow::Result<Vec<Change>>
     changes_of(root, from, to, &[])
 }
 
-/// The files at `paths` as `commit` holds them, each with all its lines as `added`. The
-/// paths go to git 100 at a time, because Windows limits how long a command is.
+/// The files at `paths` as `commit` holds them, each with all its lines as `added`.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
 pub fn sizes(root: &Path, commit: &str, paths: &[&str]) -> anyhow::Result<Vec<Change>> {
     let mut sizes = Vec::new();
-    for paths in paths.chunks(100) {
+    for paths in batches(paths, PATHS_MOST) {
         sizes.extend(changes_of(root, EMPTY_TREE, commit, paths)?);
     }
     Ok(sizes)
+}
+
+/// How long the paths of one command can be. Windows takes a command of 32,767 characters,
+/// so this leaves over 8,000 for git's own path and the other arguments.
+const PATHS_MOST: usize = 24_000;
+
+/// `paths` in runs that each take `most` bytes or less of a command, counting a space and
+/// two quotes for each path. A path longer than that has a run of its own.
+fn batches<'a, 'p>(paths: &'a [&'p str], most: usize) -> Vec<&'a [&'p str]> {
+    let takes = |path: &str| path.len() + 3;
+    let mut length = paths.first().map_or(0, |path| takes(path));
+    paths
+        .chunk_by(|_, next| {
+            length += takes(next);
+            let fits = length <= most;
+            if !fits {
+                length = takes(next);
+            }
+            fits
+        })
+        .collect()
 }
 
 /// What [`changes`] gives, for the files at `paths` alone, or for every file with none.
@@ -846,6 +866,30 @@ mod tests {
                     deleted: Some(0),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn batches_fills_each_run_up_to_the_limit_and_keeps_the_order() {
+        // Each takes 5 of the 10, with its space and its quotes.
+        let paths = ["aa", "bb", "cc", "dd", "e"];
+
+        let found = batches(&paths, 10);
+
+        assert_eq!(found, [&["aa", "bb"][..], &["cc", "dd"], &["e"]]);
+        assert!(batches(&[], 10).is_empty());
+    }
+
+    #[test]
+    fn batches_gives_a_path_over_the_limit_a_run_of_its_own() {
+        let long = "x".repeat(20);
+        let paths = [long.as_str(), "a", &long, "b"];
+
+        let found = batches(&paths, 10);
+
+        assert_eq!(
+            found,
+            [&paths[..1], &paths[1..2], &paths[2..3], &paths[3..]]
         );
     }
 
