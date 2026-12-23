@@ -1264,7 +1264,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it. Earlier rounds: round 1: 1 open"
+                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it. Earlier rounds: round 1: 1 still open"
             )
         );
     }

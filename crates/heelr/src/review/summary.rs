@@ -129,7 +129,7 @@ pub(crate) fn earlier(
             (declined, "declined"),
             (to_send, "to send"),
             (unanswered, "unanswered"),
-            (open, "open"),
+            (open, "still open"),
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
@@ -327,7 +327,7 @@ mod tests {
         vec![copy; count]
     }
 
-    /// Rounds 1 to `last`, each with 3 findings fixed, 1 left, 2 open, and 2 comments fixed.
+    /// Rounds 1 to `last`, each with 3 findings fixed, 1 left, 2 still open, and 2 comments fixed.
     fn full(last: u32) -> (Vec<Round>, Vec<Thread>) {
         let (_state, repo, space) = found(Severity::Must);
         comment(&space, &repo, "name this");
@@ -363,7 +363,7 @@ mod tests {
 
         let said = earlier(&rounds, &threads, |_| Ok(true)).unwrap();
 
-        let expected = "round 1: 3 fixed, 1 no fix, 2 open, 2 comments";
+        let expected = "round 1: 3 fixed, 1 no fix, 2 still open, 2 comments";
         assert_eq!(said.as_deref(), Some(expected));
     }
 
@@ -383,7 +383,7 @@ mod tests {
 
         let said = earlier(&[round(1, None), round(2, None)], &threads, |_| Ok(true)).unwrap();
 
-        let expected = "round 1: 2 declined, 1 to send, 1 unanswered, 3 open";
+        let expected = "round 1: 2 declined, 1 to send, 1 unanswered, 3 still open";
         assert_eq!(said.as_deref(), Some(expected));
     }
 
@@ -406,7 +406,7 @@ mod tests {
 
         let said = earlier(&rounds, &threads, |_| Ok(true)).unwrap().unwrap();
 
-        let each = "3 fixed, 1 no fix, 2 open, 2 comments";
+        let each = "3 fixed, 1 no fix, 2 still open, 2 comments";
         assert_eq!(
             said,
             format!("round 3: {each}; round 4: {each}; round 5: {each}; and 2 more")
