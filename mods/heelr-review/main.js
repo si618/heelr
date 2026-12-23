@@ -569,8 +569,9 @@ export default class HeelrReview extends View {
     }
     // The box grows with its text, and the pane is what draws it higher.
     this.input.on("change", (_event, cx) => cx.notify());
-    // The composer's text as last measured, how high it was, and the pane's height.
-    this.measured = "";
+    // How wide and how high the composer's text was last laid out, and the pane's height.
+    /** @type {number} */
+    this.typedWide = 0;
     /** @type {number} */
     this.typedText = 0;
     /** @type {number} */
@@ -2195,8 +2196,9 @@ export default class HeelrReview extends View {
       .whitespace_normal()
       .on_size_change((box, cx) => {
         const high = typedHeight(this.typedText, this.pane);
-        const typed = this.input.value() !== this.measured;
-        this.measured = this.input.value();
+        // At the same width, only the text can change how high it is.
+        const typed = Math.abs(box.width - this.typedWide) < 1;
+        this.typedWide = box.width;
         this.typedText = box.height / zoomOf();
         if (typedHeight(this.typedText, this.pane) === high) return;
         // The buttons stay on screen as the text grows, and a new width moves nothing.
