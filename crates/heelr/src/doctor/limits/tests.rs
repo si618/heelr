@@ -149,7 +149,8 @@ fn with_limits_passes_a_folder_when_a_rule_can_name_one_of_its_paths() {
     }
 }
 
-/// The line is fixed text, so this fails when the lists stop saying the same.
+/// `PASSED`, which the line starts with, is fixed text, so this fails when the lists stop
+/// saying the same. The test below covers the links that follow it.
 #[test]
 fn the_line_of_a_passing_check_says_what_the_lists_deny() {
     let config = TempDir::new().unwrap();
