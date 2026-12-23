@@ -90,7 +90,7 @@ export const MOD_KEYS = [
   {
     mod: "heelr-settings",
     title: "Heelr Settings",
-    keys: [["Esc", "Close the dialog"]],
+    keys: [["Esc", "Close an open list, and a second Esc closes the dialog"]],
   },
   {
     mod: "heelr-clean",

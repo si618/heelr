@@ -2,16 +2,27 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  AGENT,
+  AGENTS,
+  CONTROLS,
+  EFFORT,
+  MODEL_MIN,
+  MODEL_NAMES,
   SCHEMA,
   applied,
   candidates,
   current,
   dialogSize,
+  formLayout,
   kept,
+  modelName,
+  modelWidth,
   parseSettings,
   sections,
   settingsArgs,
+  unsetNote,
 } from "./logic.js";
+import * as menu from "../heelr-menu/logic.js";
 import { readFileSync as readSource } from "node:fs";
 import { KEYS as declaredKeys } from "./logic.js";
 import { undeclared } from "../handled-keys.mjs";
@@ -99,33 +110,170 @@ test("parseSettings refuses another schema, and what isn't JSON", () => {
   assert.equal(empty.ok, false);
 });
 
-test("sections show a model with no control, and the command that sets it", () => {
-  const worker = setting({
-    key: "models.worker",
-    label: "Workers' model",
-    about: "The model a worker starts on",
-    value: "",
+const model = (key, value = "") =>
+  setting({
+    key: `models.${key}`,
+    label: `Label of ${key}`,
+    about: `The model of ${key}`,
+    value,
     default: "",
+    set: value !== "",
   });
 
-  const [unset] = rowsOf(worker);
-  const [set] = rowsOf({ ...worker, value: "sonnet", set: true });
+test("a model's row is named for its role, and says what an unset one takes", () => {
+  const rows = rowsOf(
+    model("drover"),
+    model("worker", "opus"),
+    model("reviewer"),
+    model("verifier"),
+    model("reviewers.sceptic", "haiku"),
+  );
 
-  assert.deepEqual(unset, {
-    key: "models.worker",
-    label: "Workers' model",
-    about:
-      "The model a worker starts on. Default: none. Set it with `heelr settings set models.worker <model>`.",
-    value: "none",
-    on: false,
-    less: null,
-    more: null,
-    turn: null,
-    picks: [],
-    reset: null,
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.label, row.about]),
+    [
+      ["models.drover", "Drover", "Claude Code's default. New agents only."],
+      ["models.worker", "Worker", "New agents only."],
+      ["models.reviewer", "Reviewer", "Same as Worker: Opus. New agents only."],
+      [
+        "models.verifier",
+        "Verifier",
+        "Same as Reviewer: Opus. New agents only.",
+      ],
+      ["models.reviewers.sceptic", "Sceptic", "New agents only."],
+    ],
+  );
+  assert.equal(rows[0].tip, "The model of drover.");
+});
+
+test("a model's list has Default to unset it, then each alias, with the set one on", () => {
+  const [row] = rowsOf(model("worker", "sonnet"));
+
+  assert.deepEqual(row.models.slice(0, 4), [
+    {
+      label: "Default",
+      on: false,
+      off: false,
+      change: { key: "models.worker", value: null },
+    },
+    {
+      label: "Best",
+      on: false,
+      off: false,
+      change: { key: "models.worker", value: "best" },
+    },
+    {
+      label: "Fable",
+      on: false,
+      off: false,
+      change: { key: "models.worker", value: "fable" },
+    },
+    { label: "Sonnet", on: true, off: false, change: null },
+  ]);
+  assert.equal(row.models.length, 1 + Object.keys(MODEL_NAMES).length);
+  assert.deepEqual(row.reset, { key: "models.worker", value: null });
+});
+
+test("a model nothing sets shows Default, and picking that changes nothing", () => {
+  const [row] = rowsOf(model("worker"));
+
+  assert.deepEqual(
+    row.models.filter((one) => one.on),
+    [{ label: "Default", on: true, off: false, change: null }],
+  );
+  assert.equal(row.reset, null);
+});
+
+test("a model written in the file that the list lacks shows under Default", () => {
+  const [row] = rowsOf(model("worker", "claude-code/contoso-large"));
+
+  assert.deepEqual(row.models[1], {
+    label: "claude-code/contoso-large",
+    on: true,
+    off: false,
+    change: null,
   });
-  assert.equal(set.value, "sonnet");
-  assert.deepEqual(set.reset, { key: "models.worker", value: null });
+  assert.equal(row.models.filter((one) => one.on).length, 1);
+});
+
+test("only the reviewers' row has Alternate under it", () => {
+  const rows = rowsOf(
+    model("worker"),
+    model("reviewer"),
+    model("reviewers.sceptic"),
+    setting(),
+  );
+
+  assert.deepEqual(
+    rows.filter((row) => row.alternates).map((row) => row.key),
+    ["models.reviewer"],
+  );
+});
+
+test("the models and the agents are the ones New Space offers", () => {
+  const theirs = menu.AGENTS.map(({ label, on, off }) => [label, on, off]);
+
+  assert.deepEqual(
+    Object.entries(MODEL_NAMES),
+    Object.entries(menu.MODEL_NAMES),
+  );
+  assert.deepEqual(
+    AGENTS.map(({ label, on, off }) => [label, on, off]),
+    theirs,
+  );
+  assert.deepEqual(
+    AGENTS.map((one) => one.change),
+    [null, null, null, null],
+  );
+  assert.equal(modelName("constructor"), "constructor");
+});
+
+test("an unset model is worded as New Space words it", () => {
+  const keys = [
+    "drover",
+    "worker",
+    "reviewer",
+    "verifier",
+    "reviewers.sceptic",
+  ];
+  const files = [
+    [],
+    [model("worker", "opus")],
+    [model("worker", "opus"), model("reviewer", "contoso")],
+  ];
+
+  for (const file of files)
+    for (const key of keys.map((name) => `models.${name}`)) {
+      const all = file.filter((one) => one.key !== key);
+      const theirs = menu.modelNote(menu.effective(all, {}, key));
+      assert.equal(unsetNote(all, key), theirs);
+    }
+});
+
+test("a model's row lays out as New Space's does", () => {
+  const forms = readSource(
+    new URL("../heelr-menu/forms.js", import.meta.url),
+    "utf8",
+  );
+  const theirs = (name) =>
+    Number(forms.match(new RegExp(`^const ${name} = (\\d+);`, "m"))?.[1]);
+
+  assert.deepEqual(
+    [AGENT, EFFORT, MODEL_MIN],
+    ["AGENT", "EFFORT", "MODEL_MIN"].map(theirs),
+  );
+  assert.equal(CONTROLS, menu.CONTROLS);
+  for (let width = 380; width < 1600; width += 20)
+    for (const compact of [true, false])
+      assert.deepEqual(
+        formLayout({ width, compact }),
+        menu.formLayout({ width, compact }),
+      );
+});
+
+test("modelWidth is what the agent and the effort leave, down to a floor", () => {
+  assert.equal(modelWidth(440), 198);
+  assert.equal(modelWidth(300), MODEL_MIN);
 });
 
 test("applied sets the changed setting alone, and marks it as set", () => {
@@ -228,6 +376,9 @@ test("a count's row offers one less and one more, and no reset for a default", (
       more: { key: "news.days", value: 8 },
       turn: null,
       picks: [],
+      tip: null,
+      models: [],
+      alternates: false,
       reset: null,
     },
   ]);
@@ -323,7 +474,11 @@ test("the mod handles no key its KEYS leaves out", () => {
     readSource(new URL(`./${file}`, import.meta.url), "utf8"),
   );
 
-  const left = undeclared(sources, declaredKeys);
+  // These are settings' names, which `key` also holds.
+  const left = undeclared(sources, declaredKeys, [
+    "models.reviewer",
+    "models.verifier",
+  ]);
 
   assert.deepEqual(left, []);
 });
@@ -361,7 +516,7 @@ test("sections offer each value of a setting that has choices, with the one in e
   ]);
 });
 
-test("sections give no command to type for a setting that has choices", () => {
+test("a setting that has choices names its default", () => {
   const [row] = rowsOf(layout());
 
   assert.equal(row.about, "How a diff is laid out. Default: unified.");
