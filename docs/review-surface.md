@@ -42,6 +42,7 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - **`auto` splits once each half holds 80 columns of code,** which is a page about 1,600 pixels wide at a font size of 14.
   - **A new or a deleted file is unified in any layout,** and a Markdown file shown as a document is one document.
   - **A click on a row that changed on both sides asks which side the comment is on.** While the composer is open on a side, a click on another row takes that side's line, so a range stays on one side.
+  - **Git's note about a missing final newline spans both columns too.** Where it falls inside a change, it says whether it's about the old version or the new one.
   - **A thread's box and the composer span both columns,** and a change of layout keeps the line at the top where it was.
   - **The split view is one list,** with both lines on each row, as [Herdr Power Tools](comparisons.md#what-herdr-power-tools-has-that-the-plan-doesnt-cover) does. Over 4,206 rows on 2026-12-23, a frame of a scroll rendered in a median of 16 to 17 ms, and 10 to 11 ms unified.
 - **A file's header has its status, its path, and the lines it added and removed,** then what you can do with the file. It wraps onto a second row in a narrow pane.

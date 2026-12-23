@@ -2364,7 +2364,7 @@ export function pairRows(items) {
   /** @type {PageItem[] | null} */
   let said = null;
   // Git's note that a side has no final newline can sit inside a change, so it waits for
-  // the change's end.
+  // the change's end, and there says which version it's about.
   /** @type {PageItem[]} */
   let notes = [];
   const pair = (
@@ -2397,7 +2397,10 @@ export function pairRows(items) {
       (item.kind === "removed" ? old : next).push({ line, said });
     } else if (item.kind === "thread" && said) said.push(item);
     else if (item.kind === "note" && (old.length > 0 || next.length > 0))
-      notes.push(item);
+      notes.push({
+        ...item,
+        text: `${item.text}, in the ${next.length > 0 ? "new" : "old"} version`,
+      });
     else {
       close();
       said = null;

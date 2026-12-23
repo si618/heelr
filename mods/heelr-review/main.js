@@ -2848,7 +2848,7 @@ export default class HeelrReview extends View {
     if (shown && !rendered) this.drew = { file: this.file, split };
     if (!split || this.sides?.round !== diff.round) this.sides = null;
     const items = split ? pairRows(this.items) : this.items;
-    // Folding the file can take the row asked about off the page.
+    // Unfolding the file can push the row asked about past the most rows a page draws.
     if (!items.some((item) => asksOn(this.sides, item))) this.sides = null;
     // The row that holds the line the composer is under.
     const last = this.items[below]?.key;

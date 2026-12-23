@@ -4187,3 +4187,32 @@ test("renderedDoc keeps a renumbered step a step of its list", () => {
 
   assert.equal(doc.source, "  3. 4. Commit.\n");
 });
+
+const noted = (...kinds) =>
+  pairRows(
+    kinds.map((kind, at) =>
+      line(kind, `row-${at}`, kind === "note" ? "No newline" : kind),
+    ),
+  )
+    .filter((row) => row.kind === "note")
+    .map((row) => row.text);
+
+test("pairRows says which version a note inside a change is about", () => {
+  const notes = [
+    noted("removed", "note", "added"),
+    noted("removed", "added", "note"),
+    noted("removed", "note", "added", "note"),
+  ];
+
+  assert.deepEqual(notes, [
+    ["No newline, in the old version"],
+    ["No newline, in the new version"],
+    ["No newline, in the old version", "No newline, in the new version"],
+  ]);
+});
+
+test("pairRows leaves a note about both versions as it is", () => {
+  const notes = noted("context", "note");
+
+  assert.deepEqual(notes, ["No newline"]);
+});
