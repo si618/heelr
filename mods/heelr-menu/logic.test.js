@@ -50,6 +50,7 @@ import {
   folderProblem,
   formKey,
   HELD_MS,
+  buttonSays,
   letterPress,
   lateSpace,
   madeSpace,
@@ -1556,6 +1557,18 @@ test("letterPress counts a held key once, also where the app doesn't say it's he
 test("titleOn names the machine a dialog acts on when it isn't this one", () => {
   assert.equal(titleOn("New Space", "wsl"), "New Space on wsl");
   assert.equal(titleOn("New Space", null), "New Space");
+});
+
+test("buttonSays names a button's key only while it can be pressed", () => {
+  assert.deepEqual(buttonSays("Run again", true, null), {
+    announced: "Run again, key R",
+    tip: "Key: R",
+  });
+  assert.deepEqual(buttonSays("Run again", false, null), {
+    announced: "Run again",
+    tip: null,
+  });
+  assert.equal(buttonSays("Start", false, "Asking heelr").tip, "Asking heelr");
 });
 
 test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {

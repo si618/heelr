@@ -1294,6 +1294,20 @@ export function letterPress({ key, modifiers, is_held }, last, now, buttons) {
 }
 
 /**
+ * What a button says to a screen reader, and its tooltip. Each names the key only while the
+ * button can be pressed: a greyed one says why it can't, or nothing.
+ * @param {string} label
+ * @param {boolean} live
+ * @param {string | null} why
+ * @returns {{ announced: string, tip: string | null }}
+ */
+export function buttonSays(label, live, why) {
+  return live
+    ? { announced: `${label}, key ${label[0]}`, tip: `Key: ${label[0]}` }
+    : { announced: label, tip: why };
+}
+
+/**
  * What a key that's no letter does in a dialog: `Ctrl+Enter` or `Cmd+Enter` starts, and Esc
  * closes.
  * @param {{ key: string, modifiers: { control?: boolean, platform?: boolean } }} event

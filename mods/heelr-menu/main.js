@@ -25,6 +25,7 @@ import {
   SITE,
   answerAtLeastAfter,
   answerOf,
+  buttonSays,
   capitalised,
   demoForm,
   dialogMachine,
@@ -596,6 +597,7 @@ export default class HeelrMenu extends View {
   button(t, id, label, main, act, why = null) {
     this.lettered.push({ label, act });
     const [letter, rest] = [label[0], label.slice(1)];
+    const { announced, tip } = buttonSays(label, act !== null, why);
     const base = h_flex()
       .whitespace_nowrap()
       .id(id)
@@ -607,8 +609,8 @@ export default class HeelrMenu extends View {
       .border_color(main && act ? t.accent : t.border)
       .bg(main && act ? t.accent : t.raised)
       .text_size(13)
-      .accessibility_label(`${label}, key ${letter}`)
-      .tooltip(why ?? `Key: ${letter}`)
+      .accessibility_label(announced)
+      .when(tip !== null, (el) => el.tooltip(tip ?? ""))
       // The app's text font has one weight, so the letter is drawn twice to be bolder.
       .child(
         div()

@@ -80,7 +80,7 @@ The button reads one value the app shares between mods, `heelr-signal`, and sets
 
 ## Letter keys
 
-A button's first letter presses it in every dialog the menus open but New Space, where a letter types into a field. The letter is drawn bolder, and the tooltip names it.
+A button's first letter presses it in every dialog the menus open but New Space, where a letter types into a field. The letter is drawn bolder, and the tooltip names it while the button can be pressed.
 
 | Dialog       | Keys                                                                          |
 | ------------ | ----------------------------------------------------------------------------- |

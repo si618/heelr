@@ -24,13 +24,25 @@ impl Colour {
     }
 }
 
-/// Whether what this process prints to stdout can have colour.
-pub fn on_stdout() -> bool {
-    wanted(
+/// How a text for a person is printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    Plain,
+    Coloured,
+}
+
+/// The style of what this process prints to stdout.
+pub fn on_stdout() -> Style {
+    let coloured = wanted(
         io::stdout().is_terminal(),
         std::env::var_os("NO_COLOR").as_deref(),
         std::env::var_os("TERM").as_deref(),
-    ) && drawn()
+    ) && drawn();
+    if coloured {
+        Style::Coloured
+    } else {
+        Style::Plain
+    }
 }
 
 /// Whether colour is wanted. <https://no-color.org> says an empty `NO_COLOR` turns nothing off,

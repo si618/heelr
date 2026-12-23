@@ -299,7 +299,7 @@ fn to_text_puts_failures_then_warnings_first_each_in_the_order_they_ran() {
     use Outcome::{Fail, Ok, Skipped, Warn};
     let report = of_outcomes(&[Skipped, Warn, Ok, Fail, Warn, Skipped, Fail]);
 
-    let text = report.to_text(false);
+    let text = report.to_text(Style::Plain);
 
     assert_eq!(
         text,
@@ -312,7 +312,7 @@ fn to_text_colours_the_word_of_each_outcome_but_a_skipped_one() {
     use Outcome::{Fail, Ok, Skipped, Warn};
     let report = of_outcomes(&[Fail, Warn, Ok, Skipped]);
 
-    let text = report.to_text(true);
+    let text = report.to_text(Style::Coloured);
 
     assert_eq!(
         text,
@@ -333,7 +333,7 @@ fn to_text_puts_each_fix_under_its_check() {
         ..healthy()
     };
 
-    let text = report(&install).to_text(false);
+    let text = report(&install).to_text(Style::Plain);
 
     assert_eq!(
         text,
