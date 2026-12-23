@@ -120,12 +120,14 @@ pub(crate) fn earlier(
         let declined = count(|it| {
             it.group == Group::Decide && it.finding.as_ref().is_some_and(Judged::declined)
         });
-        let unanswered = count(|it| matches!(it.group, Group::Sending | Group::Waiting));
-        let open = found.open.saturating_sub(declined + unanswered);
+        let to_send = count(|it| it.group == Group::Sending);
+        let unanswered = count(|it| it.group == Group::Waiting);
+        let open = found.open.saturating_sub(declined + to_send + unanswered);
         let mut parts: Vec<String> = [
             (found.fixed, "fixed"),
             (found.no_fix, "no fix"),
             (declined, "declined"),
+            (to_send, "to send"),
             (unanswered, "unanswered"),
             (open, "open"),
         ]
@@ -366,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn earlier_counts_a_declined_and_an_unanswered_finding_apart_from_the_open_ones() {
+    fn earlier_counts_what_the_worker_or_a_submission_owes_apart_from_the_open_findings() {
         let (_state, repo, space) = found(Severity::Must);
         let open = listed(&space, &repo);
         reply(&space, &repo, "F1", Proposal::Wontfix);
@@ -381,7 +383,7 @@ mod tests {
 
         let said = earlier(&[round(1, None), round(2, None)], &threads, |_| Ok(true)).unwrap();
 
-        let expected = "round 1: 2 declined, 2 unanswered, 3 open";
+        let expected = "round 1: 2 declined, 1 to send, 1 unanswered, 3 open";
         assert_eq!(said.as_deref(), Some(expected));
     }
 
