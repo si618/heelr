@@ -5048,6 +5048,13 @@ test("escapeCloses ignores a held Esc, so your text stays", () => {
   assert.equal(escapeCloses({ ...pane, open: false }, false), null);
 });
 
+test("escapeCloses leaves the filter alone while a composer is open", () => {
+  const pane = { open: true, filtering: true, sides: true, composing: true };
+
+  assert.equal(escapeCloses(pane, false), "filter");
+  assert.equal(escapeCloses({ ...pane, composing: false }, false), "all");
+});
+
 test("escapeCloses closes the question of a side before the composer", () => {
   const asks = { open: true, sides: true, composing: true };
 

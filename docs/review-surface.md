@@ -133,7 +133,7 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - **An earlier round has `not the latest` beside the control.** Choosing the newest round follows the ones that open after it.
   - **An open composer keeps its text when you choose another round.** It moves to the foot of the page and still goes to the round it was opened in, which a new comment names. It's under its line again once you go back.
 - **Text you typed goes only when you cancel it,** with `Cancel` or Esc, or move to another space. A comment on another place or round takes the text there. A question in a thread, or `Finish review`, leaves it open and says to send or cancel it first. Built on 2026-12-23. Until then each of those discarded it.
-- **A held key counts once in the list of rounds,** except Up and Down, and a held Esc closes one thing.
+- **A held key counts once in the list of rounds,** except Up and Down, and a held Esc closes one thing. Esc in the file filter leaves the filter, and an open composer stays.
 - **A thread's colour says what happens to it:** the theme's `blocked` for one to decide, its accent for one you decided, `working` for one that waits for the worker, and muted for one that's settled. A note to decide has the text's own colour. The words beside it say the same.
 - **Not built yet:**
   - A map of the file's code beside its rows. The marks beside the scrollbar show the changes and the threads alone.

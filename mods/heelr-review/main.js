@@ -1258,7 +1258,6 @@ export default class HeelrReview extends View {
     if (step === "keep") return this.keepText(cx);
     if (step === "move") {
       this.placed = placed;
-      this.notice = null;
       return this.widen(place, cx);
     }
     this.dismiss();
@@ -1302,6 +1301,9 @@ export default class HeelrReview extends View {
    */
   widen(place, cx) {
     this.sides = null;
+    // What was said about the lines before isn't about these.
+    this.notice = null;
+    this.sendError = null;
     this.place = place;
     const block = this.offered();
     const body = this.input.value();
@@ -3242,8 +3244,11 @@ export default class HeelrReview extends View {
           !!(this.mode || this.finish || this.typing || this.sides);
         if (event.key === "escape" && open) {
           const [sides, composing] = [this.sides !== null, this.mode !== null];
-          const closes = escapeCloses({ open, sides, composing }, again);
-          if (closes === "sides") this.sides = null;
+          const filtering = this.typing === this.filter;
+          const pane = { open, filtering, sides, composing };
+          const closes = escapeCloses(pane, again);
+          if (closes === "filter") this.handle.focus();
+          else if (closes === "sides") this.sides = null;
           else if (closes && !this.going()) this.dismiss();
           cx.stop_propagation();
           cx.notify();

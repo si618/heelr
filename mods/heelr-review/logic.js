@@ -411,14 +411,15 @@ export function composerStep({ mode, place, round, text, filled }, to) {
 }
 
 /**
- * What Esc closes: the question of which side alone, while a composer is open too, or all
- * that's open. A held Esc closes one thing, so it can't go on to discard your text.
- * @param {{ open: boolean, sides: boolean, composing: boolean }} pane
+ * What Esc closes. While a composer is open, Esc in the filter only leaves the filter, and
+ * the question of which side closes alone. A held Esc closes one thing.
+ * @param {{ open: boolean, filtering: boolean, sides: boolean, composing: boolean }} pane
  * @param {boolean} again Whether the key was already down.
- * @returns {"sides" | "all" | null}
+ * @returns {"filter" | "sides" | "all" | null}
  */
-export function escapeCloses({ open, sides, composing }, again) {
+export function escapeCloses({ open, filtering, sides, composing }, again) {
   if (again || !open) return null;
+  if (filtering && composing) return "filter";
   return sides && composing ? "sides" : "all";
 }
 
