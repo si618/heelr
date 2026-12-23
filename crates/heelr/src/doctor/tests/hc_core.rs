@@ -122,7 +122,7 @@ fn report_accepts_an_hc_on_path_when_heelr_is_in_local_bin() {
     assert_eq!(report.checks[0].outcome, Outcome::Ok);
     assert_eq!(
         report.checks[0].summary,
-        "hc is /opt/hc, found on PATH, and heelr is in ~/.local/bin, where a mod looks"
+        "hc and heelr are where the mods look: /opt/hc, ~/.local/bin"
     );
     assert_eq!(report.checks[0].fix, None);
 }

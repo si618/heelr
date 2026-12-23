@@ -78,8 +78,8 @@ format-check:
     # Placeholder: turn on with the first Python file, and add ruff to website/pyproject.toml.
     # uv run ruff format --check
 
-# Lint Markdown, the workflows, and the mods' JavaScript and the other scripts here
-lint:
+# Lint Markdown, the workflows, the JavaScript, and the length of the comments the branch adds
+lint: comments
     markdownlint-cli2
     uv run actionlint
     uv run zizmor .github/workflows
@@ -91,6 +91,10 @@ lint:
     # eslint.config.mjs with the browser's globals.
     # Placeholder: turn on with the first Python file, and add ruff to website/pyproject.toml.
     # uv run ruff check
+
+# Check that no comment the branch adds or rewrites has over two lines of prose, or list every one that does with --all
+comments *args:
+    node scripts/comment-length.mjs "$@"
 
 # Check each mod's JavaScript against the Herdr app's typings and the types of the CLI's JSON
 typecheck: app-types
@@ -256,8 +260,8 @@ _test-js:
     node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
         --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
         "mods/*/*.test.js"
-    # The scripts' tests: the leak check, which makes git repositories of its own, and the
-    # panel's mark, which fails when its drawing and the favicon's drift apart.
+    # The scripts' tests: the leak and comment checks, which make git repositories of their
+    # own, and the panel's mark, which fails when its drawing and the favicon's drift apart.
     node --test "scripts/*.test.mjs"
 
 # Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them, or into ~/.local/bin when you can't write there

@@ -49,7 +49,7 @@ fn with_limits_passes_an_install_whose_agents_all_get_them() {
         Check {
             id: "limits",
             outcome: Outcome::Ok,
-            summary: "`heelr start` denies `git push`, `gh pr`, `az repos pr` to the worker, reviewer, verifier, reflector, and denies every role writes to Heelr's settings and profile files and Reavr's folders".to_string(),
+            summary: "only the drover may push or open pull requests, and no agent may change Heelr's settings".to_string(),
             fix: None,
         }
     );
@@ -149,6 +149,27 @@ fn with_limits_passes_a_folder_when_a_rule_can_name_one_of_its_paths() {
     }
 }
 
+/// `PASSED`, which the line starts with, is fixed text, so this fails when the lists stop
+/// saying the same. The test below covers the links that follow it.
+#[test]
+fn the_line_of_a_passing_check_says_what_the_lists_deny() {
+    let config = TempDir::new().unwrap();
+    let folders = configured(config.path());
+
+    for (role, _) in &ROLES {
+        let limits = crate::limits::of(role, &folders).unwrap();
+
+        let may_push = !["git push", "gh pr", "az repos pr"]
+            .iter()
+            .all(|command| limits.deny.contains(command));
+        assert_eq!(may_push, *role == Role::Drover, "{role:?}");
+        let writes = format!("{:?}", limits.deny_writes);
+        for file in [".config/heelr/settings.json", "spaces/*/settings.json"] {
+            assert!(writes.contains(file), "{role:?} may write {file}: {writes}");
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn with_limits_names_where_each_link_leads() {
@@ -166,8 +187,8 @@ fn with_limits_names_where_each_link_leads() {
 
     assert_eq!(check.outcome, Outcome::Ok);
     let said = format!(
-        "Reavr's folders. {0}/settings.json is a link to {0}/far/settings.json. {0}/agents is a link to {0}/far",
+        "{PASSED}. {0}/settings.json is a link to {0}/far/settings.json. {0}/agents is a link to {0}/far",
         top.display()
     );
-    assert!(check.summary.ends_with(&said), "{}", check.summary);
+    assert_eq!(check.summary, said);
 }

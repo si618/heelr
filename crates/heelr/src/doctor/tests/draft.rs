@@ -20,9 +20,20 @@ fn with_draft_wait_passes_half_an_hour() {
     assert_eq!(check.outcome, Outcome::Ok);
     assert_eq!(
         check.summary,
-        "hc holds a send for 1800 seconds while you have an unfinished draft"
+        "hc waits up to 30 minutes for your unfinished draft before it sends"
     );
     assert_eq!(check.fix, None);
+}
+
+#[test]
+fn with_draft_wait_gives_a_longer_wait_in_the_largest_whole_unit() {
+    let waits = ["3600", "7200", "5400", "1801.5"].map(|seconds| {
+        let (check, _) = check_of(&format!("draft_wait = {seconds}"));
+        let wait = check.summary.strip_prefix("hc waits up to ").unwrap();
+        wait.split(" for ").next().unwrap().to_string()
+    });
+
+    assert_eq!(waits, ["1 hour", "2 hours", "90 minutes", "1801 seconds"]);
 }
 
 #[test]

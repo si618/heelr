@@ -92,22 +92,15 @@ pub fn with_watchers(
             return report;
         }
     };
-    let count = |n: usize| {
-        if n == 1 {
-            "the 1 live watcher".to_string()
-        } else {
-            format!("the {n} live watchers")
-        }
-    };
     if watching.is_empty() {
         report.push(ok("no space has a live watcher".to_string()));
         return report;
     }
     let Some(own) = own else {
-        report.push(ok(format!(
-            "this heelr has no stamp, so {} weren't compared with it",
-            count(watching.len())
-        )));
+        report.push(ok(match watching.len() {
+            1 => "this heelr has no stamp to compare the watcher with".to_string(),
+            n => format!("this heelr has no stamp to compare the {n} watchers with"),
+        }));
         return report;
     };
     let stale: Vec<&Watching> = watching
@@ -115,11 +108,11 @@ pub fn with_watchers(
         .filter(|watcher| watcher.build.as_deref().and_then(Stamp::parse).as_ref() != Some(own))
         .collect();
     if stale.is_empty() {
-        let each = if watching.len() == 1 { "" } else { "each of " };
-        report.push(ok(format!(
-            "{each}{} runs this heelr, from {own}",
-            count(watching.len())
-        )));
+        report.push(ok(match watching.len() {
+            1 => "the one watcher runs this heelr".to_string(),
+            2 => "both watchers run this heelr".to_string(),
+            n => format!("all {n} watchers run this heelr"),
+        }));
         return report;
     }
     for watcher in stale {
@@ -181,17 +174,35 @@ mod tests {
         let found = [
             watching("sp1", "t9", Some(OWN)),
             watching("sp2", "t8", Some(OWN)),
+            watching("sp3", "t7", Some(OWN)),
         ];
 
         let report = with_watchers(Report::empty(), Some(&own()), Ok(&found));
 
         assert_eq!(
             checks(&report),
-            [(
-                Outcome::Ok,
-                "each of the 2 live watchers runs this heelr, from d5ce815",
-                None
-            )]
+            [(Outcome::Ok, "all 3 watchers run this heelr", None)]
+        );
+    }
+
+    #[test]
+    fn with_watchers_words_one_watcher_and_two_as_such() {
+        let found = [
+            watching("sp1", "t9", Some(OWN)),
+            watching("sp2", "t8", Some(OWN)),
+        ];
+
+        let said = [1, 2].map(|count| {
+            let report = with_watchers(Report::empty(), Some(&own()), Ok(&found[..count]));
+            report.checks[0].summary.clone()
+        });
+
+        assert_eq!(
+            said,
+            [
+                "the one watcher runs this heelr",
+                "both watchers run this heelr"
+            ]
         );
     }
 
@@ -268,7 +279,7 @@ mod tests {
             checks(&report),
             [(
                 Outcome::Ok,
-                "this heelr has no stamp, so the 1 live watcher weren't compared with it",
+                "this heelr has no stamp to compare the watcher with",
                 None
             )]
         );

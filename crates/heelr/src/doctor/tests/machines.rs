@@ -68,7 +68,10 @@ fn report_passes_an_install_with_no_other_machine_and_the_mod_on_this_one() {
         "hc knows no other machine"
     );
     assert_eq!(check(&report, "cli-reach").outcome, Outcome::Ok);
-    assert_eq!(check(&report, "mods").summary, reads_own("this machine"));
+    assert_eq!(
+        check(&report, "mods").summary,
+        "the heelr mod works with this heelr"
+    );
 }
 
 #[test]

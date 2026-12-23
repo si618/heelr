@@ -16,6 +16,27 @@ fn report_passes_a_shown_layout_that_has_the_panel_and_the_signal() {
 }
 
 #[test]
+fn report_counts_the_app_homes_when_more_than_one_layout_is_whole() {
+    let mut files = home_showing(None, layout_with(&["heelr", "heelr-signal"], "heelr"));
+    files.extend(home_showing(
+        Some("windows"),
+        layout_with(&["heelr", "heelr-signal"], "heelr"),
+    ));
+    let install = FakeInstall {
+        mods: vec![(None, LOGIC), (Some("windows"), LOGIC)],
+        files,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(
+        check(&report, "layout").summary,
+        "the layouts of 2 Herdr app homes have Heelr's panel and signal"
+    );
+}
+
+#[test]
 fn report_says_nothing_of_a_line_an_older_dock_left() {
     let install = FakeInstall {
         files: home_showing(

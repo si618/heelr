@@ -44,10 +44,7 @@ fn with_space_passes_a_space_with_a_drover_and_a_watcher() {
 
     let space = check(&report, "space");
     assert_eq!(space.outcome, Outcome::Ok);
-    assert_eq!(
-        space.summary,
-        "space Heelr (sp1) has a drover in terminal t1 and a watcher in t2"
-    );
+    assert_eq!(space.summary, "space Heelr has a drover and a watcher");
 }
 
 #[test]
@@ -80,19 +77,19 @@ fn with_space_passes_a_space_that_has_neither() {
     assert_eq!(space.outcome, Outcome::Ok);
     assert_eq!(
         space.summary,
-        "space Heelr (sp1) has no drover: `heelr up` starts one"
+        "space Heelr has no drover: `heelr up` starts one"
     );
     assert_eq!(space.fix, None);
 }
 
 #[test]
-fn with_space_gives_the_id_and_says_why_when_no_terminal_has_the_spaces_name() {
+fn with_space_gives_the_id_when_no_terminal_has_the_spaces_name() {
     let report = with_space(report(&healthy()), "sp1", Ok(&[entry("t3", None)]));
 
     let space = check(&report, "space");
     assert_eq!(
         space.summary,
-        "space sp1 (its id: no live terminal has the Herdr app's name for it) has no drover: `heelr up` starts one"
+        "space sp1 has no drover: `heelr up` starts one"
     );
 }
 
@@ -141,7 +138,7 @@ fn with_demo_passes_a_demo_that_runs() {
         Check {
             id: "demo",
             outcome: Outcome::Ok,
-            summary: "space sp1 says why".to_string(),
+            summary: "a demo is running: `heelr demo end` removes it".to_string(),
             fix: None,
         }
     );

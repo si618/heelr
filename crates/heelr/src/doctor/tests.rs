@@ -342,16 +342,13 @@ fn to_text_puts_each_fix_under_its_check() {
              \x20     fix: hc server start\n\
              ok    hc is /opt/hc, beside heelr\n\
              ok    hc {hc} is a version Heelr was tested against\n\
-             ok    hc {hc} is on every machine: windows\n\
-             ok    {own} starts through hc on: windows\n\
-             ok    {mods}\n\
-             ok    this heelr and the heelr-review mod on the machine windows both use review schema {review}\n\
+             ok    hc is the same version on every machine: windows\n\
+             ok    this heelr starts through hc on: windows\n\
+             ok    the heelr mod works with this heelr\n\
+             ok    the heelr-review mod works with this heelr\n\
              ok    the layout mine on the machine windows has Heelr's panel and signal\n\
              ok    a terminal finds `claude`, the agent Heelr starts",
             hc = TESTED_VERSIONS[0],
-            own = own().trim(),
-            mods = reads_own("the machine windows"),
-            review = review::SCHEMA,
         )
     );
 }
