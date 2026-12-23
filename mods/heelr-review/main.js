@@ -84,7 +84,7 @@ import {
   NO_KEYS,
   openAbove,
   pairRows,
-  changedWords,
+  asksOn,
   halfColumns,
   heldAt,
   isSplit,
@@ -95,6 +95,7 @@ import {
   rowHolding,
   sideButtons,
   splitPick,
+  wordsOf,
   ranOut,
   renderedDoc,
   reveal,
@@ -368,12 +369,12 @@ export default class HeelrReview extends View {
     /** @type {{ file: string | null, split: boolean } | null} */
     this.drew = null;
     // The row of the split view that's asking which side a comment is on, or null.
-    /** @type {{ path: string, old: string, new: string, round: number } | null} */
+    /** @type {{ path: string, old: Place, new: Place, round: number } | null} */
     this.sides = null;
     this.showSides = false;
-    // The two texts of each changed line that has a partner, and the changed words of
-    // each line drawn so far, by key.
-    /** @type {Map<string, [string, string]>} */
+    // Each changed line that has a partner, with it, and the changed words of each line
+    // drawn so far, by key.
+    /** @type {Map<string, import("./logic.js").Partners>} */
     this.pairs = new Map();
     /** @type {Map<string, import("./logic.js").Span[]>} */
     this.changed = new Map();
@@ -1013,7 +1014,7 @@ export default class HeelrReview extends View {
       return;
     }
     if (this.going()) return;
-    const again = this.sides?.new === picked.ask.new;
+    const again = asksOn(this.sides, pair);
     this.dismiss();
     if (!again) {
       const { path } = pair;
@@ -1068,11 +1069,8 @@ export default class HeelrReview extends View {
         const asked = this.sides;
         if (!button || !asked || !this.diff) return;
         this.sides = null;
-        if (button.name !== "cancel") {
-          const key = button.name === "old" ? asked.old : asked.new;
-          const place = placeOfRow(this.diff, asked.path, key);
-          if (place) this.compose(place, cx);
-        }
+        if (button.name !== "cancel")
+          this.compose(button.name === "old" ? asked.old : asked.new, cx);
         cx.notify();
       },
     };
@@ -1924,21 +1922,6 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Where a line's changed words are, worked out once for both lines of a pair.
-   * @param {RowItem} item
-   */
-  words(item) {
-    let spans = this.changed.get(item.key);
-    if (!spans) {
-      const texts = this.pairs.get(item.key);
-      const found = texts ? changedWords(...texts) : null;
-      spans = (item.kind === "removed" ? found?.removed : found?.added) ?? [];
-      this.changed.set(item.key, spans);
-    }
-    return spans;
-  }
-
-  /**
    * A line's text, coloured, on as many rows as it takes.
    * @param {RowItem} item
    * @param {string[]} text
@@ -1947,7 +1930,10 @@ export default class HeelrReview extends View {
    */
   code(item, text, t, height) {
     const [, , tint] = this.tone(item, t);
-    const rows = markRuns(this.ink(item, text), this.words(item));
+    const rows = markRuns(
+      this.ink(item, text),
+      wordsOf(this.pairs, this.changed, item.key),
+    );
     return v_flex()
       .flex_1()
       .min_w(0)
@@ -2861,8 +2847,9 @@ export default class HeelrReview extends View {
       : [];
     if (shown && !rendered) this.drew = { file: this.file, split };
     if (!split || this.sides?.round !== diff.round) this.sides = null;
-    const asked = this.sides;
     const items = split ? pairRows(this.items) : this.items;
+    // Folding the file can take the row asked about off the page.
+    if (!items.some((item) => asksOn(this.sides, item))) this.sides = null;
     // The row that holds the line the composer is under.
     const last = this.items[below]?.key;
     const under =
@@ -2885,10 +2872,7 @@ export default class HeelrReview extends View {
                 ? [item.left?.key ?? "", item.right?.key ?? ""]
                 : [item.key],
           })),
-          ...(item.kind === "pair" &&
-          asked &&
-          item.right?.key === asked.new &&
-          item.path === asked.path
+          ...(item.kind === "pair" && asksOn(this.sides, item)
             ? [this.sideRow(item, t, indent)]
             : []),
           ...(index === under && mode

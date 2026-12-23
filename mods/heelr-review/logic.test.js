@@ -39,6 +39,8 @@ import {
   rowHolding,
   sideButtons,
   splitPick,
+  asksOn,
+  wordsOf,
   isSlow,
   isViewed,
   keyAction,
@@ -3891,11 +3893,15 @@ test("partners gives each line of a change the two texts, removed first", () => 
     line("context", "row-3", "same"),
   ]);
 
+  const both = {
+    removed: { key: "row-0", text: "old" },
+    added: { key: "row-2", text: "new" },
+  };
   assert.deepEqual(
     [...found],
     [
-      ["row-0", ["old", "new"]],
-      ["row-2", ["old", "new"]],
+      ["row-0", both],
+      ["row-2", both],
     ],
   );
 });
@@ -3964,7 +3970,12 @@ const onSide = (line, old) => ({ file: "a.rs", line, end: null, old });
 test("splitPick asks which side for a row that changed on both", () => {
   const picked = splitPick(DIFF_FOR_SIDES, pair(0, 1), null);
 
-  assert.deepEqual(picked, { ask: { old: "row-0", new: "row-1" } });
+  assert.deepEqual(picked, {
+    ask: {
+      old: { file: "a.rs", line: 1, old: true },
+      new: { file: "a.rs", line: 1, old: false },
+    },
+  });
 });
 
 test("splitPick picks the one line of a row that changed on one side", () => {
@@ -3997,7 +4008,7 @@ test("splitPick asks again when the composer's side has no line on the row", () 
     old: true,
   });
 
-  assert.deepEqual(picked, { ask: { old: "row-3", new: "row-4" } });
+  assert.deepEqual([picked.ask?.old.line, picked.ask?.new.line], [3, 3]);
 });
 
 test("sideButtons names each side's line, and can cancel", () => {
@@ -4071,4 +4082,108 @@ test("wrap keeps at least one column, so a pane with no room still ends", () => 
   const rows = wrap("abc", -3, 1);
 
   assert.deepEqual(rows, ["a", "b", "c"]);
+});
+
+const numbered = (key, old, now) => ({
+  ...line("context", key),
+  old: String(old ?? ""),
+  new: String(now ?? ""),
+});
+const asked = {
+  path: "a.rs",
+  old: { file: "a.rs", line: 7, end: null, old: true },
+  new: { file: "a.rs", line: 8, end: null, old: false },
+};
+const changedRow = (left, right, old, now) => ({
+  kind: "pair",
+  path: "a.rs",
+  left: numbered(left, old, null),
+  right: numbered(right, null, now),
+});
+
+test("asksOn finds the row asked about by its lines, whatever keys the file's rows now have", () => {
+  const found = [
+    changedRow("row-20", "row-21", 7, 8),
+    changedRow("row-5", "row-6", 2, 3),
+    changedRow("row-5", "row-6", 7, 3),
+    changedRow("row-5", "row-6", 2, 8),
+    { ...changedRow("row-20", "row-21", 7, 8), path: "b.rs" },
+  ].map((row) => asksOn(asked, row));
+
+  assert.deepEqual(found, [true, false, false, false, false]);
+});
+
+test("asksOn is false with no question, and for a row that's no pair", () => {
+  const found = [
+    asksOn(null, changedRow("row-20", "row-21", 7, 8)),
+    asksOn(asked, line("context", "row-1")),
+  ];
+
+  assert.deepEqual(found, [false, false]);
+});
+
+test("wordsOf works out both lines of a pair from one comparison", () => {
+  const pairs = partners([
+    line("removed", "row-0", "send(a)"),
+    line("added", "row-1", "send(b)"),
+  ]);
+  const cache = new Map();
+
+  const removed = wordsOf(pairs, cache, "row-0");
+
+  assert.deepEqual(removed, [[5, 6]]);
+  assert.deepEqual(
+    [...cache],
+    [
+      ["row-0", [[5, 6]]],
+      ["row-1", [[5, 6]]],
+    ],
+  );
+});
+
+test("wordsOf marks nothing on a line with no partner", () => {
+  const spans = wordsOf(new Map(), new Map(), "row-0");
+
+  assert.deepEqual(spans, []);
+});
+
+test("pairRows pairs a change across the note that the old file has no final newline", () => {
+  const rows = pairRows([
+    line("removed", "row-0"),
+    line("note", "row-1"),
+    line("added", "row-2"),
+    line("note", "row-3"),
+    line("context", "row-4"),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) =>
+      row.kind === "pair" ? [row.left?.key, row.right?.key] : row.key,
+    ),
+    [["row-0", "row-2"], "row-1", "row-3", ["row-4", "row-4"]],
+  );
+});
+
+test("pairRows keeps a note that follows no change where it is", () => {
+  const rows = pairRows([
+    line("context", "row-0"),
+    line("note", "row-1"),
+    line("added", "row-2"),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) => row.key),
+    ["pair-row-0", "row-1", "pair-row-2"],
+  );
+});
+
+test("renderedDoc keeps a renumbered step a step of its list", () => {
+  const doc = renderedDoc(
+    prose([
+      row("removed", 1, null, "  3. Commit."),
+      row("added", null, 1, "  4. Commit."),
+    ]),
+  );
+
+  assert.equal(doc.source, "  3. 4. Commit.\n");
 });

@@ -86,7 +86,8 @@ pub enum Value {
     /// A whole number from 1 up.
     Count(u32),
     Switch(bool),
-    /// A role's model. Empty is a model nothing sets.
+    /// A role's model, where empty is a model nothing sets, or one of a setting's
+    /// [`Key::choices`].
     Text(String),
 }
 
@@ -355,9 +356,10 @@ impl Key {
         matches!(self, Self::NewsDays)
     }
 
-    /// Whether a repository's `.heelr.json` can set it. `news.days`, `clean.auto`, and
-    /// `reflect.on_down` are the engineer's alone, because a space's state, its news, and a
-    /// reflection it pays for are theirs, in a space that can hold several repositories.
+    /// Whether a repository's `.heelr.json` can set it. `news.days`, `clean.auto`,
+    /// `reflect.on_down`, and `review.layout` are the engineer's alone, because a space's
+    /// state, its news, a reflection it pays for, and how it reads are theirs, in a space
+    /// that can hold several repositories.
     pub const fn takes_repository(self) -> bool {
         matches!(
             self,

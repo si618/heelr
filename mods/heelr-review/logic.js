@@ -62,6 +62,7 @@ import Prism from "./prism.js";
  * @typedef {RowItem & { path: string }} PageLine
  * @typedef {{ key: string, kind: "pair", path: string, left: PageLine | null, right: PageLine | null }} PairItem
  * @typedef {[number, number]} Span
+ * @typedef {{ removed: { key: string, text: string }, added: { key: string, text: string } }} Partners
  */
 
 /**
@@ -2362,6 +2363,10 @@ export function pairRows(items) {
   let next = [];
   /** @type {PageItem[] | null} */
   let said = null;
+  // Git's note that a side has no final newline can sit inside a change, so it waits for
+  // the change's end.
+  /** @type {PageItem[]} */
+  let notes = [];
   const pair = (
     /** @type {PageLine | null} */ left,
     /** @type {PageLine | null} */ right,
@@ -2380,7 +2385,8 @@ export function pairRows(items) {
       pair(old[at]?.line ?? null, next[at]?.line ?? null);
       paired.push(...(old[at]?.said ?? []), ...(next[at]?.said ?? []));
     }
-    [old, next] = [[], []];
+    paired.push(...notes);
+    [old, next, notes] = [[], [], []];
   };
   for (const item of items) {
     if (item.kind === "removed" || item.kind === "added") {
@@ -2390,6 +2396,8 @@ export function pairRows(items) {
       said = [];
       (item.kind === "removed" ? old : next).push({ line, said });
     } else if (item.kind === "thread" && said) said.push(item);
+    else if (item.kind === "note" && (old.length > 0 || next.length > 0))
+      notes.push(item);
     else {
       close();
       said = null;
@@ -2449,13 +2457,13 @@ export function isSplit(layout, status, width, gutter, mono) {
 }
 
 /**
- * What a click on a row of the split view is on: the key of the line it picks, or the two
- * to ask between, for a row with another line on each side. While the composer is open on
+ * What a click on a row of the split view is on: the key of the line it picks, or the
+ * places of the two to ask between, for a row with another line on each side. While the composer is open on
  * a side, a row with a line there picks that one, so a range stays on its side.
  * @param {ReviewDiff} diff
  * @param {PairItem} pair
  * @param {Place | null} place
- * @returns {{ key: string, ask?: undefined } | { key?: undefined, ask: { old: string, new: string } }}
+ * @returns {{ key: string, ask?: undefined } | { key?: undefined, ask: { old: Place, new: Place } }}
  */
 export function splitPick(diff, pair, place) {
   const { left, right, path } = pair;
@@ -2464,10 +2472,26 @@ export function splitPick(diff, pair, place) {
     if (beside && extendPlace(diff, path, beside.key, place))
       return { key: beside.key };
   }
-  if (left && right && left.key !== right.key)
-    return { ask: { old: left.key, new: right.key } };
+  if (left && right && left.key !== right.key) {
+    const old = placeOfRow(diff, path, left.key);
+    const next = placeOfRow(diff, path, right.key);
+    if (old && next) return { ask: { old, new: next } };
+  }
   return { key: /** @type {PageLine} */ (right ?? left).key };
 }
+
+/**
+ * Whether `item` is the row the split view is asking about. It's found by its two lines,
+ * because a row's key changes when more of its file arrives.
+ * @param {{ path: string, old: Place, new: Place } | null} asked
+ * @param {PageItem | PairItem} item
+ */
+export const asksOn = (asked, item) =>
+  asked !== null &&
+  item.kind === "pair" &&
+  item.path === asked.path &&
+  item.left?.old === String(asked.old.line) &&
+  item.right?.new === String(asked.new.line);
 
 /**
  * The buttons that ask which side a comment is on, each with its line.
@@ -2545,22 +2569,45 @@ export function changedWords(old, next) {
 }
 
 /**
- * The line beside each removed and each added line of a page, by key: the texts of the
- * two, the removed one first. A line with no other side is left out.
+ * The line beside each removed and each added line of a page, by key: the two of them.
+ * A line with no other side is left out.
  * @param {PageItem[]} items
- * @returns {Map<string, [string, string]>}
+ * @returns {Map<string, Partners>}
  */
 export function partners(items) {
-  /** @type {Map<string, [string, string]>} */
+  /** @type {Map<string, Partners>} */
   const found = new Map();
   for (const item of pairRows(items)) {
     if (item.kind !== "pair") continue;
     const { left, right } = item;
     if (!left || !right || left.key === right.key) continue;
-    found.set(left.key, [left.text, right.text]);
-    found.set(right.key, [left.text, right.text]);
+    const both = {
+      removed: { key: left.key, text: left.text },
+      added: { key: right.key, text: right.text },
+    };
+    found.set(left.key, both);
+    found.set(right.key, both);
   }
   return found;
+}
+
+/**
+ * Where the line `key`'s changed words are. One comparison gives both lines of a pair
+ * theirs, which `cache` keeps.
+ * @param {Map<string, Partners>} pairs
+ * @param {Map<string, Span[]>} cache
+ * @param {string} key
+ * @returns {Span[]}
+ */
+export function wordsOf(pairs, cache, key) {
+  const known = cache.get(key);
+  if (known) return known;
+  const both = pairs.get(key);
+  if (!both) return [];
+  const { removed, added } = changedWords(both.removed.text, both.added.text);
+  cache.set(both.removed.key, removed);
+  cache.set(both.added.key, added);
+  return cache.get(key) ?? [];
 }
 
 /**
@@ -2967,9 +3014,11 @@ const whole = (/** @type {string} */ piece) =>
   (piece.split("`").length - 1) % 2 === 0 &&
   (piece.split("**").length - 1) % 2 === 0;
 
-// Spaces, the punctuation that closes a word, and the rest of the word, so a sentence
-// that goes on past its old full stop keeps its last word.
-const PROSE = /\s+|[.,;:!?]+(?=\s|$)|(?:(?![.,;:!?]+(?:\s|$))\S)+/g;
+// Spaces, a numbered list's marker, the punctuation that closes a word, and the rest of
+// the word, so a sentence that goes on past its old full stop keeps its last word, and a
+// renumbered step stays a step.
+const PROSE =
+  /\s+|(?<=^\s*)\d+[.)](?=\s)|[.,;:!?]+(?=\s|$)|(?:(?![.,;:!?]+(?:\s|$))\S)+/g;
 
 /**
  * A reworded line as one line: the words both versions start with, the old words between,
