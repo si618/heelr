@@ -249,7 +249,10 @@ Read on 2026-12-22 in herdr-core at `fae26f2` and herdr-app at `3178841`, for a 
 
 Seen on 2026-12-20 on Linux, for [heelr#175](https://github.com/si618/heelr/issues/175): whether an agent can start a turn when news waits, without a line typed into its prompt. Each agent ran in a session started for the purpose, against a local fake model server. [PLAN.md: What a profile holds](../PLAN.md#what-a-profile-holds) takes each agent's `news_wait` from here.
 
-- **Codex 0.179.0 can't be woken.** Its documentation says "Finishing a background hook doesn't start a new turn", and it reads a hook's output only inside a turn (`core/src/hook_runtime.rs` and `core/src/session/turn.rs` at `rust-v0.179.0`). `wake_on_agent_messages` wakes it only for Codex's own agents, and is marked as under development.
+- **Codex 0.179.0 can't be woken by a hook or a background command.** Its documentation says "Finishing a background hook doesn't start a new turn", and it reads a hook's output only inside a turn (`core/src/hook_runtime.rs` and `core/src/session/turn.rs` at `rust-v0.179.0`). `wake_on_agent_messages` wakes it only for Codex's own agents, and is marked as under development.
+  - **`codex queue` is untested here, and might wake it.** This comes from the source at `rust-v0.179.0`, read on 2026-12-23, and nobody here has seen it run. `codex queue --thread <id> --message <text>` stores a message for a session (`codex-rs/cli/src/queue_cmd.rs`). Each running Codex looks for stored messages every 10 seconds, and starts a turn with one when its session is idle, but not after an interrupted turn (`codex-rs/ext/queue/src/service.rs`).
+  - **firstmate records it working.** An idle session started with `--no-daemon` took the message, with Codex 0.163.0 on macOS (`docs/verification/supervision.md` in [firstmate](https://github.com/kunchenguid/firstmate) at `ed7ea46`).
+  - **What to test before Codex's profile relies on it:** a half-typed draft, news during a turn, a session whose last turn was interrupted, a Codex daemon already running on the machine, and Windows.
 - **Pi 1.10.0 can, through an extension.** An extension calls `pi.sendMessage` with `triggerTurn: true` (`docs/extensions.md` in the package).
   - It started a turn in an idle session, and a half-typed draft stayed unsent and unchanged.
   - With `deliverAs: "followUp"`, news during a turn waited and ran when the turn ended.
@@ -263,6 +266,10 @@ Seen on 2026-12-20 on Linux, for [heelr#175](https://github.com/si618/heelr/issu
   - agy reports its app to `hc` as `antigravity`, not `agy`.
 - **All three take a typed line word for word,** with its `<hc from>` tag. All three report a status to `hc`, so `hc` tags messages to and from each.
 - **`hc`'s tag turns a sent `/compact` into a plain message in Pi,** so `hc send` can't run a slash command there.
+- **MCP can't wake every agent, so it can't replace `news_wait`.** This comes from documentation and source read on 2026-12-23, and nothing here was tested. An MCP server gives an agent tools to call, which the `heelr` CLI already does.
+  - **Claude Code:** two features let a server start a turn. [MCP events](https://code.claude.com/docs/en/mcp) are in public beta, and need version 2.1.345, a claude.ai sign-in, and a permission mode other than `bypassPermissions` or `dontAsk`. [Channels](https://code.claude.com/docs/en/channels) are a research preview, and take only plugins on an allowlist.
+  - **Codex:** it logs a server's notifications, and starts no turn from one (`codex-rs/rmcp-client/src/logging_client_handler.rs` at `78516bb`).
+  - **Pi:** 1.11.0's documentation of its MCP client names no notification that starts a turn.
 
 ### Not tested
 
