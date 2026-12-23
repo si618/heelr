@@ -52,19 +52,8 @@ impl Options<'_> {
                 "fake agents play a fixed script, so they can't do another task".to_string(),
             );
         }
-        let unread = |key: &Key| {
-            !["models.", "review."]
-                .iter()
-                .any(|it| key.name().starts_with(it))
-        };
-        if let Some((key, _)) = self.set.iter().find(|(key, _)| unread(key)) {
-            return refuse(
-                "--set",
-                format!(
-                    "a demo reads `models.*` and `review.*` alone, and `{}` is neither",
-                    key.name()
-                ),
-            );
+        if let Some((key, _)) = self.set.iter().find(|(key, _)| !key.is_in_demo()) {
+            return refuse("--set", key.not_in_demo());
         }
         if self.tasks.len() > MOST_TASKS {
             return refuse(

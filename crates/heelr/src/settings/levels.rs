@@ -65,6 +65,23 @@ pub struct Place {
     pub(super) space: String,
 }
 
+impl Key {
+    /// Whether a demo with real agents reads the setting from its own level.
+    pub(crate) fn is_in_demo(self) -> bool {
+        ["models.", "review."]
+            .iter()
+            .any(|part| self.name().starts_with(part))
+    }
+
+    /// Why a demo refuses the setting, for [`Error::DemoOption`].
+    pub(crate) fn not_in_demo(self) -> String {
+        format!(
+            "a demo reads `models.*` and `review.*` alone, and `{}` is neither",
+            self.name()
+        )
+    }
+}
+
 impl Place {
     /// The user level, in the engineer's settings `file`.
     pub fn user(file: &Path) -> Self {
@@ -88,15 +105,22 @@ impl Place {
         }
     }
 
-    /// The session level that `--space <space>` names, under `root`: a demo's while the space
+    /// The session level that holds `key` for `--space <space>`, under `root`: a demo's while the space
     /// runs one with real agents. One with fake agents reads no level, so it's the space's own.
     ///
     /// # Errors
     ///
     /// Returns [`Error::SpaceName`] when `space` can't be a folder name, and [`Error::State`]
-    /// when its `demo.json` can't be read.
-    pub fn named(root: &Path, space: &str) -> Result<Self, Error> {
+    /// when its `demo.json` can't be read. Returns [`Error::DemoOption`] for a `key` that a demo
+    /// with real agents doesn't read.
+    pub fn named(root: &Path, space: &str, key: Key) -> Result<Self, Error> {
         let shown = Space::new(root, space)?;
+        if shown.demo().is_some_and(|demo| !demo.fake) && !key.is_in_demo() {
+            return Err(Error::DemoOption {
+                option: key.name(),
+                reason: key.not_in_demo(),
+            });
+        }
         Ok(if shown.demo().is_some_and(|demo| demo.fake) {
             Self::session(&Space::own(root, space)?)
         } else {
@@ -171,7 +195,13 @@ pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
         let session = Place::session(space);
         let news = seen::compare(space, &session, at)?;
         return Ok(Levels {
-            session: session.read()?,
+            // The keys `Key::is_in_demo` leaves out set nothing, even written by hand.
+            session: Set {
+                news_days: None,
+                clean_auto: None,
+                reflect_on_down: None,
+                ..session.read()?
+            },
             user: Set::default(),
             news,
         });
