@@ -6,8 +6,11 @@ use tempfile::TempDir;
 use super::*;
 use crate::error::error_of;
 use crate::findings::Reviewer;
-use crate::settings::{Key, parse};
+use crate::git::fixture::{commit_file, repository};
+use crate::settings::{Key, parse, show_new};
 use crate::state::{Demo, write_whole};
+
+const FILE_IN_REPOSITORY: &str = ".heelr.json";
 
 /// A state folder, and the space `sp1` in it, which reads `user` as the engineer's settings
 /// and `session` as its own.
@@ -177,6 +180,30 @@ fn runs_in_reads_the_nearest_heelr_json_above_the_folder() {
     let found = runs_in(&space, Key::ModelsWorker, Some(&inner), &Levels::default()).unwrap();
 
     assert_eq!(found.model.as_deref(), Some("haiku"));
+}
+
+#[test]
+fn a_broken_heelr_json_stops_what_reads_that_copy_and_show_new() {
+    let (_root, space) = space_with("{}", "{}");
+    let levels = Levels::default();
+    let refused = |committed: &str, on_disk: &str| {
+        let repo = repository();
+        commit_file(repo.path(), FILE_IN_REPOSITORY, committed);
+        fs::write(repo.path().join(FILE_IN_REPOSITORY), on_disk).unwrap();
+        [
+            runs_in(&space, Key::ModelsDrover, Some(repo.path()), &levels).is_err(),
+            runs_at_head(&space, Key::ModelsWorker, repo.path(), &levels).is_err(),
+            show_new(space.settings_file(), repo.path()).is_err(),
+        ]
+    };
+
+    let on_disk = refused("{}", "{");
+    let at_head = refused("{", "{}");
+    let neither = refused("{}", "{}");
+
+    assert_eq!(on_disk, [true, false, true]);
+    assert_eq!(at_head, [false, true, true]);
+    assert_eq!(neither, [false, false, false]);
 }
 
 #[test]

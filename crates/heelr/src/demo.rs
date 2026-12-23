@@ -41,7 +41,7 @@ use script::{fake_route, route};
 /// The step that frees this machine for a new demo, for [`Error::DemoExists`].
 const END_DEMO: &str = "run `heelr demo end` first";
 
-/// The version of the JSON `heelr demo --json` and `heelr demo end --json` print.
+/// The version of the JSON `heelr demo`, `demo end`, and `demo status` print with `--json`.
 pub const SCHEMA: u32 = 1;
 
 /// What the task of every agent in a demo opens with.
@@ -59,6 +59,38 @@ pub struct Notice {
     pub left_behind: bool,
     /// The one line that says all of it, and how to end the demo.
     pub line: String,
+}
+
+/// What `heelr demo status` prints: the demo this machine runs.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DemoStatus"))]
+pub struct Status {
+    pub schema: u32,
+    /// `None` when no demo runs.
+    pub demo: Option<Notice>,
+}
+
+impl Status {
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        self.demo.as_ref().map_or_else(
+            || "this machine runs no demo".to_string(),
+            |demo| demo.line.clone(),
+        )
+    }
+}
+
+/// The demo this machine runs, from any terminal, as [`on_machine`] finds it.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list a demo space's terminals.
+pub fn status(hc: &impl Hc, root: &Path) -> anyhow::Result<Status> {
+    Ok(Status {
+        schema: SCHEMA,
+        demo: on_machine(hc, root)?,
+    })
 }
 
 /// The notice for `space`, or for the space this runs in. `None` when it runs no demo.

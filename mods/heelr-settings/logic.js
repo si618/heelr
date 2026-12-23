@@ -188,6 +188,25 @@ export function kept(shown, machine) {
  */
 export const ROW_WIDTH = 720;
 
+/**
+ * The sizes a dialog of settings is laid out with, in the app's own pixels, as `DESIGN.md`
+ * rules. `heelr-menu` holds a copy, because a mod can't import
+ * another's file, and a test compares the two.
+ */
+export const LOOK = {
+  nav: { wide: 190, compact: 148, pad: 10, between: 2, gap: 10, x: 10, y: 7 },
+  item: { round: 7, icon: 15, text: 13.5 },
+  page: { x: 28, y: 22, compactX: 14, compactY: 16 },
+  heading: { x: 2, below: 8, text: 13 },
+  card: { round: 11, x: 16, y: 12, gap: 12, min: 52 },
+  words: {
+    gap: 3,
+    label: 13.5,
+    about: 12,
+    line: /** @type {`${number}px`} */ ("17px"),
+  },
+};
+
 // The dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
 // these are copies of the names in `heelr-debug`'s `logic.js`, and a test compares the two.
 

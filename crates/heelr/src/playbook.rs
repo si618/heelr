@@ -540,7 +540,11 @@ mod tests {
         let listed = list(&parent.path().join("playbooks")).unwrap();
 
         assert_eq!(listed.playbooks, [built_in()]);
-        assert!(listed.to_text().starts_with("default  Heelr's own review"));
+        assert!(
+            listed
+                .to_text()
+                .starts_with("default  Heelr's standard review")
+        );
         assert!(listed.to_text().contains("just install-playbooks"));
     }
 

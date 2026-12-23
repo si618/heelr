@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
+use crate::checks;
 use crate::error::Error;
 use crate::findings::{Reviewer, kept};
 use crate::profile::Runs;
@@ -374,6 +375,26 @@ impl Key {
         )
     }
 
+    /// Whether a new space is offered the setting as one of its own. `review.layout` is how
+    /// the engineer reads, wherever the review is, so it isn't. The match names every
+    /// setting, so a new one has to answer too.
+    const fn suits_a_space(self) -> bool {
+        match self {
+            Self::NewsDays
+            | Self::ReviewRounds
+            | Self::ReviewCleanRounds
+            | Self::ReviewVerifiers
+            | Self::CleanAuto
+            | Self::ReflectOnDown
+            | Self::ModelsDrover
+            | Self::ModelsWorker
+            | Self::ModelsReviewer
+            | Self::ModelsVerifier
+            | Self::ModelsNamed(_) => true,
+            Self::ReviewLayout => false,
+        }
+    }
+
     /// Whether the setting names a model.
     pub const fn takes_model(self) -> bool {
         matches!(
@@ -494,13 +515,18 @@ pub struct Setting {
     pub label: String,
     /// What it decides, in one line.
     pub about: &'static str,
-    /// The value in effect: the file's, else the default.
+    /// The value in effect: the file's, else the default. For a new space, `from` says whose.
     pub value: Value,
     pub default: Value,
     /// The values the setting is one of, empty for one that takes any value of its kind.
     pub choices: &'static [&'static str],
     /// Whether the file sets it.
     pub set: bool,
+    /// Where a new space's value comes from: `yours`, `repository`, or `default`. `None`
+    /// when it wasn't asked for a space.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub from: Option<&'static str>,
 }
 
 impl Shown {
@@ -508,10 +534,11 @@ impl Shown {
     pub fn to_text(&self) -> String {
         let mut lines = vec![format!("your settings are in {}", self.file.display())];
         for setting in &self.settings {
-            let from = if setting.set {
-                format!("yours, and {} without it", setting.default)
-            } else {
-                "the default".to_string()
+            let from = match setting.from {
+                Some("repository") => "the repository's".to_string(),
+                Some("default") => "the default".to_string(),
+                _ if setting.set => format!("yours, and {} without it", setting.default),
+                _ => "the default".to_string(),
             };
             lines.push(format!(
                 "{:<19} {:<4} {from}: {}",
@@ -549,6 +576,75 @@ pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
             default: key.default(),
             choices: key.choices(),
             set: key.of(&set).is_some(),
+            from: None,
+        })
+        .collect();
+    Ok(Shown {
+        schema: SCHEMA,
+        file: file.to_path_buf(),
+        settings,
+    })
+}
+
+/// The settings a new space in `folder` would start with: [`show`]'s, with each value as
+/// [`resolve`] finds it before the space has a level of its own. That's the repository's
+/// nearest `.heelr.json` over the engineer's `file`. The drover starts in the folder, so its
+/// model is from the `.heelr.json` on disk. The rest are from the one at `HEAD`, which a run's
+/// worktree and its review start from. A setting that's how the engineer reads, and no
+/// space's own, is left out.
+///
+/// # Errors
+///
+/// Returns [`Error::NoStartFolder`] when `folder` isn't one, the errors [`show`] does, and
+/// [`Error::Checks`] or [`Error::Settings`] when either `.heelr.json` can't be read or is refused.
+pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
+    if !folder.is_dir() {
+        return Err(Error::NoStartFolder {
+            folder: folder.to_path_buf(),
+        }
+        .into());
+    }
+    // Only `models` is read from the disk's copy, as the drover's start reads it, so a count
+    // with a mistake there refuses nothing that `heelr up` would start.
+    let on_disk = match checks::nearest(folder)? {
+        Some((text, path)) => parse_models(&text, &path)?,
+        None => Set::default(),
+    };
+    let at_head = match checks::nearest_at_head(folder)? {
+        Some((text, path)) => parse(&text, &path)?,
+        None => Set::default(),
+    };
+    let file = file.ok_or_else(no_config_folder)?;
+    let levels = Levels {
+        user: read(Some(file))?,
+        ..Levels::default()
+    };
+    // A repository can name a reviewer's model that the engineer's file doesn't.
+    let settings = Key::every(&[&levels.user, &at_head])
+        .into_iter()
+        .filter(|key| key.suits_a_space())
+        .map(|key| {
+            let read = if key == Key::ModelsDrover {
+                &on_disk
+            } else {
+                &at_head
+            };
+            let found = levels::find(key, None, read, &levels);
+            let from = match found {
+                Some((levels::Source::Repository, _)) => "repository",
+                Some(_) => "yours",
+                None => "default",
+            };
+            Setting {
+                key: key.name(),
+                label: key.label(),
+                about: key.about(),
+                value: found.map_or_else(|| key.default(), |(_, value)| value),
+                default: key.default(),
+                choices: key.choices(),
+                set: key.of(&levels.user).is_some(),
+                from: Some(from),
+            }
         })
         .collect();
     Ok(Shown {
@@ -830,6 +926,7 @@ mod tests {
 
     use super::*;
     use crate::error::error_of;
+    use crate::git::fixture::{bare_clone, commit_file, repository, run};
 
     /// An environment with the given variables and no others.
     fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
@@ -1073,6 +1170,7 @@ mod tests {
             default: Value::Text(String::new()),
             choices: &[],
             set: false,
+            from: None,
         }
     }
 
@@ -1098,6 +1196,7 @@ mod tests {
                     default: Value::Count(7),
                     choices: &[],
                     set: days.1,
+                    from: None,
                 },
                 Setting {
                     key: "review.rounds",
@@ -1107,6 +1206,7 @@ mod tests {
                     default: Value::Count(3),
                     choices: &[],
                     set: rounds.1,
+                    from: None,
                 },
                 Setting {
                     key: "review.clean_rounds",
@@ -1116,6 +1216,7 @@ mod tests {
                     default: Value::Count(1),
                     choices: &[],
                     set: false,
+                    from: None,
                 },
                 Setting {
                     key: "review.verifiers",
@@ -1125,6 +1226,7 @@ mod tests {
                     default: Value::Count(1),
                     choices: &[],
                     set: false,
+                    from: None,
                 },
                 Setting {
                     key: "clean.auto",
@@ -1134,6 +1236,7 @@ mod tests {
                     default: Value::Switch(false),
                     choices: &[],
                     set: auto.1,
+                    from: None,
                 },
                 Setting {
                     key: "reflect.on_down",
@@ -1143,6 +1246,7 @@ mod tests {
                     default: Value::Switch(true),
                     choices: &[],
                     set: false,
+                    from: None,
                 },
                 Setting {
                     key: "review.layout",
@@ -1152,6 +1256,7 @@ mod tests {
                     default: Value::Text("unified".to_string()),
                     choices: &["unified", "split", "auto"],
                     set: false,
+                    from: None,
                 },
                 no_model(Key::ModelsDrover),
                 no_model(Key::ModelsWorker),
@@ -1238,6 +1343,240 @@ mod tests {
         let all = show(Some(&file)).unwrap();
 
         assert_eq!(all, shown(&file, (7, false), (5, true)));
+    }
+
+    #[test]
+    fn show_new_takes_a_repository_file_over_yours_and_says_where_each_value_is_from() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        fs::write(
+            &file,
+            r#"{"news": {"days": 9}, "review": {"rounds": 5}, "clean": {"auto": true}}"#,
+        )
+        .unwrap();
+        let repo = repository();
+        commit_file(
+            repo.path(),
+            ".heelr.json",
+            r#"{"news": {"days": 2}, "review": {"rounds": 2}, "models": {"reviewers": {"sceptic": "opus"}}}"#,
+        );
+
+        let all = show_new(Some(&file), repo.path()).unwrap();
+
+        let found = |key: &str| {
+            let setting = all.settings.iter().find(|one| one.key == key).unwrap();
+            (setting.value.to_string(), setting.from.unwrap())
+        };
+        assert_eq!(found("review.rounds"), ("2".to_string(), "repository"));
+        assert_eq!(found("news.days"), ("9".to_string(), "yours"));
+        assert_eq!(found("review.verifiers"), ("1".to_string(), "default"));
+        assert_eq!(
+            found("models.reviewers.sceptic"),
+            ("opus".to_string(), "repository")
+        );
+    }
+
+    #[test]
+    fn show_new_leaves_out_the_layout_alone_of_what_show_lists() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"layout": "split"}}"#).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+
+        let new = show_new(Some(&file), folder.path()).unwrap();
+
+        let keys = |all: Shown| -> Vec<&str> { all.settings.iter().map(|one| one.key).collect() };
+        let mut listed = keys(show(Some(&file)).unwrap());
+        listed.retain(|key| *key != "review.layout");
+        assert_eq!(keys(new), listed);
+    }
+
+    #[test]
+    fn show_new_reads_the_committed_file_for_the_top_folder_of_a_bare_clone() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        let clone = bare_clone();
+        commit_file(
+            &clone.path().join("main"),
+            ".heelr.json",
+            r#"{"review": {"rounds": 2}}"#,
+        );
+
+        let all = show_new(Some(&file), clone.path()).unwrap();
+
+        let rounds = all.settings.iter().find(|one| one.key == "review.rounds");
+        let rounds = rounds.unwrap();
+        assert_eq!(
+            (rounds.value.to_string(), rounds.from),
+            ("2".to_string(), Some("repository"))
+        );
+    }
+
+    #[test]
+    fn show_new_gives_the_drover_no_model_from_a_bare_clones_committed_file() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        let clone = bare_clone();
+        commit_file(
+            &clone.path().join("main"),
+            ".heelr.json",
+            r#"{"models": {"drover": "sonnet", "worker": "opus"}}"#,
+        );
+
+        let all = show_new(Some(&file), clone.path()).unwrap();
+
+        let from = |key: &str| all.settings.iter().find(|one| one.key == key).unwrap().from;
+        assert_eq!(from("models.drover"), Some("default"));
+        assert_eq!(from("models.worker"), Some("repository"));
+    }
+
+    /// The value `show_new` gives `key` for a new space in `folder`, and where it's from.
+    fn new_value(folder: &Path, key: &str) -> (String, &'static str) {
+        let config = tempfile::tempdir().unwrap();
+        let all = show_new(Some(&config.path().join("settings.json")), folder).unwrap();
+        let setting = all.settings.iter().find(|one| one.key == key).unwrap();
+        (setting.value.to_string(), setting.from.unwrap())
+    }
+
+    #[test]
+    fn show_new_takes_an_uncommitted_edit_for_the_drover_alone() {
+        let repo = repository();
+        commit_file(
+            repo.path(),
+            ".heelr.json",
+            r#"{"review": {"rounds": 2}, "models": {"drover": "haiku", "worker": "haiku"}}"#,
+        );
+        fs::write(
+            repo.path().join(".heelr.json"),
+            r#"{"review": {"rounds": 9}, "models": {"drover": "opus", "worker": "opus"}}"#,
+        )
+        .unwrap();
+
+        let found = |key| new_value(repo.path(), key);
+
+        assert_eq!(found("models.drover"), ("opus".to_string(), "repository"));
+        assert_eq!(found("models.worker"), ("haiku".to_string(), "repository"));
+        assert_eq!(found("review.rounds"), ("2".to_string(), "repository"));
+    }
+
+    #[test]
+    fn show_new_lists_the_reviewers_the_committed_file_names() {
+        let config = tempfile::tempdir().unwrap();
+        let repo = repository();
+        let naming = |name: &str| format!(r#"{{"models": {{"reviewers": {{"{name}": "opus"}}}}}}"#);
+        commit_file(repo.path(), ".heelr.json", &naming("sceptic"));
+        fs::write(repo.path().join(".heelr.json"), naming("security")).unwrap();
+
+        let all = show_new(Some(&config.path().join("settings.json")), repo.path()).unwrap();
+
+        let named: Vec<&str> = all.settings.iter().map(|one| one.key).collect();
+        assert!(named.contains(&"models.reviewers.sceptic"), "{named:?}");
+        assert!(!named.contains(&"models.reviewers.security"), "{named:?}");
+    }
+
+    #[test]
+    fn show_new_reads_the_committed_file_nearest_the_folder() {
+        let repo = repository();
+        let inner = repo.path().join("web");
+        fs::create_dir(&inner).unwrap();
+        commit_file(repo.path(), ".heelr.json", r#"{"review": {"rounds": 2}}"#);
+        commit_file(&inner, ".heelr.json", r#"{"review": {"rounds": 4}}"#);
+
+        assert_eq!(new_value(&inner, "review.rounds").0, "4");
+        assert_eq!(new_value(repo.path(), "review.rounds").0, "2");
+    }
+
+    #[test]
+    fn show_new_gives_a_file_no_commit_holds_to_the_drover_alone() {
+        let text = r#"{"review": {"rounds": 9}, "models": {"drover": "opus"}}"#;
+        let untracked = repository();
+        fs::write(untracked.path().join(".heelr.json"), text).unwrap();
+        let unborn = tempfile::tempdir().unwrap();
+        run(unborn.path(), &["init", "--quiet"]);
+        fs::write(unborn.path().join(".heelr.json"), text).unwrap();
+
+        for folder in [untracked.path(), unborn.path()] {
+            assert_eq!(new_value(folder, "models.drover").0, "opus");
+            assert_eq!(new_value(folder, "review.rounds").1, "default");
+        }
+    }
+
+    #[test]
+    fn show_new_reads_no_repository_file_outside_a_repository() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(
+            folder.path().join(".heelr.json"),
+            r#"{"review": {"rounds": 9}, "models": {"drover": "opus"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(new_value(folder.path(), "models.drover").1, "default");
+        assert_eq!(new_value(folder.path(), "review.rounds").1, "default");
+    }
+
+    #[test]
+    fn show_new_reads_head_past_a_file_beside_a_bare_clone() {
+        let clone = bare_clone();
+        commit_file(
+            &clone.path().join("main"),
+            ".heelr.json",
+            r#"{"review": {"rounds": 2}, "models": {"drover": "haiku"}}"#,
+        );
+        fs::write(
+            clone.path().join(".heelr.json"),
+            r#"{"models": {"drover": "opus"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(new_value(clone.path(), "models.drover").0, "opus");
+        assert_eq!(new_value(clone.path(), "review.rounds").0, "2");
+    }
+
+    #[test]
+    fn show_new_refuses_the_mistake_that_stops_what_reads_that_copy() {
+        let config = tempfile::tempdir().unwrap();
+        let refused = |committed: &str, on_disk: &str| {
+            let repo = repository();
+            commit_file(repo.path(), ".heelr.json", committed);
+            fs::write(repo.path().join(".heelr.json"), on_disk).unwrap();
+            let result = show_new(Some(&config.path().join("settings.json")), repo.path());
+            match error_of(&result) {
+                Some(Error::Settings { path, .. }) => Some(path.starts_with(repo.path())),
+                _ => None,
+            }
+        };
+
+        assert_eq!(refused("{}", "{"), Some(true), "the disk's, by its path");
+        assert_eq!(refused("{", "{}"), Some(false), "the commit's, by its name");
+        assert_eq!(
+            refused("{}", r#"{"review": {"rounds": "x"}}"#),
+            None,
+            "the drover reads no count, and `heelr up` starts it"
+        );
+    }
+
+    #[test]
+    fn to_text_names_the_source_a_new_spaces_value_has() {
+        let mut all = shown(Path::new("settings.json"), (14, true), (3, false));
+        all.settings[0].from = Some("repository");
+        all.settings[1].from = Some("default");
+        all.settings[1].set = true;
+
+        let text = all.to_text();
+
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert!(lines[0].contains("the repository's: "), "{}", lines[0]);
+        assert!(lines[1].contains("the default: "), "{}", lines[1]);
+    }
+
+    #[test]
+    fn show_new_refuses_a_missing_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+
+        let result = show_new(Some(&file), &folder.path().join("missing"));
+
+        assert_matches!(error_of(&result), Some(Error::NoStartFolder { .. }));
     }
 
     #[test]

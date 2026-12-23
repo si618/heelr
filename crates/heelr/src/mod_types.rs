@@ -51,6 +51,8 @@ fn rendered() -> String {
         hc::Role,
         run::Progress,
         demo::Notice,
+        // `heelr demo status --json`
+        demo::Status,
         up::Revived,
         inbox::Item,
         inbox::Why,
@@ -231,11 +233,16 @@ fn the_panel_reads_the_inbox_all_schema_the_cli_prints() {
 }
 
 #[test]
-fn the_menu_reads_the_doctor_and_commands_schemas_the_cli_prints() {
+fn the_menu_reads_the_schemas_the_cli_prints() {
     let doctor_reads = constant(MENU, "DOCTOR_SCHEMA");
 
     let commands_reads = constant(MENU, "COMMANDS_SCHEMA");
 
     assert_eq!(doctor_reads, Some(crate::doctor::SCHEMA));
     assert_eq!(commands_reads, Some(crate::commands::SCHEMA));
+    assert_eq!(
+        constant(MENU, "SETTINGS_SCHEMA"),
+        Some(crate::settings::SCHEMA)
+    );
+    assert_eq!(constant(MENU, "DEMO_SCHEMA"), Some(crate::demo::SCHEMA));
 }

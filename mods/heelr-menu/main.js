@@ -1,5 +1,5 @@
-// The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for Doctor,
-// Help, and Down. The `heelr` mod opens each, with `props: { view }`, from its `overlay`, so they
+// The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for New
+// Space, Demo, Doctor, Help, and Down. forms.js draws the first two. The `heelr` mod opens each, with `props: { view }`, from its `overlay`, so they
 // open alike and from one place. Every decision is in logic.js; this file asks the CLI and
 // builds elements.
 import { View, div, svg } from "gpui-kit";
@@ -15,6 +15,7 @@ import {
   theme,
 } from "herdr";
 import {
+  LOOK,
   MENU_HOVER_KEY,
   MENU_OPEN_KEY,
   MENU_ROW,
@@ -24,6 +25,8 @@ import {
   SITE,
   answerAtLeastAfter,
   answerOf,
+  capitalised,
+  demoForm,
   dialogMachine,
   dialogSize,
   doctorLine,
@@ -37,9 +40,20 @@ import {
   parseCommands,
   parseDoctor,
   rowDetail,
+  spaceForm,
 } from "./logic.js";
+import {
+  demoPage,
+  foot,
+  onKey,
+  openDemo,
+  openSpace,
+  spacePage,
+} from "./forms.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
+/** @typedef {import("gpui-base").InputState} InputState */
+/** @typedef {import("gpui-base").TextareaState} TextareaState */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -58,6 +72,12 @@ const DOWN_MS = 60000;
 
 // The frames of a spinner, which the app's own mods draw the same way.
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/** A dialog of settings' padding, for the one with no list of sections. @param {boolean} compact */
+const formPad = (compact) =>
+  compact
+    ? { x: LOOK.page.compactX, y: LOOK.page.compactY }
+    : { x: LOOK.page.x, y: LOOK.page.y };
 
 /**
  * A spinner, for something the dialog waits for, as `heelr-clean` draws one. The app draws
@@ -78,7 +98,7 @@ export default class HeelrMenu extends View {
    * @param {Context} cx
    */
   init(_props, cx) {
-    /** @type {"menu" | "doctor" | "help" | "down"} */
+    /** @type {"menu" | "space" | "demo" | "doctor" | "help" | "down"} */
     this.view = props()?.view ?? "menu";
     /** @type {any} */
     this.result = null;
@@ -96,10 +116,76 @@ export default class HeelrMenu extends View {
     // What `heelr down` printed, which replaces the dialog's boxes once it has run.
     /** @type {string | null} */
     this.ended = null;
+    // What New Space and Demo keep, which forms.js fills.
+    /** @type {import("./logic.js").SpaceForm} */
+    this.form = spaceForm();
+    /** @type {import("./logic.js").NewSetting[]} */
+    this.settings = [];
+    /** @type {{ name: string, description: string }[]} */
+    this.playbooks = [];
+    // The space the app made for New Space, so that a second try makes no second one.
+    /** @type {string | null} */
+    this.made = null;
+    this.done = false;
+    // What New Space or Demo still has to say once a command has run.
+    /** @type {string[]} */
+    this.said = [];
+    /** @type {string | null} */
+    this.folderError = null;
+    // The folder whose settings were last asked for.
+    /** @type {string | null} */
+    this.readFolder = null;
+    /** @type {Map<string, InputState>} */
+    this.models = new Map();
+    // New Space's shown section, and the dropdown that's open in it.
+    this.section = "space";
+    /** @type {string | null} */
+    this.picking = null;
+    // The highlighted row of the open list, or null for the picked one.
+    /** @type {number | null} */
+    this.at = null;
+    /** @type {ReturnType<Context["focus_handle"]> | null} */
+    this.list = null;
+    // The list the current press closed, and whether that press is on its arrow.
+    /** @type {string | null} */
+    this.closed = null;
+    this.skip = false;
+    /** @type {InputState | null} */
+    this.name = null;
+    /** @type {InputState | null} */
+    this.folder = null;
+    /** What `heelr` refused of the last start. @type {import("./logic.js").Refused | null} */
+    this.refused = null;
+    /** What the last press asked the app for. @type {import("./logic.js").Asked | null} */
+    this.asked = null;
+    /** Why the last `Ctrl+Enter` started nothing. @type {string | null} */
+    this.nudge = null;
+    // Whether `heelr demo` is starting one, and not only asked what runs.
+    this.starting = false;
+    /** The name an empty `Name` should show, and the one it shows. */
+    this.wanted = "";
+    this.placeholder = "";
+    /** The field that last had the keyboard in New Space. @type {InputState | TextareaState | null} */
+    this.field = null;
+    /** @type {TextareaState | null} */
+    this.prompt = null;
+    /** @type {ReturnType<typeof demoForm>} */
+    this.demo = demoForm();
+    // The demo this machine runs: undefined until heelr has said.
+    /** @type {{ line: string } | null | undefined} */
+    this.running = undefined;
+    /** @type {((cx: Context) => void) | null} */
+    this.submit = null;
     if (this.view === "doctor")
       this.ask(cx, ["doctor", "--json"], parseDoctor, DOCTOR_MS);
     if (this.view === "help")
       this.ask(cx, ["--commands", "--json"], parseCommands, HELP_MS);
+    if (this.view === "space") openSpace(this, cx);
+    if (this.view === "demo") openDemo(this, cx);
+    if (this.view === "space" || this.view === "demo") {
+      this.handle = cx.focus_handle();
+      if (this.view === "demo") this.handle.focus();
+    }
   }
 
   /** The app calls this as the overlay closes, however it was closed. */
@@ -112,7 +198,7 @@ export default class HeelrMenu extends View {
 
   /**
    * Runs the CLI on the machine the dialog was opened for: the space's machine for the Down
-   * dialog, and one whose heelr answered the signal for Doctor and Help. It gives what the
+   * dialog, and one whose heelr answered the signal for every other view. It gives what the
    * program printed whatever its exit code, because `heelr doctor` exits 1 when a check
    * fails and still prints its report.
    * @param {string[]} args
@@ -170,6 +256,11 @@ export default class HeelrMenu extends View {
     });
   }
 
+  /** @param {Theme} t */
+  spinner(t) {
+    return spinner(t);
+  }
+
   /** @param {Context} cx */
   render(cx) {
     const t = colours();
@@ -181,24 +272,79 @@ export default class HeelrMenu extends View {
         ? this.doctor(t)
         : this.view === "help"
           ? this.help(t)
-          : this.down(t, cx);
-    return (
-      v_flex()
-        .id(`heelr-${this.view}`)
-        // The app sizes the width. The height is the mod's, less the dialog's border, a
-        // window pixel at the top and the bottom.
-        .w_full()
-        .h(size.height - 2 / zoom)
-        .min_h(0)
-        .text_color(t.foreground)
-        .child(this.header(t, page.title, page.line, page.buttons))
-        .child(this.body(t, page.content, size.compact))
+          : this.view === "space"
+            ? spacePage(this, t, size)
+            : this.view === "demo"
+              ? demoPage(this, t)
+              : this.down(t, cx);
+    const form = this.view === "space" || this.view === "demo";
+    // Only New Space has sections.
+    const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
+      "nav" in page ? page.nav : null
     );
+    const body = this.body(
+      t,
+      page.content,
+      size.compact,
+      nav ? `${this.view}-${this.section}` : this.view,
+      form,
+      "pad" in page
+        ? /** @type {{ x: number, y: number }} */ (page.pad)
+        : form
+          ? formPad(size.compact)
+          : undefined,
+    );
+    const panel = v_flex()
+      .w_full()
+      .min_h(0)
+      .text_color(t.foreground)
+      .child(this.header(t, page.title, page.line, page.buttons))
+      .child(
+        nav
+          ? h_flex()
+              .w_full()
+              .min_h(0)
+              .items_stretch()
+              .child(nav)
+              .child(body.min_w(0))
+          : body,
+      );
+    if (!form)
+      return (
+        panel
+          .id(`heelr-${this.view}`)
+          // The app sizes the width. The height is the mod's, less the dialog's border, a
+          // window pixel at the top and the bottom.
+          .h(size.height - 2 / zoom)
+      );
+    // New Space and Demo are as tall as what's in them, up to the other dialogs' height.
+    // The app draws no frame, and centres this box, so their top edge is the others'.
+    return div()
+      .id(`heelr-${this.view}`)
+      .w_full()
+      .h(size.height)
+      .child(
+        panel
+          .id(`heelr-${this.view}-panel`)
+          .max_h(size.height)
+          .overflow_hidden()
+          // As the app draws its own frame.
+          .bg(t.popover)
+          .border_1()
+          .border_color(t.border)
+          .rounded(8)
+          .shadow_lg()
+          .children(foot(this, t))
+          .track_focus(
+            /** @type {ReturnType<Context["focus_handle"]>} */ (this.handle),
+          )
+          .on_key_down((event, cx) => onKey(this, event, cx)),
+      );
   }
 
   /**
    * The popup: one row for each space, which shows it with its drover focused, a line for
-   * each machine whose heelr couldn't answer, then a divider, `Doctor`, and `Help`.
+   * each machine whose heelr couldn't answer, then a divider, `New Space`, `Run Demo`, `Doctor`, and `Help`.
    * @param {Theme} t
    */
   menu(t) {
@@ -308,6 +454,22 @@ export default class HeelrMenu extends View {
         )
         .child(
           item(
+            "menu-space",
+            div().child("New Space"),
+            open("space"),
+            "Start a space with a drover",
+          ),
+        )
+        .child(
+          item(
+            "menu-demo",
+            div().child("Run Demo"),
+            open("demo"),
+            "Start or end a Heelr demo",
+          ),
+        )
+        .child(
+          item(
             "menu-doctor",
             div().child("Doctor"),
             open("doctor"),
@@ -358,30 +520,37 @@ export default class HeelrMenu extends View {
    * @param {Theme} t
    * @param {any[]} content
    * @param {boolean} compact
+   * @param {string} name What keeps its scroll position.
+   * @param {boolean} [fit] As tall as its content, until the dialog's height stops it.
+   * @param {{ x: number, y: number }} [pad] A dialog of settings' padding, whose cards
+   *   space themselves.
    */
-  body(t, content, compact) {
-    return div()
+  body(t, content, compact, name, fit = false, pad = undefined) {
+    return v_flex()
       .relative()
-      .flex_1()
+      .when(!fit, (el) => el.flex_1())
+      .when(fit, (el) => el.flex_grow(1))
       .w_full()
       .min_h(0)
       .child(
         div()
-          .id(`heelr-${this.view}-body`)
-          .size_full()
+          .id(`heelr-${name}-body`)
+          .w_full()
+          .min_h(0)
+          .when(!fit, (el) => el.h_full())
           .overflow_y_scroll()
           .child(
             v_flex()
               .w_full()
-              .px(compact ? 14 : 24)
-              .py(compact ? 14 : 18)
-              .gap(6)
+              .px(pad?.x ?? (compact ? 14 : 24))
+              .py(pad?.y ?? (compact ? 14 : 18))
+              .when(!pad, (el) => el.gap(6))
               .text_size(13)
               .children(content),
           ),
       )
       .child(
-        Scrollbar.vertical(`heelr-${this.view}-body`)
+        Scrollbar.vertical(`heelr-${name}-body`)
           .mode("always")
           .absolute()
           .inset_0(),
@@ -398,6 +567,7 @@ export default class HeelrMenu extends View {
    */
   button(t, id, label, main, act) {
     const base = div()
+      .whitespace_nowrap()
       .id(id)
       .flex_none()
       .px(12)
@@ -422,7 +592,12 @@ export default class HeelrMenu extends View {
    * @param {string} text
    */
   heading(t, text) {
-    return div().pt(12).text_size(14).font_semibold().child(text);
+    return div()
+      .pt(12)
+      .whitespace_nowrap()
+      .text_size(14)
+      .font_semibold()
+      .child(text);
   }
 
   /** @param {Theme} t */
@@ -505,7 +680,7 @@ export default class HeelrMenu extends View {
     const commands = this.result?.commands ?? [];
     const line = this.busy
       ? "Loading Heelr's commands"
-      : (this.error ?? "Heelr's commands and keys");
+      : capitalised(this.error ?? "Heelr's commands and keys");
     const content = [
       this.heading(t, "Commands"),
       ...commands.map(

@@ -1,5 +1,5 @@
 // Everything the Heelr menu decides: the popup under the tab bar's Heelr button, and a
-// dialog each for Doctor, Help, and Down. This file imports nothing from the app, so `node --test`
+// dialog each for New Space, Demo, Doctor, Help, and Down. This file imports nothing from the app, so `node --test`
 // runs it. main.js only turns what these functions return into elements.
 
 /** @typedef {import("../types/heelr").DoctorReport} DoctorReport */
@@ -25,10 +25,16 @@ export const OPEN_KEY = "heelr-open";
 export const MENU_ROW = 30;
 
 /**
- * The keys this mod handles. It handles none: the app closes a dialog or the popup on Esc.
+ * The keys this mod handles, in the New Space and Demo dialogs. The app closes the other
+ * dialogs and the popup on Esc.
  * @type {[string, string][]}
  */
-export const KEYS = [];
+export const KEYS = [
+  ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
+  ["Up / Down", "Move in an open list"],
+  ["Enter", "Pick from an open list"],
+  ["Esc", "Close an open list, New Space, or Demo"],
+];
 
 /**
  * The keys each of Heelr's mods handles, under its name, as the help dialog lists them. A
@@ -87,12 +93,35 @@ export const MOD_KEYS = [
     title: "Heelr Clean up",
     keys: [["Esc", "Close the dialog and remove nothing"]],
   },
-  { mod: "heelr-menu", title: "The Heelr menu", keys: [] },
+  {
+    mod: "heelr-menu",
+    title: "The Heelr menu",
+    keys: [
+      ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
+      ["Up / Down", "Move in an open list"],
+      ["Enter", "Pick from an open list"],
+      ["Esc", "Close an open list, New Space, or Demo"],
+    ],
+  },
 ];
 
 /** The sections of the help dialog's `Keys`: each mod that handles a key. */
 export function keySections() {
   return MOD_KEYS.filter((section) => section.keys.length > 0);
+}
+
+// What a line can start with that's typed in lower case.
+const PROGRAMS = ["heelr", "hc", "just", "git", "gh", "cargo", "claude"];
+
+/**
+ * What `heelr` printed, as a dialog shows it: each line with a capital first letter. A line
+ * keeps its start when that's a program, a path, an option, or anything but a plain word.
+ * @param {string} text
+ */
+export function capitalised(text) {
+  return text.replace(/^[a-z]+(?=(?:'[a-z]+)?[,.:;]?(?:\s|$))/gm, (word) =>
+    PROGRAMS.includes(word) ? word : word[0].toUpperCase() + word.slice(1),
+  );
 }
 
 /**
@@ -105,7 +134,9 @@ export function keySections() {
 export function menuRows(signal) {
   if (!signal || !Array.isArray(signal.rows))
     return { rows: [], errors: [], said: "Checking every space" };
-  const errors = Array.isArray(signal.errors) ? signal.errors : [];
+  const errors = Array.isArray(signal.errors)
+    ? signal.errors.map(capitalised)
+    : [];
   if (signal.rows.length === 0 && errors.length === 0)
     return {
       rows: [],
@@ -197,15 +228,17 @@ export function answerOf(ran, parse) {
  * @returns {{ ended: string, error: null } | { ended: null, error: string }}
  */
 export function downOutcome(ran) {
-  if (ran.ok !== true) return { ended: null, error: ran.error };
-  if (ran.code === 0) return { ended: ran.stdout.trim(), error: null };
-  return { ended: null, error: ran.stderr || `heelr exited ${ran.code}` };
+  if (ran.ok !== true) return { ended: null, error: capitalised(ran.error) };
+  if (ran.code === 0)
+    return { ended: capitalised(ran.stdout.trim()), error: null };
+  const error = ran.stderr || `heelr exited ${ran.code}`;
+  return { ended: null, error: capitalised(error) };
 }
 
 /**
- * The machine the Doctor and Help views run `heelr` on: this one when its `heelr`
+ * The machine the Doctor, Help, New Space, and Demo views run `heelr` on: this one when its `heelr`
  * answered the signal, else the first machine whose `heelr` did, so a window on a machine
- * with `hc` alone opens both. `null`, this machine, until the signal has answered, and
+ * with `hc` alone opens them all. `null`, this machine, until the signal has answered, and
  * when no machine's `heelr` did, so the dialog says why this one can't run it.
  * @param {any} signal What the signal shared, or nothing yet.
  * @returns {string | null}
@@ -232,8 +265,8 @@ export function doctorRows(report) {
     id: check.id,
     outcome: check.outcome,
     colour: OUTCOMES[check.outcome] ?? "dim",
-    summary: check.summary,
-    fix: check.fix ?? null,
+    summary: capitalised(check.summary),
+    fix: check.fix ? capitalised(check.fix) : null,
   }));
   const failed = rows.filter((row) => row.outcome === "fail").length;
   const warned = rows.filter((row) => row.outcome === "warn").length;
@@ -307,7 +340,8 @@ export function clockTime(at) {
 export function doctorLine({ busy, error, headline, at }) {
   if (busy) return "Checking the install";
   const when = at ? clockTime(at) : null;
-  if (error !== null) return when ? `Check failed at ${when}: ${error}` : error;
+  if (error !== null)
+    return when ? `Check failed at ${when}: ${error}` : capitalised(error);
   if (headline === null) return "";
   return when ? `${headline}, checked at ${when}` : headline;
 }
@@ -382,6 +416,60 @@ export const HEIGHT_FLOOR = 480;
 export const COMPACT_UNDER = 700;
 
 /**
+ * The sizes a dialog of settings is laid out with, in the app's own pixels, as `DESIGN.md`
+ * rules. They're `heelr-settings`'s, copied, because a mod can't
+ * import another's file, and a test compares the two.
+ */
+export const LOOK = {
+  nav: { wide: 190, compact: 148, pad: 10, between: 2, gap: 10, x: 10, y: 7 },
+  item: { round: 7, icon: 15, text: 13.5 },
+  page: { x: 28, y: 22, compactX: 14, compactY: 16 },
+  heading: { x: 2, below: 8, text: 13 },
+  card: { round: 11, x: 16, y: 12, gap: 12, min: 52 },
+  words: {
+    gap: 3,
+    label: 13.5,
+    about: 12,
+    line: /** @type {`${number}px`} */ ("17px"),
+  },
+};
+
+/** The widest a card is drawn, as `heelr-settings` draws its own. */
+export const ROW_WIDTH = 720;
+
+/** The width of New Space's column of controls. */
+export const CONTROLS = 440;
+
+// The narrowest a row's label is drawn beside the controls.
+const LABEL_MIN = 200;
+
+/**
+ * How New Space lays out in a dialog of `size`. When a row's label and controls don't fit
+ * side by side in the card, the controls go under the label. The list of sections and the
+ * padding are then the narrow window's, which leaves the controls more room.
+ * @param {{ width: number, compact: boolean }} size
+ */
+export function formLayout({ width, compact }) {
+  const { nav, page, card } = LOOK;
+  // What the card takes from the body: the page's padding, its own, and its border.
+  const inside = (/** @type {number} */ x) => 2 * x + 2 * card.x + 2;
+  const list = compact ? nav.compact : nav.wide;
+  const x = compact ? page.compactX : page.x;
+  const y = compact ? page.compactY : page.y;
+  if (width - list - inside(x) >= CONTROLS + card.gap + LABEL_MIN)
+    return { stacked: false, nav: list, x, y, controls: CONTROLS };
+  // Less the dialog's own border.
+  const room = width - 2 - nav.compact - inside(page.compactX);
+  return {
+    stacked: true,
+    nav: nav.compact,
+    x: page.compactX,
+    y: page.compactY,
+    controls: Math.floor(Math.min(CONTROLS, room)),
+  };
+}
+
+/**
  * The dialog's size in a window, in the app's own pixels, and whether it's compact.
  * @param {{ width: number, height: number } | undefined} window The window's size, before
  *   the zoom. `herdr-app check` has none, so it gets a common one.
@@ -394,4 +482,765 @@ export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
     Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
   );
   return { width, height, compact: window.width / zoom < COMPACT_UNDER };
+}
+
+// New Space and Demo.
+
+/** The version of `heelr settings show --json` the New Space dialog reads. */
+export const SETTINGS_SCHEMA = 1;
+
+/** The version of `heelr demo status --json` the Demo dialog reads. */
+export const DEMO_SCHEMA = 1;
+
+/**
+ * What `PLAN.md` designs and Heelr hasn't built, as a row of the Demo dialog. Remove a
+ * line here when it's built.
+ * @type {[string, string][]}
+ */
+export const WIP = [
+  ["Models", "Choose the demo's models. Today it takes your models settings"],
+  ["Pull request", "Hand a run's work over to a Reavr demo"],
+];
+
+/** @typedef {{ key: string, label: string, about: string, value: number | boolean | string, from?: string | null }} NewSetting */
+
+/**
+ * @typedef {object} SpaceForm What the New Space dialog holds.
+ * @property {string} name
+ * @property {string} folder
+ * @property {string | null} playbook Null while nobody picked one.
+ * @property {string} prompt
+ * @property {boolean} debug
+ * @property {Record<string, string>} changed Each setting someone changed, by its key.
+ */
+
+/** @returns {SpaceForm} */
+export const spaceForm = () => ({
+  name: "",
+  folder: "",
+  playbook: null,
+  prompt: "",
+  debug: false,
+  changed: {},
+});
+
+/**
+ * Reads the output of `heelr settings show --folder <folder> --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: { settings: NewSetting[] } } | { ok: false, error: string }}
+ */
+export const parseNewSettings = (stdout) =>
+  parseList(stdout, SETTINGS_SCHEMA, "settings", "settings");
+
+/**
+ * Reads the output of `heelr playbook list --json`, which has no schema.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: { name: string, description: string }[] } | { ok: false, error: string }}
+ */
+export function parsePlaybooks(stdout) {
+  try {
+    const { playbooks } = JSON.parse(stdout);
+    if (Array.isArray(playbooks)) return { ok: true, value: playbooks };
+  } catch {
+    // The error below says it.
+  }
+  return { ok: false, error: "heelr printed no list of playbooks" };
+}
+
+/**
+ * The playbooks to pick from, `default` first, which is what a space gets when nobody
+ * picks one, so its `name` is null and it adds no `--playbook`.
+ * @param {{ name: string, description: string }[]} listed
+ * @param {string | null} picked
+ */
+export function playbookChoices(listed, picked) {
+  const plain = listed.find((one) => one.name === "default");
+  const rest = listed.filter((one) => one.name !== "default");
+  return [
+    {
+      name: null,
+      label: "default",
+      about:
+        plain?.description ||
+        "Heelr's standard review, with no set stages. Used unless you pick another playbook.",
+    },
+    ...rest.map((one) => ({
+      name: one.name,
+      label: one.name,
+      about: one.description,
+    })),
+  ].map((one) => ({ ...one, on: one.name === picked }));
+}
+
+const FROM = /** @type {Record<string, string>} */ ({
+  yours: "your settings",
+  repository: ".heelr.json",
+  default: "Heelr's default",
+});
+
+/**
+ * The setting a role's model falls back to when nothing sets it: a named reviewer to the
+ * reviewers', a reviewer to the workers', and a verifier to the reviewers'.
+ * @param {string} name The setting's key.
+ */
+function fallback(name) {
+  if (name === "models.reviewer") return "models.worker";
+  if (name === "models.verifier" || name.startsWith("models.reviewers."))
+    return "models.reviewer";
+  return null;
+}
+
+/**
+ * The value the space would get for the setting `key`, as the dialog stands, and where it's
+ * from. An empty model is the agent's own default. `as` names the role whose model an unset
+ * one takes.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ * @returns {{ value: string, from: string, as: string | null }}
+ */
+export function effective(settings, changed, key) {
+  if (changed[key]?.trim())
+    return { value: changed[key].trim(), from: "this space", as: null };
+  const setting = settings.find((one) => one.key === key);
+  const value = setting ? String(setting.value) : "";
+  if (value !== "")
+    return { value, from: FROM[setting?.from ?? "default"] ?? "", as: null };
+  const next = fallback(key);
+  if (next === null)
+    return { value: "", from: "the agent's own default", as: null };
+  const other = effective(settings, changed, next);
+  const role = next === "models.worker" ? "Worker" : "Reviewer";
+  return { value: other.value, from: other.from, as: role };
+}
+
+/**
+ * Claude Code's model aliases, which each model's dropdown suggests, and the name each is
+ * shown under. Any other name typed is passed on as written.
+ * @type {Record<string, string>}
+ */
+export const MODEL_NAMES = {
+  best: "Best",
+  fable: "Fable",
+  sonnet: "Sonnet",
+  opus: "Opus",
+  haiku: "Haiku",
+  "sonnet[1m]": "Sonnet (1M context)",
+  "opus[1m]": "Opus (1M context)",
+  opusplan: "Opus plan",
+};
+
+/** What a model is shown as: an alias's name, or the value as written. @param {string} value */
+export const modelName = (value) =>
+  Object.hasOwn(MODEL_NAMES, value) ? MODEL_NAMES[value] : value;
+
+/**
+ * What a typed model sends: the exact alias when it's one or its name, in any case, and
+ * otherwise what was typed.
+ * @param {string} typed
+ */
+export function modelValue(typed) {
+  const text = typed.trim();
+  const lower = text.toLowerCase();
+  const alias = Object.entries(MODEL_NAMES).find(
+    ([value, name]) => value === lower || name.toLowerCase() === lower,
+  );
+  return alias ? alias[0] : text;
+}
+
+/** The agents a role could run on. Heelr runs Claude Code alone, so this sends nothing. */
+export const AGENTS = [
+  { value: "claude-code", label: "Claude Code", on: true, off: false },
+  ...["Pi", "Codex", "Antigravity"].map((name) => ({
+    value: name.toLowerCase(),
+    label: name,
+    on: false,
+    off: true,
+  })),
+];
+
+/**
+ * What a key does in an open list with `at` highlighted: move the highlight past what
+ * can't be picked, pick it, or close the list. Null for any other key.
+ * @param {string} key
+ * @param {{ off?: boolean }[]} choices
+ * @param {number} at
+ * @returns {{ at: number } | { pick: number } | { close: true } | null}
+ */
+export function listKey(key, choices, at) {
+  if (key === "escape") return { close: true };
+  if (key === "enter")
+    return choices[at] && !choices[at].off ? { pick: at } : null;
+  const step = key === "down" ? 1 : key === "up" ? -1 : 0;
+  if (step === 0) return null;
+  if (choices.every((one) => one.off)) return { at };
+  // With nothing highlighted, Up starts from the end, as Down does from the start.
+  let next = at < 0 && step < 0 ? 0 : at;
+  do next = (next + step + choices.length) % choices.length;
+  while (choices[next].off && next !== at);
+  return { at: next };
+}
+
+/** A setting's row name. A model's is its role, without the words the heading says. */
+function rowName(/** @type {NewSetting} */ { key, label }) {
+  const [part, role, named] = key.split(".");
+  if (part !== "models") return label;
+  const name = named ?? role;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** What a model's value is and where it's from. @param {ReturnType<typeof effective>} model */
+export function modelNote({ value, from, as }) {
+  if (as) return value ? `Same as ${as}: ${modelName(value)}` : `Same as ${as}`;
+  return value ? `${modelName(value)}, from ${from}` : "Claude Code's default";
+}
+
+/**
+ * What the dropdown of the model `key` lists: what the space would get with none picked,
+ * whose `value` is null, then each alias.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ */
+export function modelChoices(settings, changed, key) {
+  const picked = changed[key]?.trim() ?? "";
+  const unset = effective(settings, changedWith(changed, key, null), key);
+  return [
+    { value: null, label: modelNote(unset), on: picked === "" },
+    ...Object.keys(MODEL_NAMES).map((alias) => ({
+      value: alias,
+      label: modelName(alias),
+      on: alias === picked,
+    })),
+  ];
+}
+
+/** The id of the section that has the setting `key`. @param {string} key */
+function sectionOf(key) {
+  const part = key.split(".")[0];
+  return SECTIONS.some(([own]) => own === part) ? part : "other";
+}
+
+/**
+ * @typedef {{ section: string, field: string, value: string, reason: string }} Refused
+ * What `heelr` refused: the field, and the value it was sent.
+ */
+
+/**
+ * @typedef {{ section: string, field: string, reason: string, empty: boolean, stops: boolean }} Problem
+ * What's to fix. An `empty` field has nothing wrong typed in it. One that `stops` greys
+ * `Start`, and the rest only mark their section.
+ */
+
+/** What the form holds for `field`. @param {SpaceForm} form @param {string} field */
+function heldBy(form, field) {
+  if (field === "folder") return form.folder.trim();
+  if (field === "playbook") return form.playbook ?? "";
+  return form.changed[field]?.trim() ?? "";
+}
+
+/**
+ * Everything the dialog knows is to fix, without asking `heelr`, the first to fix first.
+ * What `heelr` said of the folder or refused is marked until its value changes. It stops no
+ * start, because the fix can be outside the dialog, and a start asks `heelr` again first.
+ * @param {SpaceForm} form
+ * @param {string | null} folderError What `heelr` said of the folder as typed.
+ * @param {Refused | null} refused
+ * @returns {Problem[]}
+ */
+export function startProblems(form, folderError, refused) {
+  /** @type {Problem[]} */
+  const problems = [];
+  const space = { section: "space", field: "folder" };
+  const mistyped = folderProblem(form.folder);
+  if (form.folder.trim() === "") {
+    const reason = "Choose a folder";
+    problems.push({ ...space, reason, empty: true, stops: true });
+  } else if (mistyped) {
+    problems.push({ ...space, reason: mistyped, empty: false, stops: true });
+  } else if (folderError) {
+    const reason = capitalised(folderError);
+    problems.push({ ...space, reason, empty: false, stops: false });
+  }
+  if (refused && heldBy(form, refused.field) === refused.value) {
+    const { section, field, reason } = refused;
+    problems.push({ section, field, reason, empty: false, stops: false });
+  }
+  return problems;
+}
+
+/** Why `Start` is greyed, or null while it can be pressed. @param {Problem[]} problems */
+export function startBlock(problems) {
+  return problems.find((one) => one.stops)?.reason ?? null;
+}
+
+/**
+ * The field a start was refused for, or null when `heelr` names none.
+ * @param {string | null} error What `heelr` said.
+ * @param {NewSetting[]} settings
+ * @param {SpaceForm} sent
+ * @returns {Refused | null}
+ */
+export function refusal(error, settings, sent) {
+  if (!error) return null;
+  // A failed `hc` command is printed whole, with the drover's task and the first request
+  // in it, so nothing from there on names what heelr refused.
+  const [said] = error.split("`hc ");
+  // As heelr names a setting: `key`, or the `--set` it refused.
+  const named = settings.find(
+    ({ key }) => said.includes(`'${key}=`) || said.includes(`\`${key}\``),
+  );
+  const field = named
+    ? named.key
+    : /no playbook `|can't name a playbook/.test(said)
+      ? "playbook"
+      : said.includes("can't start a drover in ")
+        ? "folder"
+        : null;
+  if (!field) return null;
+  const section = named ? sectionOf(field) : "space";
+  // Short, for a tooltip: the foot shows all that heelr said.
+  const value = heldBy(sent, field);
+  const label = named
+    ? rowName(named)
+    : field === "folder"
+      ? "Folder"
+      : "Playbook";
+  const reason = `heelr refused ${label}${value ? `: ${value}` : ""}`;
+  return { section, field, value, reason };
+}
+
+// Each section's icon. `Review` and `Models` have the one `Heelr Settings` draws for them.
+/** @type {Record<string, string>} */
+const ICONS = {
+  space: "mods/workspace-chrome/folder.svg",
+  models: "mods/workspace-chrome/settings.svg",
+  review: "mods/heelr-settings/review.svg",
+  other: "mods/workspace-chrome/layers.svg",
+};
+
+/**
+ * The dialog's sections. `mark` is the triangle beside one: red with what's wrong there,
+ * else the warning colour with what's still to choose, or null.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {Problem[]} problems
+ */
+export function spaceSections(settings, changed, problems) {
+  return [
+    { id: "space", title: "Space", rows: [] },
+    ...settingSections(settings, changed),
+  ].map(({ id, title, rows }) => {
+    const here = problems.filter((one) => one.section === id);
+    const wrong = here.filter((one) => !one.empty);
+    const why = (wrong.length ? wrong : here).map((one) => one.reason);
+    const colour = /** @type {"blocked" | "ansi3"} */ (
+      wrong.length ? "blocked" : "ansi3"
+    );
+    const mark = why.length ? { colour, why: why.join("\n") } : null;
+    return { id, title, icon: ICONS[id], rows, mark };
+  });
+}
+
+/**
+ * The Demo dialog's main button: what it says, what a press does, and why it's greyed.
+ * While `heelr` hasn't said whether a demo runs, a press asks again.
+ * @param {"starts" | "asks" | null} doing What the dialog waits for `heelr` to do.
+ * @param {unknown} running The demo that runs, null for none, and undefined until known.
+ * @returns {{ label: string, does: "starts" | "asks" | null, why: string | null }}
+ */
+export function demoPress(doing, running) {
+  if (doing) {
+    const why = doing === "starts" ? "Starting the demo" : "Asking heelr";
+    return { label: "Start", does: null, why };
+  }
+  return running === undefined
+    ? { label: "Try again", does: "asks", why: null }
+    : { label: "Start", does: running === null ? "starts" : null, why: null };
+}
+
+// The model a second one is designed to take turns with.
+const ALTERNATES = "models.reviewer";
+
+// The dialog's sections of settings, by the part of a key before its first dot. A setting
+// of any other part is under `Other settings`.
+const SECTIONS = /** @type {[string, string][]} */ ([
+  ["models", "Models"],
+  ["review", "Review"],
+  ["other", "Other settings"],
+]);
+
+/**
+ * A row for each setting a space can have of its own, by section. A count has `less` and
+ * `more`, and a switch `turn`: the text each would set. A model has none, and takes text.
+ * `shown` is what the row's control shows, and `note` says where that's from.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ */
+export function settingSections(settings, changed) {
+  const rows = settings.map((setting) => {
+    const { value, from, as } = effective(settings, changed, setting.key);
+    const kind =
+      typeof setting.value === "number"
+        ? "count"
+        : typeof setting.value === "boolean"
+          ? "switch"
+          : "model";
+    const count = Number(value);
+    const on = value === "true";
+    return {
+      key: setting.key,
+      label: rowName(setting),
+      about: setting.about,
+      kind,
+      shown: kind === "switch" ? (on ? "on" : "off") : value,
+      on,
+      changed: Boolean(changed[setting.key]?.trim()),
+      note: kind === "model" ? modelNote({ value, from, as }) : `From ${from}`,
+      less: kind === "count" && count > 1 ? String(count - 1) : null,
+      more: kind === "count" ? String(count + 1) : null,
+      turn: kind === "switch" ? String(!on) : null,
+      // PLAN.md designs a second reviewer to take every other round, and it isn't built.
+      alternates: setting.key === ALTERNATES,
+    };
+  });
+  return SECTIONS.map(([id, title]) => ({
+    id,
+    title,
+    rows: rows.filter((row) => sectionOf(row.key) === id),
+  })).filter((section) => section.rows.length > 0);
+}
+
+/**
+ * `changed` with `key` set to `value`, or without it when `value` is null or blank, so the
+ * space takes what it would have.
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ * @param {string | null} value
+ */
+export function changedWith(changed, key, value) {
+  const next = { ...changed };
+  if (value === null || value.trim() === "") delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+/**
+ * The arguments of the app's `space.new` for the form. The app names a space with no name
+ * after its folder.
+ * @param {SpaceForm} form
+ * @param {string | null} machine
+ */
+export function newSpaceArgs(form, machine) {
+  const name = form.name.trim();
+  return {
+    folder: form.folder.trim(),
+    ...(name ? { name } : {}),
+    // Empty is this computer: with none, the app takes the shown space's machine.
+    machine: machine ?? "",
+  };
+}
+
+/**
+ * @typedef {{ id: string, name: string, folder: string, machine: string | null, active: boolean }} OpenSpace
+ * A space, as `spaces()` gives it. `folder` is empty for one at home.
+ */
+
+/** A folder as two spaces would both write it. @param {string} folder */
+const plainFolder = (folder) => folder.trim().replace(/(?<=.)[\\/]+$/, "");
+
+/**
+ * The folders of the open spaces on `machine`, the shown space's first, each once, with the
+ * name of a space there. A space at home has none, because the app doesn't say where that is.
+ * @param {OpenSpace[]} spaces
+ * @param {string | null} machine
+ */
+export function openFolders(spaces, machine) {
+  /** @type {Map<string, string>} */
+  const found = new Map();
+  const shown = [...spaces].sort((a, b) => Number(b.active) - Number(a.active));
+  for (const space of shown) {
+    const folder = plainFolder(space.folder);
+    if (space.machine === machine && folder && !found.has(folder))
+      found.set(folder, space.name);
+  }
+  return [...found].map(([folder, name]) => ({ folder, name }));
+}
+
+/**
+ * The name the Herdr app gives a space nobody named: the last part of its folder's Git
+ * checkout, or of the folder outside Git. The app's `space_name` in `src/model.rs` is the
+ * rule. It says `~` for the home folder, which a mod can't tell.
+ * @param {string} folder
+ * @param {string} checkout What `git rev-parse --show-toplevel` prints there, or empty.
+ */
+export function spaceName(folder, checkout) {
+  const path = plainFolder(checkout || folder);
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+}
+
+/**
+ * A path short enough to show beside a space's name: as it is, or `…` and as many of its
+ * last parts as fit in `most` characters, the last one whatever its length.
+ * @param {string} path
+ * @param {number} [most]
+ */
+export function shortPath(path, most = 36) {
+  if (path.length <= most) return path;
+  const starts = [...path.matchAll(/[\\/]/g)].map((found) => found.index);
+  const fits = starts.find((at) => path.length - at < most);
+  return `…${path.slice(fits ?? starts.at(-1) ?? 0)}`;
+}
+
+/**
+ * What to say of a folder that already has a space, or null. It stops nothing.
+ * @param {string} folder
+ * @param {OpenSpace[]} spaces
+ * @param {string | null} machine
+ * @param {string[]} run The ids of the spaces Heelr runs.
+ */
+export function folderNote(folder, spaces, machine, run) {
+  const path = plainFolder(folder);
+  const there = spaces.filter(
+    (space) => space.machine === machine && plainFolder(space.folder) === path,
+  );
+  if (path === "" || there.length === 0) return null;
+  return there.some((space) => run.includes(space.id))
+    ? "Heelr already works in this folder"
+    : "A space already works in this folder";
+}
+
+/**
+ * What's said under `Folder`: what's wrong with it, or else the note about it. Once the
+ * dialog's space is made, `Folder` is fixed, and a line says so.
+ * @param {string | null} made The space's id.
+ * @param {string | undefined} wrong
+ * @param {string | null} note
+ */
+export function folderLines(made, wrong, note) {
+  const fixed =
+    "The space is already made here. Close this to use another folder.";
+  return [wrong ?? (made ? null : note), made ? fixed : null].filter(
+    (line) => typeof line === "string",
+  );
+}
+
+/**
+ * @typedef {{ before: string[], folder: string, name: string, machine: string | null }} Asked
+ * What a press asked the app for, with the ids of the spaces there were before it.
+ */
+
+/**
+ * The id of the space the app made for `asked`, or null unless exactly one could be it.
+ * The app gives a space's folder as it was asked for, so only a last slash can differ.
+ * @param {Asked} asked
+ * @param {Omit<OpenSpace, "active">[]} now
+ */
+export function madeSpace(asked, now) {
+  const name = asked.name.trim();
+  const made = now.filter(
+    (space) =>
+      !asked.before.includes(space.id) &&
+      space.machine === asked.machine &&
+      plainFolder(space.folder) === plainFolder(asked.folder) &&
+      (name === "" || space.name === name),
+  );
+  return made.length === 1 ? made[0].id : null;
+}
+
+/**
+ * The space a press goes on with: the one the last press asked for, made after the dialog
+ * stopped waiting, while the form still asks for the same. Null makes a new one, because
+ * taking somebody else's space is worse than leaving one to close.
+ * @param {Asked | null} asked
+ * @param {SpaceForm} form
+ * @param {string | null} machine
+ * @param {Omit<OpenSpace, "active">[]} now
+ */
+export function lateSpace(asked, form, machine, now) {
+  const same =
+    asked !== null &&
+    asked.machine === machine &&
+    asked.name.trim() === form.name.trim() &&
+    plainFolder(asked.folder) === plainFolder(form.folder);
+  return same ? madeSpace(asked, now) : null;
+}
+
+/** The form as `Start` was pressed, which the whole start uses. @param {SpaceForm} form */
+export function sentForm(form) {
+  return { ...form, changed: { ...form.changed } };
+}
+
+/**
+ * What `heelr up` runs as for the space the app made. A field nobody changed adds nothing.
+ * @param {string} space The space's id, as `spaces()` gives it.
+ * @param {SpaceForm} form
+ * @param {{ key: string }[]} settings The rows the folder has, as `settings show` lists them.
+ */
+export function upArgs(space, form, settings) {
+  const prompt = form.prompt.trim();
+  return [
+    "up",
+    "--json",
+    "--space",
+    space,
+    `--folder=${form.folder.trim()}`,
+    ...(form.playbook ? [`--playbook=${form.playbook}`] : []),
+    ...(prompt ? [`--prompt=${prompt}`] : []),
+    ...(form.debug ? ["--debug"] : []),
+    // A change to a row the folder's settings don't have is shown nowhere, so not sent.
+    ...settings.flatMap(({ key }) => {
+      const value = form.changed[key]?.trim();
+      return value ? ["--set", `${key}=${value}`] : [];
+    }),
+  ];
+}
+
+/** @typedef {{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }} Ran */
+
+/**
+ * The JSON of a command that starts something, or why it failed.
+ * @param {Ran} ran
+ * @returns {{ ok: true, value: any } | { ok: false, error: string }}
+ */
+function started(ran) {
+  if (ran.ok !== true) return { ok: false, error: ran.error };
+  if (ran.code !== 0)
+    return { ok: false, error: ran.stderr || `heelr exited ${ran.code}` };
+  try {
+    return { ok: true, value: JSON.parse(ran.stdout) };
+  } catch {
+    return { ok: false, error: "heelr printed something that isn't JSON" };
+  }
+}
+
+/**
+ * What New Space makes of `heelr up`: why it failed, or what the engineer still has to
+ * read. With nothing to read, the dialog closes.
+ * @param {Ran} ran
+ * @returns {{ error: string, notes: string[] } | { error: null, notes: string[] }}
+ */
+export function upOutcome(ran) {
+  const up = started(ran);
+  if (up.ok !== true)
+    return {
+      error: `The space is made, but heelr up failed: ${up.error}`,
+      notes: [],
+    };
+  const { address, task_sent, reason, prompt, prompt_sent, skills_fix } =
+    up.value;
+  const notes = [];
+  if (up.value.started === false)
+    notes.push(`The space already had a drover, in terminal ${address}.`);
+  if (task_sent === false)
+    notes.push(
+      `The drover has no task yet: answer it in terminal ${address}.${reason ? ` ${reason}` : ""}`,
+    );
+  if (prompt && !prompt_sent)
+    notes.push(
+      `The first request wasn't sent: type it in terminal ${address}.`,
+    );
+  if (skills_fix) notes.push(skills_fix);
+  notes.push(...(up.value.settings ?? []));
+  return { error: null, notes };
+}
+
+/** What the Demo dialog holds. It starts on fake agents, which cost nothing. */
+export const demoForm = () => ({ fake: true, artifact: false, debug: false });
+
+/**
+ * What `heelr demo` runs as. A fake agent can't publish an artifact.
+ * @param {ReturnType<typeof demoForm>} form
+ */
+export function demoArgs(form) {
+  return [
+    "demo",
+    "--json",
+    ...(form.fake ? ["--fake"] : []),
+    ...(!form.fake && form.artifact ? ["--artifact"] : []),
+    ...(form.debug ? ["--debug"] : []),
+  ];
+}
+
+/** What the Demo dialog says of the agents it's about to start. @param {boolean} fake */
+export const demoAgents = (fake) =>
+  fake
+    ? "Fake agents use no model, and finish in about a minute."
+    : "Real agents use your Claude allowance: a drover, two workers, and their reviewers.";
+
+/**
+ * What the foot says while a start waits on an agent that might ask something first. The
+ * dialog covers that agent's terminal, and the command carries on without the dialog.
+ * @param {"space" | "demo"} view
+ * @param {boolean} fake Whether the demo's agents are fake, which ask nothing.
+ */
+export function waitingNote(view, fake) {
+  if (view === "space")
+    return "If the drover asks something, such as to trust the folder, close this and answer in its terminal. The start carries on.";
+  return fake
+    ? null
+    : "Claude Code might ask you to trust the demo's repository. Close this, and answer in the drover's terminal in space heelr-demo. The demo carries on.";
+}
+
+/**
+ * Reads the output of `heelr demo status --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: { line: string } | null } | { ok: false, error: string }}
+ */
+export function parseDemoStatus(stdout) {
+  let status;
+  try {
+    status = JSON.parse(stdout);
+  } catch {
+    return { ok: false, error: "heelr printed something that isn't JSON" };
+  }
+  if (status?.schema !== DEMO_SCHEMA)
+    return {
+      ok: false,
+      error: `this mod reads demo schema ${DEMO_SCHEMA}, and heelr printed schema ${status?.schema}`,
+    };
+  return { ok: true, value: status.demo };
+}
+
+/**
+ * What the Demo dialog makes of `heelr demo`: the space to show, or why it failed.
+ * @param {Ran} ran
+ * @returns {{ error: string, space: null, notes: string[] } | { error: null, space: string, notes: string[] }}
+ */
+export function demoOutcome(ran) {
+  const demo = started(ran);
+  if (demo.ok !== true) return { error: demo.error, space: null, notes: [] };
+  const { space, drover, task_sent } = demo.value;
+  const notes =
+    task_sent === false
+      ? [
+          `The drover has no task yet: answer it in terminal ${drover}, then end the demo and start it again.`,
+        ]
+      : [];
+  return { error: null, space, notes };
+}
+
+/**
+ * What a key does in New Space and Demo: `Ctrl+Enter` or `Cmd+Enter` starts, and Esc
+ * closes.
+ * @param {{ key: string, modifiers: { control?: boolean, platform?: boolean } }} event
+ */
+export function formKey({ key, modifiers }) {
+  if (key === "escape") return "close";
+  if (key === "enter" && (modifiers.control || modifiers.platform))
+    return "start";
+  return null;
+}
+
+/**
+ * Why the folder can't be used, before anything is asked of `heelr`, or null. A relative
+ * path would mean one folder to the app and another to `heelr`.
+ * @param {string} folder
+ */
+export function folderProblem(folder) {
+  const path = folder.trim();
+  if (path === "") return "Choose a folder";
+  return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
+    ? null
+    : "Type the folder's full path, such as /home/you/project";
 }

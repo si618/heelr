@@ -14,8 +14,11 @@ use crate::support::render;
 pub(crate) fn command(hc: &HcCli, command: SettingsCommand) -> anyhow::Result<(String, ExitCode)> {
     let file = settings::file_from_env();
     let (key, value, space, json, by) = match command {
-        SettingsCommand::Show { json } => {
-            let shown = settings::show(file.as_deref())?;
+        SettingsCommand::Show { folder, json } => {
+            let shown = match folder {
+                Some(folder) => settings::show_new(file.as_deref(), &folder)?,
+                None => settings::show(file.as_deref())?,
+            };
             let text = render(&shown, json, settings::Shown::to_text);
             return Ok((text, ExitCode::SUCCESS));
         }

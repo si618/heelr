@@ -41,7 +41,7 @@ Start at `crates/heelr/src/lib.rs`, which declares every module. Each module's `
 ### Outside the crate
 
 - **`crates/heelr/tests/it/`:** The one integration test program, with a module for each area declared in `main.rs`. `common.rs` starts a real `hc` core for each test, with `heelr-fake-agent` in place of each agent. It runs on Unix alone.
-- **`mods/`:** The Herdr app mods: the `heelr` panel, `heelr-review`, `heelr-settings`, `heelr-debug`, `heelr-clean`, and `heelr-menu`. In each, `main.js` draws, `logic.js` decides, and `logic.test.js` tests `logic.js`. `mods/types/heelr.d.ts` types the CLI's JSON.
+- **`mods/`:** The Herdr app mods: the `heelr` panel, `heelr-review`, `heelr-settings`, `heelr-debug`, `heelr-clean`, and `heelr-menu`. In each, `main.js` draws, `logic.js` decides, and `logic.test.js` tests `logic.js`. `heelr-menu` draws its New Space and Demo dialogs in `forms.js`, with the card and the list of sections from `card.js`. `mods/types/heelr.d.ts` types the CLI's JSON.
 - **`templates/`:** The `hc` templates for the drover, the worker, the reviewer, the verifier, and the reflector, and a `heelr-fake-` copy of each for `heelr demo --fake`.
 - **`playbooks/` and `reviewers/`:** The playbooks and reviewers Heelr ships. `just install-playbooks` copies them to the config folder.
 - **`website/`:** The heelr.dev site: the Zensical configuration, the pages under `website/pages/`, and `wrangler.jsonc` for Cloudflare.

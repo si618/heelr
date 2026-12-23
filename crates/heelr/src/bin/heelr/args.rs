@@ -329,6 +329,12 @@ pub(crate) enum Command {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum DemoCommand {
+    /// Say whether this machine runs a demo
+    Status {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
     /// Stop the demo's terminals, and remove everything the demo wrote
     End {
         /// Print JSON instead of text
@@ -1202,6 +1208,9 @@ fn reviewer_name(name: &str) -> Result<String, String> {
 pub(crate) enum SettingsCommand {
     /// List each setting with its value, and say where your settings file is
     Show {
+        /// Show what a new space in this folder would start with, and where each value is from
+        #[arg(long)]
+        folder: Option<PathBuf>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

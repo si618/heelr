@@ -7,6 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { closeOverlay, exec, props, settings, spaces, theme } from "herdr";
 import {
+  LOOK,
   ROW_WIDTH,
   applied,
   candidates,
@@ -278,10 +279,10 @@ export default class HeelrSettings extends View {
     return h_flex()
       .id(`setting-${row.key}`)
       .w_full()
-      .min_h(52)
-      .px(16)
-      .py(12)
-      .gap(12)
+      .min_h(LOOK.card.min)
+      .px(LOOK.card.x)
+      .py(LOOK.card.y)
+      .gap(LOOK.card.gap)
       .items_center()
       .flex_wrap()
       .child(
@@ -289,14 +290,17 @@ export default class HeelrSettings extends View {
           .flex_grow(1)
           .flex_basis(130)
           .min_w(0)
-          .gap(3)
+          .gap(LOOK.words.gap)
           .child(
-            div().text_size(13.5).text_color(t.foreground).child(row.label),
+            div()
+              .text_size(LOOK.words.label)
+              .text_color(t.foreground)
+              .child(row.label),
           )
           .child(
             div()
-              .text_size(12)
-              .line_height("17px")
+              .text_size(LOOK.words.about)
+              .line_height(LOOK.words.line)
               .text_color(t.muted)
               .child(row.about),
           ),
@@ -326,8 +330,8 @@ export default class HeelrSettings extends View {
 
     const nav = v_flex()
       .min_h_full()
-      .p(10)
-      .gap(2)
+      .p(LOOK.nav.pad)
+      .gap(LOOK.nav.between)
       .child(
         div()
           .px(10)
@@ -343,11 +347,11 @@ export default class HeelrSettings extends View {
           const on = one.id === section?.id;
           return h_flex()
             .id(`section-${one.id}`)
-            .gap(10)
-            .px(10)
-            .py(7)
+            .gap(LOOK.nav.gap)
+            .px(LOOK.nav.x)
+            .py(LOOK.nav.y)
             .items_center()
-            .rounded(7)
+            .rounded(LOOK.item.round)
             .cursor_pointer()
             .bg(on ? t.raised : CLEAR)
             .hover((el) => el.bg(t.hover))
@@ -357,13 +361,13 @@ export default class HeelrSettings extends View {
             })
             .child(
               svg(one.icon)
-                .size(15)
+                .size(LOOK.item.icon)
                 .text_color(on ? t.accent : t.dim),
             )
             .child(
               div()
                 .flex_1()
-                .text_size(13.5)
+                .text_size(LOOK.item.text)
                 .text_color(on ? t.foreground : t.muted)
                 .child(one.title),
             );
@@ -386,9 +390,9 @@ export default class HeelrSettings extends View {
         ? body
             .child(
               div()
-                .px(2)
-                .pb(8)
-                .text_size(13)
+                .px(LOOK.heading.x)
+                .pb(LOOK.heading.below)
+                .text_size(LOOK.heading.text)
                 .font_semibold()
                 .text_color(t.foreground)
                 .child(section.title),
@@ -396,7 +400,7 @@ export default class HeelrSettings extends View {
             .child(
               v_flex()
                 .w_full()
-                .rounded(11)
+                .rounded(LOOK.card.round)
                 .border_1()
                 .border_color(t.border)
                 .bg(t.surface)
@@ -442,7 +446,7 @@ export default class HeelrSettings extends View {
           div()
             .id("heelr-settings-nav")
             .flex_none()
-            .w(compact ? 148 : 190)
+            .w(compact ? LOOK.nav.compact : LOOK.nav.wide)
             .h_full()
             .min_h(0)
             .border_r(1)
@@ -465,8 +469,8 @@ export default class HeelrSettings extends View {
                 .overflow_y_scroll()
                 .child(
                   div()
-                    .px(compact ? 14 : 28)
-                    .py(compact ? 16 : 22)
+                    .px(compact ? LOOK.page.compactX : LOOK.page.x)
+                    .py(compact ? LOOK.page.compactY : LOOK.page.y)
                     .child(content),
                 ),
             )

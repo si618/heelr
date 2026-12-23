@@ -105,7 +105,7 @@ A line that names a submission writes the word before the id, such as `in submis
 - **Mod `heelr-settings`:** A dialog mod with the engineer's settings, in sections, each setting with its control. Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way, as a dialog. Its size is a share of the window since 2026-12-15, as `heelr-debug`'s and `heelr-clean`'s are: [docs/settings.md](docs/settings.md#heelrs-settings).
 - **Mod `heelr-debug`:** A dialog mod with an overview of the space's state, which `heelr state` prints, the state folder's files, the news, and the watcher's log. Laid out as `heelr-settings` is. It took the news and `Logs` from the panel's foot: [docs/debug.md](docs/debug.md).
 - **Mod `heelr-clean`:** A dialog mod that shows each thing `heelr clean` would remove, with its content, and removes it on `Clean up`. Laid out as `heelr-settings` is: [docs/cleaning-up.md](docs/cleaning-up.md#the-clean-up-dialog).
-- **Mod `heelr-menu`:** The popup under the tab bar's Heelr button, with a row for each space's drover, `Doctor`, and `Help`, and a dialog each for Doctor, Help, and Down, which the `heelr` mod opens with `props: { view }`: [docs/dock.md](docs/dock.md#the-tab-bars-heelr-button).
+- **Mod `heelr-menu`:** The popup under the tab bar's Heelr button, with a row for each space's drover, `New Space`, `Run Demo`, `Doctor`, and `Help`. It also draws a dialog each for those four and Down, which the `heelr` mod opens with `props: { view }`: [docs/dock.md](docs/dock.md#the-tab-bars-heelr-button).
 - **Mod `heelr-review`:** A pane mod with the review surface for a worktree's review. Forked from the shipped `changes` mod; the gallery's `reviewer` is the closest prior art.
 - **Reavr:** The `reavr` CLI, the `reavr` pane and panel mods, and the `reavr-settings` and `reavr-debug` dialog mods: a pull request's review, beside Heelr. It has its own crate, state folder, and mods. It owns the providers, and Heelr's engine reads the change for it: [PR review](#pr-review). It replaces the `heelr-pr` mod of the first design. Its panel sits under the `heelr` panel in the same dock. Its foot has `Reavr Debug` and `Reavr Settings` as icons at its right, each named in a tooltip, as the `heelr` panel's has `Heelr Debug` and `Heelr Settings`: [Reavr's settings and debug](#reavrs-settings-and-debug).
 - **Claude Code plugin:** Skills that teach an agent the `heelr` verbs, and a `SessionStart` hook recording the review baseline. Published through a Claude Code plugin marketplace once stable. Until then `heelr --skill` prints one manual for any agent, as `hc --skill` does: [docs/drover.md](docs/drover.md).
@@ -1100,6 +1100,30 @@ Heelr decides a terminal's agent and model when it starts the terminal, and labe
 - **One template for each role, whatever the agent.** Until 2026-12-13 the plan gave each agent a template for each role, such as `heelr-worker-codex`. The agent's command line and its limits are in its profile instead, so `just install-templates` installs the five templates it does today. `heelr doctor` checks that the program of each agent a value names is on `PATH`.
 - **Heelr shows what it chose.** `heelr up` names each role's agent and model and where the value came from, as it names each round's reviewers. `heelr status` shows each terminal's agent from the `app` its status reports, and its model from the label. The panel shows both on the terminal's line.
 
+### Alternating reviewers
+
+A review reads each round with the same reviewers on the same models. This lets a second one take turns. New Space has its switch, greyed, and Heelr can't alternate yet.
+
+**Asked for,** by the engineer on 2026-12-23: reviewers can have a second agent, model, and effort. Odd rounds use the first, and even rounds the second.
+
+**Decided** by the engineer on 2026-12-23:
+
+- **With one set, each of the two has to read the whole change and leave nothing to fix before a review ends,** so it takes at least two rounds.
+
+**Proposed** on 2026-12-23:
+
+- **`review.clean_rounds` keeps its meaning.** With no second one set, a review ends after that many clean rounds in a row, as it does without this. With one set, it ends once that holds, each of the two has read the whole change across its rounds, and each one's latest round was clean.
+- **Each of the two reads from where it last read, and round 2 reads the whole change.** A later round compares with the latest round that reviewer read in full: [The reviewer as built](docs/review.md#the-reviewer-as-built) and [The security reviewer as built](docs/review.md#the-security-reviewer-as-built). Kept as it is, the second model would read only the fixes of round 1, and never the change.
+- **The verifier gets no switch of its own.** With no model set for it, it takes the one that isn't reviewing in that round, so another model judges a finding than the one that raised it. A verifier with its own model keeps it.
+- **`review.rounds` stays as it is.** It counts rounds in a row with findings to fix, so the clean rounds of the two don't count against it. At 1, a finding in round 1 stops the review as it does today. The second reviewer has then read nothing until the engineer sends the findings back with `Fix it`, which gives one more round.
+
+**Open:**
+
+- **How it's set,** such as a second value beside `models.reviewer`, and the key for effort.
+- **What it means for a reviewer with a model of its own,** under `models.reviewers.<name>`.
+
+It's step 7 below, after the effort step. A second agent also needs the agent profiles of step 3.
+
 ### Steps
 
 | Step | Delivers                                                                                                                                                                                                                                 | Done when                                                                                                                                                        |
@@ -1110,6 +1134,7 @@ Heelr decides a terminal's agent and model when it starts the terminal, and labe
 | 4    | Codex's profile, learning its session, and its usage reader                                                                                                                                                                              | A Codex worker's run is resumed after it stops, its tokens are counted, and its `git push` and `gh pr create` fail in Codex's sandbox                            |
 | 5    | agy's profile, with no usage reader                                                                                                                                                                                                      | An agy reviewer completes a round, and `heelr usage` shows it as `not recorded`                                                                                  |
 | 6    | `efforts.<role>`                                                                                                                                                                                                                         | A playbook that sets the verifier's effort starts it at that level, as `heelr up` names                                                                          |
+| 7    | Alternating reviewers: a second model and effort that take every other round                                                                                                                                                             | With a second model set, rounds 1 and 2 run on different models, each reads the whole change, and the review ends only when both left nothing to fix             |
 
 Step 1 needs `heelr start`, which is built. Steps 1 and 2 need no agent but Claude Code. Step 3 needs the three steps of [Agent profiles](#steps-before-a-second-agent), which can land before step 1. Step 4 also tests what [Codex's rules and trust in a worktree](#codexs-rules-and-trust-in-a-worktree) leaves open.
 
@@ -1427,7 +1452,7 @@ Each links to the section that holds the detail.
   - **The signal is a node with no height, `heelr-signal`,** in place of the sidebar's line, with no migration from `heelr-line`. The tab bar's icon takes the colour of the most urgent thing that waits in any space, as `DESIGN.md` has an inbox item's colour say how urgent it is.
   - **The panel's label is a button** of the brand's mark and the shown space's name, whose menu opens on a click, with each item's explanation in its tooltip. Until 2026-12-20 it was the mark and `Heelr`, with the space's name on a line under it: the engineer took the word out to try the header without it, and moved how long the last status took to the foot's left. The mark is `website/pages/assets/brand/panel-mark.svg`, the favicon without its tile, so the dog draws on the panel's own background. It keeps its own colours, so its navy outline has less contrast on a dark theme and its white fur less on a light one. The engineer looked at it on their dark theme and chose it. It's the exception `DESIGN.md` records to a mod naming no brand colour.
   - **The commands are `heelr pause` and `heelr resume`, and `heelr up` and `heelr down` keep their names.** The label's items carry the product's name and match the commands: `Heelr Up`, `Heelr Pause`, `Heelr Resume`, and `Heelr Down`, as the foot's `Heelr Clean up` does. Decided by the engineer on 2026-12-19, because the header lost the word `Heelr`, and `Up` and `Down` alone under a space's name lost their context. There's no alias: the old names were a day old and ran on the engineer's machines alone. Until 2026-12-19 the commands were `heelr stay` and `heelr heel`, and the items `Up`, `Stay`, `Heel`, and `Down`.
-  - **Each dialog, for Doctor, for Help, and for Down, is centred,** and each opens from one place, so they stay alike if they move. The Down dialog only starts a reflection. The help's commands come from the CLI, `heelr --commands`, so they can't drift from `heelr --help`, and its keys from each mod's own list.
+  - **Each dialog, for Doctor, Help, Down, New Space, and Demo, is centred,** and each opens from one place, so they stay alike if they move. The Down dialog only starts a reflection. The help's commands come from the CLI, `heelr --commands`, so they can't drift from `heelr --help`, and its keys from each mod's own list.
 - **No file-system notification:** the watcher learns of a write to the state folder from a label the writing command sets, and the mods from `heelr … --json`, so nothing watches the state folder. Notification works differently on each platform: inotify on Linux, `ReadDirectoryChangesW` on Windows, and FSEvents on macOS. inotify doesn't see a change Windows makes under `/mnt/c`, where `HEELR_STATE` can point. Heelr writes a whole file to a temporary name and renames it over the old one, so a watch has to be on the folder. Each platform's queue can drop or merge events under load, so a reader rereads everything anyway, and the heartbeat stays. The app's `watchFolder` sees only the app's own machine, and a space on an `hc` machine keeps its state on that machine. A mod that watched the folder would also read behind the CLI, which owns state. Decided on 2026-12-10.
 
 ## Decisions wanted

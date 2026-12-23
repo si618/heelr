@@ -8,7 +8,6 @@ use super::levels::{Place, Source, find};
 use super::{FILE, Key, Levels, Set, parse_models, read_with};
 use crate::checks;
 use crate::error::Error;
-use crate::git;
 use crate::profile::Runs;
 use crate::state::Space;
 
@@ -113,9 +112,7 @@ pub(crate) fn runs_at_head(
     folder: &Path,
     levels: &Levels,
 ) -> anyhow::Result<Runs> {
-    let prefix = git::locate(folder).map_or_else(|_| String::new(), |(_, prefix)| prefix);
-    let file = || checks::nearest_in(folder, &prefix, "HEAD");
-    choose(space, key, file, levels)
+    choose(space, key, || checks::nearest_at_head(folder), levels)
 }
 
 fn choose(

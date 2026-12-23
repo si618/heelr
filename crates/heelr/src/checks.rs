@@ -112,6 +112,14 @@ pub(crate) fn nearest_in(
     Ok(None)
 }
 
+/// The `.heelr.json` nearest `folder` in the commit at `HEAD`, which a run's new worktree
+/// starts from, as [`nearest_in`] gives it. A bare clone's top folder reads the one at the top.
+/// A folder outside a repository has none, and nor does a repository with no commit.
+pub(crate) fn nearest_at_head(folder: &Path) -> anyhow::Result<Option<(String, PathBuf)>> {
+    let prefix = git::locate(folder).map_or_else(|_| String::new(), |(_, prefix)| prefix);
+    nearest_in(folder, &prefix, "HEAD")
+}
+
 /// Whether the `.heelr.json` text read from `path` leaves reviews on.
 ///
 /// # Errors

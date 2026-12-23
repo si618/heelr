@@ -103,11 +103,11 @@ Heelr adds the time and, from your terminal's labels, your role and run or round
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can move work by, and the reviewers a playbook can name. `show <name>` prints one.
-- **`heelr settings show`:** the engineer's settings. Only the engineer changes one: `heelr settings set` and `unset`, at either level, and `heelr up --set` refuse an agent's terminal. Never edit a settings file, or a profile file in `agents/` in Heelr's config folder: the change is news to the engineer. News of kind `setting` says a setting or a profile file changed, so tell the engineer which.
+- **`heelr settings show`:** the engineer's settings, or with `--folder <folder>` what a new space there would start with. Only the engineer changes one: `heelr settings set` and `unset`, at either level, and `heelr up --set` refuse an agent's terminal. Never edit a settings file, or a profile file in `agents/` in Heelr's config folder: the change is news to the engineer. News of kind `setting` says a setting or a profile file changed, so tell the engineer which.
 - **`heelr report`:** the page that shows a space's progress outside Herdr.
 - **`heelr state`:** what the space's state folder holds about the space, its drover and watcher, and each run. It's for finding why something went wrong. `--files` lists the folder, and `--file <path>` prints one file of it, and `--search <text>` finds a text in the names and lines of its files.
 - **`heelr clean`:** lists what a space still holds about runs that are over. It keeps a run for an hour after `heelr run done`. It removes nothing without `--yes`, which is the engineer's to ask for.
 - **`heelr dock` and `heelr undock`:** put Heelr's panel and its signal into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
-- **`heelr demo --fake`:** shows the features in a space of the demo's own, `heelr-demo-fake`, with no model. `heelr demo end` removes it.
+- **`heelr demo --fake`:** shows the features in a space of the demo's own, `heelr-demo-fake`, with no model. `heelr demo status` says whether a demo runs, and `heelr demo end` removes it.
 - **`heelr watch`:** the watcher itself. It runs only in the terminal Heelr starts it in. `heelr status`, `heelr run status`, and `heelr run deliver` start it again when the space's drover or any of its herd is live and its watcher isn't.
 - **`heelr start`:** records an agent's session and runs the agent. It's the command of the template a terminal starts from, so don't run it.
