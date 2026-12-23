@@ -28,6 +28,7 @@ import {
   inkLines,
   inkRows,
   inPlace,
+  pairRows,
   isSlow,
   isViewed,
   keyAction,
@@ -3666,4 +3667,86 @@ test("keyAction gives each action on a thread its key", () => {
     ["fix", "leave", "ask", "edit", "undo", "remove"],
   );
   assert.equal(keyAction("f", { control: true }), null);
+});
+
+const code = (kind, key) => ({ key, kind, path: "a.rs" });
+const said = (id) => ({
+  key: `thread-${id}`,
+  kind: "thread",
+  id,
+  path: "a.rs",
+});
+const sides = (items) =>
+  pairRows(items).map((item) =>
+    item.kind === "pair"
+      ? [item.left?.key ?? null, item.right?.key ?? null]
+      : item.key,
+  );
+
+test("pairRows puts a run's removed lines beside its added ones, and leaves the rest of the longer side alone", () => {
+  const items = [
+    code("context", "row-0"),
+    code("removed", "row-1"),
+    code("removed", "row-2"),
+    code("added", "row-3"),
+    code("added", "row-4"),
+    code("added", "row-5"),
+    code("context", "row-6"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    ["row-0", "row-0"],
+    ["row-1", "row-3"],
+    ["row-2", "row-4"],
+    [null, "row-5"],
+    ["row-6", "row-6"],
+  ]);
+});
+
+test("pairRows starts a change anew at a removed line that follows an added one", () => {
+  const items = [code("added", "row-0"), code("removed", "row-1")];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    [null, "row-0"],
+    ["row-1", null],
+  ]);
+});
+
+test("pairRows puts what was said on either line under the row that holds it", () => {
+  const items = [
+    code("removed", "row-0"),
+    said("C1"),
+    code("removed", "row-1"),
+    code("added", "row-2"),
+    said("F1"),
+    code("context", "row-3"),
+    said("F2"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [
+    ["row-0", "row-2"],
+    "thread-C1",
+    "thread-F1",
+    ["row-1", null],
+    ["row-3", "row-3"],
+    "thread-F2",
+  ]);
+});
+
+test("pairRows ends a change at a gap, and keeps the gap", () => {
+  const items = [
+    code("removed", "row-0"),
+    { key: "gap-4", kind: "gap", path: "a.rs" },
+    code("added", "row-9"),
+  ];
+
+  const paired = sides(items);
+
+  assert.deepEqual(paired, [["row-0", null], "gap-4", [null, "row-9"]]);
 });

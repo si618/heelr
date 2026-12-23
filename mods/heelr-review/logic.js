@@ -59,6 +59,8 @@ import Prism from "./prism.js";
  * `key` that is its own within that file.
  * @typedef {{ key: string, kind: "cut", count: number }} CutItem
  * @typedef {(Item | GapItem | CutItem) & { path: string }} PageItem
+ * @typedef {RowItem & { path: string }} PageLine
+ * @typedef {{ key: string, kind: "pair", path: string, left: PageLine | null, right: PageLine | null }} PairItem
  */
 
 /**
@@ -1309,6 +1311,7 @@ export const KEYS = [
   ["j / k", "The next file, and the one before"],
   ["v", "Tick the file as viewed and show the next, or take the tick off"],
   ["m", "A Markdown file as its source, or as a document again"],
+  ["s", "The diff as unified, or split with old on the left"],
   [
     "Space / Page Down",
     "Scroll the file down by a screen, and at its foot show more of it",
@@ -2337,6 +2340,66 @@ export function inkLines(text, grammar) {
  * job colours.
  * @typedef {{ grammar: string, text: string, keys: (string | null)[] }} InkJob
  */
+
+/**
+ * The page's items as the split view draws them: a row with a line of the base on its
+ * left and a line of the snapshot on its right. In a run of removed and added lines, the
+ * first removed sits beside the first added, and so on, and the side that runs out is
+ * empty. A line both hold is on both sides. What was said on either line follows its row.
+ * Every other item stays as it is.
+ * @param {PageItem[]} items
+ * @returns {(PageItem | PairItem)[]}
+ */
+export function pairRows(items) {
+  /** @type {(PageItem | PairItem)[]} */
+  const paired = [];
+  /** @typedef {{ line: PageLine, said: PageItem[] }} Held */
+  /** @type {Held[]} */
+  let old = [];
+  /** @type {Held[]} */
+  let next = [];
+  /** @type {PageItem[] | null} */
+  let said = null;
+  const pair = (
+    /** @type {PageLine | null} */ left,
+    /** @type {PageLine | null} */ right,
+  ) => {
+    const line = /** @type {PageLine} */ (right ?? left);
+    paired.push({
+      key: `pair-${line.key}`,
+      kind: "pair",
+      path: line.path,
+      left,
+      right,
+    });
+  };
+  const close = () => {
+    for (let at = 0; at < Math.max(old.length, next.length); at++) {
+      pair(old[at]?.line ?? null, next[at]?.line ?? null);
+      paired.push(...(old[at]?.said ?? []), ...(next[at]?.said ?? []));
+    }
+    [old, next] = [[], []];
+  };
+  for (const item of items) {
+    if (item.kind === "removed" || item.kind === "added") {
+      const line = /** @type {PageLine} */ (item);
+      // A removed line after an added one starts another change.
+      if (item.kind === "removed" && next.length > 0) close();
+      said = [];
+      (item.kind === "removed" ? old : next).push({ line, said });
+    } else if (item.kind === "thread" && said) said.push(item);
+    else {
+      close();
+      said = null;
+      if (item.kind === "context") {
+        const line = /** @type {PageLine} */ (item);
+        pair(line, line);
+      } else paired.push(item);
+    }
+  }
+  close();
+  return paired;
+}
 
 // The rows of a diff that hold a line of the file.
 const CODE_ROWS = new Set(["context", "added", "removed"]);
