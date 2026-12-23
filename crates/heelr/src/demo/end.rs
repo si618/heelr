@@ -65,17 +65,8 @@ impl Ended {
     }
 }
 
-/// Ends the demo this machine runs, whatever space this runs in: stops the terminals a
-/// demo started in either demo space, and removes the demo's folder and the file that
-/// points each demo space at it, and in the space its record names when that's another.
-/// It finds the demo without its record or either file, from its live terminals, so it
-/// always clears one. The Herdr app closes the demo's space with its last terminal. The
-/// terminal this runs in is left alone, even when the demo started it. A terminal that
-/// can't be stopped leaves the demo's state where it is, so `heelr demo end` can run
-/// again.
-///
-/// What the demo learned is moved out before the rest is removed, and a reflector starts on
-/// it at `at` last, as `heelr down` starts one. One that can't start fails nothing.
+/// Ends the demo this machine runs, whatever space this runs in, and starts a reflector on
+/// what it keeps of it: docs/demo.md. It can run again after it failed part way.
 ///
 /// # Errors
 ///

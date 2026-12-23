@@ -16,9 +16,8 @@ use crate::state::{
 };
 use crate::watch::{Kind, News};
 
-/// Records which runs the end of `demo` is about to stop, in the demo's own record, and
-/// returns it. An earlier end that failed had stopped some, so those count too. `spaces` are
-/// the ones the demo's terminals can be in.
+/// Records in the demo's own record which runs its end stops in `spaces`, and returns it.
+/// The runs that an earlier end stopped before it failed count too.
 pub(super) fn mark(
     hc: &impl Hc,
     root: &Path,
