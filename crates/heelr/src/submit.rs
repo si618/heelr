@@ -485,6 +485,10 @@ pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
         Err(source) => return Err(Error::State { path, source }.into()),
     };
     // The log as it stood then, because the engineer might have decided a thread again since.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`at` is the position of an entry in `entries`"
+    )]
     let then = entries
         .iter()
         .position(|entry| matches!(entry, Entry::Submission(sent) if sent.id == id))

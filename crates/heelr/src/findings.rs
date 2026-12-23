@@ -830,6 +830,10 @@ pub fn record(
             round.n
         )));
     }
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the check above keeps `first` and `last` within `lines`"
+    )]
     let code = lines[first - 1..last].join("\n");
     let key = key(&report.file, &code);
 

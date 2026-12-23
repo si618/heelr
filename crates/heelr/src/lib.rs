@@ -1,6 +1,9 @@
 //! Heelr drives a lead agent for a Herdr space. This library holds the behaviour of
 //! the `heelr` command, so tests can call it without starting a process.
 
+// `clippy.toml` lets tests index and unwrap.
+#![warn(clippy::indexing_slicing, clippy::unwrap_used)]
+
 pub mod ask;
 mod change;
 pub mod checks;

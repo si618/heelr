@@ -1,5 +1,7 @@
 //! The `heelr` command. It parses arguments and prints; the library holds the behaviour.
 
+#![warn(clippy::indexing_slicing, clippy::unwrap_used)]
+
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};

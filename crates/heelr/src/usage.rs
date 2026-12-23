@@ -2,6 +2,9 @@
 //! record the agent keeps on this machine. Heelr counts no tokens itself. Each agent has a
 //! reader of its own that returns a [`Usage`], and Claude Code's is the first.
 
+// The counts come from an agent's record, so their sums saturate.
+#![warn(clippy::arithmetic_side_effects)]
+
 use std::collections::BTreeMap;
 
 mod claude_code;
@@ -130,15 +133,15 @@ impl Tokens {
             }
             let more = tokens.saturating_sub(named(other, kind));
             let stood_for = more.min(spare);
-            spare -= stood_for;
-            cache_write.insert(kind.clone(), more - stood_for);
+            spare = spare.saturating_sub(stood_for);
+            cache_write.insert(kind.clone(), more.saturating_sub(stood_for));
         }
         let their_named_beyond: u64 = other
             .cache_write
             .iter()
             .filter(|(kind, _)| kind.as_str() != UNNAMED)
             .map(|(kind, tokens)| tokens.saturating_sub(named(self, kind)))
-            .sum();
+            .fold(0, u64::saturating_add);
         let unnamed = ours
             .saturating_sub(theirs)
             .saturating_sub(their_named_beyond);
@@ -153,17 +156,22 @@ impl Tokens {
     }
 
     fn add(&mut self, other: &Self) {
-        self.input += other.input;
-        self.output += other.output;
-        self.cache_read += other.cache_read;
+        self.input = self.input.saturating_add(other.input);
+        self.output = self.output.saturating_add(other.output);
+        self.cache_read = self.cache_read.saturating_add(other.cache_read);
         for (kind, tokens) in &other.cache_write {
-            *self.cache_write.entry(kind.clone()).or_default() += tokens;
+            let total = self.cache_write.entry(kind.clone()).or_default();
+            *total = total.saturating_add(*tokens);
         }
     }
 }
 
 /// A time written as `2026-12-09T23:42:58.390Z`, in milliseconds since the Unix epoch.
 /// `None` for any other form, or a time before 1970.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "each number is read from at most four digits, so nothing overflows"
+)]
 fn parse_utc(time: &str) -> Option<u64> {
     let bytes = time.as_bytes();
     let number = |from: usize, to: usize| -> Option<u64> {
@@ -178,13 +186,13 @@ fn parse_utc(time: &str) -> Option<u64> {
         || bytes.last() != Some(&b'Z')
         || separators
             .iter()
-            .any(|&(at, separator)| bytes[at] != separator)
+            .any(|&(at, separator)| bytes.get(at) != Some(&separator))
     {
         return None;
     }
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
     let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
-    let millis = match &time[19..time.len() - 1] {
+    let millis = match time.get(19..)?.strip_suffix('Z')? {
         "" => 0,
         fraction => {
             let digits = fraction.strip_prefix('.')?;
@@ -445,5 +453,30 @@ mod tests {
                 cache_write: BTreeMap::from([("1h".to_string(), 44), ("5m".to_string(), 50)]),
             }
         );
+    }
+
+    #[test]
+    fn tokens_add_stops_at_the_most_a_count_can_be() {
+        let most = Tokens {
+            input: u64::MAX,
+            output: u64::MAX,
+            cache_read: u64::MAX,
+            cache_write: BTreeMap::from([("1h".to_string(), u64::MAX)]),
+        };
+        let mut total = most.clone();
+
+        total.add(&most);
+
+        assert_eq!(total, most);
+    }
+
+    #[test]
+    fn tokens_beyond_takes_named_writes_too_large_to_add_from_an_unnamed_one() {
+        let counted = written(&[(UNNAMED, 100)]);
+        let recorded = written(&[("1h", u64::MAX), ("5m", 1)]);
+
+        let beyond = counted.beyond(&recorded);
+
+        assert_eq!(beyond, Tokens::default());
     }
 }

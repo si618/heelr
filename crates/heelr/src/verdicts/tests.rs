@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 
 use tempfile::TempDir;
@@ -177,5 +178,5 @@ fn announce_makes_no_news_of_a_submission_taken_out_again_whose_id_a_later_one_t
             name_of(&repo)
         ))]
     );
-    assert!(matches!(second[..], [Announced::News { .. }]), "{second:?}");
+    assert_matches!(second[..], [Announced::News { .. }]);
 }

@@ -21,9 +21,9 @@ use crate::state::{Space, lock_file, write_whole};
 /// a space's id is 34 characters, so its start is cut, which is the same in every id.
 pub(crate) fn watcher_name(space: &str) -> String {
     let chars: Vec<char> = space.chars().collect();
-    let last = &chars[chars.len().saturating_sub(31)..];
+    let last = chars.iter().skip(chars.len().saturating_sub(31));
     std::iter::once('w')
-        .chain(last.iter().map(|c| match c.to_ascii_lowercase() {
+        .chain(last.map(|c| match c.to_ascii_lowercase() {
             c @ ('a'..='z' | '0'..='9' | '-' | '_' | '.') => c,
             _ => '-',
         }))
