@@ -153,10 +153,15 @@ export function added(now, base) {
     if (at !== -1) old.splice(at, 1);
     return at === -1;
   };
+  // Headers first, so a copy of one never takes its place, whichever file git lists first.
+  const long = now.filter(isLong);
+  const ordered = [
+    ...long.filter(({ header }) => header),
+    ...long.filter(({ header }) => !header),
+  ];
   // The unchanged ones first, so an edited comment never takes another's place.
   return (
-    now
-      .filter(isLong)
+    ordered
       .filter((comment) => {
         const words = wordsOf(comment).join(" ");
         return take(comment, (one) => wordsOf(one).join(" ") === words);

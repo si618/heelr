@@ -144,6 +144,17 @@ test("added fails a copy of a header that's still there", () => {
   );
 });
 
+test("added fails a copy of a header in a file listed before the header's own", () => {
+  const prose = ["one two", "three four", "five six"];
+  const header = { ...comment(...prose), header: true, path: "z.js" };
+  const edited = { ...header, prose: ["one two", "three four", "five seven"] };
+  const copy = { ...comment(...prose), path: "a.js" };
+  const editedCopy = { ...edited, header: false, path: "a.js" };
+
+  assert.deepEqual(added([copy, header], [header]), [copy]);
+  assert.deepEqual(added([editedCopy, edited], [header]), [editedCopy]);
+});
+
 test("added passes an old comment when a new file's header is like it", () => {
   const old = { ...comment("one two", "three four", "five six"), path: "z.js" };
   const edited = { ...old, prose: ["one two", "three four", "five seven"] };
