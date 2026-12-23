@@ -646,12 +646,13 @@ function recordedId(stdout) {
 }
 
 /**
- * What the strip at the foot says: the pane's own message, or why the settings can't be read.
+ * What the strip at the foot says: the pane's own message, why the settings can't be read, or
+ * that the diff can hold merged work.
  * @param {string | null} notice
- * @param {Pick<ReviewDiff, "settings_error"> | null} diff
+ * @param {Pick<ReviewDiff, "settings_error" | "merged_note"> | null} diff
  */
 export const footText = (notice, diff) =>
-  notice ?? diff?.settings_error ?? null;
+  notice ?? diff?.settings_error ?? diff?.merged_note ?? null;
 
 /**
  * What follows when the command a box sent has run. `same` is whether that box is still

@@ -130,6 +130,7 @@ fn reviewed(space: &Space, repository: &Path, root: &Path, worktree: &str, named
         reference: reference("sp1", worktree, 1),
         head: None,
         merges: Vec::new(),
+        own_from: None,
     };
     git::name(repository, &round.reference, named).unwrap();
     space.review(worktree).append(&round).unwrap();

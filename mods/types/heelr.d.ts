@@ -882,9 +882,14 @@ export type ReviewDiff = { schema: number, space: string,
  */
 worktree: string, round: number, 
 /**
- * The commit the review compares with.
+ * The commit the diff compares with: the newest one the branch merged in from a base
+ * branch, when it leaves out all that merges brought in, or the review's base.
  */
 base: string, 
+/**
+ * Why the diff can still hold work merged in from a base branch. Null when it can't.
+ */
+merged_note: string | null, 
 /**
  * The commit that holds the worktree as the round froze it.
  */

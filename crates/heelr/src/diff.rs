@@ -1,5 +1,5 @@
 //! A round's diff as rows, for the review surface to draw. `heelr review diff` reads the
-//! change between a review's base and the snapshot a round froze, numbers each line, and
+//! run's own change up to the snapshot a round froze, numbers each line, and
 //! puts each of the round's findings on the row it's about. A mod draws the rows and
 //! decides nothing.
 
@@ -115,8 +115,11 @@ pub struct Diff {
     /// The name the review goes by: the worktree's folder name.
     pub worktree: String,
     pub round: u32,
-    /// The commit the review compares with.
+    /// The commit the diff compares with: the newest one the branch merged in from a base
+    /// branch, when it leaves out all that merges brought in, or the review's base.
     pub base: String,
+    /// Why the diff can still hold work merged in from a base branch. Null when it can't.
+    pub merged_note: Option<String>,
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,
     pub files: Vec<File>,
@@ -228,8 +231,8 @@ fn read(
             _ => Error::NoReview { worktree }.advise(advice::NO_REVIEW),
         });
     };
-    let changes = git::changes(&root, &found.base, &found.snapshot)?;
-    let patch = git::patch(&root, &found.base, &found.snapshot)?;
+    let changes = git::changes(&root, found.compared_with(), &found.snapshot)?;
+    let patch = git::patch(&root, found.compared_with(), &found.snapshot)?;
     let sections = parse(&patch);
     // The two calls list the same files in the same order, so a file's rows are the
     // section at its place. A count that differs would put rows under the wrong file.
@@ -245,10 +248,12 @@ fn read(
         }
         .into());
     }
-    let mut files: Vec<File> = changes
-        .into_iter()
-        .zip(sections)
-        .map(|(change, section)| File {
+    let mut files: Vec<File> = Vec::new();
+    for (change, section) in changes.into_iter().zip(sections) {
+        if found.leaves_out(&change)? {
+            continue;
+        }
+        files.push(File {
             change,
             status: section.status,
             binary: section.binary,
@@ -257,8 +262,8 @@ fn read(
             too_large: false,
             digest: digest(&section.rows),
             rows: section.rows,
-        })
-        .collect();
+        });
+    }
     expand_files(&root, found, &mut files, expand)?;
     let (_, done) = findings::threads(space, &worktree, found.n)?;
     let started = reviewers::of_round(space, &worktree, found.n)?;
@@ -294,7 +299,8 @@ fn read(
         space: space_id.to_string(),
         worktree,
         round: found.n,
-        base: found.base.clone(),
+        base: found.compared_with().to_string(),
+        merged_note: found.merged_note(),
         snapshot: found.snapshot.clone(),
         files,
         threads,
@@ -460,7 +466,7 @@ fn expand_files(
             old.into_iter().chain([file.change.path.as_str()])
         })
         .collect();
-    let patch = git::patch_whole(root, &round.base, &round.snapshot, &paths)?;
+    let patch = git::patch_whole(root, round.compared_with(), &round.snapshot, &paths)?;
     let sections = parse(&patch);
     // The files are in the order the first patch gave them, as `wanted` is.
     if sections.len() != wanted.len() {
@@ -615,6 +621,9 @@ impl Diff {
         let mut text = format!("round {} of the review of {}", self.round, self.worktree);
         if let Some(error) = &self.settings_error {
             let _ = write!(text, "\n{error}");
+        }
+        if let Some(note) = &self.merged_note {
+            let _ = write!(text, "\n{note}");
         }
         let listed = |text: &mut String, thread: &Thread| {
             let _ = write!(text, "\n  {}", thread.to_lines());

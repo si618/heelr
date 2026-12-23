@@ -3021,12 +3021,22 @@ test("leftOver is null when only spaces or line breaks are left", () => {
   }
 });
 
-test("footText shows the pane's own message before the settings' error", () => {
-  const diff = { settings_error: "couldn't read the settings" };
+test("footText shows the pane's own message, then the settings' error, then the merged note", () => {
+  const diff = {
+    settings_error: "couldn't read the settings",
+    merged_note: "the branch merged main",
+  };
 
   assert.equal(footText("Saved", diff), "Saved");
   assert.equal(footText(null, diff), "couldn't read the settings");
-  assert.equal(footText(null, { settings_error: null }), null);
+  assert.equal(
+    footText(null, { ...diff, settings_error: null }),
+    "the branch merged main",
+  );
+  assert.equal(
+    footText(null, { settings_error: null, merged_note: null }),
+    null,
+  );
   assert.equal(footText(null, null), null);
 });
 

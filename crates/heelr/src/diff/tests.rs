@@ -14,6 +14,7 @@ mod expand;
 mod fallback;
 mod finding_rows;
 mod held;
+mod own_rows;
 mod parse;
 
 fn rows_of(patch: &str) -> Vec<(Kind, Option<u32>, Option<u32>, String)> {

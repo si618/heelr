@@ -139,12 +139,12 @@ impl Commented {
 /// change removed, so either commit can hold it.
 fn placed(round: &Round, said: &Said, file: &str) -> anyhow::Result<Option<String>> {
     let commit = match said.side {
-        Side::Old => &round.base,
+        Side::Old => round.compared_with(),
         Side::New => &round.snapshot,
     };
     let Some(line) = said.line else {
         let held = git::lines(&round.root, &round.snapshot, file)?.is_some()
-            || git::lines(&round.root, &round.base, file)?.is_some();
+            || git::lines(&round.root, round.compared_with(), file)?.is_some();
         return if held {
             Ok(None)
         } else {
