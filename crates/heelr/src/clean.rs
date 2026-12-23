@@ -400,8 +400,12 @@ fn kept_demos(
         let Some(demo) = space.demo().cloned() else {
             continue;
         };
-        if reading(&space, &live_terminals(hc, &demo.space)?)?.is_some() {
-            continue;
+        match reading(&space, &live_terminals(hc, &demo.space)?) {
+            Ok(None) => {}
+            Ok(Some(_)) => continue,
+            // One whose suggestions can't be read keeps only itself from the watcher.
+            Err(_) if since.is_some() => continue,
+            Err(error) => return Err(error.into()),
         }
         if let Some(held) = held_in(&space, &demo.space, since)? {
             demos.push((demo.space, space, held));

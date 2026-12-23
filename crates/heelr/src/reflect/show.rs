@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::reflector::{command_for, reading};
 use super::suggestions::{Record, Suggestion, finished, records, waiting};
 use super::{Reflection, checked_space, count, one_line};
-use crate::demo::kept::newest_reflected;
+use crate::demo::kept::{all, newest_reflected};
 use crate::error::Error;
 use crate::hc::{Hc, live_terminals};
 use crate::report::utc;
@@ -51,7 +51,8 @@ pub struct Reading {
 pub enum Of<'a> {
     /// The space named, else the one of the terminal this runs in.
     Space(Option<&'a str>),
-    /// The demo that ended and started at this time, else the newest that has a reflection.
+    /// The demo that ended and started at this time, else the newest that has a reflection, else
+    /// the newest.
     Demo(Option<u64>),
 }
 
@@ -71,7 +72,11 @@ impl Shown {
     pub fn to_text(&self) -> String {
         if self.reflections.is_empty() {
             if let Some(at) = self.demo {
-                return format!("no reflector has read the demo of {}", utc(at));
+                return format!(
+                    "no reflector has read the demo of {}: {}",
+                    utc(at),
+                    learnings_of(at)
+                );
             }
             return format!(
                 "no reflector has read space {}: `heelr reflect --read --space {}` starts one",
@@ -81,24 +86,42 @@ impl Shown {
         let heading = self
             .demo
             .map(|at| format!("the demo of {}, in space {}", utc(at), self.space));
-        let readings = self.reflections.iter().map(Reading::to_text);
+        let readings = self
+            .reflections
+            .iter()
+            .map(|reading| reading.to_text(self.demo));
         let reflections: Vec<String> = heading.into_iter().chain(readings).collect();
         reflections.join("\n\n")
     }
 }
 
+/// How to read what the demo that started at `at` learned, which no later reflection covers.
+fn learnings_of(at: u64) -> String {
+    format!("`heelr state --demo {at} --file learnings.jsonl` prints what it learned")
+}
+
 impl Reading {
-    fn to_text(&self) -> String {
+    /// The reflection as text, of the demo that started at `demo` when it's of one.
+    fn to_text(&self, demo: Option<u64>) -> String {
         let made = count(self.suggestions.len(), "suggestion", "suggestions");
         let mut text = format!("reflection {}: {made}", self.n);
         match &self.progress {
             Progress::Done => {}
             Progress::Reading { address } => {
-                let _ = write!(text, " so far, and its reflector still reads in terminal {address}");
+                let _ = write!(
+                    text,
+                    " so far, and its reflector still reads in terminal {address}"
+                );
             }
-            Progress::Unfinished => text.push_str(
-                ", and its reflector didn't finish, so the next reflection covers the same learnings",
-            ),
+            Progress::Unfinished => {
+                text.push_str(", and its reflector didn't finish");
+                match demo {
+                    Some(at) => {
+                        let _ = write!(text, ": {}", learnings_of(at));
+                    }
+                    None => text.push_str(", so the next reflection covers the same learnings"),
+                }
+            }
         }
         for suggestion in &self.suggestions {
             let cited: Vec<&str> = suggestion
@@ -149,7 +172,10 @@ fn checked(hc: &impl Hc, root: &Path, of: Of<'_>) -> Result<(Space, String), Err
     roles::check(hc, Command::ReflectShow, None)?;
     let kept = match started {
         Some(at) => Space::of_kept_demo(root, at)?,
-        None => newest_reflected(root)?,
+        None => match newest_reflected(root)? {
+            Some(kept) => Some(kept),
+            None => all(root)?.pop(),
+        },
     };
     let kept = kept.ok_or(Error::NoKeptDemo)?;
     let id = kept.demo().map(|demo| demo.space.clone());

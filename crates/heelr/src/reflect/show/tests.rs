@@ -310,9 +310,8 @@ fn show_of_a_demo_named_by_its_start_prints_that_one() {
 }
 
 #[test]
-fn show_refuses_a_demo_that_is_not_kept_or_that_no_reflector_read() {
+fn show_refuses_a_demo_that_is_not_kept() {
     let state = state();
-    kept(state.path(), 60_000);
 
     for of in [Of::Demo(None), Of::Demo(Some(7))] {
         let result = show(&in_terminal(None), state.path(), of, None);
@@ -336,4 +335,32 @@ fn show_of_a_space_leaves_out_a_demo_that_ended_in_it() {
     );
 
     assert_matches!(error_of(&result), Some(Error::NoSpaceState { .. }));
+}
+
+#[test]
+fn show_of_a_demo_no_reflector_read_says_so_and_how_to_read_what_it_learned() {
+    let state = state();
+    kept(state.path(), 60_000);
+
+    let shown = show(&in_terminal(None), state.path(), Of::Demo(None), None).unwrap();
+
+    assert_eq!(
+        shown.to_text(),
+        "no reflector has read the demo of 1970-01-01 00:01 UTC: `heelr state --demo 60000 --file learnings.jsonl` prints what it learned"
+    );
+}
+
+#[test]
+fn show_of_a_demo_whose_reflector_did_not_finish_promises_no_later_reflection() {
+    let state = state();
+    for_reflector(&kept(state.path(), 60_000), 1, &["L1"], 0);
+
+    let shown = show(&in_terminal(None), state.path(), Of::Demo(None), None).unwrap();
+
+    assert_eq!(
+        shown.to_text().lines().last(),
+        Some(
+            "reflection 1: 0 suggestions, and its reflector didn't finish: `heelr state --demo 60000 --file learnings.jsonl` prints what it learned"
+        )
+    );
 }

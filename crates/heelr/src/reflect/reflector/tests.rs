@@ -280,7 +280,7 @@ fn read_that_cannot_start_the_reflector_says_where_the_reflection_is_and_keeps_i
     let path = space.reflection(1);
     assert!(
         error.starts_with(&format!(
-            "wrote reflection 1 to {}, and couldn't start a reflector on it, so its learnings stay unread until the next reflection: ",
+            "wrote reflection 1 to {}, and couldn't start a reflector on it, so its learnings stay unread: ",
             path.display()
         )),
         "{error:#}"

@@ -832,7 +832,7 @@ impl Error {
             ),
             Self::ReflectorNotStarted { n, path, .. } => write!(
                 f,
-                "wrote reflection {n} to {}, and couldn't start a reflector on it, so its learnings stay unread until the next reflection",
+                "wrote reflection {n} to {}, and couldn't start a reflector on it, so its learnings stay unread",
                 path.display()
             ),
             Self::ReflectionDone { n } => {

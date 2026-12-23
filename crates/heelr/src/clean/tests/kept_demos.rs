@@ -109,3 +109,21 @@ fn clean_listed_removes_a_kept_demo_only_while_it_is_as_it_was_listed() {
     assert!(cleaned.changed);
     assert!(demo.dir().is_dir());
 }
+
+#[test]
+fn clean_hidden_leaves_only_the_demo_whose_suggestions_cannot_be_read() {
+    let (state, _space) = aged_space();
+    let since = NOW - 7 * DAY;
+    let [broken, whole] = [1, 2].map(|at| kept_demo(state.path(), at));
+    for demo in [&broken, &whole] {
+        reflected(demo);
+        all_written(demo.dir(), since - 1);
+    }
+    // A folder in a log's place can't be opened as a file.
+    fs::create_dir(broken.suggestions().path()).unwrap();
+
+    let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+    assert_eq!(cleaned.demos, [2]);
+    assert!(broken.dir().is_dir());
+}
