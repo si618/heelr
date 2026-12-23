@@ -48,7 +48,7 @@ The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a 
 - **A test waits on the news, and never sleeps for a fixed time.** The inbox reads a live terminal's status, so it can show a change before the watcher has recorded it.
   - **A test that asserts the inbox waits for the news and the worker's status together.** `heelr status` reads the terminals before the news log, so an agent can report between the two reads. The inbox leaves out a worker whose status still says `working`, so a status can hold the `failed` news and no inbox item. On 2026-12-19 this failed the error flow in 4 of 12 runs of the whole suite, and none of 12 once the test waited for both. `heelr status` also takes each terminal's state from the same `hc get` as its message now, where it took it from the listing before.
 - **The flows:**
-  - The fake demo from start to `heelr demo end`, with each run's review of two rounds, the change its drover asks for in the engineer's place, and the approval of the third round
+  - The fake demo from start to `heelr demo end`, with each run's review of two rounds, the change its drover asks for in the engineer's place, the approval of the third round, and the reflector that outlives the demo
   - A worker that blocks and is answered
   - A worker that reports an error
   - `heelr run done` on a run whose worker's terminal had already ended, which it labels `heelr.done`

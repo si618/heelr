@@ -16,7 +16,7 @@ heelr learn "<what happened>" --helped "<what would have helped>" [--about heelr
 - **It needs a space:** the terminal's `herdr.space`, or `--space <id>`. With neither, it refuses with `pass --space, or run this in a terminal that belongs to a space`. A space with no state folder is refused too, so a mistyped id makes no folder.
 - **`--about` says where the fix would go:** `heelr` for Heelr's code or its shipped prompts, `prompt` for the engineer's own playbook or reviewer, or how the drover briefs, `repository` for the repository's own files, and `work` for the work itself. It's optional, and the templates leave it out to keep their line short.
 - **`heelr clean` keeps every learning** while the space is open. It rewrites only `news.jsonl`, `progress.jsonl`, and `sessions.jsonl` for a run that's over. A closed space's folder goes whole, learnings with it, so `heelr clean` first names the ones no reflection has read, the suggestions the engineer hasn't read, and the reflections the space holds. `clean.auto` leaves a space with an unread learning or suggestion alone. A reflection keeps the space only while it's as new as the news `heelr status` shows: [Cleaning up](cleaning-up.md). Built on 2026-12-12.
-- **The fake demo records one.** Each fake worker runs `heelr learn` after it answers the finding its review handed back, so `heelr demo --fake` and its integration test cover the command.
+- **Every demo records some,** and keeps them when it ends: [Demo](demo.md). Each fake worker runs `heelr learn` after it answers the finding its review handed back, so `heelr demo --fake` and its integration test cover the command.
 
 ## Reflect
 
@@ -57,6 +57,7 @@ The rest of the command:
 ```sh
 heelr reflect --read [--space <id>] [--json]        # the drover or the engineer
 heelr reflect show [<n>] [--space <id>] [--json]    # the drover or the engineer
+heelr reflect show [<n>] --demo[=<started>] [--json]    # what a demo that ended led to
 heelr reflect suggest --target heelr|prompt|repository|work --where "<file or command>" \
   --summary "<what's wrong>" --change "<what to add or change>" [--learning <id>]... [--digest <id>]...
 heelr reflect done                                  # these two, the reflector alone
@@ -84,6 +85,7 @@ heelr reflect done                                  # these two, the reflector a
 - **It skips when there's nothing to read:** no learning is unread, and no run has made `failed` or `review-stopped` news since the last reflection that was read. Older news was in that reflection, so one failure doesn't start a reflector each time.
 - **It skips while a reflector of the space still reads.** The check is under `reflector.lock`, so of two `heelr down` at once, the second skips.
 - **`reflect.on_down` turns it off,** and it's on without it: [Heelr's settings](settings.md). `heelr down --reflect` starts one whatever the setting says. Both skips apply to `--reflect` too.
+- **`heelr demo end` starts one by the same rules,** on what it kept of the demo, and prints the same lines. `--no-reflect` is its one option, and `reflect.on_down` doesn't reach it. Built on 2026-12-24: [Demo](demo.md).
 - **It never fails `heelr down`.** The watcher and the drover have ended by then, so whatever stops a reflection, a settings file that can't be read included, becomes the reason in the line.
 - **It prints one line after what it ended,** in each case:
 
