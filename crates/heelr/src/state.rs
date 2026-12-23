@@ -195,7 +195,7 @@ impl Space {
 
     /// The space, reading its own settings level and the engineer's, from `file`. Without
     /// this, a space reads neither. A demo starts from Heelr's own values, so of the
-    /// engineer's level it reads only the models. `crate::settings::levels` reads them.
+    /// engineer's level it reads only what [`Self::settings_file`] says.
     #[must_use]
     pub fn with_settings(mut self, file: Option<PathBuf>) -> Self {
         self.reads_settings = self.demo.is_none();
@@ -209,13 +209,13 @@ impl Space {
     }
 
     /// The engineer's settings file, which the space reads as the user level.
-    /// `None` in a demo, which reads only the models of it.
+    /// `None` in a demo: see [`Self::settings_file`].
     pub fn user_settings(&self) -> Option<&Path> {
         self.settings_file().filter(|_| self.reads_settings)
     }
 
     /// The engineer's settings file, in a demo as well. A demo with real agents reads its
-    /// `models` and nothing else of it.
+    /// `models`, `review.layout`, and `review.colours`, and nothing else of it.
     pub(crate) fn settings_file(&self) -> Option<&Path> {
         self.user_settings.as_deref()
     }

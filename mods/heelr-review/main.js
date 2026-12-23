@@ -4136,7 +4136,7 @@ export default class HeelrReview extends View {
         ),
       )
       .when(letter !== null, (el) =>
-        el.accessibility_label(`${label}, key ${key}`).tooltip(`Key: ${key}`),
+        el.accessibility_label(`${label}, key ${key}`),
       )
       .child(
         letter

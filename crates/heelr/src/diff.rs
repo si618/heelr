@@ -384,7 +384,11 @@ fn unless_refused<T>(
 
 /// What `review.layout` and `review.colours` are for `space`. A repository can't set them.
 fn reading(space: &Space) -> anyhow::Result<[String; 2]> {
-    let levels = settings::levels(space, run::now())?;
+    let mut levels = settings::levels(space, run::now())?;
+    // How a diff looks is the engineer's in a demo too, unless its agents are fake.
+    if space.demo().is_some_and(|demo| !demo.fake) {
+        levels.user = settings::read_reading(space.settings_file())?;
+    }
     Ok([Key::ReviewLayout, Key::ReviewColours]
         .map(|key| settings::resolve(key, None, &Set::default(), &levels).to_string()))
 }

@@ -1303,7 +1303,10 @@ export function demoProblems(form, demo, refused) {
     const reason = `A demo takes ${MOST_TASKS} tasks at most, and this has ${count}`;
     return [{ ...tasks, reason, empty: false }];
   }
-  return stillRefused(form, refused);
+  // Fake agents are sent no setting, so a refused one is nothing to fix.
+  return stillRefused(form, refused).filter(
+    (one) => !demo.fake || one.section === "demo",
+  );
 }
 
 /**
@@ -1387,16 +1390,20 @@ export function parseDemoStatus(stdout) {
 }
 
 /**
- * The demo that runs, null for none, or undefined while the form lacks something `heelr`
- * didn't say, so that nothing starts. A demo that runs shows whatever is `missing`.
+ * The demo that runs, null for none, or undefined while `heelr` hasn't said, or listed the
+ * playbooks, so that nothing starts. A demo that runs shows whatever is `missing`.
  * @param {ReturnType<typeof parseDemoStatus>} status
- * @param {string | null} missing Why the settings or the playbooks are missing.
+ * @param {string | null} missing Why the playbooks are missing.
  */
 export function demoKnown(status, missing) {
   if (status.ok !== true) return { running: undefined, error: status.error };
   if (status.value || !missing) return { running: status.value, error: null };
   return { running: undefined, error: missing };
 }
+
+/** Why unread settings stop a demo, or null: fake agents read none. @param {string | null} unread @param {{ fake: boolean }} demo @param {unknown} running */
+export const demoUnread = (unread, demo, running) =>
+  demo.fake || running ? null : unread;
 
 /**
  * What the Demo dialog makes of `heelr demo`: the space to show, or why it failed.
@@ -1442,8 +1449,8 @@ export function letterPress({ key, modifiers, is_held }, last, now, buttons) {
 }
 
 /**
- * What a button says to a screen reader, and its tooltip. Each names the key only while the
- * button can be pressed: a greyed one says why it can't, or nothing.
+ * What a button says to a screen reader, which names its key while it can be pressed, and
+ * its tooltip: why a greyed one can't be, or nothing.
  * @param {string} label
  * @param {boolean} live
  * @param {string | null} why
@@ -1451,7 +1458,7 @@ export function letterPress({ key, modifiers, is_held }, last, now, buttons) {
  */
 export function buttonSays(label, live, why) {
   return live
-    ? { announced: `${label}, key ${label[0]}`, tip: `Key: ${label[0]}` }
+    ? { announced: `${label}, key ${label[0]}`, tip: null }
     : { announced: label, tip: why };
 }
 

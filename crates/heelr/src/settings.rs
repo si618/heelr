@@ -893,6 +893,17 @@ pub(crate) fn parse_models(text: &str, path: &Path) -> Result<Set, Error> {
     })
 }
 
+/// How the engineer reads a diff, from their settings file at `path`, and nothing else of it.
+pub(crate) fn read_reading(path: Option<&Path>) -> Result<Set, Error> {
+    read_with(path, |text, path| {
+        let file = object(text, path)?;
+        let review = file.get("review").and_then(Json::as_object);
+        let mut review = review.cloned().unwrap_or_default();
+        review.retain(|name, _| name == "layout" || name == "colours");
+        parse(&serde_json::json!({ "review": review }).to_string(), path)
+    })
+}
+
 /// The JSON object that `text` holds.
 fn object(text: &str, path: &Path) -> Result<Json, Error> {
     let refused = |reason: String| Error::Settings {

@@ -7,7 +7,7 @@ use super::*;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{ROLE_LABEL, SPACE_LABEL};
-use crate::state::{Demo, demo_folder, write_whole};
+use crate::settings::fixture::demo_in;
 
 /// A state folder, with the engineer's settings file in a config folder beside it, and the
 /// space `sp1` that reads both.
@@ -18,19 +18,6 @@ fn space() -> (TempDir, Space) {
         .unwrap()
         .with_settings(Some(file));
     (root, space)
-}
-
-/// The space `name` under `root`, once a demo runs in it.
-fn demo_in(root: &Path, name: &str, fake: bool) -> Space {
-    let demo = Demo {
-        space: name.to_string(),
-        folder: demo_folder(root),
-        at: 7,
-        fake,
-    };
-    let pointer = Space::own(root, name).unwrap().demo_pointer();
-    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
-    Space::new(root, name).unwrap()
 }
 
 fn user(space: &Space) -> Place {

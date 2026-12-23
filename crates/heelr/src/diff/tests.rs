@@ -8,6 +8,7 @@ use super::*;
 use crate::findings::Report;
 use crate::git::fixture::{repository, run};
 use crate::reviewer::fixture::{a_finding, name_of, reviewed};
+use crate::settings::fixture::demo_in;
 
 mod comment_rows;
 mod expand;
@@ -64,6 +65,25 @@ fn two_rounds() -> (TempDir, TempDir, Space) {
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 3).unwrap();
     (state, repo, space)
+}
+
+#[test]
+fn reading_takes_the_engineers_layout_and_colours_in_a_demo_with_real_agents_alone() {
+    let state = tempfile::tempdir().unwrap();
+    let file = state.path().join("settings.json");
+    // Neither other setting is read, so a wrong one stops nothing.
+    let text = r#"{"news": {"days": 0}, "review": {"rounds": 0, "layout": "split", "colours": "blue-orange"}}"#;
+    fs::write(&file, text).unwrap();
+    let demo = |fake| demo_in(state.path(), "sp1", fake).with_settings(Some(file.clone()));
+
+    let real = reading(&demo(false)).unwrap();
+    let fake = reading(&demo(true)).unwrap();
+    fs::write(&file, text.replace("split", "wide")).unwrap();
+    let wrong = reading(&demo(false)).unwrap_err().to_string();
+
+    assert_eq!(real, ["split", "blue-orange"]);
+    assert_eq!(fake, ["unified", "green-red"]);
+    assert!(wrong.contains("`review.layout` is \"wide\""), "{wrong}");
 }
 
 #[test]

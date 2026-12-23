@@ -46,6 +46,7 @@ import {
   demoPress,
   demoForm,
   demoKnown,
+  demoUnread,
   demoProblems,
   demoSettings,
   demoOutcome,
@@ -1548,7 +1549,25 @@ test("demoProblems stops a start with no task or a fourth, from real agents alon
     "A demo takes 3 tasks at most, and this has 4",
   );
   assert.equal(block("", true), null);
-  assert.equal(demoProblems(held(), demoForm(), REFUSED)[0].section, "models");
+});
+
+test("a refused setting is nothing to fix with fake agents, and a refused playbook is", () => {
+  const sections = (fake = false, section = "models") =>
+    demoProblems(held(), demo({ fake }), { ...REFUSED, section }).map(
+      (one) => one.section,
+    );
+
+  assert.deepEqual(sections(), ["models"]);
+  assert.deepEqual(sections(true), []);
+  assert.deepEqual(sections(true, "demo"), ["demo"]);
+});
+
+test("settings that can't be read stop a demo with real agents alone", () => {
+  const real = demo({ fake: false });
+
+  assert.equal(demoUnread("bad", real, null), "bad");
+  assert.equal(demoUnread("bad", demoForm(), null), null);
+  assert.equal(demoUnread("bad", real, { line: "It runs" }), null);
 });
 
 test("demoSettings has the engineer's models, and Heelr's own review settings", () => {
@@ -1662,7 +1681,7 @@ test("titleOn names the machine a dialog acts on when it isn't this one", () => 
 test("buttonSays names a button's key only while it can be pressed", () => {
   assert.deepEqual(buttonSays("Run again", true, null), {
     announced: "Run again, key R",
-    tip: "Key: R",
+    tip: null,
   });
   assert.deepEqual(buttonSays("Run again", false, null), {
     announced: "Run again",

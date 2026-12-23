@@ -375,7 +375,7 @@ pub(crate) struct Extras<'a> {
     /// Whether the drover's agent is a fake agent, which needs no model.
     pub fake: bool,
     /// The engineer's settings file, which the space reads as its user level. A demo reads
-    /// only the models of it.
+    /// only the models of it, and how a diff looks.
     pub settings: Option<&'a Path>,
 }
 

@@ -180,6 +180,8 @@ export default class HeelrMenu extends View {
     // The demo this machine runs: undefined until heelr has said.
     /** @type {{ line: string } | null | undefined} */
     this.running = undefined;
+    /** Why Demo has no settings to show. @type {string | null} */
+    this.unread = null;
     /** @type {((cx: Context) => void) | null} */
     this.submit = null;
     if (this.view === "doctor")

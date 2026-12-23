@@ -37,6 +37,7 @@ import {
   demoPress,
   demoArgs,
   demoKnown,
+  demoUnread,
   demoOutcome,
   demoProblems,
   demoSettings,
@@ -424,8 +425,8 @@ function askDemo(view, cx) {
     const settings = answerOf(shown, parseNewSettings);
     if (settings.ok === true)
       showSettings(view, demoSettings(settings.value.settings));
-    const missing = settings.ok === true ? unlisted : settings.error;
-    const answer = demoKnown(answerOf(status, parseDemoStatus), missing);
+    view.unread = settings.ok === true ? null : settings.error;
+    const answer = demoKnown(answerOf(status, parseDemoStatus), unlisted);
     view.busy = false;
     view.running = answer.running;
     view.error = answer.error ?? view.error;
@@ -433,12 +434,20 @@ function askDemo(view, cx) {
   });
 }
 
+/** Why the settings stop the demo in the form, or null. @param {Menu} view */
+const unreadOf = (view) => demoUnread(view.unread, view.demo, view.running);
+
+/** The main button, which asks again while the settings stop it. @param {Menu} view */
+const pressOf = (view) =>
+  demoPress(demoDoing(view), unreadOf(view) ? undefined : view.running);
+
 /** @param {Menu} view @param {Context} cx */
 function pressDemo(view, cx) {
-  const { does } = demoPress(demoDoing(view), view.running);
+  const { does } = pressOf(view);
   if (does === "starts") startDemo(view, cx);
   if (does !== "asks") return;
   view.error = null;
+  view.unread = null;
   askDemo(view, cx);
 }
 
@@ -1094,7 +1103,9 @@ export function foot(view, t) {
     ? waitingNote(/** @type {"space" | "demo"} */ (view.view), view.demo.fake)
     : null;
   const nudge = startBlock(problemsOf(view)) === view.nudge ? view.nudge : null;
-  const failed = [view.error, nudge].flatMap((line) => (line ? [line] : []));
+  const failed = [view.error, unreadOf(view), nudge].flatMap((line) =>
+    line ? [line] : [],
+  );
   const lines = [...failed, ...(waiting ? [waiting] : []), ...view.said];
   if (lines.length === 0) return [];
   return [
@@ -1387,7 +1398,7 @@ const agentsOf = ({ demo, form, reviewers }) =>
 /** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size */
 export function demoPage(view, t, size) {
   const title = titleOn("Heelr Demo", machine());
-  const press = demoPress(demoDoing(view), view.running);
+  const press = pressOf(view);
   const spins = view.busy ? [view.spinner(t)] : [];
   const { running, busy } = view;
   if (running) {
