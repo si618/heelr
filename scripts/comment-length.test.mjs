@@ -109,6 +109,14 @@ test("added passes each edit that adds no line and has half its words from an ol
   assert.deepEqual(added([edited, cut, old], [old]), []);
 });
 
+test("added compares a comment with every old one", () => {
+  const first = comment("a b", "c d", "e f");
+  const second = comment("one two", "three four", "five six");
+  const edited = comment("one two", "three four", "five seven");
+
+  assert.deepEqual(added([second, edited], [first, second]), []);
+});
+
 test("added passes a copy from an unchanged file, and no edit of one", () => {
   const old = comment("one two", "three four", "five six");
   const edited = comment("one two", "three four", "five seven");

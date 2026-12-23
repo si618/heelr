@@ -863,7 +863,7 @@ fn check_mod(kept: &Mod, homes: &[(Option<&str>, String)], machines: Option<&[&s
     Check {
         id,
         outcome: Outcome::Ok,
-        summary: format!("the {name} mod matches this heelr"),
+        summary: format!("the {name} mod works with this heelr"),
         fix: None,
     }
 }

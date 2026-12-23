@@ -1,6 +1,8 @@
 use tempfile::TempDir;
 
 use super::*;
+#[cfg(unix)]
+use crate::limits::fixture::located;
 use crate::limits::fixture::{folders, windows_config};
 use crate::state::Platform;
 
@@ -165,4 +167,27 @@ fn the_line_of_a_passing_check_says_what_the_lists_deny() {
             assert!(writes.contains(file), "{role:?} may write {file}: {writes}");
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn with_limits_names_where_each_link_leads() {
+    let root = TempDir::new().unwrap();
+    let top = root.path().canonicalize().unwrap();
+    fs::create_dir(top.join("far")).unwrap();
+    fs::write(top.join("far/settings.json"), "").unwrap();
+    std::os::unix::fs::symlink("far", top.join("agents")).unwrap();
+    std::os::unix::fs::symlink("far/settings.json", top.join("settings.json")).unwrap();
+
+    let check = checked(
+        &templates(&[]),
+        &located(&[("HEELR_CONFIG", top.to_str().unwrap())]),
+    );
+
+    assert_eq!(check.outcome, Outcome::Ok);
+    let said = format!(
+        "{PASSED}. {0}/settings.json is a link to {0}/far/settings.json. {0}/agents is a link to {0}/far",
+        top.display()
+    );
+    assert_eq!(check.summary, said);
 }

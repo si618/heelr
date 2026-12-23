@@ -70,7 +70,7 @@ fn report_passes_an_install_with_no_other_machine_and_the_mod_on_this_one() {
     assert_eq!(check(&report, "cli-reach").outcome, Outcome::Ok);
     assert_eq!(
         check(&report, "mods").summary,
-        "the heelr mod matches this heelr"
+        "the heelr mod works with this heelr"
     );
 }
 

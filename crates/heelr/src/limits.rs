@@ -98,6 +98,14 @@ impl Pattern {
     }
 }
 
+/// A link in Heelr's config folder, at a path no role writes, to something that exists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub path: PathBuf,
+    /// Where it leads, which no role writes either.
+    pub real: PathBuf,
+}
+
 /// A folder that holds a path no role writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Folder {
@@ -200,10 +208,8 @@ pub struct Folders {
     heelr_state: Option<Place>,
     reavr_config: Option<Place>,
     reavr_state: Option<Place>,
-    /// Where a link at `settings.json` in Heelr's config folder leads, when that exists.
-    settings_link: Option<PathBuf>,
-    /// The same for a link at `agents/`.
-    agents_link: Option<PathBuf>,
+    settings_link: Option<Link>,
+    agents_link: Option<Link>,
 }
 
 impl Folders {
@@ -245,7 +251,8 @@ impl Folders {
         let heelr_config = self.heelr_config.map(Place::located);
         let link = |name: &str| {
             let path = heelr_config.as_ref()?.path.join(name);
-            path.is_symlink().then(|| path.canonicalize().ok())?
+            let real = path.is_symlink().then(|| path.canonicalize().ok())??;
+            Some(Link { path, real })
         };
         Self {
             platform: self.platform,
@@ -264,6 +271,11 @@ impl Folders {
         self.heelr_config.as_ref().map(|place| place.path.as_path())
     }
 
+    /// The links at `settings.json` and `agents/` in Heelr's config folder.
+    pub fn links(&self) -> impl Iterator<Item = &Link> {
+        self.settings_link.iter().chain(&self.agents_link)
+    }
+
     /// Each path no role writes: where every platform puts it, where this machine has it when
     /// that's somewhere else, and where a link leads.
     fn denied_writes(&self) -> Vec<Pattern> {
@@ -280,7 +292,7 @@ impl Folders {
                 }
             }
         }
-        let led_to = |real: &PathBuf| Pattern::Absolute(self.text(real));
+        let led_to = |link: &Link| Pattern::Absolute(self.text(&link.real));
         patterns.extend(self.settings_link.as_ref().map(led_to));
         patterns.extend(
             self.agents_link

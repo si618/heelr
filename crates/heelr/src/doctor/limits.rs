@@ -14,7 +14,7 @@ use crate::playbook::front;
 use crate::profile::CLAUDE_CODE;
 use crate::settings::{PROFILES, profile_files};
 
-/// What a check that passes says. It's what each role may do, and not what an agent can get
+/// How the line of a check that passes starts. It's what each role may do, and not what an agent can get
 /// past: docs/drover.md: The limits has that.
 const PASSED: &str =
     "only the drover may push or open pull requests, and no agent may change Heelr's settings";
@@ -103,7 +103,7 @@ fn check_limits(templates: Option<&Path>, folders: &Folders) -> Check {
         return Check {
             id,
             outcome: Outcome::Ok,
-            summary: PASSED.to_string(),
+            summary: passed(folders),
             fix: None,
         };
     }
@@ -121,6 +121,19 @@ fn check_limits(templates: Option<&Path>, folders: &Folders) -> Check {
 /// `just install-templates` puts in front.
 fn runs_heelr_start(command: &str) -> bool {
     command == "heelr start" || command.ends_with(" heelr start")
+}
+
+/// The line of a check that passes, with where each link leads. It doesn't say that place is
+/// denied, because no rule can name some paths.
+fn passed(folders: &Folders) -> String {
+    let links: String = folders
+        .links()
+        .map(|link| {
+            let (path, real) = (link.path.display(), link.real.display());
+            format!(". {path} is a link to {real}")
+        })
+        .collect();
+    format!("{PASSED}{links}")
 }
 
 #[cfg(test)]

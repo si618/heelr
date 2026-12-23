@@ -82,11 +82,11 @@ fn report_reads_each_mod_from_its_own_folder() {
 
     assert_eq!(
         check(&report, "mods").summary,
-        "the heelr mod matches this heelr"
+        "the heelr mod works with this heelr"
     );
     assert_eq!(
         check(&report, "review-mod").summary,
-        "the heelr-review mod matches this heelr"
+        "the heelr-review mod works with this heelr"
     );
 }
 
@@ -168,5 +168,5 @@ fn report_passes_a_mod_in_two_app_homes_in_one_line() {
 
     let mods = check(&report, "mods");
     assert_eq!(mods.outcome, Outcome::Ok);
-    assert_eq!(mods.summary, "the heelr mod matches this heelr");
+    assert_eq!(mods.summary, "the heelr mod works with this heelr");
 }
