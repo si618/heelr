@@ -85,7 +85,7 @@ heelr reflect done                                  # these two, the reflector a
 - **It skips when there's nothing to read:** no learning is unread, and no run has made `failed` or `review-stopped` news since the last reflection that was read. Older news was in that reflection, so one failure doesn't start a reflector each time.
 - **It skips while a reflector of the space still reads.** The check is under `reflector.lock`, so of two `heelr down` at once, the second skips.
 - **`reflect.on_down` turns it off,** and it's on without it: [Heelr's settings](settings.md). `heelr down --reflect` starts one whatever the setting says. Both skips apply to `--reflect` too.
-- **`heelr demo end` starts one by the same rules,** on what it kept of the demo, and prints the same lines. `--no-reflect` is its one option, and `reflect.on_down` doesn't reach it. Built on 2026-12-24: [Demo](demo.md).
+- **`heelr demo end` starts one by the same rules,** on what it kept of the demo, and prints the same lines. `--no-reflect` is its one option, and `reflect.on_down` doesn't reach it. Built on 2026-12-23: [Demo](demo.md).
 - **It never fails `heelr down`.** The watcher and the drover have ended by then, so whatever stops a reflection, a settings file that can't be read included, becomes the reason in the line.
 - **It prints one line after what it ended,** in each case:
 

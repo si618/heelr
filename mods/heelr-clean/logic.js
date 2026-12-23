@@ -431,7 +431,10 @@ export function groups(list, now) {
     const unread = unreadLine(space);
     return {
       id: spaceId(space),
-      label: space.demo ? timeText(space.demo) : (space.name ?? space.space),
+      // To the minute, which a narrow dialog's list has the width for.
+      label: space.demo
+        ? timeText(space.demo).slice(0, 16)
+        : (space.name ?? space.space),
       about:
         unread ||
         dotted(

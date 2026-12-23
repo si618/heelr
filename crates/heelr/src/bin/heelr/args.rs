@@ -981,6 +981,39 @@ mod tests {
     }
 
     #[test]
+    fn reflect_show_takes_the_last_demo_or_one_by_its_start_beside_a_number() {
+        let parsed = |args: &[&str]| {
+            let args = ["heelr", "reflect", "show"].iter().chain(args);
+            match Cli::try_parse_from(args).ok()?.command {
+                Some(Command::Reflect {
+                    command: Some(ReflectCommand::Show { n, demo, .. }),
+                    ..
+                }) => Some((n, demo)),
+                _ => None,
+            }
+        };
+
+        let found = [
+            parsed(&[]),
+            parsed(&["--demo"]),
+            parsed(&["--demo", "2"]),
+            parsed(&["--demo=7"]),
+            parsed(&["--demo", "--space", "sp1"]),
+        ];
+
+        assert_eq!(
+            found,
+            [
+                Some((None, None)),
+                Some((None, Some(None))),
+                Some((Some(2), Some(None))),
+                Some((None, Some(Some(7)))),
+                None,
+            ]
+        );
+    }
+
+    #[test]
     fn cli_takes_skill_with_no_command() {
         let args = ["heelr", "--skill"];
 

@@ -1350,7 +1350,7 @@ export function demoAgents(demo, reviewers) {
     return { short: "heelr hasn't said how many agents start", long: cost };
   return {
     short: `Starts at least ${of(count, demo.fake ? "fake agent" : "real agent")}`,
-    long: `At least ${of(count, "agent")}: a drover, and for each of ${of(tasks, "task")} a worker and ${of(reviewers.length, "reviewer")}. A review that finds something adds verifiers. Ending the demo starts one more, which reads what they learned. ${cost}`,
+    long: `At least ${of(count, "agent")}: a drover, for each of ${of(tasks, "task")} a worker and ${of(reviewers.length, "reviewer")}, and one that starts as the demo ends and reads what they learned. A review that finds something adds verifiers. ${cost}`,
   };
 }
 

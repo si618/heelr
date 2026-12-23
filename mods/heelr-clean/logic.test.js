@@ -246,7 +246,7 @@ test("groups and page show a demo that ended apart from the closed spaces", () =
     shown.map((group) => [group.title, group.items.map((item) => item.label)]),
     [
       ["Spaces that have closed", ["Notes"]],
-      ["Demos that ended", ["2026-12-14 09:30:05 UTC"]],
+      ["Demos that ended", ["2026-12-14 09:30"]],
     ],
   );
   assert.equal(shown[1].items[0].about, "1 unread learning");
