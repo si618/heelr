@@ -268,17 +268,42 @@ test("doctorRows gives each check's outcome in its colour, its summary, and its 
   const { rows, headline } = doctorRows(report);
 
   assert.deepEqual(
-    rows.map((row) => [row.id, row.colour, row.fix]),
+    rows.map((row) => [row.id, row.word, row.colour, row.fix]),
     [
-      ["hc-found", "done", null],
-      ["mods", "ansi3", "just install-mods"],
-      ["layout", "blocked", "heelr dock"],
-      ["demo", "dim", null],
-      ["new", "dim", null],
+      ["layout", "Fail", "blocked", "heelr dock"],
+      ["mods", "Warn", "ansi3", "just install-mods"],
+      ["hc-found", "Ok", "ansi2", null],
+      ["demo", "Skipped", "dim", null],
+      ["new", "Later", "dim", null],
     ],
   );
+  assert.deepEqual(
+    rows.map((row) => row.icon.split("/").at(-1)),
+    [
+      "circle-x.svg",
+      "triangle-alert.svg",
+      "check.svg",
+      "circle-slash.svg",
+      "circle-slash.svg",
+    ],
+  );
+  for (const { icon } of rows)
+    assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon);
   assert.equal(rows[1].summary, "Old mod");
   assert.equal(headline, "1 failed, 1 warning");
+});
+
+test("doctorRows keeps the order checks ran in within each outcome", () => {
+  const checks = ["ok", "warn", "fail", "skipped", "warn", "fail", "ok"].map(
+    (outcome, at) => ({ id: String(at), outcome, summary: "", fix: null }),
+  );
+
+  const { rows } = doctorRows({ checks });
+
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["2", "5", "1", "4", "0", "3", "6"],
+  );
 });
 
 test("doctorRows says every check passed, or counts the warnings alone", () => {

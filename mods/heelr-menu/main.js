@@ -608,7 +608,7 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * The Doctor dialog: each check's outcome, its summary, and its fix.
+   * The Doctor dialog: an icon for each check's outcome, its summary, and its fix.
    * @param {Theme} t
    */
   doctor(t) {
@@ -636,7 +636,13 @@ export default class HeelrMenu extends View {
         .items_start()
         .py(4)
         .child(
-          div().w(56).flex_none().text_color(t[row.colour]).child(row.outcome),
+          div()
+            .id(`doctor-outcome-${row.id}`)
+            .flex_none()
+            .pt(2)
+            .tooltip(row.word)
+            .accessibility_label(row.word)
+            .child(svg(row.icon).size(15).text_color(t[row.colour])),
         )
         .child(
           v_flex()
