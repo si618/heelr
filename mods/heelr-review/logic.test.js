@@ -4060,3 +4060,15 @@ test("renderedDoc marks only the words added before the stop that ends a sentenc
     [["added", ", with a postcode when the address has one"]],
   );
 });
+
+test("wrap cuts to fewer than 20 columns where a half of the split view holds fewer", () => {
+  const rows = wrap("/// Where a parcel goes.", 10, 1);
+
+  assert.deepEqual(rows, ["/// Where ", "a parcel ", "goes."]);
+});
+
+test("wrap keeps at least one column, so a pane with no room still ends", () => {
+  const rows = wrap("abc", -3, 1);
+
+  assert.deepEqual(rows, ["a", "b", "c"]);
+});

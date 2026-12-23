@@ -1832,8 +1832,9 @@ export default class HeelrReview extends View {
   pairRow(item, key, diff, t, size, gutter) {
     const height = rowHeight(size);
     const columns = halfColumns(this.width, gutter, charWidth(size));
-    const left = item.left ? wrap(item.left.text, columns) : [];
-    const right = item.right ? wrap(item.right.text, columns) : [];
+    // A half of a narrow pane holds few columns, and a longer row would be cut off.
+    const left = item.left ? wrap(item.left.text, columns, 1) : [];
+    const right = item.right ? wrap(item.right.text, columns, 1) : [];
     const rows = Math.max(left.length, right.length);
     const half = (
       /** @type {RowItem | null} */ line,

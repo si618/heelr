@@ -3097,9 +3097,10 @@ export function renderedDoc(file) {
  * height before it draws one.
  * @param {string} text
  * @param {number} columns
+ * @param {number} [least] The fewest characters a row is cut to.
  */
-export function wrap(text, columns) {
-  const width = Math.max(20, Math.floor(columns));
+export function wrap(text, columns, least = 20) {
+  const width = Math.max(least, Math.floor(columns));
   const rows = [];
   let rest = text;
   while (rest.length > width) {
