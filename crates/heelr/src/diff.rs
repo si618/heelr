@@ -3,7 +3,7 @@
 //! puts each of the round's findings on the row it's about. A mod draws the rows and
 //! decides nothing.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -93,6 +93,9 @@ pub struct File {
     /// whether or not the rows are here, so a surface can tell that a later round changed
     /// the file again.
     pub digest: String,
+    /// How many lines the snapshot's file has, which bounds the numbers a gap can show.
+    /// `None` for an added, a deleted, or a binary file.
+    pub lines: Option<u32>,
     pub rows: Vec<Row>,
 }
 
@@ -256,9 +259,11 @@ fn read(
             held: false,
             too_large: false,
             digest: digest(&section.rows),
+            lines: None,
             rows: section.rows,
         })
         .collect();
+    count_lines(&root, found, &mut files)?;
     expand_files(&root, found, &mut files, expand)?;
     let (_, done) = findings::threads(space, &worktree, found.n)?;
     let started = reviewers::of_round(space, &worktree, found.n)?;
@@ -429,6 +434,23 @@ fn digest(rows: &[Row]) -> String {
         take(b"\n");
     }
     format!("{hash:016x}")
+}
+
+/// Gives each of `files` with lines its diff doesn't show how many it has in all.
+fn count_lines(root: &Path, round: &review::Round, files: &mut [File]) -> anyhow::Result<()> {
+    let goes_on = |file: &&mut File| {
+        !file.rows.is_empty() && matches!(file.status, Status::Modified | Status::Renamed)
+    };
+    let mut files: Vec<&mut File> = files.iter_mut().filter(goes_on).collect();
+    let paths: Vec<&str> = files.iter().map(|file| file.change.path.as_str()).collect();
+    let sizes: BTreeMap<String, Option<u32>> = git::sizes(root, &round.snapshot, &paths)?
+        .into_iter()
+        .map(|size| (size.path, size.added))
+        .collect();
+    for file in &mut files {
+        file.lines = sizes.get(&file.change.path).copied().flatten();
+    }
+    Ok(())
 }
 
 /// One file's part of a patch.

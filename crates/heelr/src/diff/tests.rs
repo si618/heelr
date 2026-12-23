@@ -52,6 +52,7 @@ fn file(path: &str, rows: Vec<Row>) -> File {
         held: false,
         too_large: false,
         digest: digest(&rows),
+        lines: None,
         rows,
     }
 }
