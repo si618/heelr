@@ -25,6 +25,7 @@ import {
   SITE,
   answerAtLeastAfter,
   answerOf,
+  capitalised,
   demoForm,
   dialogMachine,
   dialogSize,
@@ -679,7 +680,7 @@ export default class HeelrMenu extends View {
     const commands = this.result?.commands ?? [];
     const line = this.busy
       ? "Loading Heelr's commands"
-      : (this.error ?? "Heelr's commands and keys");
+      : capitalised(this.error ?? "Heelr's commands and keys");
     const content = [
       this.heading(t, "Commands"),
       ...commands.map(

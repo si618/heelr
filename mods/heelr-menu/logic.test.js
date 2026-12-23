@@ -62,6 +62,7 @@ import {
   waitingNote,
   answerAtLeastAfter,
   answerOf,
+  capitalised,
   clockTime,
   dialogMachine,
   dialogSize,
@@ -188,7 +189,7 @@ test("menuRows waits for the signal, says when no space has Heelr in it, and giv
 
 test("menuRows lists each failure, and says nothing more when every machine failed", () => {
   const errors = [
-    "couldn't ask heelr: error: unexpected argument '--all' found",
+    "Couldn't ask heelr: error: unexpected argument '--all' found",
   ];
   const rows = [{ id: "sp1" }];
 
@@ -276,7 +277,7 @@ test("doctorRows gives each check's outcome in its colour, its summary, and its 
       ["new", "dim", null],
     ],
   );
-  assert.equal(rows[1].summary, "old mod");
+  assert.equal(rows[1].summary, "Old mod");
   assert.equal(headline, "1 failed, 1 warning");
 });
 
@@ -417,7 +418,7 @@ test("doctorLine gives the bare headline or error, or nothing, before any check 
     doctorLine({ ...blank, headline: "Every check passed" }),
     "Every check passed",
   );
-  assert.equal(doctorLine({ ...blank, error: "boom" }), "boom");
+  assert.equal(doctorLine({ ...blank, error: "boom" }), "Boom");
 });
 
 test("downArgs runs heelr down in the space, reflecting or not as ticked, and ends the drover only when ticked", () => {
@@ -517,10 +518,10 @@ test("downOutcome is what heelr down printed when it exited 0, and why it failed
   const silent = downOutcome({ ok: true, code: 1, stdout: "", stderr: "" });
   const notRun = downOutcome({ ok: false, error: "couldn't run heelr: gone" });
 
-  assert.deepEqual(ended, { ended: "ended the watcher", error: null });
-  assert.deepEqual(said, { ended: null, error: "error: locked" });
+  assert.deepEqual(ended, { ended: "Ended the watcher", error: null });
+  assert.deepEqual(said, { ended: null, error: "Error: locked" });
   assert.deepEqual(silent, { ended: null, error: "heelr exited 1" });
-  assert.deepEqual(notRun, { ended: null, error: "couldn't run heelr: gone" });
+  assert.deepEqual(notRun, { ended: null, error: "Couldn't run heelr: gone" });
 });
 
 test("dialogMachine is this machine when its heelr answered, and else the first that did", () => {
@@ -816,6 +817,75 @@ test("AGENTS has Claude Code picked, and no other can be picked", () => {
   );
 });
 
+test("capitalised gives each line of heelr's a capital first letter", () => {
+  const lines = [
+    ["ended the demo in space x", "Ended the demo in space x"],
+    ["couldn't read it", "Couldn't read it"],
+    ["error: invalid value", "Error: invalid value"],
+    ["a first\nskipped it\n  tip: x", "A first\nSkipped it\n  tip: x"],
+    ["Already so", "Already so"],
+  ];
+
+  for (const [line, shown] of lines) assert.equal(capitalised(line), shown);
+});
+
+test("capitalised leaves a program, a path, an option, and a name as they are", () => {
+  const lines = [
+    "heelr exited 1",
+    "heelr's core didn't answer",
+    "hc 0.4 is old",
+    "just install-cli",
+    "`models.worker` can't be x",
+    "models.worker is set",
+    "src/main.rs is gone",
+    "notes.md isn't there",
+    "~/shop is gone",
+    "c:\\shop is gone",
+    "--set needs a value",
+    "herdr-app didn't start",
+    "t7 ended",
+    "",
+  ];
+
+  assert.deepEqual(lines.map(capitalised), lines);
+});
+
+test("every line of heelr's that the menu shows gets its capital", () => {
+  const ran = { ok: /** @type {const} */ (true), stdout: "", stderr: "" };
+  const checks = [
+    { id: "x", outcome: "warn", summary: "no core runs", fix: "set HOME" },
+  ];
+  const { rows } = doctorRows(
+    /** @type {any} */ ({ schema: 1, healthy: false, checks }),
+  );
+  const idle = { busy: false, headline: null, at: null };
+
+  assert.deepEqual(
+    [rows[0].summary, rows[0].fix],
+    ["No core runs", "Set HOME"],
+  );
+  assert.equal(doctorLine({ ...idle, error: "no answer" }), "No answer");
+  assert.equal(
+    downOutcome({ ...ran, code: 0, stdout: "ended it\nskipped it\n" }).ended,
+    "Ended it\nSkipped it",
+  );
+  assert.equal(
+    downOutcome({ ...ran, code: 1, stderr: "no space" }).error,
+    "No space",
+  );
+  assert.equal(
+    downOutcome({ ok: false, error: "no answer" }).error,
+    "No answer",
+  );
+  assert.equal(
+    startProblems(form({}), "no folder", null)[0].reason,
+    "No folder",
+  );
+  assert.deepEqual(menuRows({ rows: [], errors: ["couldn't ask"] }).errors, [
+    "Couldn't ask",
+  ]);
+});
+
 test("listKey moves past what can't be picked, and wraps", () => {
   const choices = [{}, { off: true }, {}];
 
@@ -1004,7 +1074,7 @@ test("startProblems says what's wrong with a folder as typed, or as heelr read i
   assert.equal(relative[0].empty, false);
   assert.deepEqual(
     unread.map((one) => [one.reason, one.empty]),
-    [["no such folder", false]],
+    [["No such folder", false]],
   );
   assert.deepEqual(startProblems(form({}), null, null), []);
 });

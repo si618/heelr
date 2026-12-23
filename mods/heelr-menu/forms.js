@@ -27,6 +27,7 @@ import {
   AGENTS,
   WIP,
   answerOf,
+  capitalised,
   changedWith,
   demoAgents,
   demoPress,
@@ -1030,7 +1031,7 @@ export function foot(view, t) {
             .id(`form-said-${index}`)
             .whitespace_normal()
             .text_color(index < failed.length ? t.blocked : t.foreground)
-            .child(line),
+            .child(capitalised(line)),
         ),
       ),
   ];
@@ -1313,7 +1314,7 @@ export function demoPage(view, t) {
     };
   const running = view.running ?? null;
   const content = running
-    ? [div().whitespace_normal().child(running.line)]
+    ? [div().whitespace_normal().child(capitalised(running.line))]
     : [
         heading(t, "Demo"),
         card(t, [

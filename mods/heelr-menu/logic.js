@@ -110,6 +110,20 @@ export function keySections() {
   return MOD_KEYS.filter((section) => section.keys.length > 0);
 }
 
+// What a line can start with that's typed in lower case.
+const PROGRAMS = ["heelr", "hc", "just", "git", "gh", "cargo", "claude"];
+
+/**
+ * What `heelr` printed, as a dialog shows it: each line with a capital first letter. A line
+ * keeps its start when that's a program, a path, an option, or anything but a plain word.
+ * @param {string} text
+ */
+export function capitalised(text) {
+  return text.replace(/^[a-z]+(?=(?:'[a-z]+)?[,.:;]?(?:\s|$))/gm, (word) =>
+    PROGRAMS.includes(word) ? word : word[0].toUpperCase() + word.slice(1),
+  );
+}
+
 /**
  * What the popup lists: a row for each space from the signal, then a short line for each
  * machine whose heelr couldn't answer, or nothing while the signal hasn't answered. `said`
@@ -120,7 +134,9 @@ export function keySections() {
 export function menuRows(signal) {
   if (!signal || !Array.isArray(signal.rows))
     return { rows: [], errors: [], said: "Checking every space" };
-  const errors = Array.isArray(signal.errors) ? signal.errors : [];
+  const errors = Array.isArray(signal.errors)
+    ? signal.errors.map(capitalised)
+    : [];
   if (signal.rows.length === 0 && errors.length === 0)
     return {
       rows: [],
@@ -212,9 +228,11 @@ export function answerOf(ran, parse) {
  * @returns {{ ended: string, error: null } | { ended: null, error: string }}
  */
 export function downOutcome(ran) {
-  if (ran.ok !== true) return { ended: null, error: ran.error };
-  if (ran.code === 0) return { ended: ran.stdout.trim(), error: null };
-  return { ended: null, error: ran.stderr || `heelr exited ${ran.code}` };
+  if (ran.ok !== true) return { ended: null, error: capitalised(ran.error) };
+  if (ran.code === 0)
+    return { ended: capitalised(ran.stdout.trim()), error: null };
+  const error = ran.stderr || `heelr exited ${ran.code}`;
+  return { ended: null, error: capitalised(error) };
 }
 
 /**
@@ -247,8 +265,8 @@ export function doctorRows(report) {
     id: check.id,
     outcome: check.outcome,
     colour: OUTCOMES[check.outcome] ?? "dim",
-    summary: check.summary,
-    fix: check.fix ?? null,
+    summary: capitalised(check.summary),
+    fix: check.fix ? capitalised(check.fix) : null,
   }));
   const failed = rows.filter((row) => row.outcome === "fail").length;
   const warned = rows.filter((row) => row.outcome === "warn").length;
@@ -322,7 +340,8 @@ export function clockTime(at) {
 export function doctorLine({ busy, error, headline, at }) {
   if (busy) return "Checking the install";
   const when = at ? clockTime(at) : null;
-  if (error !== null) return when ? `Check failed at ${when}: ${error}` : error;
+  if (error !== null)
+    return when ? `Check failed at ${when}: ${error}` : capitalised(error);
   if (headline === null) return "";
   return when ? `${headline}, checked at ${when}` : headline;
 }
@@ -740,7 +759,7 @@ export function startProblems(form, folderError, refused) {
   } else if (mistyped) {
     problems.push({ ...space, reason: mistyped, empty: false, stops: true });
   } else if (folderError) {
-    const reason = folderError;
+    const reason = capitalised(folderError);
     problems.push({ ...space, reason, empty: false, stops: false });
   }
   if (refused && heldBy(form, refused.field) === refused.value) {
