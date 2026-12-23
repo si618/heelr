@@ -38,6 +38,7 @@ import {
   spaceSections,
   startBlock,
   startProblems,
+  titleOn,
   changedWith,
   demoAgents,
   demoArgs,
@@ -1550,6 +1551,11 @@ test("letterPress counts a held key once, also where the app doesn't say it's he
   assert.equal(press("d", {}, down("d", HELD_MS - 1)), null);
   assert.equal(press("d", {}, down("d", HELD_MS)), "Down");
   assert.equal(press("d", {}, down("c", 1)), "Down");
+});
+
+test("titleOn names the machine a dialog acts on when it isn't this one", () => {
+  assert.equal(titleOn("New Space", "wsl"), "New Space on wsl");
+  assert.equal(titleOn("New Space", null), "New Space");
 });
 
 test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {

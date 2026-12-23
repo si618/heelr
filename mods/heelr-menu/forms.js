@@ -61,6 +61,7 @@ import {
   spaceSections,
   startBlock,
   startProblems,
+  titleOn,
   upArgs,
   upOutcome,
   waitingNote,
@@ -1261,7 +1262,7 @@ export function spacePage(view, t, size) {
       ? null
       : (/** @type {Context} */ cx) => startSpace(view, cx);
   return {
-    title: "New Space",
+    title: titleOn("New Space", machine()),
     line: view.busy
       ? view.made
         ? "Starting the drover"
@@ -1411,7 +1412,7 @@ export function demoPage(view, t) {
       ];
   const press = demoPress(demoDoing(view), view.running);
   return {
-    title: "Heelr Demo",
+    title: titleOn("Heelr Demo", machine()),
     line: view.busy
       ? (press.why ?? "")
       : running

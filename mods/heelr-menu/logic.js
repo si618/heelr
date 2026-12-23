@@ -1186,6 +1186,15 @@ export function upOutcome(ran) {
   return { error: null, notes };
 }
 
+/**
+ * A dialog's title, with the machine it acts on when that isn't this one, as Heelr Debug's
+ * header says it.
+ * @param {string} title
+ * @param {string | null} machine
+ */
+export const titleOn = (title, machine) =>
+  machine ? `${title} on ${machine}` : title;
+
 /** What the Demo dialog holds. It starts on fake agents, which cost nothing. */
 export const demoForm = () => ({ fake: true, artifact: false, debug: false });
 
