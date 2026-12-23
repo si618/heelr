@@ -22,8 +22,9 @@ const NOT_PROSE =
   /^(?:cspell:|eslint-|prettier-ignore|zizmor:|@ts-|\[[^\]]+\]: )|[;{}]$/;
 
 /**
- * @typedef {{ line: number, kind: string, prose: string[] }} Comment `line` is where it
- * starts, `kind` is what opens it, and `prose` is its lines that count
+ * @typedef {{ line: number, kind: string, prose: string[], header?: boolean }} Comment
+ * `line` is where it starts, `kind` is what opens it, `prose` is its lines that count, and
+ * `header` is whether it describes the whole file from the first line
  */
 
 /**
@@ -53,8 +54,8 @@ export function proseOf(kind, lines) {
 }
 
 /**
- * Each comment on lines of its own in a source, apart from those that describe a whole
- * file: Rust's `//!`, and one on the first line that isn't `///`.
+ * Each comment on lines of its own in a source, apart from Rust's `//!`. One on the first
+ * line is the file's header, unless it's a `///`.
  * @param {string} path
  * @param {string} text
  * @returns {Comment[]}
@@ -102,11 +103,12 @@ export function commentsIn(path, text) {
     }
   }
   return found
-    .filter(({ line, kind }) => kind !== "//!" && (line > 1 || kind === "///"))
+    .filter(({ kind }) => kind !== "//!")
     .map(({ line, kind, lines }) => ({
       line,
       kind,
       prose: proseOf(kind, lines),
+      header: line === 1 && kind !== "///",
     }));
 }
 
@@ -148,13 +150,17 @@ export function added(now, base) {
     return at === -1;
   };
   // The unchanged ones first, so an edited comment never takes another's place.
-  return now
-    .filter(isLong)
-    .filter((comment) => {
-      const words = wordsOf(comment).join(" ");
-      return take((one) => wordsOf(one).join(" ") === words);
-    })
-    .filter((comment) => take((one) => isEditOf(comment, one)));
+  return (
+    now
+      .filter(isLong)
+      .filter((comment) => {
+        const words = wordsOf(comment).join(" ");
+        return take((one) => wordsOf(one).join(" ") === words);
+      })
+      .filter((comment) => take((one) => isEditOf(comment, one)))
+      // Last, so a header still stands for its old self and a copy of it is new.
+      .filter(({ header }) => !header)
+  );
 }
 
 /** Runs git, and returns what it prints. @param {string[]} args */

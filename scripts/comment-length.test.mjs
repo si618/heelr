@@ -8,13 +8,11 @@ import { fileURLToPath } from "node:url";
 
 import { added, commentsIn } from "./comment-length.mjs";
 
-/** The line, the kind, and the count of prose lines of each comment in a source. */
+/** The line, the kind, and the count of prose lines of each comment but a file's header. */
 function counts(path, source) {
-  return commentsIn(path, source).map(({ line, kind, prose }) => [
-    line,
-    kind,
-    prose.length,
-  ]);
+  return commentsIn(path, source)
+    .filter(({ header }) => !header)
+    .map(({ line, kind, prose }) => [line, kind, prose.length]);
 }
 
 /** A comment with these lines of prose. */
@@ -121,6 +119,34 @@ test("added fails an old comment that grew, was rewritten, or was copied", () =>
   assert.deepEqual(added([grown], [old]), [grown]);
   assert.deepEqual(added([rewritten], [old]), [rewritten]);
   assert.deepEqual(added([old, copy], [old]), [copy]);
+});
+
+test("added passes a file's header, and an old one with code added above it", () => {
+  const source = "// one\n// two\n// three\na();\n";
+  const old = commentsIn("a.js", source);
+
+  assert.deepEqual(added(old, []), []);
+  assert.deepEqual(added(commentsIn("a.js", `b();\n${source}`), old), []);
+});
+
+test("added fails a copy of a header that's still there", () => {
+  const source = "// one\n// two\n// three\na();\n";
+  const old = commentsIn("a.js", source);
+
+  const long = added(commentsIn("a.js", source + source), old);
+
+  assert.deepEqual(
+    long.map(({ line }) => line),
+    [5],
+  );
+});
+
+test("added matches an unchanged comment before an edited one that's like it", () => {
+  const kept = comment("one two", "three four", "five six", "seven eight");
+  const old = comment("one two", "three four", "nine ten");
+  const edited = comment("one two", "three four", "nine eleven");
+
+  assert.deepEqual(added([edited, kept], [kept, old]), []);
 });
 
 test("added fails a short comment that grew past the limit", () => {
