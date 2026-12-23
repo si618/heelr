@@ -6,9 +6,8 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `text` as what follows a brief's `- **Label:**`: on one line, or its list below the label,
-/// indented inside the label's item. Only a line that starts with a list's marker starts a line
-/// here, so no other line of `text` can read as a heading or a fence.
+/// `text` after a brief's `- **Label:**`: on one line, or as its list, indented in that item.
+/// Only a list's marker starts a line, so no other line can read as a heading or a fence.
 pub(crate) fn under_label(text: &str) -> String {
     let mut rows: Vec<String> = Vec::new();
     for line in text.lines().map(one_line).filter(|line| !line.is_empty()) {
