@@ -3272,38 +3272,24 @@ const DENSITIES = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
  * density, which the app doesn't give a mod. So this tries each density, and takes the
  * one whose heights add up to `content`, how high the list says all its rows are. When
  * none comes within 2 pixels, it shrinks every row alike to add up to that.
- *
- * Rows that don't fill the pane say nothing of the density, because `content` is then
- * the pane's own height, `viewport`. They get the density `known` from an earlier page.
  * @param {number[]} heights
  * @param {number} content
  * @param {number} zoom
- * @param {number} viewport
- * @param {number | null} known
- * @returns {{ heights: number[], density: number | null }} `density` is null when the
- *   rows are as high as the mod stated, or when no density explains them.
  */
-export function snapped(heights, content, zoom, viewport, known) {
-  const at = (/** @type {number} */ density) =>
-    heights.map(
-      (height) => Math.round(height * density * zoom) / (density * zoom),
-    );
-  if (content <= viewport)
-    return { heights: known === null ? heights : at(known), density: known };
+export function snapped(heights, content, zoom) {
   const sum = (/** @type {number[]} */ all) =>
     all.reduce((total, height) => total + height, 0);
-  if (heights.length === 0) return { heights, density: known };
+  if (!(content > 0) || heights.length === 0) return heights;
   let [best, off] = [heights, Math.abs(sum(heights) - content)];
-  /** @type {number | null} */
-  let found = null;
   for (const density of DENSITIES) {
-    const tried = at(density);
+    const by = density * zoom;
+    const tried = heights.map((height) => Math.round(height * by) / by);
     const miss = Math.abs(sum(tried) - content);
-    if (miss < off) [best, off, found] = [tried, miss, density];
+    if (miss < off) [best, off] = [tried, miss];
   }
-  if (off <= 2) return { heights: best, density: found };
+  if (off <= 2) return best;
   const by = content / sum(heights);
-  return { heights: heights.map((height) => height * by), density: null };
+  return heights.map((height) => height * by);
 }
 
 /**

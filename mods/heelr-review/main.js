@@ -505,6 +505,10 @@ export default class HeelrReview extends View {
     // The page's scroll position, which Page Up, Page Down, Home, and End move.
     /** @type {VirtualListScrollHandle} */
     this.scroll = VirtualListScrollHandle.new();
+    // The page's rows again in a list one pixel high, which says how high they are in all.
+    // The page's own list says no less than the pane's height.
+    /** @type {VirtualListScrollHandle} */
+    this.measure = VirtualListScrollHandle.new();
     // How high each row of the page was last drawn, and how wide the page is.
     /** @type {number[]} */
     this.heights = [];
@@ -529,9 +533,6 @@ export default class HeelrReview extends View {
      * @type {import("./logic.js").Drag | null}
      */
     this.drag = null;
-    // How many of the screen's pixels one of the window's is, once a page has shown it.
-    /** @type {number | null} */
-    this.density = null;
     // Whether the last press became a drag, so the click that follows it is ignored.
     this.dragged = false;
     /**
@@ -746,15 +747,11 @@ export default class HeelrReview extends View {
 
   // Each row's height as the list draws it, which the scroll position counts in.
   drawn() {
-    const { heights, density } = snapped(
+    return snapped(
       this.heights,
-      this.scroll.content_size().height,
+      this.measure.content_size().height,
       /** @type {number | undefined} */ (settings().zoom) ?? 1,
-      this.scroll.viewport_size().height,
-      this.density,
     );
-    this.density = density;
-    return heights;
   }
 
   // Whether something in the pane has the keys, a field you type in among them.
@@ -3361,6 +3358,24 @@ export default class HeelrReview extends View {
                                     this.handle.focus();
                                     clicks.get(key)?.(cx);
                                   }),
+                              )
+                              .child(
+                                v_virtual_list(
+                                  "review-measure",
+                                  rows.length,
+                                  heights,
+                                  (index) => rows[index].key,
+                                  (range) =>
+                                    rows
+                                      .slice(range.start, range.end)
+                                      .map(() => div()),
+                                )
+                                  .absolute()
+                                  .top(0)
+                                  .left(0)
+                                  .w(1)
+                                  .h(1)
+                                  .track_scroll(this.measure),
                               )
                               .child(
                                 Scrollbar.vertical("review-page")

@@ -1280,36 +1280,22 @@ test("scrollTo moves nine tenths of the screen for a page, and to either end", (
 test("snapped gives each row the height the screen's pixels let it have", () => {
   const heights = [18, 18, 34, 28];
   // At a zoom of 0.8 on a screen of density 1, the rows are 17.5, 17.5, 33.75, and 27.5.
-  const zoomed = snapped(heights, 96.25, 0.8, 50, null);
+  const zoomed = snapped(heights, 96.25, 0.8);
   // At a zoom of 0.8 and a density of 1.5, a pixel is 1.2 of the screen's.
-  const dense = snapped(heights, 18.3333 * 2 + 34.1667 + 28.3333, 0.8, 50, 1);
+  const dense = snapped(heights, 18.3333 * 2 + 34.1667 + 28.3333, 0.8);
 
-  assert.deepEqual(zoomed, { heights: [17.5, 17.5, 33.75, 27.5], density: 1 });
+  assert.deepEqual(zoomed, [17.5, 17.5, 33.75, 27.5]);
   assert.deepEqual(
-    dense.heights.map((height) => Math.round(height * 100) / 100),
+    dense.map((height) => Math.round(height * 100) / 100),
     [18.33, 18.33, 34.17, 28.33],
   );
-  assert.equal(dense.density, 1.5);
-  assert.deepEqual(snapped(heights, 98, 1, 50, 1.5), {
-    heights,
-    density: null,
-  });
+  assert.deepEqual(snapped(heights, 98, 1), heights);
 });
 
 test("snapped shrinks every row alike when no density explains the list's height", () => {
-  assert.deepEqual(snapped([10, 30], 20, 1, 10, 1.5), {
-    heights: [5, 15],
-    density: null,
-  });
-  assert.deepEqual(snapped([], 20, 1, 10, 1.5), { heights: [], density: 1.5 });
-});
-
-test("snapped doesn't stretch rows that leave part of the pane empty", () => {
-  const unknown = snapped([18, 34], 720, 0.8, 720, null);
-  const known = snapped([18, 34], 720, 0.8, 720, 1);
-
-  assert.deepEqual(unknown, { heights: [18, 34], density: null });
-  assert.deepEqual(known, { heights: [17.5, 33.75], density: 1 });
+  assert.deepEqual(snapped([10, 30], 20, 1), [5, 15]);
+  assert.deepEqual(snapped([10, 30], 0, 1), [10, 30]);
+  assert.deepEqual(snapped([], 20, 1), []);
 });
 
 test("filePage shows the lines of a gap that were asked for", () => {
