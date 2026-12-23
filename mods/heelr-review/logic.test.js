@@ -29,6 +29,16 @@ import {
   inkRows,
   inPlace,
   pairRows,
+  changedWords,
+  halfColumns,
+  heldAt,
+  isSplit,
+  markRuns,
+  nextLayout,
+  partners,
+  rowHolding,
+  sideButtons,
+  splitPick,
   isSlow,
   isViewed,
   keyAction,
@@ -2821,11 +2831,12 @@ test("the mod handles no key its KEYS leaves out", () => {
   const sources = ["main.js", "logic.js"].map((file) =>
     readSource(new URL(`./${file}`, import.meta.url), "utf8"),
   );
-  // `composer` is the key of the composer's row in the page's list, and no key on the keyboard.
+  // `composer` and `sides` are keys of rows in the page's list, and no keys on the keyboard.
 
   const left = undeclared(sources, declaredKeys, [
     "composer",
     "composer-buttons",
+    "sides",
   ]);
 
   assert.deepEqual(left, []);
@@ -3749,4 +3760,294 @@ test("pairRows ends a change at a gap, and keeps the gap", () => {
   const paired = sides(items);
 
   assert.deepEqual(paired, [["row-0", null], "gap-4", [null, "row-9"]]);
+});
+
+const markedIn = (text, spans) =>
+  spans.map(([from, to]) => text.slice(from, to));
+const words = (old, next) => {
+  const { removed, added } = changedWords(old, next);
+  return { removed: markedIn(old, removed), added: markedIn(next, added) };
+};
+
+const PLAIN = "Prints a label.";
+const LONGER = "Prints a label, with a postcode when the address has one.";
+
+test("changedWords marks the words added to a line, and nothing on the removed one", () => {
+  const marked = words(PLAIN, LONGER);
+
+  assert.deepEqual(marked, {
+    removed: [],
+    added: [", with a postcode when the address has one"],
+  });
+});
+
+test("changedWords marks the words removed from a line, and nothing on the added one", () => {
+  const marked = words(LONGER, PLAIN);
+
+  assert.deepEqual(marked, {
+    removed: [", with a postcode when the address has one"],
+    added: [],
+  });
+});
+
+test("changedWords marks a word changed in the middle of a line, on both", () => {
+  const marked = words(
+    "let code = self.postcode.clone();",
+    "let code = self.address.clone();",
+  );
+
+  assert.deepEqual(marked, { removed: ["postcode"], added: ["address"] });
+});
+
+const LONG =
+  "A parcel for a country with no postcodes prints its name, its street, and its town, and the sorter reads all three of them before it leaves.";
+
+test("changedWords marks one small change in a long line, where it wraps to", () => {
+  const next = LONG.replace("three", "four");
+
+  const marked = words(LONG, next);
+  const rows = markRuns(
+    wrap(next, 40).map((text) => [{ text, kind: null }]),
+    changedWords(LONG, next).added,
+  );
+
+  assert.deepEqual(marked, { removed: ["three"], added: ["four"] });
+  assert.deepEqual(
+    rows.map((row) => row.filter((run) => run.mark).map((run) => run.text)),
+    [[], [], ["four"], []],
+  );
+});
+
+test("changedWords marks each of two changes apart", () => {
+  const marked = words("send(a, parcel, b)", "send(x, parcel, y)");
+
+  assert.deepEqual(marked, { removed: ["a", "b"], added: ["x", "y"] });
+});
+
+test("changedWords marks nothing where the shorter line keeps under half of itself", () => {
+  const marked = words("let price = x;", "let weight = grams.max(one);");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("changedWords marks nothing where most of a line would be marked", () => {
+  const marked = words("}", "} else { return the_price_of(parcel, grams) }");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("changedWords marks nothing for a line that differs in its spaces alone", () => {
+  const marked = words("    return price;", "        return price;");
+
+  assert.deepEqual(marked, { removed: [], added: [] });
+});
+
+test("markRuns cuts a run at the start and the end of a changed span, and keeps its colour", () => {
+  const rows = [[{ text: "let code", kind: "keyword" }]];
+
+  const marked = markRuns(rows, [[4, 6]]);
+
+  assert.deepEqual(marked, [
+    [
+      { text: "let ", kind: "keyword", mark: false },
+      { text: "co", kind: "keyword", mark: true },
+      { text: "de", kind: "keyword", mark: false },
+    ],
+  ]);
+});
+
+test("markRuns carries a span over two rows and two runs", () => {
+  const rows = [[{ text: "ab", kind: null }], [{ text: "cd", kind: null }]];
+
+  const marked = markRuns(rows, [[1, 3]]);
+
+  assert.deepEqual(
+    marked.map((row) => row.map((run) => [run.text, run.mark])),
+    [
+      [
+        ["a", false],
+        ["b", true],
+      ],
+      [
+        ["c", true],
+        ["d", false],
+      ],
+    ],
+  );
+});
+
+test("markRuns gives the rows as they are with no span", () => {
+  const rows = [[{ text: "ab", kind: null }]];
+
+  const marked = markRuns(rows, []);
+
+  assert.equal(marked, rows);
+});
+
+const line = (kind, key, text = key) => ({ key, kind, text, path: "a.rs" });
+
+test("partners gives each line of a change the two texts, removed first", () => {
+  const found = partners([
+    line("removed", "row-0", "old"),
+    line("removed", "row-1", "alone"),
+    line("added", "row-2", "new"),
+    line("context", "row-3", "same"),
+  ]);
+
+  assert.deepEqual(
+    [...found],
+    [
+      ["row-0", ["old", "new"]],
+      ["row-2", ["old", "new"]],
+    ],
+  );
+});
+
+test("nextLayout goes through unified, split, and auto, and starts again", () => {
+  const after = ["unified", "split", "auto"].map(nextLayout);
+
+  assert.deepEqual(after, ["split", "auto", "unified"]);
+});
+
+test("isSplit splits a changed file when the layout is split, and not when it's unified", () => {
+  const splits = ["split", "unified"].map((layout) =>
+    isSplit(layout, "modified", 100, 30, 9),
+  );
+
+  assert.deepEqual(splits, [true, false]);
+});
+
+test("isSplit keeps a new and a deleted file unified in any layout", () => {
+  const splits = ["added", "deleted"].map((status) =>
+    isSplit("split", status, 3000, 30, 9),
+  );
+
+  assert.deepEqual(splits, [false, false]);
+});
+
+test("isSplit for auto splits once each half holds 80 columns", () => {
+  // 80 columns of 9 with a gutter of 30: 2 * (720 + 48 + 30 + 9).
+  const splits = [1613, 1614].map((width) =>
+    isSplit("auto", "modified", width, 30, 9),
+  );
+
+  assert.deepEqual(splits, [false, true]);
+});
+
+test("halfColumns takes the gutter, the sign, and the edges from half the page", () => {
+  const columns = halfColumns(1614, 30, 9);
+
+  assert.equal(columns, 80);
+});
+
+const DIFF_FOR_SIDES = {
+  files: [
+    {
+      path: "a.rs",
+      old_path: null,
+      rows: [
+        { kind: "removed", old: 1, new: null, text: "a" },
+        { kind: "added", old: null, new: 1, text: "b" },
+        { kind: "context", old: 2, new: 2, text: "c" },
+        { kind: "removed", old: 3, new: null, text: "d" },
+        { kind: "added", old: null, new: 3, text: "e" },
+      ],
+    },
+  ],
+};
+const at = (row) => line("context", `row-${row}`);
+const pair = (left, right) => ({
+  kind: "pair",
+  path: "a.rs",
+  left: left === null ? null : at(left),
+  right: right === null ? null : at(right),
+});
+const onSide = (line, old) => ({ file: "a.rs", line, end: null, old });
+
+test("splitPick asks which side for a row that changed on both", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(0, 1), null);
+
+  assert.deepEqual(picked, { ask: { old: "row-0", new: "row-1" } });
+});
+
+test("splitPick picks the one line of a row that changed on one side", () => {
+  const picked = [pair(0, null), pair(null, 1)].map((row) =>
+    splitPick(DIFF_FOR_SIDES, row, null),
+  );
+
+  assert.deepEqual(picked, [{ key: "row-0" }, { key: "row-1" }]);
+});
+
+test("splitPick asks nothing for a line both sides hold", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(2, 2), null);
+
+  assert.deepEqual(picked, { key: "row-2" });
+});
+
+test("splitPick keeps a range on the side the composer is on", () => {
+  const picked = [true, false].map((old) =>
+    splitPick(DIFF_FOR_SIDES, pair(3, 4), onSide(1, old)),
+  );
+
+  assert.deepEqual(picked, [{ key: "row-3" }, { key: "row-4" }]);
+});
+
+test("splitPick asks again when the composer's side has no line on the row", () => {
+  const picked = splitPick(DIFF_FOR_SIDES, pair(3, 4), {
+    file: "other.rs",
+    line: 1,
+    end: null,
+    old: true,
+  });
+
+  assert.deepEqual(picked, { ask: { old: "row-3", new: "row-4" } });
+});
+
+test("sideButtons names each side's line, and can cancel", () => {
+  const buttons = sideButtons(3, 7).map(({ name, label }) => [name, label]);
+
+  assert.deepEqual(buttons, [
+    ["old", "Old line 3"],
+    ["new", "New line 7"],
+    ["cancel", "Cancel"],
+  ]);
+});
+
+test("heldAt takes the lines of the first row at or under the top that holds any", () => {
+  const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
+
+  const held = [0, 1].map((top) => heldAt(rows, top));
+
+  assert.deepEqual(held, [["row-0"], ["row-1", "row-2"]]);
+});
+
+test("heldAt is empty under the last row that holds a line", () => {
+  const held = heldAt([{ holds: ["row-0"] }, {}], 1);
+
+  assert.deepEqual(held, []);
+});
+
+test("rowHolding finds the first row that holds any of the lines", () => {
+  const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
+
+  const found = [["row-2"], ["row-9"]].map((keys) => rowHolding(rows, keys));
+
+  assert.deepEqual(found, [2, -1]);
+});
+
+test("keyAction gives layout for s", () => {
+  assert.equal(keyAction("s", {}), "layout");
+});
+
+test("changedWords finds a change near either end of a line with too many words to compare whole", () => {
+  const long = Array.from({ length: 600 }, (_, n) => `w${n}`).join(" ");
+
+  const marked = ["w10 ", "w590 "].map((word) =>
+    words(long, long.replace(word, "new ")),
+  );
+
+  assert.deepEqual(marked, [
+    { removed: ["w10"], added: ["new"] },
+    { removed: ["w590"], added: ["new"] },
+  ]);
 });

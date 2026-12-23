@@ -84,6 +84,17 @@ import {
   NO_KEYS,
   openAbove,
   pairRows,
+  changedWords,
+  halfColumns,
+  heldAt,
+  isSplit,
+  LAYOUTS,
+  markRuns,
+  nextLayout,
+  partners,
+  rowHolding,
+  sideButtons,
+  splitPick,
   ranOut,
   renderedDoc,
   reveal,
@@ -156,7 +167,8 @@ import {
  * fix it: the list is told every row's height before it draws one, which is what lets
  * a key scroll it.
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string }} Line
+ * `holds` names the items of the page a row draws, so another layout can find the row.
+ * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[] }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -182,12 +194,24 @@ const visible = () =>
 const rowHeight = (/** @type {number} */ size) => Math.ceil(size * 1.6);
 const charWidth = (/** @type {number} */ size) => size * 0.64;
 
-// The green and the red of an added and a removed line: the bar at its left, and with
-// TINT, the alpha of its background. A theme's own green and red are too pale to tint a
-// line with, and these read on a dark and on a light background.
+// The green and the red of an added and a removed line, and how strongly each tints the
+// line, its numbers, and its changed words. A theme's own green and red are too pale to
+// tint a line with, and these read on a dark and on a light background.
 const ADDED = "#2ea043";
 const REMOVED = "#f85149";
-const TINT = "40";
+/** @typedef {{ line: Color, gutter: Color, word: Color }} Tint */
+/** @type {{ added: Tint, removed: Tint }} */
+const TINTS = {
+  added: { line: `${ADDED}26`, gutter: `${ADDED}55`, word: `${ADDED}66` },
+  removed: {
+    line: `${REMOVED}20`,
+    gutter: `${REMOVED}4a`,
+    word: `${REMOVED}59`,
+  },
+};
+// The edge of a line nothing is picked on.
+/** @type {Color} */
+const NO_EDGE = "#00000000";
 
 // How high each kind of row is drawn, by the start of its key. A line of the diff and the
 // box of a finding's parts say their own.
@@ -337,9 +361,22 @@ export default class HeelrReview extends View {
     this.help = false;
     // Whether to scroll the composer's text onto the screen at the next render.
     this.showComposer = false;
-    // How the diff is laid out: `unified` or `split`.
-    /** @type {string} */
-    this.layout = "unified";
+    // The layout you picked in this pane, or null to open as `review.layout` says.
+    /** @type {string | null} */
+    this.chosen = null;
+    // The file and the layout last drawn, so a change of layout can keep the top row.
+    /** @type {{ file: string | null, split: boolean } | null} */
+    this.drew = null;
+    // The row of the split view that's asking which side a comment is on, or null.
+    /** @type {{ path: string, old: string, new: string, round: number } | null} */
+    this.sides = null;
+    this.showSides = false;
+    // The two texts of each changed line that has a partner, and the changed words of
+    // each line drawn so far, by key.
+    /** @type {Map<string, [string, string]>} */
+    this.pairs = new Map();
+    /** @type {Map<string, import("./logic.js").Span[]>} */
+    this.changed = new Map();
     // How a Markdown file is shown: `rendered`, as a document, or `source`, as its diff.
     /** @type {string} */
     this.markdown = "rendered";
@@ -738,6 +775,8 @@ export default class HeelrReview extends View {
     if (fit !== this.sideFit) this.sideWidth = fit;
     this.sideFit = fit;
     this.inked.clear();
+    this.pairs = partners(this.items);
+    this.changed.clear();
     this.colour(cx);
   }
 
@@ -808,6 +847,7 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   show(path, cx) {
+    this.sides = null;
     this.picked = path;
     this.general = path === null;
     this.at = null;
@@ -953,6 +993,89 @@ export default class HeelrReview extends View {
     }
     const place = range ?? placeOfRow(this.diff, path, key);
     if (place) this.compose(place, cx);
+  }
+
+  /**
+   * A click on a row of the split view: a comment on its line, or first the question of
+   * which of its two lines.
+   * @param {PairItem} pair
+   * @param {Context} cx
+   */
+  pickPair(pair, cx) {
+    // The composer keeps its thread while it's open in one.
+    if (!this.diff || (this.mode && this.mode.kind !== "comment")) return;
+    const steady =
+      !this.sending && !movedOn(this.placed?.round ?? null, this.diff);
+    const picked = splitPick(this.diff, pair, steady ? this.place : null);
+    if (picked.key !== undefined) {
+      this.sides = null;
+      this.pick(pair.path, picked.key, cx);
+      return;
+    }
+    if (this.going()) return;
+    const again = this.sides?.new === picked.ask.new;
+    this.dismiss();
+    if (!again) {
+      const { path } = pair;
+      this.sides = { path, ...picked.ask, round: this.diff.round };
+      this.showSides = true;
+    }
+    cx.notify();
+  }
+
+  /**
+   * The row under one that changed on both sides, which asks which side the comment is
+   * on.
+   * @param {PairItem} pair
+   * @param {Theme} t
+   * @param {number} indent
+   * @returns {Line}
+   */
+  sideRow(pair, t, indent) {
+    const buttons = sideButtons(
+      Number(pair.left?.old),
+      Number(pair.right?.new),
+    );
+    return {
+      key: "sides",
+      height: COMPOSER_BUTTONS,
+      draw: () =>
+        h_flex()
+          .id("review-sides")
+          .w_full()
+          .h(COMPOSER_BUTTONS)
+          .flex_none()
+          .pl(indent)
+          .pr(12)
+          .gap(BUTTON_GAP)
+          .items_center()
+          .children(
+            buttons.map((button) =>
+              this.push(button.label, t, null, { width: button.width }),
+            ),
+          )
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_size(11)
+              .text_color(t.muted)
+              .child("Which side is the comment on? · Esc closes"),
+          ),
+      click: (cx) => {
+        const button = buttonAt(buttons, this.pointer, indent);
+        const asked = this.sides;
+        if (!button || !asked || !this.diff) return;
+        this.sides = null;
+        if (button.name !== "cancel") {
+          const key = button.name === "old" ? asked.old : asked.new;
+          const place = placeOfRow(this.diff, asked.path, key);
+          if (place) this.compose(place, cx);
+        }
+        cx.notify();
+      },
+    };
   }
 
   /**
@@ -1157,6 +1280,7 @@ export default class HeelrReview extends View {
   // Closes the composer and the finish list, and discards the text, without taking the
   // focus. A render can call it: the app refuses a render the focus, but not plain text.
   closeOpen() {
+    this.sides = null;
     this.mode = null;
     this.place = null;
     this.placed = null;
@@ -1289,10 +1413,10 @@ export default class HeelrReview extends View {
    * @param {number} gutter The width of a line number.
    */
   columns(size, gutter) {
-    // The bar, both numbers, the sign, the gaps between the four parts, and room for the
-    // scrollbar. A character of a fixed-width font is about 0.6 of its size wide.
-    const taken = 4 + 2 * gutter + Math.ceil(charWidth(size)) + 30 + 24;
-    return (this.width - taken) / (size * 0.62);
+    // The edge, both numbers and their padding, the sign, the gaps, and room for the
+    // scrollbar.
+    const taken = 3 + 2 * gutter + 12 + Math.ceil(charWidth(size)) + 30 + 24;
+    return (this.width - taken) / charWidth(size);
   }
 
   /**
@@ -1421,7 +1545,7 @@ export default class HeelrReview extends View {
           "JetBrains Mono",
       )
       .text_size(/** @type {number} */ (settings().font_size))
-      .when(added, (el) => el.bg(`${ADDED}${TINT}`))
+      .when(added, (el) => el.bg(TINTS.added.line))
       .children(
         (runs.length > 0 ? runs : [{ text: " ", kind: null }]).map((run) =>
           run.kind
@@ -1707,10 +1831,7 @@ export default class HeelrReview extends View {
    */
   pairRow(item, key, diff, t, size, gutter) {
     const height = rowHeight(size);
-    // The bar, the number, the sign, the gaps between them, and half of the divider and
-    // the scrollbar's room.
-    const taken = 4 + gutter + Math.ceil(charWidth(size)) + 20 + 8;
-    const columns = ((this.width - 24) / 2 - taken) / charWidth(size);
+    const columns = halfColumns(this.width, gutter, charWidth(size));
     const left = item.left ? wrap(item.left.text, columns) : [];
     const right = item.right ? wrap(item.right.text, columns) : [];
     const rows = Math.max(left.length, right.length);
@@ -1719,12 +1840,13 @@ export default class HeelrReview extends View {
       /** @type {string[]} */ text,
       /** @type {boolean} */ base,
     ) => {
-      const composing =
+      // A line both sides hold is drawn twice, and only the side you're on is marked.
+      const picked =
         line !== null &&
         !movedOn(this.placed?.round ?? null, diff) &&
-        inPlace(diff, line.path, line.key, this.place);
-      // A line both sides hold is drawn twice, and each is its own.
-      const [bar, sign] = this.tone(line, t);
+        inPlace(diff, line.path, line.key, this.place) &&
+        (line.kind !== "context" || base === (this.place?.old === true));
+      const [colour, sign, tint] = this.tone(line, t);
       return h_flex()
         .flex_1()
         .flex_basis(0)
@@ -1733,25 +1855,29 @@ export default class HeelrReview extends View {
         .gap(10)
         .items_start()
         .overflow_hidden()
-        .border_l(4)
-        .border_color(composing ? t.accent : bar)
+        .border_l(3)
+        .border_color(picked ? t.accent : NO_EDGE)
         .when(line === null, (el) => el.bg(t.raised))
-        .when(line?.kind === "added", (el) => el.bg(`${ADDED}${TINT}`))
-        .when(line?.kind === "removed", (el) => el.bg(`${REMOVED}${TINT}`))
-        .when(composing, (el) => el.bg(t.selected))
+        .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
+        .when(picked && tint === null, (el) => el.bg(t.selected))
         .child(
           div()
-            .w(gutter)
+            .w(gutter + 12)
+            .h_full()
+            .px(6)
             .flex_none()
             .text_right()
-            .text_color(t.dim)
+            .text_color(tint ? t.foreground : t.dim)
+            .when(tint !== null, (el) =>
+              el.bg(/** @type {Tint} */ (tint).gutter),
+            )
             .child((base ? line?.old : line?.new) ?? ""),
         )
         .child(
           div()
             .w(Math.ceil(charWidth(size)))
             .flex_none()
-            .text_color(bar)
+            .text_color(colour)
             .child(sign),
         )
         .child(line ? this.code(line, text, t, height) : div());
@@ -1776,27 +1902,39 @@ export default class HeelrReview extends View {
             .child(half(item.left, left, true))
             .child(div().w(1).h_full().flex_none().bg(t.border))
             .child(half(item.right, right, false)),
-        // Which side a comment is on isn't asked yet.
-        click: (cx) => {
-          const line = item.right ?? item.left;
-          if (line) this.pick(line.path, line.key, cx);
-        },
+        click: (cx) => this.pickPair(item, cx),
       },
     ];
   }
 
   /**
-   * The colour of a line's bar and sign, and its sign.
+   * The colour of a line's sign, its sign, and its tints, or null for a line the change
+   * kept.
    * @param {RowItem | null} line
    * @param {Theme} t
-   * @returns {[Color, string]}
+   * @returns {[Color, string, Tint | null]}
    */
   tone(line, t) {
     return line?.kind === "added"
-      ? [ADDED, "+"]
+      ? [ADDED, "+", TINTS.added]
       : line?.kind === "removed"
-        ? [REMOVED, "−"]
-        : [t.background, " "];
+        ? [REMOVED, "−", TINTS.removed]
+        : [t.dim, " ", null];
+  }
+
+  /**
+   * Where a line's changed words are, worked out once for both lines of a pair.
+   * @param {RowItem} item
+   */
+  words(item) {
+    let spans = this.changed.get(item.key);
+    if (!spans) {
+      const texts = this.pairs.get(item.key);
+      const found = texts ? changedWords(...texts) : null;
+      spans = (item.kind === "removed" ? found?.removed : found?.added) ?? [];
+      this.changed.set(item.key, spans);
+    }
+    return spans;
   }
 
   /**
@@ -1807,23 +1945,28 @@ export default class HeelrReview extends View {
    * @param {number} height The height of a row.
    */
   code(item, text, t, height) {
+    const [, , tint] = this.tone(item, t);
+    const rows = markRuns(this.ink(item, text), this.words(item));
     return v_flex()
       .flex_1()
       .min_w(0)
       .children(
-        this.ink(item, text).map((runs) =>
+        rows.map((runs) =>
           h_flex()
             .h(height)
             .flex_none()
             .whitespace_nowrap()
             .children(
               runs.map((run) =>
-                run.kind
-                  ? div()
-                      .flex_none()
-                      .text_color(t[INK[run.kind]])
-                      .child(run.text)
-                  : div().flex_none().child(run.text),
+                div()
+                  .flex_none()
+                  .when(run.kind !== null, (el) =>
+                    el.text_color(t[INK[run.kind ?? "comment"]]),
+                  )
+                  .when("mark" in run && run.mark === true, (el) =>
+                    el.bg(/** @type {Tint} */ (tint).word),
+                  )
+                  .child(run.text),
               ),
             ),
         ),
@@ -2029,9 +2172,14 @@ export default class HeelrReview extends View {
     const composing =
       !movedOn(this.placed?.round ?? null, diff) &&
       inPlace(diff, item.path, item.key, this.place);
+    const [colour, sign, tint] = this.tone(item, t);
     const number = (/** @type {string} */ text) =>
-      div().w(gutter).flex_none().text_right().text_color(t.dim).child(text);
-    const [bar, sign] = this.tone(item, t);
+      div()
+        .w(gutter)
+        .flex_none()
+        .text_right()
+        .text_color(tint ? t.foreground : t.dim)
+        .child(text);
     return h_flex()
       .id(id)
       .w_full()
@@ -2044,20 +2192,28 @@ export default class HeelrReview extends View {
           "JetBrains Mono",
       )
       .text_size(size)
-      .border_l(4)
-      .border_color(composing ? t.accent : bar)
+      .border_l(3)
+      .border_color(composing ? t.accent : NO_EDGE)
       .cursor_pointer()
-      .when(item.kind === "added", (el) => el.bg(`${ADDED}${TINT}`))
-      .when(item.kind === "removed", (el) => el.bg(`${REMOVED}${TINT}`))
-      .when(composing, (el) => el.bg(t.selected))
-      .hover((el) => el.bg(t.hover))
-      .child(number(item.old))
-      .child(number(item.new))
+      .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
+      .when(composing && tint === null, (el) => el.bg(t.selected))
+      .when(tint === null, (el) => el.hover((over) => over.bg(t.hover)))
+      .child(
+        h_flex()
+          .h_full()
+          .px(6)
+          .gap(10)
+          .flex_none()
+          .items_start()
+          .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).gutter))
+          .child(number(item.old))
+          .child(number(item.new)),
+      )
       .child(
         div()
           .w(Math.ceil(charWidth(size)))
           .flex_none()
-          .text_color(bar)
+          .text_color(colour)
           .child(sign),
       )
       .child(this.code(item, text, t, height));
@@ -2395,7 +2551,7 @@ export default class HeelrReview extends View {
       view = view.highlight_range(
         mark.start,
         mark.end,
-        `${mark.kind === "added" ? ADDED : REMOVED}${TINT}`,
+        (mark.kind === "added" ? TINTS.added : TINTS.removed).word,
       );
     return box.child(view);
   }
@@ -2431,42 +2587,34 @@ export default class HeelrReview extends View {
     const viewed = isViewed(this.stamps, this.viewed, path);
     const added = file.added ?? 0;
     const deleted = file.deleted ?? 0;
+    const kind =
+      row?.mark === "A" ? t.ansi2 : row?.mark === "D" ? t.ansi1 : t.blocked;
+    const count = (/** @type {string} */ text, /** @type {Color} */ colour) =>
+      div().flex_none().text_size(11).text_color(colour).child(text);
     return bar
       .child(
-        div()
+        h_flex()
+          .h(18)
+          .px(5)
           .flex_none()
+          .items_center()
+          .rounded(4)
+          .border_1()
+          .border_color(kind)
           .text_size(11)
-          .text_color(
-            row?.mark === "A"
-              ? t.ansi2
-              : row?.mark === "D"
-                ? t.ansi1
-                : t.blocked,
-          )
+          .text_color(kind)
           .child(row?.mark ?? ""),
       )
-      .child(
-        div().flex_1().min_w(0).truncate().font_semibold().child(file.path),
-      )
+      .child(div().min_w(0).truncate().font_semibold().child(file.path))
+      .child(count(`+${added}`, ADDED))
+      .child(count(`−${deleted}`, REMOVED))
+      .child(div().flex_1())
       .when(canExpand(file) && !showsRendered(file, this.markdown), (el) =>
         el.child(
-          this.link(
-            "↕",
-            t,
-            (_event, cx) => this.expand(path, cx),
-            this.view.all?.[path] ? "Fold unchanged lines" : "Expand all lines",
-          ),
+          this.push("Whole file", t, (_event, cx) => this.expand(path, cx), {
+            on: this.view.all?.[path] === true,
+          }),
         ),
-      )
-      .child(
-        div().flex_none().text_size(11).text_color(ADDED).child(`+${added}`),
-      )
-      .child(
-        div()
-          .flex_none()
-          .text_size(11)
-          .text_color(REMOVED)
-          .child(`−${deleted}`),
       )
       .when(languageOf(path) === "markdown" && !file.binary, (el) =>
         el.child(this.markdownSwitch(t)),
@@ -2535,7 +2683,7 @@ export default class HeelrReview extends View {
         // The app doesn't say on X11 that a key is held, so the pane remembers it.
         const again = event.is_held || this.down === event.key;
         this.down = event.key;
-        const open = this.mode || this.finish || this.typing;
+        const open = this.mode || this.finish || this.typing || this.sides;
         if (event.key === "escape" && open) {
           if (!this.going()) this.dismiss();
           cx.stop_propagation();
@@ -2574,15 +2722,12 @@ export default class HeelrReview extends View {
           cx.notify();
           return;
         }
-        if (event.key === "s" && !control && !platform && !again) {
-          this.layout = this.layout === "split" ? "unified" : "split";
-          cx.notify();
-          cx.stop_propagation();
-          return;
-        }
         const action = keyAction(event.key, event.modifiers, again);
         if (action === null) return;
-        if (action === "markdown") {
+        if (action === "layout") {
+          this.chosen = nextLayout(this.layout());
+          cx.notify();
+        } else if (action === "markdown") {
           this.markdown = markdownControl(this.markdown).next;
           cx.notify();
         } else if (action === "viewed") this.setViewed(cx);
@@ -2691,12 +2836,19 @@ export default class HeelrReview extends View {
       rendered || movedOn(this.placed?.round ?? null, diff)
         ? -1
         : composerAt(diff, this.items, place);
-    // A new or a deleted file has one side, so it's unified in any layout.
     const split =
-      this.layout === "split" &&
+      !rendered &&
       shown !== undefined &&
-      shown.status !== "added" &&
-      shown.status !== "deleted";
+      isSplit(this.layout(), shown.status, this.width, gutter, charWidth(size));
+    // Another layout of the same file keeps the row at the top where it was. The rows and
+    // their heights are still the last render's here.
+    const moved = this.drew?.file === this.file && this.drew.split !== split;
+    const kept = moved
+      ? heldAt(this.rows, rowAtOffset(this.drawn(), this.scroll.offset().y))
+      : [];
+    if (shown && !rendered) this.drew = { file: this.file, split };
+    if (!split || this.sides?.round !== diff.round) this.sides = null;
+    const asked = this.sides;
     const items = split ? pairRows(this.items) : this.items;
     // The row that holds the line the composer is under.
     const last = this.items[below]?.key;
@@ -2708,11 +2860,24 @@ export default class HeelrReview extends View {
               ? item.left?.key === last || item.right?.key === last
               : item.key === last,
           );
-    const indent = 2 * gutter + Math.ceil(charWidth(size)) + 43;
+    const indent = 2 * gutter + Math.ceil(charWidth(size)) + 45;
+    /** @type {Line[]} */
     const rows = rendered
       ? []
       : items.flatMap((item, index) => [
-          ...this.item(item, diff, t, size, gutter),
+          ...this.item(item, diff, t, size, gutter).map((row) => ({
+            ...row,
+            holds:
+              item.kind === "pair"
+                ? [item.left?.key ?? "", item.right?.key ?? ""]
+                : [item.key],
+          })),
+          ...(item.kind === "pair" &&
+          asked &&
+          item.right?.key === asked.new &&
+          item.path === asked.path
+            ? [this.sideRow(item, t, indent)]
+            : []),
           ...(index === under && mode
             ? this.composerRows(mode, t, indent)
             : []),
@@ -2741,6 +2906,20 @@ export default class HeelrReview extends View {
     if (this.showComposer && typed >= 0)
       this.reveal = { row: typed, at: "top" };
     this.showComposer = false;
+    const asking = rows.findIndex((row) => row.key === "sides");
+    if (this.showSides && asking >= 0) this.reveal = { row: asking, at: "top" };
+    this.showSides = false;
+    // The list scrolls only as far as it takes to show a row, so it goes to its foot
+    // first, and the row kept is then above it and lands at the top.
+    const back = kept.length > 0 ? rowHolding(rows, kept) : -1;
+    if (back >= 0) {
+      this.scroll.scroll_to_bottom();
+      cx.spawn(async (cx) => {
+        await cx.sleep(30);
+        this.reveal = { row: back, at: "top" };
+        cx.notify();
+      });
+    }
     // The row to show is asked for once the list has it: a box that just opened is a
     // row the list didn't have when the click came.
     if (this.reveal && this.reveal.row < rows.length)
@@ -2777,6 +2956,7 @@ export default class HeelrReview extends View {
             .when(this.round !== null, (el) =>
               el.child(this.button("Latest", t, null)),
             )
+            .child(this.layoutSwitch(t))
             .child(
               this.push("?", t, (_event, cx) => {
                 this.help = !this.help;
@@ -3043,6 +3223,46 @@ export default class HeelrReview extends View {
           ),
         )
     );
+  }
+
+  /** The layout of the open pane: what you picked, or what `review.layout` says. */
+  layout() {
+    return this.chosen ?? this.diff?.layout ?? "unified";
+  }
+
+  /**
+   * The joined control of the three layouts, with the one in use filled in.
+   * @param {Theme} t
+   */
+  layoutSwitch(t) {
+    const on = this.layout();
+    return h_flex()
+      .id("layout-switch")
+      .h(24)
+      .flex_none()
+      .rounded(6)
+      .border_1()
+      .border_color(t.border)
+      .overflow_hidden()
+      .children(
+        LAYOUTS.map(({ name, label }) =>
+          h_flex()
+            .id(`layout-${name}`)
+            .h_full()
+            .px(8)
+            .items_center()
+            .text_size(12)
+            .cursor_pointer()
+            .bg(name === on ? t.accent : t.background)
+            .text_color(name === on ? t.accent_foreground : t.muted)
+            .tooltip("Key: s for the next")
+            .on_click((_event, cx) => {
+              this.chosen = name;
+              cx.notify();
+            })
+            .child(label),
+        ),
+      );
   }
 
   /**
