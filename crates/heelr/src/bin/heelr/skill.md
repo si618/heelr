@@ -46,7 +46,7 @@ heelr pause                   # stop each working agent's turn, and hold news an
 heelr resume                  # tell each stopped agent to carry on
 ```
 
-- `heelr down` also starts a reflector, an agent session that reads what the space's agents learned, when there's something to read. `--no-reflect` starts none.
+- `heelr down` can also start a reflector, an agent session that reads what the space's agents learned. It prints whether it did, or why not. `--no-reflect` starts none.
 - A run delivered after `heelr down` gets no review until `heelr up`, and the inbox shows it as `ready` with no time. `heelr inbox --all` says which spaces are `down`.
 - `heelr down --drover` ends the drover too, and loses its conversation.
 - When `heelr up` or `heelr doctor` warns that the drover's agent can't load a playbook's skill, tell the engineer. Change no agent's settings.
