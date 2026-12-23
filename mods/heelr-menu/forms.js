@@ -193,7 +193,8 @@ export function openSpace(view, cx) {
     },
   );
   view.submit = (/** @type {Context} */ cx) => startSpace(view, cx);
-  view.name?.focus();
+  // The one field a start needs. A focused field opens no list: only its arrow does.
+  view.folder?.focus();
   readSettings(view, cx);
   cx.spawn(async (cx) => {
     const listed = answerOf(
@@ -499,7 +500,8 @@ function keyed(t, id, label, keys, main, act, why = null) {
  * @param {Theme} t
  * @param {string} id
  * @param {string} label
- * @param {string[]} lines What's said under the label, the first in the muted colour.
+ * @param {(string | { text: string, colour: string })[]} lines What's said under the label,
+ *   in the muted colour unless it names one.
  * @param {number} width
  * @param {any[]} controls
  * @param {any[]} [aside] What sits before the column, such as `Reset`.
@@ -532,14 +534,18 @@ function field(
             .child(label),
         )
         .children(
-          lines.map((line, index) =>
-            div()
-              .whitespace_normal()
-              .text_size(LOOK.words.about)
-              .line_height(LOOK.words.line)
-              .text_color(index === 0 ? t.muted : t.foreground)
-              .child(line),
-          ),
+          lines
+            .map((line) =>
+              typeof line === "string" ? { text: line, colour: "muted" } : line,
+            )
+            .map(({ text, colour }) =>
+              div()
+                .whitespace_normal()
+                .text_size(LOOK.words.about)
+                .line_height(LOOK.words.line)
+                .text_color(t[colour])
+                .child(text),
+            ),
         ),
     )
     .children(aside);
@@ -667,7 +673,7 @@ function show(view, id, cx) {
 
 /**
  * Closes the open list. In the Space section the keyboard goes back to the field that had
- * it, or to Name. Anywhere else it goes to the dialog, as it does from a field that a made
+ * it, or to Folder. Anywhere else it goes to the dialog, as it does from a field that a made
  * space has fixed.
  * @param {Menu} view
  * @param {Context} cx
@@ -678,7 +684,7 @@ function shut(view, cx) {
     view.view === "space" &&
     view.section === "space" &&
     (!view.made || view.field === view.prompt);
-  if (typed) (view.field ?? view.name)?.focus();
+  if (typed) (view.field ?? view.folder)?.focus();
   else view.handle?.focus();
   cx.notify();
 }
@@ -1044,15 +1050,13 @@ export function spacePage(view, t, size) {
   const row = (
     /** @type {string} */ id,
     /** @type {string} */ label,
-    /** @type {string[]} */ lines,
+    /** @type {Parameters<typeof field>[3]} */ lines,
     /** @type {any[]} */ controls,
     wrong = false,
   ) => field(t, id, label, lines, column, controls, [], stacked, wrong);
   const problems = problemsOf(view);
   const sections = spaceSections(view.settings, view.form.changed, problems);
-  const folderWrong = problems.find(
-    (one) => one.field === "folder" && !one.empty,
-  )?.reason;
+  const folderIs = problems.find((one) => one.field === "folder");
   const section =
     sections.find((one) => one.id === view.section) ?? sections[0];
   const choices = playbookChoices(view.playbooks, view.form.playbook);
@@ -1098,7 +1102,7 @@ export function spacePage(view, t, size) {
     row(
       "space-folder",
       "Folder",
-      folderLines(fixed ? view.made : null, folderWrong, note),
+      folderLines(fixed ? view.made : null, folderIs, note),
       [
         fixed || !live
           ? boxed(t).child(
@@ -1126,7 +1130,7 @@ export function spacePage(view, t, size) {
           ? [chip(t, "space-browse", "Browse…", false, browse)]
           : []),
       ],
-      Boolean(folderWrong),
+      folderIs?.empty === false,
     ).when(fixed, (el) => el.opacity(0.5)),
     row(
       "space-playbook",

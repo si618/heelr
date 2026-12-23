@@ -1037,18 +1037,33 @@ export function folderNote(folder, spaces, machine, run) {
 }
 
 /**
- * What's said under `Folder`: what's wrong with it, or else the note about it. Once the
- * dialog's space is made, `Folder` is fixed, and a line says so.
+ * What's said under `Folder`: what's to fix in it, or else the note about it. That it's
+ * still to choose has the warning colour, as its triangle does. Once the dialog's space is
+ * made, `Folder` is fixed, and a line says so.
  * @param {string | null} made The space's id.
- * @param {string | undefined} wrong
+ * @param {{ reason: string, empty: boolean } | undefined} problem
  * @param {string | null} note
+ * @returns {{ text: string, colour: "ansi3" | "muted" | "foreground" }[]}
  */
-export function folderLines(made, wrong, note) {
+export function folderLines(made, problem, note) {
   const fixed =
     "The space is already made here. Close this to use another folder.";
-  return [wrong ?? (made ? null : note), made ? fixed : null].filter(
-    (line) => typeof line === "string",
-  );
+  const first = problem?.reason ?? (made ? null : note);
+  return [
+    ...(first
+      ? [
+          {
+            text: first,
+            colour: /** @type {"ansi3" | "muted"} */ (
+              problem?.empty ? "ansi3" : "muted"
+            ),
+          },
+        ]
+      : []),
+    ...(made
+      ? [{ text: fixed, colour: /** @type {const} */ ("foreground") }]
+      : []),
+  ];
 }
 
 /**

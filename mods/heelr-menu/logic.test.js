@@ -1262,13 +1262,28 @@ test("demoPress is greyed while heelr works, and says at what", () => {
 test("folderLines says a made space's folder is fixed, after what's wrong with it", () => {
   const note = "A space already works in this folder";
 
+  const bad = { reason: "bad", empty: false };
+  const fixed = folderLines("sp1", undefined, note);
+
   assert.deepEqual(folderLines(null, undefined, null), []);
-  assert.deepEqual(folderLines(null, undefined, note), [note]);
-  assert.deepEqual(folderLines(null, "bad", note), ["bad"]);
-  assert.deepEqual(folderLines("sp1", undefined, note).length, 1);
-  assert.match(folderLines("sp1", undefined, note)[0], /already made here/);
-  assert.equal(folderLines("sp1", "bad", null)[0], "bad");
-  assert.match(folderLines("sp1", "bad", null)[1], /another folder/);
+  assert.deepEqual(folderLines(null, undefined, note), [
+    { text: note, colour: "muted" },
+  ]);
+  assert.deepEqual(folderLines(null, bad, note), [
+    { text: "bad", colour: "muted" },
+  ]);
+  assert.equal(fixed.length, 1);
+  assert.match(fixed[0].text, /already made here/);
+  assert.equal(folderLines("sp1", bad, null)[0].text, "bad");
+  assert.match(folderLines("sp1", bad, null)[1].text, /another folder/);
+});
+
+test("folderLines asks for a folder in the warning colour while there's none", () => {
+  const [problem] = startProblems(form({ folder: "" }), null, null);
+
+  assert.deepEqual(folderLines(null, problem, null), [
+    { text: "Choose a folder", colour: "ansi3" },
+  ]);
 });
 
 test("only the reviewers' row has the Alternate switch", () => {
