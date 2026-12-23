@@ -22,7 +22,7 @@ const NOT_PROSE =
   /^(?:cspell:|eslint-|prettier-ignore|zizmor:|@ts-|\[[^\]]+\]: )|[;{}]$/;
 
 /**
- * @typedef {{ line: number, kind: string, prose: string[], header?: boolean }} Comment
+ * @typedef {{ line: number, kind: string, prose: string[], header?: boolean, path?: string }} Comment
  * `line` is where it starts, `kind` is what opens it, `prose` is its lines that count, and
  * `header` is whether it describes the whole file from the first line
  */
@@ -144,8 +144,12 @@ function isEditOf(now, old) {
 export function added(now, base) {
   const isLong = (/** @type {Comment} */ { prose }) => prose.length > LIMIT;
   const old = base.filter(isLong);
-  const take = (/** @type {(old: Comment) => boolean} */ matches) => {
-    const at = old.findIndex(matches);
+  /** @type {(comment: Comment, matches: (old: Comment) => boolean) => boolean} */
+  const take = ({ header, path }, matches) => {
+    // A header stands for its own file's alone, so a new one never takes an old comment's place.
+    const at = old.findIndex(
+      (one) => (!header || (one.header && one.path === path)) && matches(one),
+    );
     if (at !== -1) old.splice(at, 1);
     return at === -1;
   };
@@ -155,9 +159,9 @@ export function added(now, base) {
       .filter(isLong)
       .filter((comment) => {
         const words = wordsOf(comment).join(" ");
-        return take((one) => wordsOf(one).join(" ") === words);
+        return take(comment, (one) => wordsOf(one).join(" ") === words);
       })
-      .filter((comment) => take((one) => isEditOf(comment, one)))
+      .filter((comment) => take(comment, (one) => isEditOf(comment, one)))
       // Last, so a header still stands for its old self and a copy of it is new.
       .filter(({ header }) => !header)
   );

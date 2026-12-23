@@ -39,9 +39,12 @@ test("commentsIn starts a comment where the mark or the indent changes", () => {
   ]);
 });
 
-test("commentsIn leaves out a licence on the first line, and counts an item's comment there", () => {
-  assert.deepEqual(counts("a.rs", "// One\n// two\n"), []);
-  assert.deepEqual(counts("a.rs", "/// One\n/// two\n"), [[1, "///", 2]]);
+test("commentsIn marks a licence on the first line as a header, and not an item's comment there", () => {
+  const headers = (source) =>
+    commentsIn("a.rs", source).map(({ header }) => header);
+
+  assert.deepEqual(headers("// One\n// two\n"), [true]);
+  assert.deepEqual(headers("/// One\n/// two\n"), [false]);
 });
 
 test("commentsIn reads no comment inside a Rust string", () => {
@@ -139,6 +142,17 @@ test("added fails a copy of a header that's still there", () => {
     long.map(({ line }) => line),
     [5],
   );
+});
+
+test("added passes an old comment when a new file's header is like it", () => {
+  const old = { ...comment("one two", "three four", "five six"), path: "z.js" };
+  const edited = { ...old, prose: ["one two", "three four", "five seven"] };
+  const oldHeader = { ...old, header: true };
+  const header = { ...oldHeader, path: "a.js" };
+
+  assert.deepEqual(added([header, old], [old]), []);
+  assert.deepEqual(added([header, edited], [old]), []);
+  assert.deepEqual(added([header, old], [oldHeader]), []);
 });
 
 test("added matches an unchanged comment before an edited one that's like it", () => {
