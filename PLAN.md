@@ -1115,7 +1115,7 @@ A review reads each round with the same reviewers on the same models. This lets 
 
 - **Each of the two reads from where it last read, and round 2 reads the whole change.** A later round compares with the latest round that reviewer read in full: [The reviewer as built](docs/review.md#the-reviewer-as-built) and [The security reviewer as built](docs/review.md#the-security-reviewer-as-built). Kept as it is, the second model would read only the fixes of round 1, and never the change.
 - **The verifier gets no switch of its own.** With no model set for it, it takes the one that isn't reviewing in that round, so another model judges a finding than the one that raised it. A verifier with its own model keeps it.
-- **`review.rounds` stays as it is.** It counts rounds in a row with findings to fix, so the clean rounds of the two don't count against it. At 1, a finding in round 1 stops the review as it does today, and the second reviewer has read nothing until `heelr review more` gives it a round. Two clean rounds still end a review as ready.
+- **`review.rounds` stays as it is.** It counts rounds in a row with findings to fix, so the clean rounds of the two don't count against it. At 1, a finding in round 1 stops the review as it does today, and the second reviewer has read nothing until the engineer sends the findings back with `Fix it`, which gives one more round. Two clean rounds still end a review as ready.
 
 **Open:**
 

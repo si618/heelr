@@ -376,6 +376,26 @@ impl Key {
         )
     }
 
+    /// Whether a new space is offered the setting as one of its own. `review.layout` is how
+    /// the engineer reads, wherever the review is, so it isn't. The match names every
+    /// setting, so a new one has to answer too.
+    const fn suits_a_space(self) -> bool {
+        match self {
+            Self::NewsDays
+            | Self::ReviewRounds
+            | Self::ReviewCleanRounds
+            | Self::ReviewVerifiers
+            | Self::CleanAuto
+            | Self::ReflectOnDown
+            | Self::ModelsDrover
+            | Self::ModelsWorker
+            | Self::ModelsReviewer
+            | Self::ModelsVerifier
+            | Self::ModelsNamed(_) => true,
+            Self::ReviewLayout => false,
+        }
+    }
+
     /// Whether the setting names a model.
     pub const fn takes_model(self) -> bool {
         matches!(
@@ -569,7 +589,8 @@ pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
 
 /// The settings a new space in `folder` would start with: [`show`]'s, with each value as
 /// [`resolve`] finds it before the space has a level of its own. That's the repository's
-/// nearest `.heelr.json` over the engineer's `file`.
+/// nearest `.heelr.json` over the engineer's `file`. A setting that's how the engineer
+/// reads, and no space's own, is left out.
 ///
 /// # Errors
 ///
@@ -608,6 +629,7 @@ pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
     // A repository can name a reviewer's model that the engineer's file doesn't.
     let settings = Key::every(&[&levels.user, &project])
         .into_iter()
+        .filter(|key| key.suits_a_space())
         .map(|key| {
             let drovers = committed && key == Key::ModelsDrover;
             let read = if drovers { &none } else { &project };
@@ -1357,6 +1379,21 @@ mod tests {
             found("models.reviewers.sceptic"),
             ("opus".to_string(), "repository")
         );
+    }
+
+    #[test]
+    fn show_new_leaves_out_the_layout_alone_of_what_show_lists() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"layout": "split"}}"#).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+
+        let new = show_new(Some(&file), folder.path()).unwrap();
+
+        let keys = |all: Shown| -> Vec<&str> { all.settings.iter().map(|one| one.key).collect() };
+        let mut listed = keys(show(Some(&file)).unwrap());
+        listed.retain(|key| *key != "review.layout");
+        assert_eq!(keys(new), listed);
     }
 
     #[test]
