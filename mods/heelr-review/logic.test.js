@@ -6,6 +6,7 @@ import {
   candidates,
   changeArgs,
   canExpand,
+  cellAt,
   commentArgs,
   composerAt,
   DETAIL,
@@ -14,6 +15,8 @@ import {
   errorRows,
   diffArgs,
   digits,
+  codeStart,
+  fullColumns,
   drawnSince,
   extendPlace,
   fileAfter,
@@ -33,7 +36,9 @@ import {
   halfColumns,
   heldAt,
   isSplit,
+  markOf,
   markRuns,
+  marksOf,
   nextLayout,
   partners,
   rowHolding,
@@ -107,8 +112,14 @@ import {
   showsRendered,
   sideWidth,
   slowFiles,
+  densityOf,
+  snapAt,
   snapped,
+  resized,
   stamps,
+  stretches,
+  STRIP,
+  stripOf,
   receipt,
   receiptLine,
   suggestion,
@@ -915,21 +926,24 @@ test("lines cuts a line of more than 2,000 characters and says how much it left 
   assert.equal(item.text, `${"x".repeat(2000)} … (10 more characters)`);
 });
 
-test("digits is the width of the largest line number, and never under three", () => {
-  const short = { files: [file("a", [row("context", 7, 7, "x")])] };
-  const long = {
-    files: [
-      file("a", [
-        row("hunk", null, null, "@@"),
-        row("removed", 12345, null, "x"),
-      ]),
-      file("b", [row("added", null, 99, "y")]),
-    ],
-  };
+test("digits is the width of the file's largest line number, and never under two", () => {
+  const short = file("a", [row("context", 7, 7, "x")]);
+  const long = file("b", [
+    row("hunk", null, null, "@@"),
+    row("removed", 12345, null, "x"),
+    row("added", null, 99, "y"),
+  ]);
 
-  assert.equal(digits(short), 3);
-  assert.equal(digits(long), 5);
-  assert.equal(digits({ files: [] }), 3);
+  assert.deepEqual([undefined, short, long].map(digits), [2, 2, 5]);
+});
+
+test("digits counts the lines after the last change, on the side with more", () => {
+  // Its last lines are 60 and 40, so the 39 or 40 after them end at 99 or 100.
+  const [ends, passes] = [79, 80].map((lines) =>
+    digits(file("a", [row("context", 60, 40, "x")], { lines })),
+  );
+
+  assert.deepEqual([ends, passes], [2, 3]);
 });
 
 // A file of 30 lines with line 12 changed, as heelr prints it with three lines around.
@@ -1239,6 +1253,12 @@ test("rowAtOffset is the row that holds an offset, and the last row past the end
   assert.equal(rowAtOffset([], 5), 0);
 });
 
+test("resized says whether the rows above the top one changed height", () => {
+  assert.equal(resized([20, 20, 40], [20, 20, 20], 2), false);
+  assert.equal(resized([20, 40, 40], [20, 20, 40], 2), true);
+  assert.equal(resized([40, 20], [20, 20], 0), false);
+});
+
 test("pageKey reads Space as Page Down, Shift+Space as Page Up, and any other key as itself", () => {
   assert.equal(pageKey("space", {}), "pagedown");
   assert.equal(pageKey("space", { shift: false }), "pagedown");
@@ -1317,6 +1337,36 @@ test("snapped shrinks every row alike when no density explains the list's height
   assert.deepEqual(snapped([], 20, 1), []);
 });
 
+test("densityOf finds the screen's density from a page that's laid out", () => {
+  const heights = [18, 18, 34, 28];
+
+  assert.equal(densityOf(heights, 96.25, 0.8, 1.5), 1);
+  assert.equal(densityOf(heights, 99.1667, 0.8, 1), 1.5);
+});
+
+test("densityOf keeps the density it knows for a page that has changed since", () => {
+  assert.equal(densityOf([18, 18, 34, 28], 400, 0.8, 1), 1);
+  assert.equal(densityOf([], 0, 0.8, 1.5), 1.5);
+});
+
+test("densityOf keeps the density it knows when another fits as well", () => {
+  assert.equal(densityOf([20, 40], 60, 1, 2), 2);
+});
+
+test("a page that fits as the app draws it has no marks, whatever the mod stated", () => {
+  const rows = Array(40).fill({ mark: ADDED });
+  const heights = Array(40).fill(18);
+  // At a zoom of 0.8, a row of 18 is drawn 17.5 high, and at 1.25, 18.4.
+  const marks = (/** @type {number} */ zoom, /** @type {number} */ tall) => {
+    const drawn = snapAt(heights, 1, zoom);
+    const content = drawn.reduce((all, height) => all + height, 0);
+    return stripOf(stretches(rows, drawn), content, tall, () => "muted");
+  };
+
+  assert.equal(marks(0.8, 705), null);
+  assert.notEqual(marks(1.25, 730), null);
+});
+
 test("filePage shows the lines of a gap that were asked for", () => {
   const said = { files: [whole()], threads: [] };
 
@@ -1357,6 +1407,7 @@ test("filePage cuts a long file at 400 items, or at the cap it was raised to", (
     key: "cut",
     kind: "cut",
     count: 50,
+    hides: ADDED,
     path: "long.rs",
   });
   assert.equal(cut.at(-2).new, "400");
@@ -1643,6 +1694,7 @@ test("keyAction names what a key does on the page", () => {
   assert.equal(keyAction("j", {}), "file");
   assert.equal(keyAction("k", {}), "file-back");
   assert.equal(keyAction("v", {}), "viewed");
+  assert.equal(keyAction("h", {}), "list");
 });
 
 test("keyAction leaves a key alone when it's held with another, or does nothing", () => {
@@ -3982,8 +4034,8 @@ test("isSplit keeps a new and a deleted file unified in any layout", () => {
 });
 
 test("isSplit for auto splits once each half holds 80 columns", () => {
-  // 80 columns of 9 with a gutter of 30: 2 * (720 + 48 + 30 + 9).
-  const splits = [1613, 1614].map((width) =>
+  // 80 columns of 9 with a gutter of 30: 2 * (720 + 62 + 13).
+  const splits = [1589, 1590].map((width) =>
     isSplit("auto", "modified", width, 30, 9),
   );
 
@@ -3991,9 +4043,21 @@ test("isSplit for auto splits once each half holds 80 columns", () => {
 });
 
 test("halfColumns takes the gutter, the sign, and the edges from half the page", () => {
-  const columns = halfColumns(1614, 30, 9);
+  const columns = halfColumns(1590, 30, 9);
 
   assert.equal(columns, 80);
+});
+
+test("fullColumns takes both gutters, the sign, and the scrollbar from the page", () => {
+  const columns = fullColumns(842, 30, 9);
+
+  assert.equal(columns, 80);
+});
+
+test("codeStart adds up what a row draws before its code", () => {
+  // The bar, an edge, each number, the gap between two, an edge, and the sign in its gaps.
+  assert.equal(codeStart(1, 30, 8.96), 3 + 4 + 30 + 4 + 6 + 9 + 6);
+  assert.equal(codeStart(2, 30, 8.96), 3 + 4 + 30 + 6 + 30 + 4 + 6 + 9 + 6);
 });
 
 const DIFF_FOR_SIDES = {
@@ -4621,4 +4685,232 @@ test("composerHint says more lines can be picked on a comment on a line, and on 
     "Esc closes",
     "Esc closes",
   ]);
+});
+
+const REMOVED = { removed: true, added: false };
+const ADDED = { removed: false, added: true };
+/** Rows of the page, each with what it is on the strip. */
+const onStrip = (/** @type {any[]} */ ...marks) =>
+  marks.map((mark) => ({ mark }));
+/** A stretch of the page, from `top` to `foot`. */
+const stretch = (
+  /** @type {number} */ row,
+  /** @type {number} */ top,
+  /** @type {number} */ foot,
+  /** @type {any} */ is,
+) => ({
+  row,
+  top,
+  foot,
+  thread: typeof is === "string" ? is : null,
+  kinds: typeof is === "string" ? { removed: false, added: false } : is,
+});
+
+test("markOf says which sides a row changes, in either layout", () => {
+  const line = (/** @type {any} */ kind) =>
+    /** @type {any} */ ({ key: kind, kind, path: "a.rs" });
+  const pair = (/** @type {any} */ left, /** @type {any} */ right) =>
+    /** @type {any} */ ({ key: "p", kind: "pair", path: "a.rs", left, right });
+
+  assert.deepEqual(markOf(line("removed")), REMOVED);
+  assert.deepEqual(markOf(line("added")), ADDED);
+  assert.equal(markOf(line("context")), null);
+  assert.equal(markOf(line("gap")), null);
+  assert.deepEqual(markOf(pair(line("removed"), line("added"))), {
+    removed: true,
+    added: true,
+  });
+  assert.deepEqual(markOf(pair(null, line("added"))), ADDED);
+  assert.equal(markOf(pair(line("context"), line("context"))), null);
+});
+
+test("markOf names a thread, and leaves a change open at git's note", () => {
+  const item = (/** @type {any} */ kind) =>
+    /** @type {any} */ ({ key: "k", kind, id: "F1", path: "a.rs" });
+
+  assert.deepEqual(markOf(item("thread")), { thread: "F1" });
+  assert.equal(markOf(item("note")), undefined);
+});
+
+test("markOf gives the row that shows more the changes it hides", () => {
+  const cut = { key: "cut", kind: "cut", count: 3, path: "a.rs" };
+
+  assert.deepEqual(markOf(/** @type {any} */ ({ ...cut, hides: ADDED })), {
+    ...ADDED,
+    cut: true,
+  });
+  assert.equal(markOf(/** @type {any} */ ({ ...cut, hides: null })), null);
+});
+
+test("stretches joins a change's rows, and says where they are in the page", () => {
+  const rows = onStrip(null, REMOVED, ADDED, null, ADDED);
+
+  const found = stretches(rows, [10, 20, 30, 40, 50]);
+
+  assert.deepEqual(found, [
+    stretch(1, 10, 60, { removed: true, added: true }),
+    stretch(4, 100, 150, ADDED),
+  ]);
+});
+
+test("stretches keeps a change's colours on both sides of a box in it", () => {
+  const box = { thread: "F1" };
+  const rows = onStrip(REMOVED, box, box, undefined, ADDED, null, ADDED);
+  const both = { removed: true, added: true };
+
+  const found = stretches(rows, [10, 10, 10, 10, 10, 10, 10]);
+
+  assert.deepEqual(
+    found.map(({ row, top, foot, thread }) => [row, top, foot, thread]),
+    [
+      [0, 0, 10, null],
+      [1, 10, 30, "F1"],
+      [4, 40, 50, null],
+      [6, 60, 70, null],
+    ],
+  );
+  assert.deepEqual(found[0].kinds, both);
+  assert.deepEqual(found[2].kinds, both);
+  assert.deepEqual(found[3].kinds, ADDED);
+});
+
+test("stretches keeps the changes a page hides out of the one drawn above them", () => {
+  const hidden = { removed: true, added: true };
+  const rows = onStrip(ADDED, ADDED, { ...hidden, cut: true });
+
+  const found = stretches(rows, [10, 10, 10]);
+
+  assert.deepEqual(found, [
+    stretch(0, 0, 20, ADDED),
+    { ...stretch(2, 20, 30, hidden), cut: true },
+  ]);
+});
+
+test("stripOf gives the foot to the row that shows more, after a long change", () => {
+  /** @type {any[]} */
+  const found = [
+    stretch(0, 0, 9000, ADDED),
+    { ...stretch(400, 9000, 9010, ADDED), cut: true },
+  ];
+
+  const strip = stripOf(found, 9010, 30, () => "muted");
+
+  assert.equal(strip?.changes.at(-1)?.row, 400);
+  assert.equal(strip?.changes.at(-2)?.row, 0);
+});
+
+test("stretches keeps two threads on one line apart", () => {
+  const found = stretches(
+    onStrip({ thread: "F1" }, { thread: "F2" }),
+    [10, 10],
+  );
+
+  assert.deepEqual(
+    found.map(({ row, thread }) => [row, thread]),
+    [
+      [0, "F1"],
+      [1, "F2"],
+    ],
+  );
+});
+
+const muted = () => "muted";
+
+test("stripOf gives nothing for a page that fits on the screen", () => {
+  const found = [stretch(0, 0, 10, ADDED)];
+
+  assert.equal(stripOf(found, 301, 300, muted), null);
+  assert.equal(stripOf(found, 900, 0, muted), null);
+  assert.notEqual(stripOf(found, 302, 300, muted), null);
+});
+
+test("stripOf puts a change at its share of the page", () => {
+  const found = [stretch(7, 400, 800, REMOVED)];
+
+  const strip = stripOf(found, 1200, 30, muted);
+
+  const cell = { row: 7, id: null, look: "removed" };
+  assert.deepEqual(strip?.changes, [
+    ...Array(3).fill(null),
+    ...Array(4).fill(cell),
+    ...Array(3).fill(null),
+  ]);
+  assert.deepEqual(strip?.threads, Array(10).fill(null));
+});
+
+test("stripOf gives one line of a long file a whole cell, at the foot too", () => {
+  const found = [
+    stretch(2100, 42000, 42020, ADDED),
+    stretch(4199, 83980, 84000, ADDED),
+  ];
+
+  const strip = stripOf(found, 84000, 600, muted);
+
+  assert.equal(strip?.changes.length, 600 / STRIP.cell);
+  assert.deepEqual(marksOf(strip?.changes ?? []), [
+    { from: 100, count: 1, look: "added" },
+    { from: 199, count: 1, look: "added" },
+  ]);
+});
+
+test("stripOf draws two changes in one cell as changed, and goes to the first", () => {
+  const near = (/** @type {any} */ a, /** @type {any} */ b) =>
+    stripOf([stretch(1, 0, 10, a), stretch(3, 20, 30, b)], 3000, 30, muted)
+      ?.changes[0];
+
+  assert.deepEqual(near(REMOVED, ADDED), { row: 1, id: null, look: "changed" });
+  assert.deepEqual(near(ADDED, ADDED), { row: 1, id: null, look: "added" });
+});
+
+test("stripOf gives a cell two threads touch to the more urgent one", () => {
+  const colour = (/** @type {string} */ id) =>
+    id === "F1" ? "blocked" : "muted";
+  const one = stretch(1, 0, 10, "F1");
+  const two = stretch(3, 20, 30, "C1");
+
+  const first = stripOf([one, two], 3000, 30, colour);
+  const second = stripOf([{ ...two, row: 1 }, one], 3000, 30, colour);
+
+  const cell = { row: 1, id: "F1", look: "blocked" };
+  assert.deepEqual(first?.threads[0], cell);
+  assert.deepEqual(second?.threads[0], cell);
+  assert.deepEqual(first?.changes, Array(10).fill(null));
+});
+
+test("marksOf joins the cells beside each other that look the same", () => {
+  const cell = (/** @type {string} */ look) => ({ row: 0, id: null, look });
+
+  const marks = marksOf([
+    cell("added"),
+    cell("added"),
+    cell("removed"),
+    null,
+    cell("removed"),
+  ]);
+
+  assert.deepEqual(marks, [
+    { from: 0, count: 2, look: "added" },
+    { from: 2, count: 1, look: "removed" },
+    { from: 4, count: 1, look: "removed" },
+  ]);
+});
+
+test("cellAt takes the side clicked first, and then the nearest mark", () => {
+  const strip = {
+    changes: Array(20).fill(null),
+    threads: Array(20).fill(null),
+  };
+  strip.changes[4] = { row: 1, id: null, look: "added" };
+  strip.changes[7] = { row: 2, id: null, look: "added" };
+  strip.threads[5] = { row: 3, id: "F1", look: "blocked" };
+  const at = (/** @type {number} */ x, /** @type {number} */ cell) =>
+    cellAt(strip, x, cell * STRIP.cell + 1, 20 * STRIP.cell)?.row ?? null;
+
+  assert.equal(at(0, 5), 1);
+  assert.equal(at(0, 6), 2);
+  assert.equal(at(STRIP.changes, 5), 3);
+  assert.equal(at(STRIP.changes, 8), 2);
+  assert.equal(at(0, 2), 1);
+  assert.equal(at(0, 1), null);
+  assert.equal(at(0, 10), null);
 });

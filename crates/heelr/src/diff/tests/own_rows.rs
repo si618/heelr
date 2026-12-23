@@ -51,6 +51,7 @@ fn of_round_after_a_merge_has_only_the_runs_lines() {
     assert_eq!(diff.merged_note, None);
     assert_eq!(changed(&diff), own);
     assert_eq!(changed(&whole), own);
+    assert_eq!(diff.files[0].lines, Some(11));
 }
 
 #[test]

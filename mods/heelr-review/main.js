@@ -40,6 +40,9 @@ import {
   refusedNote,
   awaitsRows,
   digits,
+  LINE,
+  codeStart,
+  fullColumns,
   extendPlace,
   fileAfter,
   fileOrder,
@@ -53,6 +56,8 @@ import {
   isSlow,
   isViewed,
   keyAction,
+  cellAt,
+  colourOf,
   lastAnswer,
   leftOver,
   letterOf,
@@ -90,7 +95,9 @@ import {
   heldAt,
   isSplit,
   LAYOUTS,
+  markOf,
   markRuns,
+  marksOf,
   nextLayout,
   partners,
   sideButtons,
@@ -111,9 +118,15 @@ import {
   SIDE,
   sideWidth,
   slowFiles,
+  densityOf,
+  snapAt,
   snapped,
+  resized,
   stamps,
   footText,
+  stretches,
+  STRIP,
+  stripOf,
   receipt,
   receiptLine,
   suggestion,
@@ -186,7 +199,7 @@ import {
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
  * `holds` names the items of the page a row draws, so another layout can find the row, and
  * `lines` the lines it holds on each side, for a drag.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines }} Line
+ * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines, mark?: import("./logic.js").PageMark }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -245,6 +258,13 @@ const SIDE_ROW = 28;
 // How high the rows of a thread's box are: the chips, with the space over the box, the
 // buttons, and a closed fold or the tick.
 const BOX = { top: 34, buttons: 36, fold: 26, under: 8 };
+
+// The radius of a box's corners.
+const CORNER = 8;
+
+// Where a box starts, from the page's left edge, and where what it holds does.
+const BOX_LEFT = 28;
+const BOX_INNER = BOX_LEFT + 14;
 
 // How high the finish list grows before it scrolls.
 const FINISH_MOST = 360;
@@ -410,10 +430,10 @@ export default class HeelrReview extends View {
     // The file heelr is asked for the rows of, which it held back from a large round.
     /** @type {string | null} */
     this.rowsOf = null;
-    // How many digits the diff's largest line number has, counted once for each diff: a
-    // render has 50 ms, and the count reads every row of every file.
+    // How many digits the shown file's largest line number has, counted when the page is
+    // laid out: a render has 50 ms, and the count reads every row of the file.
     /** @type {number} */
-    this.wide = 3;
+    this.wide = 2;
     // Each Markdown file's document, by the file as the diff gave it. A task makes it,
     // because a long file's document takes longer than a render has.
     /** @type {WeakMap<object, ReturnType<typeof renderedDoc>>} */
@@ -432,11 +452,17 @@ export default class HeelrReview extends View {
     /** @type {Map<string, import("./logic.js").Run[]>} */
     this.inked = new Map();
     // How wide the list of files is made for the round's names, and how wide it is
-    // now, which differs once the engineer drags its edge.
+    // now, which differs once its edge is dragged or the pane is resized.
     /** @type {number} */
     this.sideFit = SIDE.least;
     /** @type {number} */
     this.sideWidth = SIDE.least;
+    // Whether the list of files is hidden, until the pane closes, and whether the page is
+    // about to have another width for that.
+    this.hidden = false;
+    this.widens = false;
+    // Whether the page just got it, so the row at the top is kept.
+    this.refit = false;
     // How many times the page was laid out, so a task that colours an earlier one stops.
     /** @type {number} */
     this.lays = 0;
@@ -536,6 +562,14 @@ export default class HeelrReview extends View {
     this.reveal = null;
     /** @type {number} */
     this.width = WIDTH;
+    // How high the page's box is, and the marks beside its scrollbar.
+    /** @type {number} */
+    this.tall = 0;
+    // The screen's density, which says how high the app draws a row.
+    /** @type {number} */
+    this.density = 1;
+    /** @type {ReturnType<typeof stripOf>} */
+    this.strip = null;
     /**
      * How far the pointer last was from the page's left edge, for a row with more than
      * one thing to click.
@@ -811,9 +845,9 @@ export default class HeelrReview extends View {
    */
   lay(cx) {
     this.order = this.diff ? fileOrder(this.diff) : [];
-    this.wide = this.diff ? digits(this.diff) : 3;
     this.stamps = this.diff ? stamps(this.diff) : {};
     this.file = this.general ? null : shownFile(this.order, this.picked);
+    this.wide = digits(this.diff?.files.find((f) => f.path === this.file));
     this.items = this.diff ? filePage(this.diff, this.file, this.view) : [];
     // A list made for other names forgets the width the engineer dragged it to.
     const fit = sideWidth(this.diff ? tree(this.diff) : []);
@@ -909,6 +943,41 @@ export default class HeelrReview extends View {
   step(back, cx) {
     const to = fileAfter(this.order, this.file, back);
     if (to !== null) this.show(to, cx);
+  }
+
+  /**
+   * Hides the list on the left, or shows it again at the width it had.
+   * @param {Context} cx
+   */
+  hide(cx) {
+    this.hidden = !this.hidden;
+    this.widens = true;
+    // A hidden filter can't keep the keys.
+    if (this.typing === this.filter) this.handle.focus();
+    cx.notify();
+  }
+
+  /**
+   * The icon that hides the list on the left, or shows it again: the one Herdr folds its
+   * own sidebar with.
+   * @param {Theme} t
+   */
+  sideIcon(t) {
+    const says = `${this.hidden ? "Show" : "Hide"} the list. Key: h`;
+    return h_flex()
+      .id("review-side-toggle")
+      .size(26)
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .rounded(6)
+      .text_color(t.dim)
+      .hover((el) => el.bg(t.hover).text_color(t.foreground))
+      .cursor_pointer()
+      .accessibility_label(says)
+      .tooltip(says)
+      .on_click((_event, cx) => this.hide(cx))
+      .child(svg("mods/workspace-chrome/sidebar.svg").size(15).flex_none());
   }
 
   /**
@@ -1565,21 +1634,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * How many characters of a line of the diff fit on a row of the page.
-   * @param {number} size The font size.
-   * @param {number} gutter The width of a line number.
-   */
-  columns(size, gutter) {
-    // The edge, both numbers and their padding, the sign, the gaps, and room for the
-    // scrollbar.
-    const taken = 3 + 2 * gutter + 12 + Math.ceil(charWidth(size)) + 30 + 24;
-    return (this.width - taken) / charWidth(size);
-  }
-
-  /**
-   * One row of a thread's box. The box is a run of rows of the page, because the app takes
-   * a click on a row and none inside it, so each row draws its piece of the border. The
-   * thread the keys act on has an accent edge.
+   * One row of a thread's box, with its piece of the border. A low last row's piece starts
+   * above the row, because the app cuts a radius to half its element's height.
    * @param {string} id
    * @param {number} height
    * @param {{ marked: boolean, indent: number, first?: boolean, last?: boolean }} at
@@ -1604,26 +1660,47 @@ export default class HeelrReview extends View {
       .when(last, (el) => el.pb(BOX.under))
       .child(
         div()
-          .w(2)
-          .h_full()
-          .flex_none()
-          .bg(marked ? t.accent : t.border),
-      )
-      .child(
-        h_flex()
+          .relative()
           .flex_1()
           .min_w(0)
           .h_full()
-          .px(12)
-          .gap(BUTTON_GAP)
-          .items_center()
           .overflow_hidden()
-          .bg(t.raised)
-          .border_color(t.border)
-          .border_r(1)
-          .when(first, (el) => el.border_t(1).rounded_tr(8))
-          .when(last, (el) => el.border_b(1).rounded_br(8))
-          .child(child),
+          .child(
+            div()
+              .absolute()
+              .top(last && !first ? -CORNER : 0)
+              .bottom(0)
+              .left(0)
+              .right(0)
+              // An element has one border colour, so the edge is a layer that shows 2
+              // pixels at the left of what's over it.
+              .child(
+                div()
+                  .absolute()
+                  .top(0)
+                  .left(0)
+                  .w(2 * CORNER)
+                  .h_full()
+                  .bg(marked ? t.accent : t.border)
+                  .when(first, (el) => el.rounded_tl(CORNER))
+                  .when(last, (el) => el.rounded_bl(CORNER)),
+              )
+              .child(
+                h_flex()
+                  .ml(2)
+                  .h_full()
+                  .px(12)
+                  .gap(BUTTON_GAP)
+                  .items_center()
+                  .overflow_hidden()
+                  .bg(t.raised)
+                  .border_color(t.border)
+                  .border_r(1)
+                  .when(first, (el) => el.border_t(1).rounded_t(CORNER))
+                  .when(last, (el) => el.border_b(1).rounded_b(CORNER))
+                  .child(child),
+              ),
+          ),
       );
   }
 
@@ -1713,45 +1790,63 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The composer as two rows of the page: the box the text is typed in, and its buttons
-   * under it. A row takes one click, so the pointer's place says which button was clicked.
+   * The composer as rows: a box of its own under a line, or the middle of a thread's box.
+   * A row takes one click, so the pointer's place says which button was clicked.
    * @param {Mode} mode
    * @param {Theme} t
-   * @param {number} indent
+   * @param {boolean} [marked] Whether the thread it's in has the accent edge. Left out
+   *   under a line.
+   * @returns {Line[]}
    */
-  composerRows(mode, t, indent) {
+  composerRows(mode, t, marked) {
+    const alone = marked === undefined;
+    const at = { marked: marked ?? true, indent: BOX_LEFT };
     const buttons = composerButtons(mode, this.offered() !== null);
-    const error = this.composerErrors(this.width - indent - 12);
+    const error = this.composerErrors(this.width - BOX_INNER - 25);
+    const text = COMPOSER + (alone ? 6 : 0);
+    const foot = COMPOSER_BUTTONS + (alone ? BOX.under : 0);
     return [
       {
         key: "composer",
-        height: COMPOSER,
+        height: text,
         draw: () =>
-          div()
-            .w_full()
-            .h(COMPOSER)
-            .flex_none()
-            .pl(indent)
-            .pr(12)
-            .py(8)
-            .child(this.composerText(t)),
+          this.boxRow(
+            "composer",
+            text,
+            { ...at, first: alone },
+            t,
+            this.composerText(t),
+          ),
       },
       ...(error.length > 0
         ? [
             {
               key: "composer-error",
               height: error.length * ERROR_ROW,
-              draw: () => this.composerError(error, t).pl(indent).pr(12),
+              draw: () =>
+                this.boxRow(
+                  "composer-error-row",
+                  error.length * ERROR_ROW,
+                  at,
+                  t,
+                  this.composerError(error, t),
+                ),
             },
           ]
         : []),
       {
         key: "composer-buttons",
-        height: COMPOSER_BUTTONS,
+        height: foot,
         draw: () =>
-          this.composerFoot(mode, buttons, t, false).pl(indent).pr(12),
+          this.boxRow(
+            "composer-buttons-row",
+            foot,
+            { ...at, last: alone },
+            t,
+            this.composerFoot(mode, buttons, t, false),
+          ),
         click: (/** @type {Context} */ cx) => {
-          const button = buttonAt(buttons, this.pointer, indent);
+          const button = buttonAt(buttons, this.pointer, BOX_INNER);
           if (button) this.send(button.name, cx);
         },
       },
@@ -1973,7 +2068,10 @@ export default class HeelrReview extends View {
       const thread = threadOf(diff, item.id);
       return thread ? this.thread(thread, key, diff, t) : [];
     }
-    const text = wrap(item.text, this.columns(size, gutter));
+    const text = wrap(
+      item.text,
+      fullColumns(this.width, gutter, charWidth(size)),
+    );
     return [
       {
         key,
@@ -2019,19 +2117,19 @@ export default class HeelrReview extends View {
         .flex_basis(0)
         .min_w(0)
         .h_full()
-        .gap(10)
+        .gap(LINE.gap)
         .items_start()
         .overflow_hidden()
-        .border_l(3)
+        .border_l(LINE.bar)
         .border_color(picked ? t.accent : NO_EDGE)
         .when(line === null, (el) => el.bg(t.raised))
         .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
         .when(picked && tint === null, (el) => el.bg(t.selected))
         .child(
           div()
-            .w(gutter + 12)
+            .w(gutter + 2 * LINE.edge)
             .h_full()
-            .px(6)
+            .px(LINE.edge)
             .flex_none()
             .text_right()
             .text_color(tint ? t.foreground : t.dim)
@@ -2139,8 +2237,8 @@ export default class HeelrReview extends View {
    */
   thread(thread, key, diff, t) {
     const { id } = thread;
-    const indent = 28;
-    const inner = indent + 14;
+    const indent = BOX_LEFT;
+    const inner = BOX_INNER;
     const shut =
       this.shut[id] ?? (thread.group === "settled" && !thread.unopened);
     const at = { marked: this.at === key, indent };
@@ -2259,7 +2357,7 @@ export default class HeelrReview extends View {
       });
     const mode = this.mode;
     if (mode && "id" in mode && mode.id === id)
-      rows.push(...this.composerRows(mode, t, inner));
+      rows.push(...this.composerRows(mode, t, at.marked));
     for (const fold of folds) {
       const name = `${fold.name}|${key}`;
       const open = this.unfolded[name] === true;
@@ -2297,11 +2395,11 @@ export default class HeelrReview extends View {
     // The box ends with a row of its own, so every row above it draws the same.
     rows.push({
       key: `end|${key}`,
-      height: BOX.under + 6,
+      height: BOX.under + CORNER,
       draw: () =>
         this.boxRow(
           `end|${key}`,
-          BOX.under + 6,
+          BOX.under + CORNER,
           { ...at, last: true },
           t,
           div(),
@@ -2337,14 +2435,14 @@ export default class HeelrReview extends View {
       .w_full()
       .h(text.length * height)
       .flex_none()
-      .gap(10)
+      .gap(LINE.gap)
       .items_start()
       .font_family(
         /** @type {string | undefined} */ (settings().font_family) ??
           "JetBrains Mono",
       )
       .text_size(size)
-      .border_l(3)
+      .border_l(LINE.bar)
       .border_color(composing ? t.accent : NO_EDGE)
       .cursor_pointer()
       .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).line))
@@ -2353,8 +2451,8 @@ export default class HeelrReview extends View {
       .child(
         h_flex()
           .h_full()
-          .px(6)
-          .gap(10)
+          .px(LINE.edge)
+          .gap(LINE.gap)
           .flex_none()
           .items_start()
           .when(tint !== null, (el) => el.bg(/** @type {Tint} */ (tint).gutter))
@@ -2709,6 +2807,75 @@ export default class HeelrReview extends View {
   }
 
   /**
+   * The marks beside the page's scrollbar. The strip is outside the page's box, in the
+   * margin at its right, so no line and no scrollbar hears a press on a mark.
+   * @param {Theme} t
+   */
+  marks(t) {
+    const { changes, threads } = this.strip ?? { changes: [], threads: [] };
+    const share = this.tall / changes.length;
+    const mark = (
+      /** @type {{ from: number, count: number }} */ { from, count },
+      /** @type {number} */ left,
+      /** @type {number} */ width,
+      /** @type {Color} */ colour,
+    ) =>
+      div()
+        .absolute()
+        .top(from * share)
+        .left(left)
+        .w(width)
+        .h(count * share)
+        .bg(colour);
+    const wide = STRIP.changes - 1;
+    return div()
+      .id("review-marks")
+      .absolute()
+      .top(0)
+      .bottom(0)
+      .right(-STRIP.width)
+      .w(STRIP.width)
+      .cursor_pointer()
+      .on_mouse_down("left", (event, cx) => {
+        cx.stop_propagation();
+        this.goTo(event.local_position, cx);
+      })
+      .children(
+        marksOf(changes).flatMap((it) =>
+          it.look === "changed"
+            ? [
+                mark(it, 0, wide / 2, REMOVED),
+                mark(it, wide / 2, wide / 2, ADDED),
+              ]
+            : [mark(it, 0, wide, it.look === "removed" ? REMOVED : ADDED)],
+        ),
+      )
+      .children(
+        marksOf(threads).map((it) =>
+          mark(it, STRIP.changes, STRIP.width - STRIP.changes, t[it.look]),
+        ),
+      );
+  }
+
+  /**
+   * Shows the change or the thread whose mark was pressed, in the middle of the screen.
+   * @param {{ x: number, y: number } | undefined} position
+   * @param {Context} cx
+   */
+  goTo(position, cx) {
+    if (!position || !this.strip || (this.finish && this.sending)) return;
+    const { x, y } = this.modPoint(position);
+    const cell = cellAt(this.strip, x, y, this.tall);
+    // The strip takes the press, so the pane's own handler doesn't.
+    this.attend();
+    if (!cell) return;
+    if (cell.id !== null)
+      this.open({ id: cell.id, path: this.general ? null : this.file }, cx);
+    else this.reveal = { row: cell.row, at: "center" };
+    cx.notify();
+  }
+
+  /**
    * The bar over a file's rows: what the file is, where it is among the round's, and
    * the buttons that move on from it. Over the round's page, it offers a comment on the
    * round.
@@ -2727,7 +2894,8 @@ export default class HeelrReview extends View {
       .items_center()
       .bg(t.raised)
       .border_b(1)
-      .border_color(t.border);
+      .border_color(t.border)
+      .when(this.hidden, (el) => el.child(this.sideIcon(t)));
     const path = this.file;
     const file = diff.files.find((f) => f.path === path);
     if (path === null || !file)
@@ -2895,6 +3063,7 @@ export default class HeelrReview extends View {
           this.markdown = markdownControl(this.markdown).next;
           cx.notify();
         } else if (action === "viewed") this.setViewed(cx);
+        else if (action === "list") this.hide(cx);
         else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
         else if (action === "note" || action === "note-back")
@@ -2954,7 +3123,7 @@ export default class HeelrReview extends View {
 
     const diff = this.diff;
     const size = /** @type {number} */ (settings().font_size);
-    const gutter = Math.ceil(this.wide * charWidth(size)) + 2;
+    const gutter = Math.ceil(this.wide * charWidth(size));
     const shown = diff.files.find((file) => file.path === this.file);
     const rendered = showsRendered(shown, this.markdown);
     // A thread chosen in the rail can be past the rows a long file's page draws, so the page draws as many as it takes. A held file's rows aren't here
@@ -3006,7 +3175,10 @@ export default class HeelrReview extends View {
       isSplit(this.layout(), shown.status, this.width, gutter, charWidth(size));
     // Another layout of the same file keeps the row at the top where it was. The rows and
     // their heights are still the last render's here.
-    const moved = this.drew?.file === this.file && this.drew.split !== split;
+    const same = this.drew?.file === this.file;
+    const turned = same && this.drew?.split !== split;
+    const moved = turned || (same && this.refit);
+    this.refit = false;
     /** @type {import("./logic.js").Showing} */
     const on = {
       review: this.asked,
@@ -3015,10 +3187,11 @@ export default class HeelrReview extends View {
       split: rendered ? null : split,
     };
     this.restore = stillWaits(this.restore, on);
-    const kept = moved
-      ? (this.restore?.keys ??
-        heldAt(this.rows, rowAtOffset(this.drawn(), this.scroll.offset().y)))
-      : [];
+    // A pixel of slack, because a row put at the top can start a fraction above it.
+    const top = moved
+      ? rowAtOffset(this.drawn(), this.scroll.offset().y + 1)
+      : 0;
+    const kept = moved ? (this.restore?.keys ?? heldAt(this.rows, top)) : [];
     if (shown && !rendered) this.drew = { file: this.file, split };
     if (!split || this.sides?.round !== diff.round) this.sides = null;
     const items = split ? pairRows(this.items) : this.items;
@@ -3034,7 +3207,8 @@ export default class HeelrReview extends View {
               ? item.left?.key === last || item.right?.key === last
               : item.key === last,
           );
-    const indent = 2 * gutter + Math.ceil(charWidth(size)) + 45;
+    // Under the code of the left half: only the split view asks for a side.
+    const indent = codeStart(1, gutter, charWidth(size));
     /** @type {Line[]} */
     const rows = rendered
       ? []
@@ -3042,6 +3216,7 @@ export default class HeelrReview extends View {
           ...this.item(item, diff, t, size, gutter).map((row) => ({
             ...row,
             lines: linesOf(item),
+            mark: markOf(item),
             holds:
               item.kind === "pair"
                 ? [item.left?.key ?? "", item.right?.key ?? ""]
@@ -3050,13 +3225,21 @@ export default class HeelrReview extends View {
           ...(item.kind === "pair" && asksOn(this.sides, item)
             ? [this.sideRow(item, t, indent)]
             : []),
-          ...(index === under && mode
-            ? this.composerRows(mode, t, indent)
-            : []),
+          ...(index === under && mode ? this.composerRows(mode, t) : []),
         ]);
     const clicks = new Map(rows.map((row) => [row.key, row.click]));
     const line = rowHeight(size);
     this.rows = rows;
+    const before = this.heights;
+    const zoom = /** @type {number | undefined} */ (settings().zoom) ?? 1;
+    const laid = this.measure.content_size().height;
+    this.density = densityOf(before, laid, zoom, this.density);
+    this.heights = rows.map(
+      (row) =>
+        row.height ??
+        HEIGHTS.find(([start]) => row.key.startsWith(start))?.[1] ??
+        line,
+    );
     // A held file's rows have arrived, so its page starts at its top, wherever the page
     // before it was scrolled to.
     if (shown && awaits) this.awaited = shown.path;
@@ -3083,7 +3266,7 @@ export default class HeelrReview extends View {
     this.showSides = false;
     // The list scrolls only as far as it takes to show a row, so it goes to its foot
     // first, and the row kept is then above it and lands at the top.
-    if (kept.length > 0) {
+    if (kept.length > 0 && (turned || resized(before, this.heights, top))) {
       const restore = { keys: kept, on, due: false };
       this.restore = restore;
       this.scroll.scroll_to_bottom();
@@ -3102,15 +3285,21 @@ export default class HeelrReview extends View {
     if (this.reveal && this.reveal.row < rows.length)
       this.scroll.scroll_to_item(this.reveal.row, this.reveal.at);
     this.reveal = null;
-    this.heights = rows.map(
-      (row) =>
-        row.height ??
-        HEIGHTS.find(([start]) => row.key.startsWith(start))?.[1] ??
-        line,
-    );
     const heights = this.heights;
+    // These rows aren't laid out yet, so `drawn` can't say how high the app draws them.
+    const snaps = snapAt(heights, this.density, zoom);
+    this.strip = rendered
+      ? null
+      : stripOf(
+          stretches(rows, snaps),
+          snaps.reduce((all, height) => all + height, 0),
+          this.tall,
+          (id) => {
+            const thread = threadOf(diff, id);
+            return thread ? colourOf(thread) : "muted";
+          },
+        );
     const side = this.side(diff, t);
-    const sideClicks = new Map(side.map((row) => [row.key, row.click]));
     const foot = footText(this.notice, diff);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
 
@@ -3230,85 +3419,13 @@ export default class HeelrReview extends View {
             // changes under the list.
             .when(this.finish !== null && this.sending, (el) => el.opacity(0.5))
             .child(
-              // The app keeps a group's sizes under its id, and reads a panel's size
-              // only when the id is new. So the id names the width the list is made, and
-              // a round with wider names gets a list made again.
-              h_resizable(`heelr-review-columns-${this.sideFit}`)
+              // The app reads a panel's size only when its group's id is new, so the id
+              // changes with the list's width and when the list is hidden or shown.
+              h_resizable(
+                `heelr-review-columns-${this.hidden ? "alone" : this.sideFit}`,
+              )
                 .size_full()
-                .on_resize((sizes, cx) => {
-                  this.sideWidth = sizes[0] ?? this.sideFit;
-                  cx.notify();
-                })
-                .child(
-                  resizable_panel()
-                    .size(this.sideFit)
-                    .size_range(SIDE.least, SIDE_DRAG_MOST)
-                    .child(
-                      v_flex()
-                        .size_full()
-                        .min_h(0)
-                        .border_r(1)
-                        .border_color(t.border)
-                        .child(
-                          div()
-                            .id("review-filter")
-                            .flex_none()
-                            .m(8)
-                            .h(30)
-                            .px(8)
-                            .flex()
-                            .items_center()
-                            .rounded(6)
-                            .border_1()
-                            .border_color(
-                              this.typing === this.filter ? t.accent : t.border,
-                            )
-                            .cursor_text()
-                            // The root's own handler would take the keys back.
-                            .on_mouse_down("left", (_event, cx) => {
-                              this.filter.focus();
-                              cx.stop_propagation();
-                            })
-                            .child(
-                              Input.new(this.filter)
-                                .h_full()
-                                .text_size(12)
-                                .text_color(t.foreground),
-                            ),
-                        )
-                        .child(
-                          v_flex()
-                            .id("review-side-box")
-                            .relative()
-                            .flex_1()
-                            .min_h(0)
-                            .child(
-                              v_virtual_list(
-                                "review-side",
-                                side.length,
-                                SIDE_ROW,
-                                (index) => side[index].key,
-                                (range) =>
-                                  side
-                                    .slice(range.start, range.end)
-                                    .map((row) => row.draw()),
-                              )
-                                .size_full()
-                                .on_item_click((key, cx) => {
-                                  if (this.finish && this.sending) return;
-                                  this.handle.focus();
-                                  sideClicks.get(key)?.(cx);
-                                }),
-                            )
-                            .child(
-                              Scrollbar.vertical("review-side")
-                                .viewport_from_layout()
-                                .absolute()
-                                .inset_0(),
-                            ),
-                        ),
-                    ),
-                )
+                .when(!this.hidden, (el) => el.child(this.list(side, t)))
                 .child(
                   resizable_panel().child(
                     v_flex()
@@ -3323,6 +3440,7 @@ export default class HeelrReview extends View {
                               .relative()
                               .flex_1()
                               .min_h(0)
+                              .mr(STRIP.width)
                               // A line is cut to the page's width, so a new width lays the
                               // rows out again.
                               // A row takes no handler, so a drag over lines is read here.
@@ -3353,8 +3471,15 @@ export default class HeelrReview extends View {
                                   settings().zoom
                                 );
                                 const width = box.width / (zoom ?? 1);
+                                const tall = box.height / (zoom ?? 1);
+                                if (Math.abs(tall - this.tall) >= 1) {
+                                  this.tall = tall;
+                                  cx.notify();
+                                }
                                 if (Math.abs(width - this.width) < 1) return;
                                 this.width = width;
+                                this.refit = this.widens;
+                                this.widens = false;
                                 cx.notify();
                               })
                               .child(
@@ -3405,6 +3530,9 @@ export default class HeelrReview extends View {
                                   .viewport_from_layout()
                                   .absolute()
                                   .inset_0(),
+                              )
+                              .when(this.strip !== null, (el) =>
+                                el.child(this.marks(t)),
                               ),
                       )
                       .when(mode !== null && typed < 0, (el) =>
@@ -3437,6 +3565,98 @@ export default class HeelrReview extends View {
           ),
         )
     );
+  }
+
+  /**
+   * The list on the left, under the box that filters its files and the icon that hides it.
+   * @param {Line[]} side What [`side`] gives.
+   * @param {Theme} t
+   */
+  list(side, t) {
+    const clicks = new Map(side.map((row) => [row.key, row.click]));
+    return resizable_panel()
+      .size(this.sideWidth)
+      .size_range(SIDE.least, SIDE_DRAG_MOST)
+      .child(
+        v_flex()
+          .id("review-list")
+          .size_full()
+          .min_h(0)
+          // A drag of its edge gives it another width, and so does a resize of the pane.
+          .on_size_change((box, cx) => {
+            // In the window's pixels, as the panel's size is.
+            const { width } = box;
+            if (Math.abs(width - this.sideWidth) < 1) return;
+            this.sideWidth = width;
+            cx.notify();
+          })
+          .border_r(1)
+          .border_color(t.border)
+          .child(
+            h_flex()
+              .flex_none()
+              .m(8)
+              .gap(4)
+              .items_center()
+              .child(
+                div()
+                  .id("review-filter")
+                  .flex_1()
+                  .min_w(0)
+                  .h(30)
+                  .px(8)
+                  .flex()
+                  .items_center()
+                  .rounded(6)
+                  .border_1()
+                  .border_color(
+                    this.typing === this.filter ? t.accent : t.border,
+                  )
+                  .cursor_text()
+                  // The root's own handler would take the keys back.
+                  .on_mouse_down("left", (_event, cx) => {
+                    this.filter.focus();
+                    cx.stop_propagation();
+                  })
+                  .child(
+                    Input.new(this.filter)
+                      .h_full()
+                      .text_size(12)
+                      .text_color(t.foreground),
+                  ),
+              )
+              .child(this.sideIcon(t)),
+          )
+          .child(
+            v_flex()
+              .id("review-side-box")
+              .relative()
+              .flex_1()
+              .min_h(0)
+              .child(
+                v_virtual_list(
+                  "review-side",
+                  side.length,
+                  SIDE_ROW,
+                  (index) => side[index].key,
+                  (range) =>
+                    side.slice(range.start, range.end).map((row) => row.draw()),
+                )
+                  .size_full()
+                  .on_item_click((key, cx) => {
+                    if (this.finish && this.sending) return;
+                    this.handle.focus();
+                    clicks.get(key)?.(cx);
+                  }),
+              )
+              .child(
+                Scrollbar.vertical("review-side")
+                  .viewport_from_layout()
+                  .absolute()
+                  .inset_0(),
+              ),
+          ),
+      );
   }
 
   /** The layout of the open pane: what you picked, or what it opened with. */

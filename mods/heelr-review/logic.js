@@ -57,7 +57,7 @@ import Prism from "./prism.js";
  * a gap, what [`lines`] gives for a row, or `cut`, the rows of a long file that aren't
  * drawn yet. Each names its file in `path`, which is empty on the round's page, and a
  * `key` that is its own within that file.
- * @typedef {{ key: string, kind: "cut", count: number }} CutItem
+ * @typedef {{ key: string, kind: "cut", count: number, hides: PageMark }} CutItem
  * @typedef {(Item | GapItem | CutItem) & { path: string }} PageItem
  * @typedef {RowItem & { path: string }} PageLine
  * @typedef {{ key: string, kind: "pair", path: string, left: PageLine | null, right: PageLine | null }} PairItem
@@ -344,8 +344,8 @@ const inOld = (commit) =>
  * What the composer says it comments on: "Comment on src/a.rs:12 in the base", or
  * "Comment on src/a.rs:12 to 15" for a range. `round`
  * is the round the place was counted in. When the pane has since moved to `shown`, the
- * label names both, because the comment still goes to `round`. `commit` is the one that
- * round's old lines are counted in, when it isn't the review's base.
+ * label names both, because the comment still goes to `round`. `commit` is the merged one
+ * its old lines are counted in, if any.
  * @param {Place} place
  * @param {number} round
  * @param {number} [shown]
@@ -876,8 +876,8 @@ const COLOURS = {
 const isSerious = (/** @type {Thread} */ thread) =>
   thread.finding !== null && thread.finding.finding.severity !== "note";
 
-// The theme colour of a thread's id in the rail.
-const colourOf = (/** @type {Thread} */ thread) =>
+/** The theme colour of a thread's id in the rail, and of its mark beside the scrollbar. */
+export const colourOf = (/** @type {Thread} */ thread) =>
   thread.group === "decide" && isSerious(thread)
     ? "blocked"
     : COLOURS[thread.group];
@@ -1307,7 +1307,7 @@ export function headline(diff) {
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false) {
   if (again && !["n", "p", "j", "k"].includes(key)) return null;
@@ -1319,6 +1319,7 @@ export function keyAction(key, held, again = false) {
   if (key === "k") return "file-back";
   if (key === "m") return "markdown";
   if (key === "s") return "layout";
+  if (key === "h") return "list";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
   if (key === "a") return "ask";
@@ -1332,6 +1333,7 @@ export function keyAction(key, held, again = false) {
 export const MOUSE = [
   ["Drag", "Comment on the lines you drag over, on one side"],
   ["Click, click", "Comment on a line, then stretch the range to another"],
+  ["Click a mark", "Go to the change or the thread it stands for"],
 ];
 
 /** What the `?` in the header shows: each key, and what it does. */
@@ -1346,6 +1348,7 @@ export const KEYS = [
   ["v", "Tick the file as viewed and show the next, or take the tick off"],
   ["m", "A Markdown file as its source, or as a document again"],
   ["s", "The next layout of the diff: unified, split, or auto"],
+  ["h", "Hide the list on the left, or show it again"],
   [
     "Space / Page Down",
     "Scroll the file down by a screen, and at its foot show more of it",
@@ -1536,16 +1539,19 @@ const saying = (parts) =>
   parts.flatMap((part) => (part.text ? [{ ...part, text: part.text }] : []));
 
 /**
- * How many digits the diff's largest line number has, which is never fewer than 3, so
- * every file's line numbers take the same width.
- * @param {ReviewDiff} diff
+ * How many digits a file's largest line number has, and never fewer than 2. It counts the
+ * lines after the last change too, so showing more of the file never moves its text.
+ * @param {DiffFile | undefined} file
  */
-export function digits(diff) {
-  let largest = 0;
-  for (const file of diff.files)
-    for (const row of file.rows)
-      largest = Math.max(largest, row.old ?? 0, row.new ?? 0);
-  return Math.max(3, String(largest).length);
+export function digits(file) {
+  let [old, next] = [0, 0];
+  for (const row of file?.rows ?? []) {
+    old = Math.max(old, row.old ?? 0);
+    next = Math.max(next, row.new ?? 0);
+  }
+  // Both sides hold the lines after the last change.
+  const after = Math.max(0, (file?.lines ?? 0) - next);
+  return Math.max(2, String(Math.max(old, next) + after).length);
 }
 
 // How many lines a folded file keeps on each side of a change, as heelr's own diff does.
@@ -1734,7 +1740,13 @@ export function filePage(diff, path, view) {
     path,
   }));
   if (all.length > cap)
-    items.push({ key: "cut", kind: "cut", count: all.length - cap, path });
+    items.push({
+      key: "cut",
+      kind: "cut",
+      count: all.length - cap,
+      hides: changeIn(all.slice(cap)),
+      path,
+    });
   return items;
 }
 
@@ -2512,9 +2524,33 @@ export const stillWaits = (restore, on) =>
     ? restore
     : null;
 
-// What a half of the split view spends beside its line's number and its code, in pixels:
-// its edge, the gaps, the number's padding, and half of the divider and the scrollbar.
-const HALF_SPENT = 48;
+/**
+ * What a row of the diff spends beside its text, in pixels. `edge` is each side of the
+ * numbers, and `right`, or `half` in a split half, is kept clear for the scrollbar.
+ */
+export const LINE = { bar: 3, edge: 4, gap: 6, right: 24, half: 13 };
+
+/**
+ * Where a line's code starts, from the left edge of its row or of its half.
+ * @param {number} numbers How many line numbers are before it: 2 unified, and 1 split.
+ * @param {number} gutter The width of a line number.
+ * @param {number} mono The width of a character of code.
+ */
+export const codeStart = (numbers, gutter, mono) =>
+  LINE.bar +
+  2 * LINE.edge +
+  numbers * (gutter + LINE.gap) +
+  Math.ceil(mono) +
+  LINE.gap;
+
+/**
+ * How many characters of code a row of the unified view holds.
+ * @param {number} width The page's width.
+ * @param {number} gutter
+ * @param {number} mono
+ */
+export const fullColumns = (width, gutter, mono) =>
+  (width - codeStart(2, gutter, mono) - LINE.right) / mono;
 
 // `auto` splits a page whose halves each hold a line this long.
 const AUTO_COLUMNS = 80;
@@ -2526,7 +2562,7 @@ const AUTO_COLUMNS = 80;
  * @param {number} mono The width of a character of code.
  */
 export const halfColumns = (width, gutter, mono) =>
-  (width / 2 - HALF_SPENT - gutter - Math.ceil(mono)) / mono;
+  (width / 2 - codeStart(1, gutter, mono) - LINE.half) / mono;
 
 /**
  * Whether a file's page is split. A new or a deleted file has one side, so it's unified
@@ -3337,6 +3373,40 @@ export function rowAtOffset(heights, offset) {
 const DENSITIES = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
 
 /**
+ * These heights with each snapped to whole pixels of a screen of this density.
+ * @param {number[]} heights
+ * @param {number} density
+ * @param {number} zoom
+ */
+export function snapAt(heights, density, zoom) {
+  const by = density * zoom;
+  return heights.map((height) => Math.round(height * by) / by);
+}
+
+/**
+ * The screen's density: the one whose snapped heights add up to `content`, how high the
+ * app laid the page out. It's `known` while that one fits, or when none does.
+ * @param {number[]} heights
+ * @param {number} content
+ * @param {number} zoom
+ * @param {number} known
+ */
+export function densityOf(heights, content, zoom, known) {
+  const miss = (/** @type {number} */ density) =>
+    Math.abs(
+      snapAt(heights, density, zoom).reduce((all, height) => all + height, 0) -
+        content,
+    );
+  if (heights.length === 0 || miss(known) < 0.5) return known;
+  let [best, off] = [known, 2];
+  for (const density of DENSITIES) {
+    const by = miss(density);
+    if (by < off) [best, off] = [density, by];
+  }
+  return best;
+}
+
+/**
  * The rows' heights as the list draws them. The app snaps each row to whole pixels of
  * the screen, so at a zoom of 0.8 a row of 18 is drawn 17.5 high, and over a thousand
  * rows a sum of the heights the mod stated is hundreds of pixels past the row. The
@@ -3354,14 +3424,26 @@ export function snapped(heights, content, zoom) {
   if (!(content > 0) || heights.length === 0) return heights;
   let [best, off] = [heights, Math.abs(sum(heights) - content)];
   for (const density of DENSITIES) {
-    const by = density * zoom;
-    const tried = heights.map((height) => Math.round(height * by) / by);
+    const tried = snapAt(heights, density, zoom);
     const miss = Math.abs(sum(tried) - content);
     if (miss < off) [best, off] = [tried, miss];
   }
   if (off <= 2) return best;
   const by = content / sum(heights);
   return heights.map((height) => height * by);
+}
+
+/**
+ * Whether the rows above row `top` are another height in all than they were, as they are
+ * once a new width wraps their lines elsewhere.
+ * @param {number[]} before
+ * @param {number[]} after
+ * @param {number} top
+ */
+export function resized(before, after, top) {
+  const above = (/** @type {number[]} */ heights) =>
+    heights.slice(0, top).reduce((all, height) => all + height, 0);
+  return above(before) !== above(after);
 }
 
 /**
@@ -3387,7 +3469,8 @@ export function pageKey(key, held) {
  */
 export function showsMore(key, keys, heights, offset, viewport) {
   if (key !== "pagedown" || !keys.at(-1)?.startsWith("cut|")) return false;
-  // A pixel of slack, because the app snaps each row's height to the screen's pixels.
+  // A pixel of slack, because [`snapped`]'s heights can add up to slightly more than the
+  // list's own.
   const content = heights.reduce((all, height) => all + height, 0);
   return offset + viewport >= content - 1;
 }
@@ -3768,4 +3851,174 @@ export function composerHint(mode, place, stale) {
   return stale
     ? "Esc closes · your suggestion replaces all of these lines"
     : "Esc closes · drag or click for more lines";
+}
+
+/**
+ * The strip of marks beside the scrollbar, in pixels: its width, the changes' part of it,
+ * and a cell's height. A click within `reach` cells of a mark is on it.
+ */
+export const STRIP = { width: 12, changes: 8, cell: 3, reach: 2 };
+
+// The colours of a thread, the one that waits on you most first.
+const URGENCY = ["blocked", "foreground", "accent", "working", "muted"];
+
+/**
+ * What a row is on the strip: a changed line, a thread's, or null for one that ends a
+ * change. `cut` is the row that shows more, for the changes in the rows it hides.
+ * @typedef {{ removed: boolean, added: boolean, cut?: true } | { thread: string } | null} PageMark
+ */
+
+/**
+ * A change or a thread as the page draws it: its first row, and where it starts and ends,
+ * in pixels. A box in the middle of a change cuts it into two of these, which share `kinds`.
+ * @typedef {{ row: number, top: number, foot: number, thread: string | null, cut?: true, kinds: { removed: boolean, added: boolean } }} Stretch
+ */
+
+/**
+ * A piece of the strip: the row a click on it goes to, the thread there, and its look,
+ * which is `removed`, `added`, `changed`, or a thread's colour.
+ * @typedef {{ row: number, id: string | null, look: string }} Cell
+ */
+
+/**
+ * @param {PageItem | PairItem} item
+ * @returns {PageMark | undefined}
+ */
+export function markOf(item) {
+  if (item.kind === "thread") return { thread: item.id };
+  // Git's note about the final newline can sit between a change's two sides.
+  if (item.kind === "note") return undefined;
+  // The changes in the rows a long file's page doesn't draw are at the row that shows more.
+  if (item.kind === "cut") return item.hides && { ...item.hides, cut: true };
+  return changeIn(item.kind === "pair" ? [item.left, item.right] : [item]);
+}
+
+/**
+ * Whether any of these lines is removed, and any added, or null when neither is.
+ * @param {({ kind: string } | null)[]} lines
+ */
+function changeIn(lines) {
+  const removed = lines.some((line) => line?.kind === "removed");
+  const added = lines.some((line) => line?.kind === "added");
+  return removed || added ? { removed, added } : null;
+}
+
+/**
+ * The changes and the threads of a page whose rows have these `heights`.
+ * @param {{ mark?: PageMark }[]} rows
+ * @param {number[]} heights
+ */
+export function stretches(rows, heights) {
+  /** @type {Stretch[]} */
+  const found = [];
+  /** @type {Stretch["kinds"] | null} */
+  let change = null;
+  /** @type {Stretch | null} */
+  let last = null;
+  let top = 0;
+  for (const [row, { mark }] of rows.entries()) {
+    const foot = top + heights[row];
+    if (mark === null) change = null;
+    if (!mark) last = null;
+    else {
+      /** @type {string | null} */
+      const thread = "thread" in mark ? mark.thread : null;
+      const cut = "cut" in mark;
+      // The hidden changes are no part of the one drawn above the row.
+      if (cut) change = last = null;
+      if ("removed" in mark) {
+        change ??= { removed: false, added: false };
+        change.removed ||= mark.removed;
+        change.added ||= mark.added;
+      }
+      if (last && last.thread === thread) last.foot = foot;
+      else {
+        const kinds = change ?? { removed: false, added: false };
+        last = { row, top, foot, thread, kinds, ...(cut && { cut: true }) };
+        found.push(last);
+      }
+    }
+    top = foot;
+  }
+  return found;
+}
+
+/**
+ * The strip beside the page, as cells from its top to its foot, or null for a page that
+ * fits on the screen. docs/review-surface.md says who gets a cell that two touch.
+ * @param {Stretch[]} found
+ * @param {number} content How high the page's rows are in all.
+ * @param {number} tall How much of the page is on screen.
+ * @param {(id: string) => string} colour A thread's colour.
+ */
+export function stripOf(found, content, tall, colour) {
+  // A pixel of slack, because the pane keeps its old height for a change of under a pixel,
+  // so `tall` can be that much short.
+  if (tall <= 0 || content <= tall + 1) return null;
+  const count = Math.max(1, Math.floor(tall / STRIP.cell));
+  /** @type {(Cell | null)[]} */
+  const changes = Array(count).fill(null);
+  /** @type {(Cell | null)[]} */
+  const threads = Array(count).fill(null);
+  for (const { row, top, foot, thread, cut, kinds } of found) {
+    const from = Math.floor((top / content) * count);
+    const to = Math.min(count, Math.ceil((foot / content) * count));
+    const look =
+      thread !== null
+        ? colour(thread)
+        : kinds.removed && kinds.added
+          ? "changed"
+          : kinds.removed
+            ? "removed"
+            : "added";
+    for (let at = from; at < to; at++) {
+      const was = (thread === null ? changes : threads)[at];
+      if (thread === null)
+        changes[at] = {
+          row: cut ? row : (was?.row ?? row),
+          id: null,
+          look: was && was.look !== look ? "changed" : look,
+        };
+      else if (!was || URGENCY.indexOf(look) < URGENCY.indexOf(was.look))
+        threads[at] = { row, id: thread, look };
+    }
+  }
+  return { changes, threads };
+}
+
+/**
+ * The marks to draw for a side of the strip: each run of cells with one look, as shares of
+ * the strip's height.
+ * @param {(Cell | null)[]} cells
+ */
+export function marksOf(cells) {
+  /** @type {{ from: number, count: number, look: string }[]} */
+  const marks = [];
+  cells.forEach((cell, at) => {
+    const last = marks.at(-1);
+    if (!cell) return;
+    if (last && last.look === cell.look && last.from + last.count === at)
+      last.count++;
+    else marks.push({ from: at, count: 1, look: cell.look });
+  });
+  return marks;
+}
+
+/**
+ * The cell a click on the strip is on, or null for one near no mark. The side clicked
+ * comes first, and then the nearest mark.
+ * @param {NonNullable<ReturnType<typeof stripOf>>} strip
+ * @param {number} x How far the click is from the strip's left edge.
+ * @param {number} y How far down the strip it is.
+ * @param {number} tall The strip's height.
+ */
+export function cellAt({ changes, threads }, x, y, tall) {
+  const at = Math.floor((y / tall) * changes.length);
+  const sides = x < STRIP.changes ? [changes, threads] : [threads, changes];
+  for (const side of sides)
+    for (let off = 0; off <= STRIP.reach; off++) {
+      const cell = side[at - off] ?? side[at + off];
+      if (cell) return cell;
+    }
+  return null;
 }

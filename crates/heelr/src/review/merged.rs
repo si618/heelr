@@ -2,8 +2,7 @@
 //! run's branch merges a base branch, the change from the review's base holds that
 //! branch's work too. A round names each commit the branch merged in from a base branch,
 //! and the files that are as that commit has them, so a reviewer can tell the run's own
-//! work from the base branches'. The engineer's side of a review leaves the base branches'
-//! work out, and what a round compares with for that is here too.
+//! work from the base branches'. The engineer's side leaves the base branches' work out.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -77,9 +76,8 @@ pub(crate) fn of(
     Ok(parts)
 }
 
-/// The newest of `merges`, when its commit holds every other one, so the diff from it leaves
-/// out all they brought in. A branch's name on a commit doesn't say that: once the base
-/// branches merge each other, two commits named alike can come from different lines.
+/// The newest of `merges`, when its commit holds every other one. Git decides, because two
+/// commits named for one branch can come from different lines.
 pub(crate) fn newest<'a>(root: &Path, merges: &'a [Merged]) -> anyhow::Result<Option<&'a Merged>> {
     let Some((newest, older)) = merges.split_first() else {
         return Ok(None);
@@ -88,9 +86,8 @@ pub(crate) fn newest<'a>(root: &Path, merges: &'a [Merged]) -> anyhow::Result<Op
     Ok(git::holds_each(root, &newest.commit, &older)?.then_some(newest))
 }
 
-/// The commit [`Round::own_from`] records: the [`newest`] of `merges`, when it holds `base`
-/// too. Without the base, the diff from it would show what the base has and it lacks, such
-/// as a space's own commits after a merge of the default branch, as the run's work.
+/// The commit [`Round::own_from`] records: the [`newest`] of `merges`, when it holds `base` too.
+/// The diff from one that doesn't would show the base's own work as the run's.
 pub(super) fn own_from(
     root: &Path,
     base: &str,
@@ -102,14 +99,8 @@ pub(super) fn own_from(
     Ok(git::holds_each(root, &newest.commit, &[base])?.then(|| newest.commit.clone()))
 }
 
-/// The files [`Round::left_out`] records for a round with no [`own_from`]: each that differs
-/// from `base` and is as a merged commit has it, when taking that commit's copy undid nobody
-/// else's work. Another merged commit's copy, or the base's, is undone when it differs and
-/// that commit changed the file since the two parted, as when the run put back an older copy
-/// or took one side of a conflict whole. Such a file is the run's own change.
-///
-/// Git can also read a file the run removed as renamed to a merged one, so a rename is left
-/// out only when the merged commit has no file by the old name.
+/// The files [`Round::left_out`] records: each that's as a merged commit has it, when taking
+/// that copy undid no work of another merged commit or of `base`.
 pub(super) fn left_out(
     root: &Path,
     base: &str,
@@ -129,6 +120,7 @@ pub(super) fn left_out(
         }
         for change in changes.iter().filter(|change| merged.holds(&change.path)) {
             let undoes = paths(change.clone()).any(|path| undone.contains(&path));
+            // Git can read a file the run removed as renamed to a merged one.
             let removes = match &change.old_path {
                 Some(old) => git::lines(root, &merged.commit, old)?.is_some(),
                 None => false,
@@ -182,9 +174,8 @@ impl Round {
         self.left_out.contains(&change.path)
     }
 
-    /// The files that changed since `before`, an earlier round, without those that only a
-    /// merge between the two changed. A file the run had changed by either round stays, so
-    /// its counts can hold merged lines.
+    /// The files that changed since the round `before`, without those only a merge changed. A
+    /// file the run had changed by either round stays, so its counts can hold merged lines.
     pub(crate) fn changed_since(&self, before: &Self) -> anyhow::Result<Vec<Change>> {
         let mut changes = git::changes(&self.root, &before.snapshot, &self.snapshot)?;
         let commits = |round: &Self| -> Vec<String> {

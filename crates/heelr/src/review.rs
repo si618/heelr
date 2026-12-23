@@ -47,15 +47,12 @@ pub struct Round {
     /// round written before Heelr recorded it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub merges: Vec<Merged>,
-    /// The commit whose diff to the snapshot is the run's own change: the newest one the
-    /// branch merged in, when it holds the base and every other one. Without it the
-    /// engineer's side of the review compares with the base, as it does for a round written
-    /// before Heelr recorded it.
+    /// The commit the run's own change is the diff from: the newest one merged in, when it holds
+    /// the base and every other one. Older rounds have none, and compare with the base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_from: Option<String>,
-    /// Without `own_from`, the files that differ from the base and are a base branch's work
-    /// alone, which the engineer's side leaves out. A round written before Heelr recorded
-    /// them leaves none out.
+    /// Without `own_from`, the files the engineer's side leaves out, because their change is a
+    /// base branch's work alone. Older rounds leave none out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<String>,
 }
