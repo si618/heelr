@@ -101,6 +101,14 @@ pub(crate) enum Command {
         /// `--files` lists it. Prints the first 256 KiB, or a log's last 500 records
         #[arg(long, value_name = "PATH", conflicts_with = "search")]
         file: Option<PathBuf>,
+        /// Print the file from what's kept of a demo that ended instead, by when it started
+        #[arg(
+            long,
+            value_name = "STARTED",
+            requires = "file",
+            conflicts_with = "space"
+        )]
+        demo: Option<u64>,
         /// Find a text in the names and the lines of the files in the space's state folder
         /// instead, ignoring case. Prints the first 200 matches
         #[arg(long, value_name = "TEXT")]
@@ -347,8 +355,11 @@ pub(crate) enum DemoCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Stop the demo's terminals, and remove everything the demo wrote
+    /// Stop the demo's terminals, keep what its agents learned, remove everything else it wrote, and start an agent that reads what they learned
     End {
+        /// Start no agent. What the demo's agents learned is kept all the same
+        #[arg(long)]
+        no_reflect: bool,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -364,6 +375,10 @@ pub(crate) enum ReflectCommand {
         /// The space to show. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
+        /// Show a demo that ended instead: the newest an agent read, or the one that started at
+        /// this time, as `heelr demo end` and `heelr clean` name it
+        #[arg(long, value_name = "STARTED", num_args = 0..=1, require_equals = true, conflicts_with = "space")]
+        demo: Option<Option<u64>>,
         /// Print JSON instead of text. It doesn't count as you reading them
         #[arg(long)]
         json: bool,

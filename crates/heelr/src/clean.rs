@@ -22,6 +22,9 @@
 //! watcher leaves a space with an unread learning or suggestion alone, and keeps one with a
 //! reflection only while the reflection is as new as the news.
 //!
+//! What `heelr demo end` kept of a demo goes by the rules of a closed space. It stays while its
+//! reflector reads.
+//!
 //! A run that `heelr run done` ended stays for [`DONE_KEPT_MS`] after its `done` news. The
 //! `heelr` panel closes the run's review tab when it sees that news, and it can't once the
 //! news is gone.
@@ -38,11 +41,14 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
+use crate::demo::kept;
 use crate::error::Error;
 use crate::git;
 use crate::hc::{Hc, live_terminals, space_of, space_shown};
 use crate::inbox;
 use crate::reflect;
+use crate::reflect::reflector::{reading, show_kept_command};
+use crate::report::utc;
 use crate::review::{self, Round};
 use crate::state::{Space, names};
 use crate::status::{self, Entry, Gathered};
@@ -104,7 +110,9 @@ pub struct Cleaned {
     /// The other spaces on the machine that have closed: each has state, and no terminal
     /// carries its label. Everything such a space left goes.
     pub closed: Vec<String>,
-    /// What each of those spaces holds of learnings, which goes with it. A space with no
+    /// The demos that ended and were kept, by when each started. Everything kept of one goes.
+    pub demos: Vec<u64>,
+    /// What each of those spaces and demos holds of learnings, which goes with it. One with no
     /// unread learning, no reflection, and no unread suggestion isn't here.
     pub learnings: Vec<Learnings>,
     /// How many lines of the watcher's log are older than the newest it keeps.
@@ -117,12 +125,14 @@ pub struct Cleaned {
     pub items: Option<Items>,
 }
 
-/// What a space that has closed holds of learnings.
+/// What a space that has closed, or a demo that ended, holds of learnings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(rename = "ClosedLearnings"))]
 pub struct Learnings {
     pub space: String,
+    /// When the demo started. `None` for a space that has closed.
+    pub demo: Option<u64>,
     /// The ids of the learnings no reflection has read, the oldest first.
     pub unread: Vec<String>,
     /// The files of the reflections `heelr reflect` wrote in the space, the first first.
@@ -137,11 +147,36 @@ impl Learnings {
     fn is_empty(&self) -> bool {
         let Self {
             space: _,
+            demo: _,
             unread,
             reflections,
             suggestions,
         } = self;
         unread.is_empty() && reflections.is_empty() && suggestions.is_empty()
+    }
+
+    /// Whether it holds a learning no reflection has read, or a suggestion the engineer hasn't.
+    fn is_unread(&self) -> bool {
+        !(self.unread.is_empty() && self.suggestions.is_empty())
+    }
+
+    /// What it's called, and the commands that have its learnings and its suggestions read.
+    fn named(&self) -> (String, String, String) {
+        let Some(at) = self.demo else {
+            return (
+                format!("space {}", self.space),
+                format!(
+                    "`heelr reflect --space {}` writes them to a file in the space, so read it",
+                    self.space
+                ),
+                format!("heelr reflect show --space {}", self.space),
+            );
+        };
+        (
+            format!("the demo of {}", utc(at)),
+            format!("`heelr state --demo {at} --file learnings.jsonl` prints them, so read them"),
+            show_kept_command(at),
+        )
     }
 }
 
@@ -152,9 +187,13 @@ impl Cleaned {
     }
 
     /// Whether there's something to remove that isn't a line of the watcher's own log: a
-    /// run that's over, a review of a worktree that's gone, or a space that has closed.
+    /// run that's over, a review of a worktree that's gone, a space that has closed, or a demo
+    /// that ended.
     pub fn left_by_others(&self) -> bool {
-        !(self.runs.is_empty() && self.reviews.is_empty() && self.closed.is_empty())
+        !(self.runs.is_empty()
+            && self.reviews.is_empty()
+            && self.closed.is_empty()
+            && self.demos.is_empty())
     }
 
     /// The result as a person reads it in a terminal.
@@ -238,23 +277,28 @@ impl Cleaned {
                 self.closed.join(", ")
             ));
         }
+        if !self.demos.is_empty() {
+            let started: Vec<String> = self.demos.iter().map(|&at| utc(at)).collect();
+            lines.push(format!(
+                "  everything kept of {} that ended, by when it started: {}",
+                count(self.demos.len(), "demo", "demos"),
+                started.join(", ")
+            ));
+        }
         for held in &self.learnings {
+            let (name, read, show) = held.named();
             if !held.unread.is_empty() {
                 lines.push(format!(
-                    "    space {} has {} no reflection has read: {}. `heelr reflect --space {}` writes them to a file in the space, so read it before `heelr clean --yes`",
-                    held.space,
+                    "    {name} has {} no reflection has read: {}. {read} before `heelr clean --yes`",
                     count(held.unread.len(), "learning", "learnings"),
                     held.unread.join(", "),
-                    held.space,
                 ));
             }
             if !held.suggestions.is_empty() {
                 lines.push(format!(
-                    "    space {} has {} you haven't read: {}. `heelr reflect show --space {}` prints them",
-                    held.space,
+                    "    {name} has {} you haven't read: {}. `{show}` prints them",
                     count(held.suggestions.len(), "suggestion", "suggestions"),
                     held.suggestions.join(", "),
-                    held.space,
                 ));
             }
             if !held.reflections.is_empty() {
@@ -264,8 +308,7 @@ impl Cleaned {
                     .map(|path| path.display().to_string())
                     .collect();
                 lines.push(format!(
-                    "    space {} has {}, which {} with it: {}",
-                    held.space,
+                    "    {name} has {}, which {} with it: {}",
                     count(held.reflections.len(), "reflection", "reflections"),
                     if held.reflections.len() == 1 {
                         "goes"
@@ -333,40 +376,77 @@ fn closed_spaces(
         if !hc.app_terminals(&name)?.is_empty() {
             continue;
         }
-        let hidden =
-            since.is_none_or(|since| newest(space.dir()).is_ok_and(|written| written < since));
-        if !hidden {
-            continue;
+        if let Some(held) = held_in(&space, &name, since)? {
+            closed.push((name, space, held));
         }
-        let held = reflect::unread(&space).and_then(|unread| {
-            Ok(Learnings {
-                space: name.clone(),
-                unread: unread.into_iter().map(|learning| learning.id).collect(),
-                reflections: reflect::written(&space)?,
-                suggestions: reflect::suggestions::waiting(&space)?
-                    .into_iter()
-                    .map(|suggestion| suggestion.id)
-                    .collect(),
-            })
-        });
-        let held = match held {
-            Ok(held) => held,
-            // A learning or a suggestion that might be unread keeps the space from the watcher.
-            Err(_) if since.is_some() => continue,
-            Err(error) => return Err(error),
-        };
-        if since.is_some() && !(held.unread.is_empty() && held.suggestions.is_empty()) {
-            continue;
-        }
-        closed.push((name, space, held));
     }
     Ok(closed)
 }
 
+/// What `heelr demo end` kept of each demo under `root`, as [`closed_spaces`] lists spaces. A
+/// demo whose reflector still reads isn't listed.
+fn kept_demos(
+    hc: &impl Hc,
+    root: &Path,
+    since: Option<u64>,
+) -> anyhow::Result<Vec<(String, Space, Learnings)>> {
+    let all = match kept::all(root) {
+        Ok(all) => all,
+        Err(_) if since.is_some() => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut demos = Vec::new();
+    for space in all {
+        let Some(demo) = space.demo().cloned() else {
+            continue;
+        };
+        if reading(&space, &live_terminals(hc, &demo.space)?)?.is_some() {
+            continue;
+        }
+        if let Some(held) = held_in(&space, &demo.space, since)? {
+            demos.push((demo.space, space, held));
+        }
+    }
+    Ok(demos)
+}
+
+/// What `space`, a closed space or a kept demo named `name`, holds of learnings. `None` when it
+/// stays: with `since`, when it's as new as that, or something in it is or might be unread.
+fn held_in(space: &Space, name: &str, since: Option<u64>) -> anyhow::Result<Option<Learnings>> {
+    let is_new =
+        since.is_some_and(|since| !newest(space.dir()).is_ok_and(|written| written < since));
+    if is_new {
+        return Ok(None);
+    }
+    let held = reflect::unread(space).and_then(|unread| {
+        Ok(Learnings {
+            space: name.to_string(),
+            demo: space.kept_demo().map(|demo| demo.at),
+            unread: unread.into_iter().map(|learning| learning.id).collect(),
+            reflections: reflect::written(space)?,
+            suggestions: reflect::suggestions::waiting(space)?
+                .into_iter()
+                .map(|suggestion| suggestion.id)
+                .collect(),
+        })
+    });
+    match held {
+        Ok(held) if since.is_some() && held.is_unread() => Ok(None),
+        Ok(held) => Ok(Some(held)),
+        // A learning or a suggestion that might be unread keeps it from the watcher.
+        Err(_) if since.is_some() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Removes everything the closed `space` left: its rounds' refs, where a repository can
-/// still be found, and then its folder.
+/// still be found, and then its folder. A kept demo's refs went with the demo's repository.
 fn remove_space(space: &Space) -> anyhow::Result<()> {
-    for name in names(&space.reviews())? {
+    let reviews = match space.kept_demo() {
+        Some(_) => Vec::new(),
+        None => names(&space.reviews())?,
+    };
+    for name in reviews {
         let Some(worktree) = name.strip_suffix(".jsonl") else {
             continue;
         };
@@ -722,6 +802,7 @@ fn sweep(
                 refs: 0,
                 review_sessions: 0,
                 closed: Vec::new(),
+                demos: Vec::new(),
                 learnings: Vec::new(),
                 log: 0,
                 done: Vec::new(),
@@ -755,7 +836,8 @@ fn sweep(
         .iter()
         .map(|(_, rounds)| refs_of(rounds))
         .collect();
-    let closed = closed_spaces(hc, root, since)?;
+    let mut closed = closed_spaces(hc, root, since)?;
+    closed.extend(kept_demos(hc, root, since)?);
     let gone: BTreeSet<&str> = found
         .gone
         .iter()
@@ -822,7 +904,15 @@ fn sweep(
             .collect(),
         refs: refs.iter().map(Vec::len).sum(),
         review_sessions,
-        closed: closed.iter().map(|(name, _, _)| name.clone()).collect(),
+        closed: closed
+            .iter()
+            .filter(|(_, space, _)| space.kept_demo().is_none())
+            .map(|(name, _, _)| name.clone())
+            .collect(),
+        demos: closed
+            .iter()
+            .filter_map(|(_, space, _)| Some(space.kept_demo()?.at))
+            .collect(),
         learnings: closed
             .iter()
             .filter(|(_, _, held)| !held.is_empty())
@@ -850,6 +940,7 @@ fn sweep(
             .collect(),
         reviews: cleaned.reviews.clone(),
         closed: cleaned.closed.clone(),
+        demos: cleaned.demos.clone(),
         log: old
             .iter()
             .take(lines.map_or(old.len(), |lines| lines.count))
@@ -880,8 +971,11 @@ fn sweep(
         }
         for (name, closed, _) in &closed {
             // A watcher that hasn't ended itself yet would write to the folder again.
-            for watcher in live_terminals(hc, name)? {
-                hc.kill(&watcher.address)?;
+            // What's live in a kept demo's space is a later demo's, or its reflector's open tab.
+            if closed.kept_demo().is_none() {
+                for watcher in live_terminals(hc, name)? {
+                    hc.kill(&watcher.address)?;
+                }
             }
             remove_space(closed)?;
         }

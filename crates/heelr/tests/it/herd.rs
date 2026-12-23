@@ -1,6 +1,7 @@
 //! Runs the built `heelr` against a real `hc` core: the herd, its news and inbox, and the demo.
 
 use std::fs;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -10,7 +11,7 @@ use crate::common::{
 };
 
 #[test]
-fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leaves_nothing_when_it_ends()
+fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_keeps_what_it_learned_when_it_ends()
  {
     let herd = Herd::start();
 
@@ -27,12 +28,6 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
                 .any(|worker| worker["run"] == "alpha");
             last("alpha") == "done" && !alpha_live && last("beta") == "approved"
         },
-    );
-    let reflected = herd.wait_for_json(
-        FAKE_DEMO_SPACE,
-        &["reflect", "show"],
-        "the reflector being done",
-        |shown| shown["reflections"][0]["state"] == "done",
     );
     let cleanable = herd.json_in(FAKE_DEMO_SPACE, &["clean"]);
     let demo = herd.state().join("demo");
@@ -63,7 +58,13 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     let learnings = fs::read_to_string(demo.join("state/learnings.jsonl")).unwrap();
     let typed_in = herd.status();
     let ended: Value = serde_json::from_str(&herd.heelr(&["demo", "end", "--json"])).unwrap();
+    let reflected = herd.wait_for_printed(
+        "the reflector being done after the demo ended",
+        || serde_json::from_str(&herd.heelr(&["reflect", "show", "--demo", "--json"])).unwrap(),
+        |shown| shown["reflections"][0]["state"] == "done",
+    );
     let after = herd.json_in(FAKE_DEMO_SPACE, &["status"]);
+    let again = herd.output(HEELR, &["demo", "end"]);
 
     assert_eq!(with_role(&status, "watch").len(), 1, "{status:#}");
     assert_eq!(with_role(&status, "drover").len(), 1, "{status:#}");
@@ -152,7 +153,7 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
         .collect();
     ids.sort_unstable();
     assert_eq!(ids, ["L1", "L2"], "{learnings}");
-    // The drover starts a reflector last, which reads both learnings, suggests one change
+    // The demo's end starts a reflector, which outlives the demo. It reads both learnings, suggests one change
     // that cites the first, and says it's done.
     let reflections = reflected["reflections"].as_array().unwrap();
     assert_eq!(reflections.len(), 1, "{reflected:#}");
@@ -174,13 +175,23 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     assert_eq!(typed_in["terminals"], json!([]));
     assert!(typed_in["demo"].is_null(), "{typed_in:#}");
     assert_eq!(ended["space"], FAKE_DEMO_SPACE);
-    // The drover, the watcher, the reflector, and beta's worker: `heelr run done` already
-    // ended alpha's.
-    assert_eq!(ended["stopped"].as_array().unwrap().len(), 4, "{ended:#}");
-    assert_eq!(after["terminals"], json!([]));
+    // The drover, the watcher, and beta's worker: `heelr run done` already ended alpha's.
+    assert_eq!(ended["stopped"].as_array().unwrap().len(), 3, "{ended:#}");
+    assert_eq!(ended["reflection"]["state"], "started", "{ended:#}");
+    let kept = Path::new(ended["kept"].as_str().unwrap());
+    assert!(kept.starts_with(herd.state().join("demos")), "{ended:#}");
+    assert!(kept.join("suggestions.jsonl").is_file());
+    let left = after["terminals"].as_array().unwrap();
+    assert_eq!(left.len(), 1, "{after:#}");
+    assert_eq!(left[0]["role"], "reflector", "{after:#}");
     assert!(after["demo"].is_null(), "{after:#}");
     assert!(!demo.exists());
     assert!(!herd.state().join("spaces").join(FAKE_DEMO_SPACE).exists());
+    let refusal = String::from_utf8_lossy(&again.stderr);
+    assert!(
+        refusal.contains("no demo runs on this machine"),
+        "{again:?}"
+    );
 }
 
 #[test]

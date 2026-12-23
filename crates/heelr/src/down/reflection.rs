@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::{Down, down};
 use crate::error::Error;
 use crate::hc::{Hc, task_not_sent};
-use crate::reflect::reflector::{self, show_command};
+use crate::reflect::reflector::{self, Read, show_command};
 use crate::reflect::{Installed, count};
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
@@ -56,7 +56,11 @@ pub enum Why {
     /// `reflect.on_down` is off, and `--reflect` wasn't given.
     Off,
     /// `--no-reflect` was given.
-    NotAsked,
+    NotAsked {
+        /// The command it was given to.
+        #[serde(skip)]
+        command: &'static str,
+    },
     /// No learning is unread, and no run has failed or stopped since the last reflection.
     NothingToRead,
     /// A reflector of the space still reads reflection `n`, in terminal `address`.
@@ -72,7 +76,7 @@ impl Ended {
 }
 
 impl Outcome {
-    fn to_text(&self) -> String {
+    pub(crate) fn to_text(&self) -> String {
         match self {
             Self::Started {
                 n,
@@ -95,9 +99,9 @@ impl Outcome {
             Self::Skipped { why: Why::Off } => {
                 "skipped the reflection: `reflect.on_down` is off, and `heelr down --reflect` starts one anyway".to_string()
             }
-            Self::Skipped { why: Why::NotAsked } => {
-                "skipped the reflection: `heelr down --no-reflect` starts none".to_string()
-            }
+            Self::Skipped {
+                why: Why::NotAsked { command },
+            } => format!("skipped the reflection: `{command} --no-reflect` starts none"),
             Self::Skipped {
                 why: Why::NothingToRead,
             } => {
@@ -160,7 +164,11 @@ fn reflect(
     at: u64,
 ) -> anyhow::Result<Outcome> {
     if options.no_reflect {
-        return Ok(Outcome::Skipped { why: Why::NotAsked });
+        return Ok(Outcome::Skipped {
+            why: Why::NotAsked {
+                command: "heelr down",
+            },
+        });
     }
     let space = Space::new(root, id)?.with_settings(options.settings.clone());
     let levels = settings::levels(&space, at)?;
@@ -168,14 +176,26 @@ fn reflect(
     if !options.reflect && !on {
         return Ok(Outcome::Skipped { why: Why::Off });
     }
-    if !reflector::something_to_read(&space)? {
+    begin(&space, show_command(id), || {
+        reflector::read(hc, root, Some(id), &options.installed, at)
+    })
+}
+
+/// Has `read` start a reflection of `space` when it has something to read, or says why it
+/// didn't. `show` is the command that prints what the reflector suggests.
+pub(crate) fn begin(
+    space: &Space,
+    show: String,
+    read: impl FnOnce() -> Result<Read, Error>,
+) -> anyhow::Result<Outcome> {
+    if !reflector::something_to_read(space)? {
         return Ok(Outcome::Skipped {
             why: Why::NothingToRead,
         });
     }
     // `read` looks for a reflector under its lock, so of two `heelr down` at once, the second
     // finds the one the first started.
-    let read = match reflector::read(hc, root, Some(id), &options.installed, at) {
+    let read = match read() {
         Err(Error::ReflectorRunning { n, address }) => {
             return Ok(Outcome::Skipped {
                 why: Why::Reading { n, address },
@@ -189,7 +209,7 @@ fn reflect(
         address: read.reflector.address,
         task_sent: read.reflector.task_sent,
         reason: read.reflector.reason,
-        show: show_command(id),
+        show,
     })
 }
 

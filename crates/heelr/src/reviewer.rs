@@ -18,9 +18,9 @@ use crate::findings::{self, Judged, Reviewer};
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::{
-    DEMO_LABEL, Detail, Hc, Launch, Parent, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, ROUND_LABEL,
-    Role, SPACE_LABEL, live_terminals, require_template, reviewer_template, task_not_sent,
-    terminal_name,
+    DEMO_LABEL, Detail, Hc, KEPT_DEMO_LABEL, Launch, Parent, REVIEW_LABEL, REVIEWER_LABEL,
+    ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, live_terminals, require_template,
+    reviewer_template, task_not_sent, terminal_name,
 };
 use crate::review::{self, Review, Round};
 use crate::reviewers;
@@ -370,12 +370,14 @@ pub(crate) fn titled_run(space: &Space, root: &Path, worktree: &str) -> String {
         .unwrap_or_else(|| worktree.to_string())
 }
 
-/// The label that says a terminal belongs to the demo `space` runs, when it runs one. A
-/// demo's watcher follows only the terminals that carry it, and `heelr demo end` stops them.
+/// The label that says a terminal belongs to the demo `space` runs, which `heelr demo end`
+/// stops, or to a demo that ended, which it leaves. `None` for a space with no demo.
 pub(crate) fn demo_label(space: &Space) -> Option<(String, String)> {
-    space
-        .demo()
-        .map(|demo| (DEMO_LABEL.to_string(), demo.label()))
+    let label = match space.kept_demo() {
+        Some(_) => KEPT_DEMO_LABEL,
+        None => DEMO_LABEL,
+    };
+    space.demo().map(|demo| (label.to_string(), demo.label()))
 }
 
 /// The terminal a review's agent is started under: the space's drover, so the Herdr app

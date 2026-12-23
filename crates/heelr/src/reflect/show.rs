@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::reflector::reading;
+use super::reflector::{command_for, reading};
 use super::suggestions::{Record, Suggestion, finished, records, waiting};
 use super::{Reflection, checked_space, count, one_line};
+use crate::demo::kept::newest_reflected;
 use crate::error::Error;
 use crate::hc::{Hc, live_terminals};
+use crate::report::utc;
 use crate::roles::{self, Command};
 use crate::state::Space;
 
@@ -44,11 +46,22 @@ pub struct Reading {
     pub suggestions: Vec<Suggestion>,
 }
 
+/// Whose suggestions `heelr reflect show` prints.
+#[derive(Debug, Clone, Copy)]
+pub enum Of<'a> {
+    /// The space named, else the one of the terminal this runs in.
+    Space(Option<&'a str>),
+    /// The demo that ended and started at this time, else the newest that has a reflection.
+    Demo(Option<u64>),
+}
+
 /// What `heelr reflect show` found.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Shown {
     pub schema: u32,
     pub space: String,
+    /// When the demo started, when these are of a demo that ended in that space.
+    pub demo: Option<u64>,
     /// The reflections written for a reflector, the first first.
     pub reflections: Vec<Reading>,
 }
@@ -57,12 +70,19 @@ impl Shown {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
         if self.reflections.is_empty() {
+            if let Some(at) = self.demo {
+                return format!("no reflector has read the demo of {}", utc(at));
+            }
             return format!(
                 "no reflector has read space {}: `heelr reflect --read --space {}` starts one",
                 self.space, self.space
             );
         }
-        let reflections: Vec<String> = self.reflections.iter().map(Reading::to_text).collect();
+        let heading = self
+            .demo
+            .map(|at| format!("the demo of {}, in space {}", utc(at), self.space));
+        let readings = self.reflections.iter().map(Reading::to_text);
+        let reflections: Vec<String> = heading.into_iter().chain(readings).collect();
         reflections.join("\n\n")
     }
 }
@@ -105,25 +125,42 @@ impl Reading {
     }
 }
 
-/// What the reflectors of the space `named` suggested, else of the space of the terminal this
-/// runs in: of reflection `n` alone, or of each one. The drover and the engineer can run it.
+/// What the reflectors of the space or the demo `of` suggested: of reflection `n` alone, or of
+/// each one. The drover and the engineer can run it.
 /// It records nothing, so JSON for a program doesn't count as the engineer reading.
 ///
 /// # Errors
 ///
 /// Returns [`Error::EngineerOrRole`] when an agent other than the drover runs it, and
-/// [`Error::NoSpaceState`] when the space has no state folder. Returns [`Error::NoReflection`] when
-/// `n` names no reflection for a reflector, and [`Error::State`] when a log can't be read.
-pub fn show(
-    hc: &impl Hc,
-    root: &Path,
-    named: Option<&str>,
-    n: Option<u32>,
-) -> anyhow::Result<Shown> {
-    let (space, id) = checked_space(hc, root, named, Command::ReflectShow)?;
+/// [`Error::NoSpaceState`] when the space has no state folder. Returns [`Error::NoKeptDemo`] when
+/// no such demo is kept, and [`Error::NoReflection`] when `n` names no reflection for a reflector, and [`Error::State`] when a log can't be read.
+pub fn show(hc: &impl Hc, root: &Path, of: Of<'_>, n: Option<u32>) -> anyhow::Result<Shown> {
+    let (space, id) = checked(hc, root, of)?;
+    shown(hc, &space, id, n)
+}
+
+/// The state that holds what `of` names, and its space's id, once `heelr reflect show` can run
+/// here.
+fn checked(hc: &impl Hc, root: &Path, of: Of<'_>) -> Result<(Space, String), Error> {
+    let started = match of {
+        Of::Space(named) => return checked_space(hc, root, named, Command::ReflectShow),
+        Of::Demo(started) => started,
+    };
+    roles::check(hc, Command::ReflectShow, None)?;
+    let kept = match started {
+        Some(at) => Space::of_kept_demo(root, at)?,
+        None => newest_reflected(root)?,
+    };
+    let kept = kept.ok_or(Error::NoKeptDemo)?;
+    let id = kept.demo().map(|demo| demo.space.clone());
+    Ok((kept, id.ok_or(Error::NoKeptDemo)?))
+}
+
+fn shown(hc: &impl Hc, space: &Space, id: String, n: Option<u32>) -> anyhow::Result<Shown> {
     Ok(Shown {
         schema: SCHEMA,
-        reflections: readings(hc, &space, &id, n)?,
+        reflections: readings(hc, space, &id, n)?,
+        demo: space.kept_demo().map(|demo| demo.at),
         space: id,
     })
 }
@@ -140,18 +177,19 @@ pub fn show(
 pub fn print(
     hc: &impl Hc,
     root: &Path,
-    named: Option<&str>,
+    of: Of<'_>,
     n: Option<u32>,
     at: u64,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
-    let shown = show(hc, root, named, n)?;
+    let (space, id) = checked(hc, root, of)?;
+    let shown = shown(hc, &space, id, n)?;
     let to_the_engineer = roles::check(hc, Command::ReflectShow, None)?.is_none();
     writeln!(out, "{}", shown.to_text())
         .and_then(|()| out.flush())
         .map_err(|source| Error::Print { source })?;
     if to_the_engineer {
-        mark_shown(&Space::new(root, &shown.space)?, &shown.reflections, at)?;
+        mark_shown(&space, &shown.reflections, at)?;
     }
     Ok(())
 }
@@ -197,7 +235,8 @@ fn readings(hc: &impl Hc, space: &Space, id: &str, n: Option<u32>) -> anyhow::Re
             n,
         }
         .advise(format!(
-            "`heelr reflect show --space {id}` lists the reflections a reflector read"
+            "`{}` lists the reflections a reflector read",
+            command_for(space, id)
         ))),
         _ => Ok(readings),
     }

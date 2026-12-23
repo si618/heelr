@@ -120,6 +120,7 @@ const review = (worktree, extra = {}) => ({
 
 const space = (id, extra = {}) => ({
   space: id,
+  demo: null,
   name: "Notes",
   folder: "/work/notes",
   unread: [
@@ -163,7 +164,8 @@ const listed = (items = {}, extra = {}) => {
     failed: null,
     runs: all.runs.map((one) => one.run),
     reviews: all.reviews.map((one) => one.worktree),
-    closed: all.closed.map((one) => one.space),
+    closed: all.closed.filter((one) => !one.demo).map((one) => one.space),
+    demos: all.closed.flatMap((one) => one.demo ?? []),
     log: all.log.length,
     news: all.runs.flatMap((one) => one.news).length,
     progress: all.runs.flatMap((one) => one.progress).length,
@@ -212,7 +214,7 @@ test("cleanArgs never removes without naming a list, even an empty one", () => {
 });
 
 test("fileArgs name the file and the space that holds it", () => {
-  const args = fileArgs({ space: "sp2", path: "briefs/old.md" });
+  const args = fileArgs({ space: "sp2", demo: null, path: "briefs/old.md" });
 
   assert.deepEqual(args, [
     "state",
@@ -222,6 +224,40 @@ test("fileArgs name the file and the space that holds it", () => {
     "--space",
     "sp2",
   ]);
+});
+
+test("fileArgs name the demo that kept the file", () => {
+  const args = fileArgs({ space: "heelr-demo", demo: 7, path: "news.jsonl" });
+
+  assert.deepEqual(args.slice(-2), ["--demo", "7"]);
+  assert.ok(!args.includes("--space"));
+});
+
+test("groups and page show a demo that ended apart from the closed spaces", () => {
+  const demo = Date.UTC(2026, 11, 14, 9, 30, 5);
+  const list = listed({
+    closed: [space("sp2"), space("heelr-demo", { demo, name: null })],
+  });
+
+  const shown = groups(list, NOW);
+  const ended = page(list, `demo:${demo}`, NOW);
+
+  assert.deepEqual(
+    shown.map((group) => [group.title, group.items.map((item) => item.label)]),
+    [
+      ["Spaces that have closed", ["Notes"]],
+      ["Demos that ended", ["2026-12-14 09:30:05 UTC"]],
+    ],
+  );
+  assert.equal(shown[1].items[0].about, "1 unread learning");
+  assert.equal(summary(list), "1 space that has closed and 1 demo that ended");
+  assert.equal(ended.title, "The demo of 2026-12-14 09:30:05 UTC");
+  assert.match(ended.about, /ran in space heelr-demo, and has ended/);
+  assert.equal(partOf(ended, "unread").note, "They go with the demo.");
+  assert.deepEqual(
+    ended.parts.flatMap((part) => part.files).map((row) => row.demo),
+    [demo, demo],
+  );
 });
 
 test("parseCleaned reads a list, and what a removal removed", () => {
@@ -446,6 +482,7 @@ test("page shows a run's news, progress, brief, and sessions", () => {
   assert.deepEqual(partOf(shown, "brief").files, [
     {
       space: "sp1",
+      demo: null,
       path: "briefs/old.md",
       name: "briefs/old.md",
       about: "2 KiB · 2 d",
@@ -638,11 +675,15 @@ test("openFiles gives what's open at first and what was opened, without what was
   assert.deepEqual(openFiles(null, new Set()), []);
 });
 
-test("fileKey tells the same path in two spaces apart", () => {
-  const one = fileKey({ space: "sp1", path: "news.jsonl" });
-  const other = fileKey({ space: "sp2", path: "news.jsonl" });
+test("fileKey tells the same path in two spaces, and in two demos of one space, apart", () => {
+  const keys = [
+    { space: "sp1", demo: null, path: "news.jsonl" },
+    { space: "sp2", demo: null, path: "news.jsonl" },
+    { space: "sp2", demo: 1, path: "news.jsonl" },
+    { space: "sp2", demo: 2, path: "news.jsonl" },
+  ].map(fileKey);
 
-  assert.notEqual(one, other);
+  assert.equal(new Set(keys).size, 4);
 });
 
 test("toggled adds a key, and takes it out again, in a set of its own", () => {
@@ -750,7 +791,10 @@ test("messageLine says what can't be shown after any reason", () => {
   const listless = messageLine({ error: "git refused", list: null });
   const quiet = messageLine({ error: null, list: null });
 
-  assert.match(hidden, /^2 more closed spaces go too.*1 line that this heelr/);
+  assert.match(
+    hidden,
+    /^2 more closed spaces or ended demos go too.*1 line that this heelr/,
+  );
   assert.equal(refused, `${changedLine(changed)} ${hidden}`);
   assert.equal(broke, `git refused. ${hidden}`);
   assert.equal(alone, "git refused");
@@ -919,7 +963,7 @@ test("messageLine says what whole items the list left out, and calls none of it 
   const tail = "too, with everything in them. There are too many to show.";
   assert.equal(
     messageLine({ error: null, list: cut }),
-    `2 more runs, 1 more closed space go ${tail}`,
+    `2 more runs, 1 more closed space or ended demo go ${tail}`,
   );
   assert.equal(
     messageLine({ error: null, list: one }),

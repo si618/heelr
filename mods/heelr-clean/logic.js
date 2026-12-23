@@ -20,8 +20,9 @@
  */
 
 /**
- * A file a page shows on a click, or at once when `open` is set.
- * @typedef {{ space: string, path: string, name: string, about: string, open: boolean }} FileRow
+ * A file a page shows on a click, or at once when `open` is set. `demo` is when the demo that
+ * kept it started, or null for a file of a space.
+ * @typedef {{ space: string, demo: number | null, path: string, name: string, about: string, open: boolean }} FileRow
  */
 
 /**
@@ -119,11 +120,15 @@ export function cleanArgs(space, listed) {
 }
 
 /**
- * The arguments that have heelr print one file of a space's state folder.
- * @param {{ space: string, path: string }} file
+ * The arguments that have heelr print one file of a space's state folder, or of what's kept
+ * of a demo.
+ * @param {Pick<FileRow, "space" | "demo" | "path">} file
  */
-export function fileArgs({ space, path }) {
-  return ["state", "--file", path, "--json", "--space", space];
+export function fileArgs({ space, demo, path }) {
+  const args = ["state", "--file", path, "--json"];
+  return demo === null
+    ? [...args, "--space", space]
+    : [...args, "--demo", String(demo)];
 }
 
 /**
@@ -193,6 +198,7 @@ function counted(cleaned) {
       "reviews of worktrees that are gone",
     ],
     [cleaned.closed.length, "space that has closed", "spaces that have closed"],
+    [cleaned.demos.length, "demo that ended", "demos that ended"],
     [
       cleaned.log,
       "old line of the watcher's log",
@@ -277,7 +283,7 @@ export function unreadableLine(list) {
 }
 
 /**
- * What the dialog says when whole runs, reviews, or spaces go that the list left out for
+ * What the dialog says when whole runs, reviews, spaces, or demos go that the list left out for
  * its size. Null when it names every one.
  * @param {Listed} list
  */
@@ -287,7 +293,11 @@ export function unlistedLine(list) {
     more_runs && count(more_runs, "more run", "more runs"),
     more_reviews && count(more_reviews, "more review", "more reviews"),
     more_closed &&
-      count(more_closed, "more closed space", "more closed spaces"),
+      count(
+        more_closed,
+        "more closed space or ended demo",
+        "more closed spaces or ended demos",
+      ),
   ].filter(Boolean);
   if (parts.length === 0) return null;
   const go = more_runs + more_reviews + more_closed === 1 ? "goes" : "go";
@@ -403,6 +413,13 @@ function unreadLine(space) {
 }
 
 /**
+ * The id of the item of a closed space or a kept demo.
+ * @param {CleanSpace} space
+ */
+const spaceId = ({ space, demo }) =>
+  demo === null ? `space:${space}` : `demo:${demo}`;
+
+/**
  * The list on the left: a group for each kind of thing that has any, and an item for each
  * thing. `alert` marks a space with learnings or suggestions nobody has read.
  * @param {Listed} list
@@ -410,6 +427,20 @@ function unreadLine(space) {
  */
 export function groups(list, now) {
   const { runs, reviews, closed } = list.items;
+  const spaceItem = (/** @type {CleanSpace} */ space) => {
+    const unread = unreadLine(space);
+    return {
+      id: spaceId(space),
+      label: space.demo ? timeText(space.demo) : (space.name ?? space.space),
+      about:
+        unread ||
+        dotted(
+          count(space.files.length + space.more_files, "file", "files"),
+          age(newest(space.files.map((file) => file.written)), now),
+        ),
+      alert: unread !== "",
+    };
+  };
   return [
     {
       id: "runs",
@@ -447,20 +478,12 @@ export function groups(list, now) {
     {
       id: "closed",
       title: "Spaces that have closed",
-      items: closed.map((space) => {
-        const unread = unreadLine(space);
-        return {
-          id: `space:${space.space}`,
-          label: space.name ?? space.space,
-          about:
-            unread ||
-            dotted(
-              count(space.files.length + space.more_files, "file", "files"),
-              age(newest(space.files.map((file) => file.written)), now),
-            ),
-          alert: unread !== "",
-        };
-      }),
+      items: closed.filter((space) => space.demo === null).map(spaceItem),
+    },
+    {
+      id: "demos",
+      title: "Demos that ended",
+      items: closed.filter((space) => space.demo !== null).map(spaceItem),
     },
     {
       id: "log",
@@ -510,10 +533,12 @@ const part = (part) => ({
  * @param {CleanFile} file
  * @param {number} now
  * @param {boolean} open Whether the page shows its content at once.
+ * @param {number | null} [demo] When the demo that kept it started.
  * @returns {FileRow}
  */
-const fileRow = (space, file, now, open) => ({
+const fileRow = (space, file, now, open, demo = null) => ({
   space,
+  demo,
   path: file.path,
   name: file.path,
   about: dotted(sizeText(file.size), age(file.written, now)),
@@ -661,17 +686,35 @@ function spacePage(space, now) {
   const read = reflections.map((path) => {
     const file = space.files.find((one) => one.path === path);
     return file
-      ? fileRow(space.space, file, now, true)
-      : { space: space.space, path, name: path, about: "", open: true };
+      ? fileRow(space.space, file, now, true, space.demo)
+      : {
+          space: space.space,
+          demo: space.demo,
+          path,
+          name: path,
+          about: "",
+          open: true,
+        };
   });
   const rest = space.files.filter((file) => !reflections.includes(file.path));
   const unnamed =
     space.files.length + space.more_files - read.length - rest.length;
+  const goes = `They go with the ${space.demo === null ? "space" : "demo"}.`;
   const where =
     space.folder === null ? "" : ` Its drover ran in ${space.folder}.`;
   return {
-    title: space.name === null ? space.space : `${space.name} (${space.space})`,
-    about: `This space has closed. Its whole state folder goes, and can't be got back.${where}`,
+    ...(space.demo === null
+      ? {
+          title:
+            space.name === null
+              ? space.space
+              : `${space.name} (${space.space})`,
+          about: `This space has closed. Its whole state folder goes, and can't be got back.${where}`,
+        }
+      : {
+          title: `The demo of ${timeText(space.demo)}`,
+          about: `This demo ran in space ${space.space}, and has ended. What Heelr kept of it goes, and can't be got back.`,
+        }),
     parts: [
       ...(unread.length + space.more_unread === 0
         ? []
@@ -687,7 +730,7 @@ function spacePage(space, now) {
                       "later learning",
                       "later learnings",
                     )
-                  : "They go with the space.",
+                  : goes,
               alert: true,
               lines: unread.map((learning) => ({
                 at: learning.at,
@@ -710,7 +753,7 @@ function spacePage(space, now) {
                       "later suggestion",
                       "later suggestions",
                     )
-                  : "They go with the space.",
+                  : goes,
               alert: true,
               lines: suggestions.map((suggestion) => ({
                 at: suggestion.at,
@@ -729,7 +772,7 @@ function spacePage(space, now) {
             part({
               id: "reflections",
               title: "Reflections",
-              note: "They go with the space.",
+              note: goes,
               alert: true,
               files: read,
             }),
@@ -738,7 +781,9 @@ function spacePage(space, now) {
         id: "files",
         title: "Files",
         note: partNote(rest, unnamed, "file", "files"),
-        files: rest.map((file) => fileRow(space.space, file, now, false)),
+        files: rest.map((file) =>
+          fileRow(space.space, file, now, false, space.demo),
+        ),
       }),
     ],
   };
@@ -758,7 +803,7 @@ export function page(list, id, now) {
   if (run) return runPage(run, list.space, now);
   const review = reviews.find((one) => id === `review:${one.worktree}`);
   if (review) return reviewPage(review, list.space, now);
-  const space = closed.find((one) => id === `space:${one.space}`);
+  const space = closed.find((one) => id === spaceId(one));
   if (space) return spacePage(space, now);
   if (id !== "log") return null;
   const unlisted = list.log - log.length;
@@ -781,11 +826,11 @@ export function page(list, id, now) {
 }
 
 /**
- * The key a file's content is kept under: two spaces can hold the same path.
- * @param {{ space: string, path: string }} file
+ * The key a file's content is kept under: two spaces or demos can hold the same path.
+ * @param {Pick<FileRow, "space" | "demo" | "path">} file
  */
-export function fileKey({ space, path }) {
-  return `${space}:${path}`;
+export function fileKey({ space, demo, path }) {
+  return `${demo ?? space}:${path}`;
 }
 
 /**

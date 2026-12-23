@@ -36,6 +36,9 @@ pub(super) struct Taking {
     pub(super) reviews: Vec<String>,
     /// The spaces that had closed. The app makes an id at random, so none comes back.
     pub(super) closed: Vec<String>,
+    /// The kept demos, by when each started.
+    #[serde(default)]
+    pub(super) demos: Vec<u64>,
     /// The newest old line of the watcher's log, as [`Logged::digest`] tells it, if it had
     /// any. The oldest go first, so it's the last of them to go.
     pub(super) log: Option<u64>,
@@ -60,11 +63,10 @@ impl Taking {
         }) || items.reviews.iter().any(|review| {
             self.reviews.contains(&review.worktree)
                 && review.rounds.iter().any(|round| before(round.at))
-        }) || items
-            .closed
-            .iter()
-            .any(|space| self.closed.contains(&space.space))
-            || old.iter().any(|line| Some(line.digest()) == self.log)
+        }) || items.closed.iter().any(|space| match space.demo {
+            Some(at) => self.demos.contains(&at),
+            None => self.closed.contains(&space.space),
+        }) || old.iter().any(|line| Some(line.digest()) == self.log)
     }
 }
 

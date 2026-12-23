@@ -4,6 +4,7 @@
 //! the watcher, and mods all write through the CLI at once, so a log is JSON lines that
 //! are only ever added under a lock, and the current view is worked out on read.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -15,12 +16,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::findings::Reviewer;
+use crate::hc::KEPT_DEMO_LABEL;
 
 /// The variable that names the state folder, in place of the platform's own.
 pub const STATE_VARIABLE: &str = "HEELR_STATE";
 
 /// A space's news, in its state folder.
 pub(crate) const NEWS: &str = "news.jsonl";
+
+/// The file that says which demo a space runs, or a folder was kept from.
+pub(crate) const DEMO: &str = "demo.json";
 
 /// The platforms that keep state in different places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,12 +118,28 @@ impl Demo {
     }
 }
 
+/// A demo that `heelr demo end` ends, as it writes the demo's `demo.json` before it stops
+/// anything, so an end that fails and runs again still knows which runs it stopped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndedDemo {
+    #[serde(flatten)]
+    pub demo: Demo,
+    /// The runs that were still open.
+    #[serde(default)]
+    pub stopped: Vec<String>,
+}
+
 /// The demo that the `demo.json` at `path` holds. `None` when no file is there.
 ///
 /// # Errors
 ///
 /// Returns [`Error::State`] when the file can't be read, or doesn't hold a demo.
 pub fn read_demo(path: &Path) -> Result<Option<Demo>, Error> {
+    read_record(path)
+}
+
+/// What the JSON file at `path` holds. `None` when no file is there.
+pub(crate) fn read_record<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, Error> {
     let failed = |source| Error::State {
         path: path.to_path_buf(),
         source,
@@ -137,11 +158,18 @@ pub fn demo_folder(root: &Path) -> PathBuf {
     root.join("demo")
 }
 
-/// One space's folder in the state folder.
+/// The folder that holds what each demo that ended learned, in a folder of its own.
+pub fn kept_demos_folder(root: &Path) -> PathBuf {
+    root.join("demos")
+}
+
+/// One space's folder in the state folder, or the folder a demo that ended was kept in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Space {
     dir: PathBuf,
     demo: Option<Demo>,
+    /// The runs a demo's end stopped, when this is what's kept of that demo.
+    stopped: Option<Vec<String>>,
     /// Whether the space reads both settings levels. A demo's doesn't.
     reads_settings: bool,
     /// The engineer's settings file, which a demo keeps for [`Self::settings_file`].
@@ -165,11 +193,57 @@ impl Space {
             return Ok(own);
         };
         Ok(Self {
-            dir: demo_folder(root).join("state"),
             demo: Some(demo),
+            ..Self::of_demo(root)
+        })
+    }
+
+    /// The state of the demo in `demo/`, whether or not a space still points at it.
+    pub(crate) fn of_demo(root: &Path) -> Self {
+        Self {
+            dir: demo_folder(root).join("state"),
+            demo: None,
+            stopped: None,
             reads_settings: false,
             user_settings: None,
-        })
+        }
+    }
+
+    /// What's kept of the demo that started at `at`. No space's id leads here. `None` when
+    /// nothing is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the demo's record in the folder can't be read.
+    pub fn of_kept_demo(root: &Path, at: u64) -> Result<Option<Self>, Error> {
+        let dir = kept_demos_folder(root).join(at.to_string());
+        let ended: Option<EndedDemo> = read_record(&dir.join(DEMO))?;
+        Ok(ended.map(|EndedDemo { demo, stopped }| Self {
+            dir,
+            demo: Some(demo),
+            stopped: Some(stopped),
+            reads_settings: false,
+            user_settings: None,
+        }))
+    }
+
+    /// The state that a terminal of `space` with `labels` reads and writes: the kept demo's for
+    /// a reflector `heelr demo end` started, and [`Self::new`]'s for any other.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::new`] and [`Self::of_kept_demo`], and
+    /// [`Error::NoKeptDemo`] when the demo the labels name isn't kept.
+    pub fn of_terminal(
+        root: &Path,
+        space: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Result<Self, Error> {
+        let Some(label) = labels.get(KEPT_DEMO_LABEL) else {
+            return Self::new(root, space);
+        };
+        let at = label.parse().map_err(|_| Error::NoKeptDemo)?;
+        Self::of_kept_demo(root, at)?.ok_or(Error::NoKeptDemo)
     }
 
     /// The space's own folder under `root`, whether or not it runs a demo.
@@ -188,6 +262,7 @@ impl Space {
         Ok(Self {
             dir: root.join("spaces").join(space),
             demo: None,
+            stopped: None,
             reads_settings: false,
             user_settings: None,
         })
@@ -220,14 +295,25 @@ impl Space {
         self.user_settings.as_deref()
     }
 
-    /// The demo the space runs. `None` for a space that runs none, and from [`Self::own`].
+    /// The demo the space runs, or that this was kept from. `None` for a space that runs none,
+    /// and from [`Self::own`].
     pub fn demo(&self) -> Option<&Demo> {
         self.demo.as_ref()
     }
 
+    /// The demo that ended and left this. `None` for a space, whether or not it runs a demo.
+    pub fn kept_demo(&self) -> Option<&Demo> {
+        self.demo.as_ref().filter(|_| self.stopped.is_some())
+    }
+
+    /// The runs that were open when `heelr demo end` stopped them. Empty for a space.
+    pub fn stopped_runs(&self) -> &[String] {
+        self.stopped.as_deref().unwrap_or_default()
+    }
+
     /// The file that points the space at a demo, in the space's own folder.
     pub fn demo_pointer(&self) -> PathBuf {
-        self.dir.join("demo.json")
+        self.dir.join(DEMO)
     }
 
     pub fn dir(&self) -> &Path {

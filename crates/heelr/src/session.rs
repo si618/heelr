@@ -195,7 +195,7 @@ pub fn start(
     let resumes = labels
         .remove(SESSION_LABEL)
         .filter(|session| is_session_id(session));
-    let space = Space::new(root, &space)?;
+    let space = Space::of_terminal(root, &space, &labels)?;
     let delivered = match role {
         Role::Reviewer | Role::Verifier => delivered(&space, folder),
         Role::Drover | Role::Worker | Role::Reflector | Role::Watch | Role::Other(_) => None,

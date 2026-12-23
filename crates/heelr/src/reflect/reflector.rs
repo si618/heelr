@@ -14,13 +14,13 @@ use super::suggestions::{self, reflection_of};
 use super::{Audience, Installed, Reflected, Reflection, checked_space, is_read, unread, write};
 use crate::error::Error;
 use crate::hc::{
-    Detail, Hc, Launch, Parent, REFLECTION_LABEL, ROLE_LABEL, Role, SPACE_LABEL, live_terminals,
-    reflector_template, require_template, task_not_sent, terminal_name,
+    Detail, Hc, KEPT_DEMO_LABEL, Launch, Parent, REFLECTION_LABEL, ROLE_LABEL, Role, SPACE_LABEL,
+    live_terminals, reflector_template, require_template, task_not_sent, terminal_name,
 };
 use crate::profile::Runs;
 use crate::reviewer::{demo_label, is_fake};
-use crate::roles::Command;
-use crate::state::{Space, lock_file};
+use crate::roles::{self, Command};
+use crate::state::{Demo, Space, lock_file};
 use crate::watch::{Kind, News};
 
 /// The reflector Heelr started.
@@ -62,6 +62,19 @@ impl Read {
     }
 }
 
+/// The command that prints what the reflectors of the demo that started at `at` suggested.
+pub(crate) fn show_kept_command(at: u64) -> String {
+    format!("heelr reflect show --demo={at}")
+}
+
+/// The command that prints what the reflectors of `space`, whose id is `id`, suggested,
+/// whether it's a space or a kept demo.
+pub(crate) fn command_for(space: &Space, id: &str) -> String {
+    space
+        .kept_demo()
+        .map_or_else(|| show_command(id), |demo| show_kept_command(demo.at))
+}
+
 /// The command that prints what the reflectors of `space` suggested.
 pub(crate) fn show_command(space: &str) -> String {
     format!("heelr reflect show --space {space}")
@@ -89,6 +102,22 @@ pub fn read(
     start(hc, &space, &id, installed, at)
 }
 
+/// [`read`] for `kept`, which `heelr demo end` kept of `demo`.
+///
+/// # Errors
+///
+/// Returns the errors [`read`] returns, apart from [`Error::NoSpaceState`].
+pub(crate) fn read_kept(
+    hc: &impl Hc,
+    kept: &Space,
+    demo: &Demo,
+    installed: &Installed,
+    at: u64,
+) -> Result<Read, Error> {
+    roles::check(hc, Command::Reflect, None)?;
+    start(hc, kept, &demo.space, installed, at)
+}
+
 /// [`read`] for `space`, whose id is `id`. Everything that can refuse a reflector is asked
 /// before the reflection is written. When `hc` then can't start it, the reflection stays,
 /// and its learnings stay unread.
@@ -107,15 +136,20 @@ fn start(
     if let Some((n, address)) = reading(space, &live_terminals(hc, id)?)? {
         return Err(Error::ReflectorRunning { n, address });
     }
-    // `--space` runs from any folder, and the one this runs in might be another repository,
-    // or one the agent has never been trusted in.
-    let cwd = folders(space)?.start().map(Path::to_path_buf);
+    let kept = space.kept_demo();
+    // `--space` runs from any folder, which might be another repository. A demo's folders are
+    // gone, so its reflector starts in the folder every kept demo shares, trusted once.
+    let cwd = match kept {
+        Some(_) => space.dir().parent().map(Path::to_path_buf),
+        None => folders(space)?.start().map(Path::to_path_buf),
+    };
     let reflected = write(space, id, installed, Audience::Reflector, at)?;
     let n = reflected.n;
     let launch = Launch {
         template: template.to_string(),
         task: format!(
-            "You read reflection {n} of space `{id}`. It's at {}. Read it, and record what you suggest.",
+            "You read reflection {n} of {}space `{id}`. It's at {}. Read it, and record what you suggest.",
+            kept.map_or("", |_| "a demo that ended in "),
             reflected.path.display()
         ),
         labels: [
@@ -153,11 +187,14 @@ fn start(
 
 /// The reflection that one of the `live` terminals of `space` still reads, with the
 /// terminal's address. A reflector that said it's done reads none, even while it's live.
-pub(super) fn reading(space: &Space, live: &[Detail]) -> Result<Option<(u32, String)>, Error> {
+pub(crate) fn reading(space: &Space, live: &[Detail]) -> Result<Option<(u32, String)>, Error> {
     let finished = suggestions::finished(space)?;
+    // The reflector of a demo that ended carries the demo's space, and reads none of it.
+    let kept = space.kept_demo().map(Demo::label);
     Ok(live
         .iter()
         .filter(|detail| detail.has_role(&Role::Reflector))
+        .filter(|detail| detail.labels.get(KEPT_DEMO_LABEL) == kept.as_ref())
         .filter_map(|detail| Some((reflection_of(&detail.labels)?, detail.address.clone())))
         .find(|(n, _)| !finished.contains(n)))
 }

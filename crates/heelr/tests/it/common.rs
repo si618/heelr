@@ -194,9 +194,19 @@ impl Herd {
         what: &str,
         reached: impl Fn(&Value) -> bool,
     ) -> Value {
+        self.wait_for_printed(what, || self.json_in(space, args), reached)
+    }
+
+    /// Waits until `reached` says what `print` gives is what `what` describes.
+    pub fn wait_for_printed(
+        &self,
+        what: &str,
+        print: impl Fn() -> Value,
+        reached: impl Fn(&Value) -> bool,
+    ) -> Value {
         let start = Instant::now();
         loop {
-            let printed = self.json_in(space, args);
+            let printed = print();
             if reached(&printed) {
                 return printed;
             }

@@ -71,6 +71,7 @@ fn taking(runs: &[&str]) -> Taking {
         runs: runs.iter().map(|run| (run.to_string(), None)).collect(),
         reviews: Vec::new(),
         closed: Vec::new(),
+        demos: Vec::new(),
         log: None,
     }
 }

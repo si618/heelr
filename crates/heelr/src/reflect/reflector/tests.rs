@@ -4,6 +4,7 @@ use std::fs;
 use serde_json::json;
 
 use super::*;
+use crate::demo::fixture::{as_kept_reflector, kept};
 use crate::hc::DEMO_LABEL;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FirstMessage, REFLECTOR_TEMPLATE};
@@ -472,4 +473,16 @@ fn unfinished_is_the_last_reflection_whose_reflector_ended_and_the_learnings_it_
     assert_eq!(ended, Some(Unfinished { n: 1, learnings: 2 }));
     assert_eq!(reading, None);
     assert_eq!(done, None);
+}
+
+#[test]
+fn reading_counts_only_the_reflector_of_the_same_demo() {
+    let state = state();
+    let (old, new) = (kept(state.path(), 60_000), kept(state.path(), 120_000));
+    let space = Space::new(state.path(), "heelr-demo-fake").unwrap();
+    let live = as_kept_reflector(60_000).terminals;
+
+    let found = [&old, &new, &space].map(|space| reading(space, &live).unwrap().is_some());
+
+    assert_eq!(found, [true, false, false]);
 }

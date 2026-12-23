@@ -1,14 +1,26 @@
-//! `heelr demo end`: stops a demo's terminals and removes everything it wrote.
+//! `heelr demo end`: stops a demo's terminals, keeps what it learned, removes everything else
+//! it wrote, and starts a reflector on what it kept.
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{SCHEMA, live_demo_terminal, recorded, remove, stop};
+use super::{SCHEMA, kept, live_demo_terminal, recorded, remove, stop};
+use crate::down::reflection::{Outcome, Why, begin};
 use crate::error::Error;
-use crate::hc::{DEMO_SPACE, DEMO_SPACES, Hc};
+use crate::hc::{DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, FAKE_DEMO_SPACE, Hc};
 use crate::publish_artifact;
-use crate::state::{Space, demo_folder};
+use crate::reflect::Installed;
+use crate::reflect::reflector::{read_kept, show_kept_command};
+use crate::state::{Demo, Space, demo_folder, read_demo};
+
+/// What the engineer asked of `heelr demo end`, and what it needs to know of the machine.
+#[derive(Debug, Clone, Default)]
+pub struct EndOptions {
+    /// Start no reflection.
+    pub no_reflect: bool,
+    pub installed: Installed,
+}
 
 /// What `heelr demo end` did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -21,6 +33,9 @@ pub struct Ended {
     pub folder: PathBuf,
     /// The artifact the demo's drover published, which the CLI can't remove.
     pub artifact: Option<String>,
+    /// The folder that keeps what the demo learned. `None` when it learned nothing.
+    pub kept: Option<PathBuf>,
+    pub reflection: Outcome,
 }
 
 impl Ended {
@@ -36,11 +51,16 @@ impl Ended {
             self.space,
             self.folder.display()
         );
+        if let Some(kept) = &self.kept {
+            text.push_str(&format!("\nkept what it learned in {}", kept.display()));
+        }
         if let Some(url) = &self.artifact {
             text.push_str(&format!(
                 "\nits artifact is still at {url}: delete it there if you don't want it"
             ));
         }
+        text.push('\n');
+        text.push_str(&self.reflection.to_text());
         text
     }
 }
@@ -54,12 +74,15 @@ impl Ended {
 /// can't be stopped leaves the demo's state where it is, so `heelr demo end` can run
 /// again.
 ///
+/// What the demo learned is moved out before the rest is removed, and a reflector starts on
+/// it at `at` last, as `heelr down` starts one. One that can't start fails nothing.
+///
 /// # Errors
 ///
 /// Returns [`Error::NoDemo`] when no demo runs and none left a trace. Returns the error `hc`
 /// reports when it can't list or stop a demo's terminal, and [`Error::State`] when the demo's files
-/// can't be removed.
-pub fn end(hc: &impl Hc, root: &Path) -> anyhow::Result<Ended> {
+/// can't be kept or removed.
+pub fn end(hc: &impl Hc, root: &Path, options: &EndOptions, at: u64) -> anyhow::Result<Ended> {
     let pointed: Vec<&str> = DEMO_SPACES
         .into_iter()
         .filter(|space| Space::own(root, space).is_ok_and(|own| own.demo_pointer().is_file()))
@@ -69,13 +92,15 @@ pub fn end(hc: &impl Hc, root: &Path) -> anyhow::Result<Ended> {
         return Err(Error::NoDemo.into());
     }
     // The demo's record names its space. One that can't be read is removed with the rest.
-    let space_id = recorded(root)
+    let demo = recorded(root)
         .ok()
         .flatten()
-        .map(|running| running.space)
-        .or_else(|| pointed.first().map(ToString::to_string))
-        .or_else(|| live.map(|(space, _)| space.to_string()))
-        .unwrap_or_else(|| DEMO_SPACE.to_string());
+        .or_else(|| pointed_at(root, &pointed))
+        .map_or_else(
+            || unrecorded(hc, root, pointed.first().copied(), live.as_ref(), at),
+            Ok,
+        )?;
+    let space_id = demo.space.clone();
 
     // A record can name a space that isn't a demo space, so that space is cleared too.
     let spaces: Vec<&str> = Some(space_id.as_str())
@@ -92,15 +117,25 @@ pub fn end(hc: &impl Hc, root: &Path) -> anyhow::Result<Ended> {
         .and_then(|space| publish_artifact::setting(&space).ok())
         .and_then(|setting| setting.url);
 
+    let ended = kept::mark(hc, root, demo, &spaces)?;
     // A terminal that can't be stopped returns before the next space is tried and before
     // anything is removed, on purpose: the state stays, so running `end` again recovers.
     let mut stopped = Vec::new();
     for space in &spaces {
         stopped.extend(stop(hc, space, None)?);
     }
-    for space in &spaces {
-        remove(root, &Space::own(root, space)?)?;
-    }
+    let kept = kept::keep(root, &ended)?;
+    let owns = spaces
+        .iter()
+        .map(|space| Space::own(root, space))
+        .collect::<Result<Vec<_>, _>>()?;
+    remove(root, &owns)?;
+    // Last, so an end that failed before now starts none, and the one that runs again does.
+    let reflection = reflect(hc, kept.as_ref(), &ended.demo, options, at).unwrap_or_else(|error| {
+        Outcome::NotStarted {
+            reason: format!("{error:#}"),
+        }
+    });
 
     Ok(Ended {
         schema: SCHEMA,
@@ -108,6 +143,69 @@ pub fn end(hc: &impl Hc, root: &Path) -> anyhow::Result<Ended> {
         stopped,
         folder: demo_folder(root),
         artifact,
+        kept: kept.map(|kept| kept.dir().to_path_buf()),
+        reflection,
+    })
+}
+
+/// The demo that the first readable `demo.json` of the spaces `pointed` names.
+fn pointed_at(root: &Path, pointed: &[&str]) -> Option<Demo> {
+    pointed.iter().find_map(|space| {
+        let own = Space::own(root, space).ok()?;
+        read_demo(&own.demo_pointer()).ok().flatten()
+    })
+}
+
+/// A demo that no record describes, from the space `pointed` at it or its `live` terminal,
+/// whose label says when it started. One with neither counts as started at `at`.
+fn unrecorded(
+    hc: &impl Hc,
+    root: &Path,
+    pointed: Option<&str>,
+    live: Option<&(&'static str, String)>,
+    at: u64,
+) -> anyhow::Result<Demo> {
+    let started = match live {
+        Some((_, address)) => hc
+            .terminal(address)?
+            .labels
+            .get(DEMO_LABEL)
+            .and_then(|label| label.parse().ok()),
+        None => None,
+    };
+    let space = pointed
+        .or(live.map(|(space, _)| *space))
+        .unwrap_or(DEMO_SPACE);
+    Ok(Demo {
+        space: space.to_string(),
+        folder: demo_folder(root),
+        at: started.unwrap_or(at),
+        fake: space == FAKE_DEMO_SPACE,
+    })
+}
+
+/// Starts a reflection of what's `kept` of `demo`, or says why it didn't.
+fn reflect(
+    hc: &impl Hc,
+    kept: Option<&Space>,
+    demo: &Demo,
+    options: &EndOptions,
+    at: u64,
+) -> anyhow::Result<Outcome> {
+    if options.no_reflect {
+        return Ok(Outcome::Skipped {
+            why: Why::NotAsked {
+                command: "heelr demo end",
+            },
+        });
+    }
+    let Some(kept) = kept else {
+        return Ok(Outcome::Skipped {
+            why: Why::NothingToRead,
+        });
+    };
+    begin(kept, show_kept_command(demo.at), || {
+        read_kept(hc, kept, demo, &options.installed, at)
     })
 }
 
@@ -120,9 +218,11 @@ mod tests {
     use super::*;
     use crate::error::error_of;
     use crate::hc::fake::{FakeHc, terminal};
-    use crate::hc::{Detail, ROLE_LABEL, SPACE_LABEL};
+    use crate::hc::{Detail, ROLE_LABEL, RUN_LABEL, SPACE_LABEL};
     use crate::publish_artifact::Setting;
+    use crate::reflect::fixture::learned;
     use crate::state::write_whole;
+    use crate::watch::{Kind, News};
 
     #[test]
     fn end_stops_the_demos_terminals_in_the_space_and_removes_every_trace() {
@@ -132,7 +232,7 @@ mod tests {
         start_in(&hc(), root.path(), options()).unwrap();
         let hc = hc_in_a_demo();
 
-        let ended = end(&hc, root.path()).unwrap();
+        let ended = end_in(&hc, root.path()).unwrap();
 
         assert_eq!(
             ended,
@@ -142,6 +242,10 @@ mod tests {
                 stopped: vec!["t5".to_string(), "t6".to_string()],
                 folder: root.path().join("demo"),
                 artifact: None,
+                kept: None,
+                reflection: Outcome::Skipped {
+                    why: Why::NothingToRead
+                },
             }
         );
         assert_eq!(*hc.killed.borrow(), ["t5", "t6"]);
@@ -153,7 +257,7 @@ mod tests {
         assert_eq!(
             ended.to_text(),
             format!(
-                "ended the demo in space heelr-demo: stopped t5, t6, and removed {}",
+                "ended the demo in space heelr-demo: stopped t5, t6, and removed {}\nskipped the reflection: no learning is unread, and no run has failed or stopped since the last one",
                 root.path().join("demo").display()
             )
         );
@@ -164,7 +268,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         start_in(&hc(), root.path(), options()).unwrap();
 
-        end(&hc_in_a_demo(), root.path()).unwrap();
+        end_in(&hc_in_a_demo(), root.path()).unwrap();
 
         let left: Vec<_> = fs::read_dir(root.path())
             .unwrap()
@@ -181,7 +285,7 @@ mod tests {
         let mut hc = hc_in_a_demo();
         hc.own_address = Some("t6".to_string());
 
-        let ended = end(&hc, root.path()).unwrap();
+        let ended = end_in(&hc, root.path()).unwrap();
 
         assert_eq!(ended.stopped, ["t5"]);
     }
@@ -201,12 +305,12 @@ mod tests {
             })
             .unwrap();
 
-        let ended = end(&hc_in_a_demo(), root.path()).unwrap();
+        let ended = end_in(&hc_in_a_demo(), root.path()).unwrap();
 
         assert_eq!(ended.artifact.as_deref(), Some(url));
         assert!(
-            ended.to_text().ends_with(
-                "\nits artifact is still at https://claude.ai/artifact/abc: delete it there if you don't want it"
+            ended.to_text().contains(
+                "\nits artifact is still at https://claude.ai/artifact/abc: delete it there if you don't want it\n"
             ),
             "{}",
             ended.to_text()
@@ -223,7 +327,7 @@ mod tests {
             &[(SPACE_LABEL, "heelr-demo"), (ROLE_LABEL, "drover")],
         ));
 
-        let result = end(&hc, root.path());
+        let result = end_in(&hc, root.path());
 
         assert_matches!(error_of(&result), Some(Error::NoDemo));
         assert_eq!(
@@ -241,7 +345,7 @@ mod tests {
             let mut elsewhere = hc_in_a_demo();
             elsewhere.own_address = own_address;
 
-            let ended = end(&elsewhere, root.path()).unwrap();
+            let ended = end_in(&elsewhere, root.path()).unwrap();
 
             assert_eq!(ended.space, "heelr-demo");
             assert_eq!(*elsewhere.killed.borrow(), ["t5", "t6"]);
@@ -271,7 +375,7 @@ mod tests {
             .unwrap();
         let hc = hc_in_a_demo();
 
-        let ended = end(&hc, root.path()).unwrap();
+        let ended = end_in(&hc, root.path()).unwrap();
 
         assert_eq!(ended.space, "sp2");
         assert_eq!(*hc.killed.borrow(), ["t7", "t5", "t6"]);
@@ -289,7 +393,7 @@ mod tests {
         fs::write(root.path().join("demo").join("demo.json"), "{").unwrap();
         let hc = hc_in_a_demo();
 
-        end(&hc, root.path()).unwrap();
+        end_in(&hc, root.path()).unwrap();
 
         assert_eq!(*hc.killed.borrow(), ["t5", "t6"]);
         assert!(!root.path().join("demo").exists());
@@ -302,7 +406,7 @@ mod tests {
         let own = Space::own(root.path(), "heelr-demo").unwrap();
         fs::remove_file(own.demo_pointer()).unwrap();
 
-        let ended = end(&hc(), root.path()).unwrap();
+        let ended = end_in(&hc(), root.path()).unwrap();
 
         assert!(ended.stopped.is_empty());
         assert!(!root.path().join("demo").exists());
@@ -323,9 +427,219 @@ mod tests {
             .demo_pointer();
         write_whole(&pointer, "{\"space\":").unwrap();
 
-        end(&hc(), root.path()).unwrap();
+        end_in(&hc(), root.path()).unwrap();
 
         assert!(!pointer.exists());
+    }
+
+    /// A demo at 60000 whose worker of `alpha`, still open in `t8`, recorded learning `L1`.
+    fn a_demo_that_learned(root: &Path) -> FakeHc {
+        start_in(&hc(), root, options()).unwrap();
+        learned(
+            &Space::new(root, "heelr-demo").unwrap(),
+            "L1",
+            Some("worker"),
+            Some("alpha"),
+        );
+        let mut hc = hc_in_a_demo();
+        hc.terminals.push(terminal(
+            "t8",
+            &[
+                (SPACE_LABEL, "heelr-demo"),
+                (ROLE_LABEL, "worker"),
+                (RUN_LABEL, "alpha"),
+                (DEMO_LABEL, "60000"),
+            ],
+        ));
+        hc
+    }
+
+    #[test]
+    fn end_keeps_what_the_demo_learned_where_no_space_reads_it() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+
+        let ended = end_in(&hc, root.path()).unwrap();
+
+        let kept = root.path().join("demos").join("60000");
+        assert_eq!(ended.kept.as_deref(), Some(kept.as_path()));
+        assert!(kept.join("learnings.jsonl").is_file());
+        assert!(!root.path().join("demo").exists());
+        let space = Space::new(root.path(), "heelr-demo").unwrap();
+        assert!(!space.learnings().path().exists());
+        assert!(
+            ended
+                .to_text()
+                .contains(&format!("\nkept what it learned in {}\n", kept.display())),
+            "{}",
+            ended.to_text()
+        );
+    }
+
+    #[test]
+    fn end_starts_a_reflector_on_the_kept_copy_that_no_demos_end_stops() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+
+        let ended = end_in(&hc, root.path()).unwrap();
+
+        let launched = hc.launched.borrow();
+        let demos = root.path().join("demos");
+        let file = demos.join("60000").join("reflections").join("1.md");
+        assert_eq!(launched.len(), 1);
+        assert_eq!(launched[0].template, "heelr-reflector");
+        assert_eq!(
+            launched[0].task,
+            format!(
+                "You read reflection 1 of a demo that ended in space `heelr-demo`. It's at {}. Read it, and record what you suggest.",
+                file.display()
+            )
+        );
+        assert_eq!(launched[0].cwd, Some(demos));
+        let labels = &launched[0].labels;
+        assert!(labels.contains(&("heelr.kept-demo".to_string(), "60000".to_string())));
+        assert!(!labels.iter().any(|(key, _)| key == DEMO_LABEL));
+        assert!(
+            ended
+                .to_text()
+                .ends_with("`heelr reflect show --demo=60000` prints what it suggests"),
+            "{}",
+            ended.to_text()
+        );
+    }
+
+    #[test]
+    fn end_names_the_run_it_stopped_in_the_reflections_digest() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+
+        end_in(&hc, root.path()).unwrap();
+
+        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
+        let text = fs::read_to_string(kept.reflection(1)).unwrap();
+        assert_eq!(kept.stopped_runs(), ["alpha"]);
+        assert!(
+            text.contains("**Still open:** **D1**, the engineer ended the demo"),
+            "{text}"
+        );
+        assert!(
+            text.starts_with("# Reflection 1 of the demo of 1970-01-01 00:01 UTC, which ran in space heelr-demo\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn end_counts_an_approved_run_as_over() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+        Space::new(root.path(), "heelr-demo")
+            .unwrap()
+            .news()
+            .append(&News {
+                at: 1,
+                kind: Kind::Approved,
+                run: "alpha".to_string(),
+                address: "t8".to_string(),
+                detail: None,
+            })
+            .unwrap();
+
+        end_in(&hc, root.path()).unwrap();
+
+        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
+        assert_eq!(kept.stopped_runs(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn end_keeps_the_learnings_and_starts_no_reflector_with_no_reflect() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+        let options = EndOptions {
+            no_reflect: true,
+            ..EndOptions::default()
+        };
+
+        let ended = end(&hc, root.path(), &options, 120_000).unwrap();
+
+        assert!(hc.launched.borrow().is_empty());
+        assert!(ended.kept.unwrap().join("learnings.jsonl").is_file());
+        assert_eq!(
+            serde_json::to_value(&ended.reflection).unwrap(),
+            serde_json::json!({ "state": "skipped", "why": "not-asked" })
+        );
+        assert_eq!(
+            ended.reflection.to_text(),
+            "skipped the reflection: `heelr demo end --no-reflect` starts none"
+        );
+    }
+
+    #[test]
+    fn end_keeps_nothing_of_a_demo_that_learned_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        start_in(&hc(), root.path(), options()).unwrap();
+
+        let ended = end_in(&hc_in_a_demo(), root.path()).unwrap();
+
+        assert_eq!(ended.kept, None);
+        assert!(!root.path().join("demos").exists());
+    }
+
+    #[test]
+    fn end_stops_the_watcher_and_then_the_drover_first() {
+        let root = tempfile::tempdir().unwrap();
+        let mut hc = a_demo_that_learned(root.path());
+        hc.terminals.reverse();
+
+        let ended = end_in(&hc, root.path()).unwrap();
+
+        assert_eq!(ended.stopped, ["t5", "t6", "t8"]);
+    }
+
+    #[test]
+    fn end_run_again_after_it_failed_past_the_move_reflects_on_the_kept_copy() {
+        let root = tempfile::tempdir().unwrap();
+        a_demo_that_learned(root.path());
+        let demo = recorded(root.path()).unwrap().unwrap();
+        let ended = kept::mark(&hc(), root.path(), demo, &[]).unwrap();
+        kept::keep(root.path(), &ended).unwrap();
+        let hc = hc();
+
+        let ended = end_in(&hc, root.path()).unwrap();
+
+        assert_eq!(ended.kept, Some(root.path().join("demos").join("60000")));
+        assert_eq!(hc.launched.borrow().len(), 1);
+        assert!(!root.path().join("demo").exists());
+    }
+
+    #[test]
+    fn end_run_again_still_names_the_runs_the_first_one_stopped() {
+        let root = tempfile::tempdir().unwrap();
+        let fake = a_demo_that_learned(root.path());
+        let first = Stubborn {
+            hc: &fake,
+            stubborn: "t5",
+            gone: false,
+        };
+        end_in(&first, root.path()).unwrap_err();
+
+        end_in(&hc_in_a_demo(), root.path()).unwrap();
+
+        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
+        assert_eq!(kept.stopped_runs(), ["alpha"]);
+    }
+
+    #[test]
+    fn end_ends_the_demo_when_its_reflector_cannot_start() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+        hc.refuse_start.set(true);
+
+        let ended = end_in(&hc, root.path()).unwrap();
+
+        assert_matches!(ended.reflection, Outcome::NotStarted { .. });
+        assert!(!root.path().join("demo").exists());
+        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
+        assert_eq!(crate::reflect::unread(&kept).unwrap().len(), 1);
     }
 
     /// `hc` that can't stop the terminal `stubborn`. `gone` says that terminal ended on
@@ -431,7 +745,7 @@ mod tests {
             gone: false,
         };
 
-        let result = end(&hc, root.path());
+        let result = end_in(&hc, root.path());
 
         assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
         assert_eq!(*fake.killed.borrow(), ["t5", "t6"]);
@@ -454,7 +768,7 @@ mod tests {
             gone: true,
         };
 
-        let ended = end(&hc, root.path()).unwrap();
+        let ended = end_in(&hc, root.path()).unwrap();
 
         assert_eq!(ended.stopped, ["t6"]);
         assert!(!root.path().join("demo").exists());

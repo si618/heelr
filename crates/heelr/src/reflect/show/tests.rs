@@ -1,6 +1,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::demo::fixture::kept;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{REFLECTION_LABEL, ROLE_LABEL, SPACE_LABEL};
@@ -10,13 +11,13 @@ use crate::reflect::fixture::{
 
 /// Runs `heelr reflect show` in `hc`.
 fn shown(hc: &FakeHc, root: &Path, n: Option<u32>) -> Shown {
-    show(hc, root, None, n).unwrap()
+    show(hc, root, Of::Space(None), n).unwrap()
 }
 
 /// Runs `heelr reflect show` in `hc` as text, and gives what it printed.
 fn printed(hc: &FakeHc, root: &Path, n: Option<u32>) -> String {
     let mut out = Vec::new();
-    print(hc, root, None, n, AT, &mut out).unwrap();
+    print(hc, root, Of::Space(None), n, AT, &mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -114,7 +115,7 @@ fn show_gives_its_json_the_records_fields_and_a_state() {
     assert_eq!(
         serde_json::to_value(&shown).unwrap(),
         serde_json::json!({
-            "schema": 1, "space": "sp1",
+            "schema": 1, "space": "sp1", "demo": null,
             "reflections": [{
                 "n": 1, "at": AT, "path": space.reflection(1), "learnings": ["L1"],
                 "state": "unfinished",
@@ -141,7 +142,7 @@ fn show_of_one_reflection_leaves_out_the_others_and_refuses_one_no_reflector_rea
     let hc = in_terminal(None);
 
     let second = shown(&hc, state.path(), Some(2));
-    let for_a_person = show(&hc, state.path(), None, Some(3));
+    let for_a_person = show(&hc, state.path(), Of::Space(None), Some(3));
 
     let numbers: Vec<u32> = second.reflections.iter().map(|it| it.n).collect();
     assert_eq!(numbers, [2]);
@@ -189,7 +190,14 @@ fn print_marks_nothing_when_its_output_cannot_be_written() {
         suggested(&space, "1.1", 1);
         let mut out = Closed { takes_writes };
 
-        let result = print(&in_terminal(None), state.path(), None, None, AT, &mut out);
+        let result = print(
+            &in_terminal(None),
+            state.path(),
+            Of::Space(None),
+            None,
+            AT,
+            &mut out,
+        );
 
         assert_matches!(
             error_of(&result),
@@ -234,8 +242,98 @@ fn show_refuses_every_role_but_the_drover() {
     for role in ["worker", "reviewer", "verifier", "reflector"] {
         let state = state();
 
-        let result = show(&in_terminal(Some(role)), state.path(), None, None);
+        let result = show(
+            &in_terminal(Some(role)),
+            state.path(),
+            Of::Space(None),
+            None,
+        );
 
         assert_matches!(error_of(&result), Some(Error::EngineerOrRole { command, .. }) if *command == "heelr reflect show", "{role}: {result:?}");
     }
+}
+
+#[test]
+fn show_of_a_demo_prints_the_newest_one_a_reflector_read_and_marks_it_shown() {
+    let state = state();
+    for (at, id) in [(60_000, "1.1"), (120_000, "1.2")] {
+        let demo = kept(state.path(), at);
+        for_reflector(&demo, 1, &["L1"], 1);
+        suggested(&demo, id, 1);
+        is_done(&demo, 1);
+    }
+    kept(state.path(), 180_000);
+    let mut out = Vec::new();
+
+    print(
+        &in_terminal(None),
+        state.path(),
+        Of::Demo(None),
+        None,
+        AT,
+        &mut out,
+    )
+    .unwrap();
+
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.starts_with("the demo of 1970-01-01 00:02 UTC, in space heelr-demo-fake\n\nreflection 1: 1 suggestion"),
+        "{text}"
+    );
+    assert!(text.contains("1.2 is wrong"), "{text}");
+    assert_eq!(
+        waiting_ids(&kept(state.path(), 120_000)),
+        Vec::<String>::new()
+    );
+    assert_eq!(waiting_ids(&kept(state.path(), 60_000)), ["1.1"]);
+}
+
+#[test]
+fn show_of_a_demo_named_by_its_start_prints_that_one() {
+    let state = state();
+    for (at, id) in [(60_000, "1.1"), (120_000, "1.2")] {
+        let demo = kept(state.path(), at);
+        for_reflector(&demo, 1, &["L1"], 1);
+        suggested(&demo, id, 1);
+    }
+
+    let shown = show(
+        &in_terminal(None),
+        state.path(),
+        Of::Demo(Some(60_000)),
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(shown.demo, Some(60_000));
+    assert_eq!(shown.reflections[0].suggestions[0].id, "1.1");
+}
+
+#[test]
+fn show_refuses_a_demo_that_is_not_kept_or_that_no_reflector_read() {
+    let state = state();
+    kept(state.path(), 60_000);
+
+    for of in [Of::Demo(None), Of::Demo(Some(7))] {
+        let result = show(&in_terminal(None), state.path(), of, None);
+
+        assert_matches!(error_of(&result), Some(Error::NoKeptDemo), "{of:?}");
+    }
+}
+
+#[test]
+fn show_of_a_space_leaves_out_a_demo_that_ended_in_it() {
+    let state = state();
+    let demo = kept(state.path(), 60_000);
+    for_reflector(&demo, 1, &["L1"], 1);
+    suggested(&demo, "1.1", 1);
+
+    let result = show(
+        &in_terminal(None),
+        state.path(),
+        Of::Space(Some("heelr-demo-fake")),
+        None,
+    );
+
+    assert_matches!(error_of(&result), Some(Error::NoSpaceState { .. }));
 }

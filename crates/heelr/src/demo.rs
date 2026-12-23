@@ -7,7 +7,8 @@
 //! folder, `demo/` in the state folder: a local git repository, the copied progress
 //! report, and a state folder of its own. A file in the demo space's state folder,
 //! `demo.json`, points every `heelr` command there at that state while the demo runs.
-//! `heelr demo end` stops the demo's terminals and removes the folder and the file.
+//! `heelr demo end` stops the demo's terminals, keeps what they learned, and removes the
+//! folder and the file.
 
 use std::fs;
 use std::io::{self, Write};
@@ -18,7 +19,7 @@ use serde::Serialize;
 use crate::checks;
 use crate::error::Error;
 use crate::hc::{
-    AgentState, DEMO_LABEL, DEMO_SPACES, Hc, RUN_LABEL, Role, demo_space, drover_template,
+    AgentState, DEMO_LABEL, DEMO_SPACES, Detail, Hc, RUN_LABEL, Role, demo_space, drover_template,
     find_labelled, live_terminals, reflector_template, require_template, reviewer_template,
     space_of, verifier_template, worker_template,
 };
@@ -27,17 +28,18 @@ use crate::publish_file;
 use crate::report::{self, utc};
 use crate::roles::{self, Command};
 use crate::settings::{self, Place};
-use crate::state::{Demo, Space, demo_folder, read_demo, write_whole};
+use crate::state::{Demo, Space, demo_folder, names, read_demo, write_whole};
 use crate::up::{self, Extras};
 
 mod end;
 #[cfg(test)]
-mod fixture;
+pub(crate) mod fixture;
+pub(crate) mod kept;
 mod options;
 mod sample;
 mod script;
 
-pub use end::{Ended, end};
+pub use end::{EndOptions, Ended, end};
 pub(crate) use options::MOST_TASKS;
 pub use options::Options;
 #[cfg(test)]
@@ -346,10 +348,8 @@ pub fn start(
     // The watcher reviews each run, and a reviewer that can't start would hold the demo.
     require_template(hc, reviewer_template(options.fake))?;
     require_template(hc, verifier_template(options.fake))?;
-    // Only the fake drover's route starts a reflector, because a real one costs a session.
-    if options.fake {
-        require_template(hc, reflector_template(true))?;
-    }
+    // `heelr demo end` starts one, on what the demo learned.
+    require_template(hc, reflector_template(options.fake))?;
 
     let demo = Demo {
         space: space_id,
@@ -363,7 +363,7 @@ pub fn start(
         // Half a demo would hide the space's own state for nothing, and a terminal of
         // it that outlived the state could only be stopped by hand.
         let _ = stop(hc, &demo.space, Some(&demo.label()));
-        let _ = remove(root, &own);
+        let _ = remove(root, std::slice::from_ref(&own));
     }
     made
 }
@@ -414,8 +414,8 @@ fn claim(root: &Path, demo: &Demo) -> anyhow::Result<()> {
 }
 
 /// Stops the demo's live terminals in `space`, and returns their addresses. `only` is the
-/// label value of one demo, and `None` stops the terminals of any. The terminal this runs
-/// in is left alone. A terminal that ended on its own counts as stopped, and one that
+/// label value of one demo, and `None` stops the terminals of any. The watcher goes first, so
+/// it makes no news of the others' end, and then the drover. The terminal this runs in is left alone. A terminal that ended on its own counts as stopped, and one that
 /// can't be stopped doesn't keep the rest running.
 fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> anyhow::Result<Vec<String>> {
     let ended = |address: &str| {
@@ -424,21 +424,28 @@ fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> anyhow::Result<Vec<Str
     };
     let mut stopped = Vec::new();
     let mut failed = None;
-    for listed in hc.terminals_in_space(space)? {
-        let Ok(detail) = hc.terminal(&listed.address) else {
-            continue;
-        };
+    let mut terminals: Vec<Detail> = hc
+        .terminals_in_space(space)?
+        .iter()
+        .filter_map(|listed| hc.terminal(&listed.address).ok())
+        .collect();
+    terminals.sort_by_key(|detail| {
+        let is = |role| detail.has_role(&role);
+        (!is(Role::Watch), !is(Role::Drover))
+    });
+    for detail in terminals {
+        let address = detail.address.clone();
         let of_demo = detail
             .labels
             .get(DEMO_LABEL)
             .is_some_and(|label| only.is_none_or(|only| label == only));
-        let own = hc.own_address() == Some(listed.address.as_str());
+        let own = hc.own_address() == Some(address.as_str());
         if !of_demo || own || detail.is_finished() {
             continue;
         }
-        match hc.kill(&listed.address) {
-            Ok(()) => stopped.push(listed.address),
-            Err(_) if ended(&listed.address) => {}
+        match hc.kill(&address) {
+            Ok(()) => stopped.push(address),
+            Err(_) if ended(&address) => {}
             Err(error) => {
                 failed.get_or_insert(error);
             }
@@ -585,23 +592,40 @@ fn recorded(root: &Path) -> anyhow::Result<Option<Demo>> {
     Ok(read_demo(&record(root))?)
 }
 
-/// Removes the file that points the space at the demo, the space's own state folder when
-/// that leaves it empty, and the demo's folder. The demo's folder is always `demo/` in the
-/// state folder, whatever a `demo.json` says.
-fn remove(root: &Path, own: &Space) -> anyhow::Result<()> {
-    let gone = |result: io::Result<()>, path: PathBuf| match result {
-        Err(source) if source.kind() != io::ErrorKind::NotFound => {
-            Err(Error::State { path, source })
-        }
+/// Removes the demo's folder, the file that points each of the spaces `owns` at the demo,
+/// and each space's own state folder when that leaves it empty. The demo's folder is always
+/// `demo/` in the state folder, whatever a `demo.json` says. Its record goes after the rest
+/// of it, so a removal that fails part way can run again and still knows the demo.
+fn remove(root: &Path, owns: &[Space]) -> anyhow::Result<()> {
+    let gone = |result: io::Result<()>, path: &Path| match result {
+        Err(source) if source.kind() != io::ErrorKind::NotFound => Err(Error::State {
+            path: path.to_path_buf(),
+            source,
+        }),
         _ => Ok(()),
     };
-    let pointer = own.demo_pointer();
-    gone(fs::remove_file(&pointer), pointer)?;
-    // The demo's space is the demo's alone, so its folder goes too, unless someone has
-    // since kept state of their own there.
-    let _ = fs::remove_dir(own.dir());
     let folder = demo_folder(root);
-    Ok(gone(fs::remove_dir_all(&folder), folder)?)
+    let record = record(root);
+    for name in names(&folder)? {
+        let path = folder.join(name);
+        if path == record {
+            continue;
+        }
+        let removed = if path.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
+        gone(removed, &path)?;
+    }
+    for own in owns {
+        let pointer = own.demo_pointer();
+        gone(fs::remove_file(&pointer), &pointer)?;
+        // The demo's space is the demo's alone, so its folder goes too, unless someone has
+        // since kept state of their own there.
+        let _ = fs::remove_dir(own.dir());
+    }
+    Ok(gone(fs::remove_dir_all(&folder), &folder)?)
 }
 
 /// Makes the demo's repository in `repo`: one commit on `main` that holds a README, a
