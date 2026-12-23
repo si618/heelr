@@ -2439,6 +2439,57 @@ export function nextLayout(/** @type {string} */ name) {
   return LAYOUTS[(at + 1) % LAYOUTS.length].name;
 }
 
+/**
+ * The layout a pane opened with: the first a diff gave it, so a later change to
+ * `review.layout` leaves an open pane alone.
+ * @param {string | null} opened
+ * @param {ReviewDiff | null} diff
+ */
+export const openedLayout = (opened, diff) => opened ?? diff?.layout ?? null;
+
+/**
+ * What the page draws: a file of a round of a review, and its layout. `split` is null for
+ * a page that isn't a diff.
+ * @typedef {{ review: string | null, round: number, file: string | null, split: boolean | null }} Showing
+ */
+
+/** @param {Showing} a @param {Showing} b */
+const sameShowing = (a, b) =>
+  a.review === b.review &&
+  a.round === b.round &&
+  a.file === b.file &&
+  a.split === b.split;
+
+/**
+ * The scroll that a new layout waits to do: the items to put back at the top, the page
+ * they're for, and whether the wait is over.
+ * @typedef {{ keys: string[], on: Showing, due: boolean }} Restore
+ */
+
+/**
+ * The row a waiting scroll goes to, or -1: while it waits, and on any other page than its
+ * own.
+ * @param {Restore | null} restore
+ * @param {Showing} on
+ * @param {{ holds?: string[] }[]} rows
+ */
+export const restoredRow = (restore, on, rows) =>
+  restore?.due && sameShowing(restore.on, on)
+    ? rowHolding(rows, restore.keys)
+    : -1;
+
+/**
+ * The scroll still waiting once the page draws `on`: none for another file or round.
+ * Another layout keeps it, because the list is still at its foot and can't say which row
+ * was at the top.
+ * @param {Restore | null} restore
+ * @param {Showing} on
+ */
+export const stillWaits = (restore, on) =>
+  restore && sameShowing({ ...restore.on, split: on.split }, on)
+    ? restore
+    : null;
+
 // What a half of the split view spends beside its line's number and its code, in pixels:
 // its edge, the gaps, the number's padding, and half of the divider and the scrollbar.
 const HALF_SPENT = 48;
@@ -3029,9 +3080,8 @@ const whole = (/** @type {string} */ piece) =>
   (piece.split("`").length - 1) % 2 === 0 &&
   (piece.split("**").length - 1) % 2 === 0;
 
-// Spaces, a numbered list's marker, the punctuation that closes a word, and the rest of
-// the word, so a sentence that goes on past its old full stop keeps its last word, and a
-// renumbered step stays a step.
+// Match spaces, list markers, sentence punctuation, and words separately. This keeps
+// extended sentences and renumbered lists readable.
 const PROSE =
   /\s+|(?<=^\s*)\d+[.)](?=\s)|[.,;:!?]+(?=\s|$)|(?:(?![.,;:!?]+(?:\s|$))\S)+/g;
 
@@ -3533,7 +3583,7 @@ export function linesOf(item) {
 }
 
 /**
- * The line a press starts a drag on, and its side: the half pressed in the split view,
+ * The drag a press starts, on its line and side: the half pressed in the split view,
  * and otherwise the new side wherever the line has one. Null off a line, on an empty
  * half, and on the scrollbar.
  * @param {Lines | undefined} lines
@@ -3544,29 +3594,64 @@ export function pressAt(lines, x, width) {
   if (!lines || x >= width - SCROLLBAR) return null;
   const old = lines.split ? x < width / 2 : lines.new === null;
   const line = old ? lines.old : lines.new;
-  return line === null ? null : { path: lines.path, line, old };
+  return line === null ? null : { path: lines.path, line, to: line, old };
 }
 
 /**
- * The line a drag has reached, with the pointer on row `to`: that row's line
- * on the drag's side, or the nearest one back towards the row `from` it began on.
- * @param {{ lines?: Lines }[]} rows
- * @param {number} from
- * @param {number} to
- * @param {boolean} old
+ * Whether a press on the page can start a drag: not while the finish list is open, a
+ * comment is being sent, or the composer is open on anything but a comment of its own.
+ * @param {ReviewDiff | null} diff
+ * @param {{ finish: unknown, going: boolean, mode: Mode | null }} pane
  */
-export function dragEnd(rows, from, to, old) {
-  const start = rows[from]?.lines;
-  if (!start) return null;
+export function takesDrag(diff, { finish, going, mode }) {
+  return (
+    diff !== null &&
+    !finish &&
+    !going &&
+    (mode === null || mode.kind === "comment")
+  );
+}
+
+/**
+ * How far down the page's box a pointer counts as: one outside it is on its nearest edge.
+ * @param {number} y
+ * @param {number} height
+ */
+export const withinBox = (y, height) => Math.min(Math.max(y, 0), height - 1);
+
+/**
+ * The line a drag has reached, with the pointer on row `under`, or on none past the last
+ * row when it's -1: that row's line on the drag's side, or the nearest one back towards
+ * the row it began on. Null when the page no longer draws that row.
+ * @param {{ lines?: Lines }[]} rows
+ * @param {Drag} drag
+ * @param {number} under
+ */
+export function dragEnd(rows, { path, line, old }, under) {
+  const lineAt = (/** @type {number} */ at) => {
+    const lines = rows[at]?.lines;
+    return lines?.path === path ? (old ? lines.old : lines.new) : null;
+  };
+  const from = rows.findIndex((_, at) => lineAt(at) === line);
+  if (from < 0) return null;
+  const to = under < 0 ? rows.length - 1 : under;
   const back = to < from ? 1 : -1;
   for (let at = to; at !== from; at += back) {
-    const lines = rows[at]?.lines;
-    const line =
-      lines?.path === start.path ? (old ? lines.old : lines.new) : null;
-    if (line !== null) return line;
+    const reached = lineAt(at);
+    if (reached !== null) return reached;
   }
-  return old ? start.old : start.new;
+  return line;
 }
+
+/**
+ * The drag that goes on once a refresh has brought `diff`: none in another round than
+ * `before`, because a drag's lines are counted in the round it began in.
+ * @param {Drag | null} drag
+ * @param {number | null} before
+ * @param {ReviewDiff | null} diff
+ */
+export const dragAfter = (drag, before, diff) =>
+  diff === null || movedOn(before, diff) ? null : drag;
 
 /**
  * The row that holds the pixel `offset` down a list of these `heights`, or -1 for one
@@ -3603,6 +3688,23 @@ export function dragPlace(diff, { path, line, to, old }) {
     old,
     anchor: line,
   };
+}
+
+/**
+ * What a release does: the place the composer goes to, and whether it keeps its text,
+ * which it does when it's open on a line of the round shown. Null for a press that never
+ * reached another line, which is a click.
+ * @param {ReviewDiff | null} diff
+ * @param {Drag | null} drag
+ * @param {boolean} dragged Whether the drag has reached another line.
+ * @param {{ mode: Mode | null, place: Place | null, round: number | null }} composer
+ */
+export function dropAt(diff, drag, dragged, { mode, place, round }) {
+  if (!diff || !drag || !dragged) return null;
+  const to = dragPlace(diff, drag);
+  if (!to) return null;
+  const keeps = mode !== null && onLine(place) && !movedOn(round, diff);
+  return { place: to, keeps };
 }
 
 /**

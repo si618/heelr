@@ -93,7 +93,6 @@ import {
   markRuns,
   nextLayout,
   partners,
-  rowHolding,
   sideButtons,
   splitPick,
   wordsOf,
@@ -127,6 +126,13 @@ import {
   composerHint,
   dragEnd,
   dragPlace,
+  dragAfter,
+  dropAt,
+  takesDrag,
+  withinBox,
+  openedLayout,
+  restoredRow,
+  stillWaits,
   grownSuggestion,
   linesOf,
   pressAt,
@@ -375,6 +381,12 @@ export default class HeelrReview extends View {
     // The layout you picked in this pane, or null to open as `review.layout` says.
     /** @type {string | null} */
     this.chosen = null;
+    // The layout the pane opened with, which `review.layout` gave its first diff.
+    /** @type {string | null} */
+    this.opened = null;
+    // The scroll a new layout waits to do.
+    /** @type {import("./logic.js").Restore | null} */
+    this.restore = null;
     // The file and the layout last drawn, so a change of layout can keep the top row.
     /** @type {{ file: string | null, split: boolean } | null} */
     this.drew = null;
@@ -458,6 +470,7 @@ export default class HeelrReview extends View {
     // a later round while the composer is open, and the comment still goes to this one.
     /** @type {{ where: Where, round: number } | null} */
     this.placed = null;
+    /** @type {boolean} */
     this.sending = false;
     /** @type {string | null} */
     this.sendError = null;
@@ -534,6 +547,7 @@ export default class HeelrReview extends View {
      */
     this.drag = null;
     // Whether the last press became a drag, so the click that follows it is ignored.
+    /** @type {boolean} */
     this.dragged = false;
     /**
      * The block `Suggest a change` last put in the composer, and the lines it was for.
@@ -707,8 +721,8 @@ export default class HeelrReview extends View {
       this.printed = result && parsed.ok === true ? result.stdout : null;
       const before = this.diff?.round ?? null;
       this.diff = parsed.ok === true ? parsed.diff : null;
-      // A drag's lines are counted in the round it began in.
-      if (!this.diff || movedOn(before, this.diff)) this.drag = null;
+      this.opened = openedLayout(this.opened, this.diff);
+      this.drag = dragAfter(this.drag, before, this.diff);
       this.error = parsed.ok === false ? parsed.error : null;
       this.lay(cx);
       if (this.receipt && this.diff && !receiptLine(this.receipt, this.diff))
@@ -1065,16 +1079,12 @@ export default class HeelrReview extends View {
   press(position) {
     this.drag = null;
     this.dragged = false;
-    const busy =
-      !this.diff ||
-      this.finish ||
-      this.going() ||
-      (this.mode !== null && this.mode.kind !== "comment");
-    if (busy || !position) return;
+    const { diff, finish, mode } = this;
+    if (!position || !takesDrag(diff, { finish, mode, going: this.going() }))
+      return;
     const { x, y } = this.modPoint(position);
     const row = this.rows[this.rowAtPointer(y)];
-    const press = pressAt(row?.lines, x, this.width);
-    if (press) this.drag = { ...press, to: press.line };
+    this.drag = pressAt(row?.lines, x, this.width);
   }
 
   /**
@@ -1086,23 +1096,8 @@ export default class HeelrReview extends View {
   dragTo(position, height, cx) {
     const { drag } = this;
     if (!drag) return;
-    const { path, line, old } = drag;
-    const from = this.rows.findIndex(
-      ({ lines }) =>
-        lines?.path === path && (old ? lines.old : lines.new) === line,
-    );
-    // A pointer outside the pane counts as on its nearest edge.
-    const { y } = this.modPoint({
-      x: 0,
-      y: Math.min(Math.max(position.y, 0), height - 1),
-    });
-    const under = this.rowAtPointer(y);
-    const to = dragEnd(
-      this.rows,
-      from,
-      under < 0 ? this.rows.length - 1 : under,
-      old,
-    );
+    const { y } = this.modPoint({ x: 0, y: withinBox(position.y, height) });
+    const to = dragEnd(this.rows, drag, this.rowAtPointer(y));
     if (to === null || to === drag.to) return;
     drag.to = to;
     this.dragged = true;
@@ -1120,18 +1115,17 @@ export default class HeelrReview extends View {
     if (event.local_position && event.bounds)
       this.dragTo(event.local_position, event.bounds.height, cx);
     this.drag = null;
-    if (!drag || !this.dragged || !diff) return;
-    const place = dragPlace(diff, drag);
-    if (!place) return cx.notify();
-    const open =
-      this.mode !== null &&
-      this.place !== null &&
-      this.place.line !== null &&
-      !movedOn(this.placed?.round ?? null, diff);
-    if (open) return this.widen(place, cx);
+    const drop = dropAt(diff, drag, this.dragged, {
+      mode: this.mode,
+      place: this.place,
+      round: this.placed?.round ?? null,
+    });
+    // Every release in the window comes here, and most end no drag.
+    if (!drop) return drag ? cx.notify() : undefined;
+    if (drop.keeps) return this.widen(drop.place, cx);
     // `compose` closes the composer for the place it's already on.
     this.closeOpen();
-    this.compose(place, cx);
+    this.compose(drop.place, cx);
   }
 
   /**
@@ -2999,8 +2993,17 @@ export default class HeelrReview extends View {
     // Another layout of the same file keeps the row at the top where it was. The rows and
     // their heights are still the last render's here.
     const moved = this.drew?.file === this.file && this.drew.split !== split;
+    /** @type {import("./logic.js").Showing} */
+    const on = {
+      review: this.asked,
+      round: diff.round,
+      file: shown?.path ?? null,
+      split: rendered ? null : split,
+    };
+    this.restore = stillWaits(this.restore, on);
     const kept = moved
-      ? heldAt(this.rows, rowAtOffset(this.drawn(), this.scroll.offset().y))
+      ? (this.restore?.keys ??
+        heldAt(this.rows, rowAtOffset(this.drawn(), this.scroll.offset().y)))
       : [];
     if (shown && !rendered) this.drew = { file: this.file, split };
     if (!split || this.sides?.round !== diff.round) this.sides = null;
@@ -3066,15 +3069,20 @@ export default class HeelrReview extends View {
     this.showSides = false;
     // The list scrolls only as far as it takes to show a row, so it goes to its foot
     // first, and the row kept is then above it and lands at the top.
-    const back = kept.length > 0 ? rowHolding(rows, kept) : -1;
-    if (back >= 0) {
+    if (kept.length > 0) {
+      const restore = { keys: kept, on, due: false };
+      this.restore = restore;
       this.scroll.scroll_to_bottom();
       cx.spawn(async (cx) => {
         await cx.sleep(30);
-        this.reveal = { row: back, at: "top" };
+        restore.due = true;
         cx.notify();
       });
     }
+    const back = restoredRow(this.restore, on, rows);
+    // A row asked for since then, such as a thread's, is the one to show.
+    if (back >= 0 && !this.reveal) this.reveal = { row: back, at: "top" };
+    if (this.restore?.due || this.reveal) this.restore = null;
     // The row to show is asked for once the list has it: a box that just opened is a
     // row the list didn't have when the click came.
     if (this.reveal && this.reveal.row < rows.length)
@@ -3414,9 +3422,9 @@ export default class HeelrReview extends View {
     );
   }
 
-  /** The layout of the open pane: what you picked, or what `review.layout` says. */
+  /** The layout of the open pane: what you picked, or what it opened with. */
   layout() {
-    return this.chosen ?? this.diff?.layout ?? "unified";
+    return this.chosen ?? this.opened ?? "unified";
   }
 
   /**

@@ -43,6 +43,13 @@ import {
   composerHint,
   dragEnd,
   dragPlace,
+  dragAfter,
+  dropAt,
+  takesDrag,
+  withinBox,
+  openedLayout,
+  restoredRow,
+  stillWaits,
   grownSuggestion,
   linesOf,
   pressAt,
@@ -4277,9 +4284,9 @@ test("pressAt takes a removed line's old side, and an added or a kept line's new
   );
 
   assert.deepEqual(found, [
-    { path: "a.rs", line: 0, old: true },
-    { path: "a.rs", line: 1, old: false },
-    { path: "a.rs", line: 2, old: false },
+    { path: "a.rs", line: 0, to: 0, old: true },
+    { path: "a.rs", line: 1, to: 1, old: false },
+    { path: "a.rs", line: 2, to: 2, old: false },
   ]);
 });
 
@@ -4313,32 +4320,159 @@ const dragged = [
   { lines: unified(4, null) },
 ];
 
+const dragFrom = (line, old) => ({ path: "a.rs", line, to: line, old });
+
 test("dragEnd takes the line under the pointer on the side the press began", () => {
-  const found = [dragEnd(dragged, 0, 3, false), dragEnd(dragged, 4, 0, true)];
+  const found = [
+    dragEnd(dragged, dragFrom(0, false), 3),
+    dragEnd(dragged, dragFrom(4, true), 0),
+  ];
 
   assert.deepEqual(found, [3, 0]);
 });
 
 test("dragEnd takes the nearest line towards the press where the row has none on its side", () => {
   const found = [
-    dragEnd(dragged, 0, 4, false),
-    dragEnd(dragged, 0, 2, false),
-    dragEnd(dragged, 4, 3, true),
+    dragEnd(dragged, dragFrom(0, false), 4),
+    dragEnd(dragged, dragFrom(0, false), 2),
+    dragEnd(dragged, dragFrom(4, true), 3),
   ];
 
   assert.deepEqual(found, [3, 0, 4]);
 });
 
-test("dragEnd stays in the file the press was in", () => {
-  const rows = [...dragged, { lines: { ...unified(9, 9), path: "b.rs" } }];
-
-  assert.equal(dragEnd(rows, 0, 5, false), 3);
+test("dragEnd takes the last line for a pointer past the last row", () => {
+  assert.equal(dragEnd(dragged, dragFrom(0, true), -1), 4);
 });
 
-test("dragEnd finds nothing with no press row", () => {
-  const found = dragEnd(dragged, -1, 2, false);
+test("dragEnd stays in the file the press was in", () => {
+  const other = { lines: { ...unified(0, 9), path: "b.rs" } };
 
-  assert.equal(found, null);
+  const found = dragEnd([other, ...dragged, other], dragFrom(0, false), 6);
+
+  assert.equal(found, 3);
+});
+
+test("dragEnd finds nothing once the page doesn't draw the line pressed", () => {
+  assert.equal(dragEnd(dragged, dragFrom(7, false), 2), null);
+});
+
+test("withinBox puts a pointer outside the box on its nearest edge", () => {
+  const found = [-5, 40, 100].map((y) => withinBox(y, 100));
+
+  assert.deepEqual(found, [0, 40, 99]);
+});
+
+test("takesDrag takes a press with nothing open, or a comment's composer", () => {
+  const idle = { finish: null, going: false, mode: null };
+
+  const taken = [
+    takesDrag(DIFF_FOR_SIDES, idle),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, mode: { kind: "comment" } }),
+    takesDrag(null, idle),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, finish: {} }),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, going: true }),
+    takesDrag(DIFF_FOR_SIDES, { ...idle, mode: { kind: "ask", id: "F1" } }),
+  ];
+
+  assert.deepEqual(taken, [true, true, false, false, false, false]);
+});
+
+test("dragAfter ends a drag when another round arrives, or no diff does", () => {
+  const drag = dragFrom(1, false);
+
+  const after = [{ round: 1 }, { round: 2 }, null].map((diff) =>
+    dragAfter(drag, 1, diff),
+  );
+
+  assert.deepEqual(after, [drag, null, null]);
+});
+
+test("dropAt keeps the text of a composer that's open on a line of this round", () => {
+  const diff = { ...DIFF_FOR_SIDES, round: 2 };
+  const drag = { path: "a.rs", line: 1, to: 3, old: false };
+  const open = { mode: { kind: "comment" }, place: onSide(9, true), round: 2 };
+
+  const keeps = [
+    open,
+    { ...open, round: 1 },
+    { ...open, place: placeOfFile("a.rs") },
+    { mode: null, place: null, round: null },
+  ].map((composer) => dropAt(diff, drag, true, composer));
+
+  assert.deepEqual(
+    keeps.map((drop) => [drop?.place.line, drop?.place.end, drop?.keeps]),
+    [
+      [1, 3, true],
+      [1, 3, false],
+      [1, 3, false],
+      [1, 3, false],
+    ],
+  );
+});
+
+test("dropAt does nothing for a click, with no drag, or in a file that's gone", () => {
+  const diff = { ...DIFF_FOR_SIDES, round: 1 };
+  const closed = { mode: null, place: null, round: null };
+  const drag = dragFrom(1, false);
+
+  const drops = [
+    dropAt(diff, drag, false, closed),
+    dropAt(diff, null, true, closed),
+    dropAt(null, drag, true, closed),
+    dropAt(diff, { ...drag, path: "gone.rs" }, true, closed),
+  ];
+
+  assert.deepEqual(drops, [null, null, null, null]);
+});
+
+test("openedLayout keeps the first layout a diff gave the pane", () => {
+  const first = openedLayout(null, { layout: "split" });
+  const later = openedLayout(first, { layout: "unified" });
+
+  assert.equal(first, "split");
+  assert.equal(later, "split");
+  assert.equal(openedLayout(null, null), null);
+});
+
+const SHOWING = { review: "r", round: 1, file: "a.rs", split: true };
+const ELSEWHERE = [
+  { ...SHOWING, review: "other" },
+  { ...SHOWING, round: 2 },
+  { ...SHOWING, file: "b.rs" },
+];
+
+test("restoredRow finds the kept row once the wait is over", () => {
+  const rows = [{}, { holds: ["row-1"] }];
+  const restore = { keys: ["row-1"], on: SHOWING, due: true };
+
+  const found = [restore, { ...restore, due: false }, null].map((it) =>
+    restoredRow(it, { ...SHOWING }, rows),
+  );
+
+  assert.deepEqual(found, [1, -1, -1]);
+});
+
+test("restoredRow leaves another review, round, file, or layout where it is", () => {
+  const rows = [{ holds: ["row-1"] }];
+  const restore = { keys: ["row-1"], on: SHOWING, due: true };
+
+  const found = [...ELSEWHERE, { ...SHOWING, split: false }].map((on) =>
+    restoredRow(restore, on, rows),
+  );
+
+  assert.deepEqual(found, [-1, -1, -1, -1]);
+});
+
+test("stillWaits keeps a scroll through another layout, and through nothing else", () => {
+  const restore = { keys: ["row-1"], on: SHOWING, due: false };
+
+  const kept = stillWaits(restore, { ...SHOWING, split: false });
+  const left = ELSEWHERE.map((on) => stillWaits(restore, on));
+
+  assert.equal(kept, restore);
+  assert.deepEqual(left, [null, null, null]);
+  assert.equal(stillWaits(null, SHOWING), null);
 });
 
 test("rowUnder finds the row at an offset, and none past the last", () => {
