@@ -160,7 +160,12 @@ fn write_keeps_the_user_levels_log_beside_its_settings_file() {
 fn write_refuses_a_terminal_that_carries_a_role_at_either_level_and_writes_nothing() {
     let (_root, space) = space();
 
-    for by in [Command::SettingsSet, Command::SettingsUnset, Command::UpSet] {
+    for by in [
+        Command::SettingsSet,
+        Command::SettingsUnset,
+        Command::UpSet,
+        Command::DemoSet,
+    ] {
         for place in [user(&space), Place::session(&space)] {
             let change = [(Key::ReviewRounds, Some(Value::Count(1)))];
 
@@ -280,9 +285,17 @@ fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
     );
 
     let read = levels(&demo, 2).unwrap();
+    fs::write(demo.dir().join(FILE), r#"{"review": {"rounds": 9}}"#).unwrap();
+    let by_hand = levels(&demo, 3).unwrap();
 
     assert_eq!((read.session, read.user), (rounds(5), Set::default()));
     assert_eq!(read.news, []);
+    // An agent that writes the file itself is news to the engineer.
+    assert_eq!(by_hand.news.len(), 1);
+    assert!(
+        by_hand.news[0].to_text().contains("outside `heelr`"),
+        "{by_hand:?}"
+    );
 }
 
 #[test]

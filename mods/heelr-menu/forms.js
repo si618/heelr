@@ -1391,7 +1391,7 @@ export function demoPage(view, t) {
                   ],
                 ),
               ]),
-          // A demo can't take a playbook yet.
+          // `heelr demo` takes `--playbook`, and this dialog can't pass one yet.
           field(
             t,
             "demo-playbook",

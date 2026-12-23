@@ -98,7 +98,6 @@ impl Command {
     /// Every command, in the order `heelr --help` lists them.
     pub const ALL: [Self; 27] = [
         Self::UpSet,
-        Self::DemoSet,
         Self::Pause,
         Self::Resume,
         Self::RunStatus,
@@ -123,6 +122,7 @@ impl Command {
         Self::ReflectDone,
         Self::SettingsSet,
         Self::SettingsUnset,
+        Self::DemoSet,
         Self::Watch,
     ];
 

@@ -1,7 +1,7 @@
 //! The two levels the engineer writes, the user's and a space's, with the change log each
 //! keeps, and the one function that resolves a setting from every place that sets it.
 //!
-//! Only `heelr settings set` and `unset` and `heelr up --set` write a level, through
+//! Only `heelr settings set` and `unset`, `heelr up --set`, and `heelr demo --set` write a level, through
 //! [`write`], which refuses a terminal that carries `heelr.role`, and records each change
 //! in the level's change log. A value written into the file by hand still counts: the
 //! space's news says its change log doesn't record it, through [`seen`].
@@ -144,9 +144,12 @@ pub struct Levels {
 /// settings.
 pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
     if space.demo().is_some_and(|demo| !demo.fake) {
+        let session = Place::session(space);
+        let news = seen::compare(space, &session, at)?;
         return Ok(Levels {
-            session: Place::session(space).read()?,
-            ..Levels::default()
+            session: session.read()?,
+            user: Set::default(),
+            news,
         });
     }
     if !space.reads_settings() {

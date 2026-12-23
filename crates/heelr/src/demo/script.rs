@@ -153,8 +153,7 @@ pub(super) fn route(
         ),
     };
     let reviewers = match playbook
-        .and_then(Playbook::reviewers)
-        .unwrap_or_else(playbook::default_reviewers)
+        .map_or_else(playbook::default_reviewers, Playbook::starts)
         .len()
     {
         1 => "One reviewer reviews".to_string(),
@@ -785,7 +784,7 @@ mod tests {
         );
         let bare = typed(
             &["a"],
-            Some(&staged("---\nreviewers: spec, standards\n---\n")),
+            Some(&staged("---\nreviewers: spec, standards, rules\n---\n")),
         );
 
         assert!(named.contains(follows), "{named}");
