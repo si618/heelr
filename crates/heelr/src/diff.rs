@@ -93,9 +93,8 @@ pub struct File {
     /// whether or not the rows are here, so a surface can tell that a later round changed
     /// the file again.
     pub digest: String,
-    /// How many lines the snapshot's file has, so a surface knows the largest number a gap
-    /// can show. `None` for an added or a deleted file, whose rows are all its lines, and
-    /// for a binary one.
+    /// How many lines the snapshot's file has, which bounds the numbers a gap can show.
+    /// `None` for an added, a deleted, or a binary file.
     pub lines: Option<u32>,
     pub rows: Vec<Row>,
 }

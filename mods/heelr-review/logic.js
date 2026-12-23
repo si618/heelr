@@ -55,7 +55,7 @@ import Prism from "./prism.js";
 /**
  * One item of the page, which holds one file of the round, or the comments on the round:
  * a gap, what [`lines`] gives for a row, or `cut`, the rows of a long file that aren't
- * drawn yet, with the changes in them as `hides`. Each names its file in `path`, which is empty on the round's page, and a
+ * drawn yet. Each names its file in `path`, which is empty on the round's page, and a
  * `key` that is its own within that file.
  * @typedef {{ key: string, kind: "cut", count: number, hides: PageMark }} CutItem
  * @typedef {(Item | GapItem | CutItem) & { path: string }} PageItem
@@ -2514,9 +2514,8 @@ export const stillWaits = (restore, on) =>
     : null;
 
 /**
- * What a row of the diff spends beside its numbers, its sign, and its code, in pixels:
- * the bar at its left, the numbers' edges, and the gaps between them and around the sign.
- * `right` is kept clear for the scrollbar, and `half` is a split half's part of it.
+ * What a row of the diff spends beside its text, in pixels. `edge` is each side of the
+ * numbers, and `right`, or `half` in a split half, is kept clear for the scrollbar.
  */
 export const LINE = { bar: 3, edge: 4, gap: 6, right: 24, half: 13 };
 
@@ -3374,10 +3373,8 @@ export function snapAt(heights, density, zoom) {
 }
 
 /**
- * The density of the screen, found from a page the app has laid out: the one whose snapped
- * heights add up to `content`. It's `known` while that one does, or when none comes within
- * 2 pixels, as when the page has changed since. A render uses it for rows that aren't laid
- * out yet, where [`snapped`] has no `content` to go by.
+ * The screen's density: the one whose snapped heights add up to `content`, how high the
+ * app laid the page out. It's `known` while that one fits, or when none does.
  * @param {number[]} heights
  * @param {number} content
  * @param {number} zoom
@@ -3846,9 +3843,8 @@ export function composerHint(mode, place, stale) {
 }
 
 /**
- * How the strip of marks beside the scrollbar is measured, in pixels: how wide it is, how
- * much of that is for changes, with threads in the rest, and the least height of a mark.
- * A click within `reach` cells of a mark is on it.
+ * The strip of marks beside the scrollbar, in pixels: its width, the changes' part of it,
+ * and a cell's height. A click within `reach` cells of a mark is on it.
  */
 export const STRIP = { width: 12, changes: 8, cell: 3, reach: 2 };
 
@@ -3856,9 +3852,8 @@ export const STRIP = { width: 12, changes: 8, cell: 3, reach: 2 };
 const URGENCY = ["blocked", "foreground", "accent", "working", "muted"];
 
 /**
- * What a row of the page is on the strip: a changed line, a thread's, or null for one that
- * ends a change. A row with no mark at all, as the composer's, leaves a change open.
- * `cut` is the row that shows more, which stands for the changes in the rows it hides.
+ * What a row is on the strip: a changed line, a thread's, or null for one that ends a
+ * change. `cut` is the row that shows more, for the changes in the rows it hides.
  * @typedef {{ removed: boolean, added: boolean, cut?: true } | { thread: string } | null} PageMark
  */
 
@@ -3939,9 +3934,7 @@ export function stretches(rows, heights) {
 
 /**
  * The strip beside the page, as cells from its top to its foot, or null for a page that
- * fits on the screen. A change or a thread takes each cell it touches, so it has one at
- * least. A cell that two changes touch goes to the first, or to the row that shows
- * more, and looks changed when they differ. One that two threads touch is the more urgent one's.
+ * fits on the screen. docs/review-surface.md says who gets a cell that two touch.
  * @param {Stretch[]} found
  * @param {number} content How high the page's rows are in all.
  * @param {number} tall How much of the page is on screen.

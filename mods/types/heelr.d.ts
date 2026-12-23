@@ -949,9 +949,8 @@ too_large: boolean,
  */
 digest: string, 
 /**
- * How many lines the snapshot's file has, so a surface knows the largest number a gap
- * can show. `None` for an added or a deleted file, whose rows are all its lines, and
- * for a binary one.
+ * How many lines the snapshot's file has, which bounds the numbers a gap can show.
+ * `None` for an added, a deleted, or a binary file.
  */
 lines: number | null, rows: Array<DiffRow>, path: string, 
 /**

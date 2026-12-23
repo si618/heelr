@@ -198,8 +198,7 @@ import {
  * a key scroll it.
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
  * `holds` names the items of the page a row draws, so another layout can find the row, and
- * `lines` the lines it holds on each side, for a drag. `mark` is what it is on the strip
- * beside the scrollbar.
+ * `lines` the lines it holds on each side, for a drag.
  * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines, mark?: import("./logic.js").PageMark }} Line
  */
 
@@ -1627,10 +1626,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * One row of a thread's box. The box is a run of rows of the page, because the app takes
-   * a click on a row and none inside it, so each row draws its piece of the border. The
-   * thread the keys act on has an accent edge. The app cuts a radius to half its
-   * element's height, so a low last row's piece starts above the row, which cuts it.
+   * One row of a thread's box, with its piece of the border. A low last row's piece starts
+   * above the row, because the app cuts a radius to half its element's height.
    * @param {string} id
    * @param {number} height
    * @param {{ marked: boolean, indent: number, first?: boolean, last?: boolean }} at
@@ -1785,9 +1782,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The composer as rows of a box: the text, why it couldn't be sent, and its buttons. It's
-   * a box of its own under a line, and the middle of a thread's box. A row takes one
-   * click, so the pointer's place says which button was clicked.
+   * The composer as rows: a box of its own under a line, or the middle of a thread's box.
+   * A row takes one click, so the pointer's place says which button was clicked.
    * @param {Mode} mode
    * @param {Theme} t
    * @param {boolean} [marked] Whether the thread it's in has the accent edge. Left out
@@ -2798,9 +2794,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The marks beside the page's scrollbar: where each change and each thread is in the
-   * whole page. The strip is outside the page's box, in the margin at its right, so
-   * neither a press on a line nor the scrollbar hears a press on a mark.
+   * The marks beside the page's scrollbar. The strip is outside the page's box, in the
+   * margin at its right, so no line and no scrollbar hears a press on a mark.
    * @param {Theme} t
    */
   marks(t) {
@@ -3256,7 +3251,6 @@ export default class HeelrReview extends View {
     const asking = rows.findIndex((row) => row.key === "sides");
     if (this.showSides && asking >= 0) this.reveal = { row: asking, at: "top" };
     this.showSides = false;
-    // Lines that wrap as they did leave the row where it was.
     // The list scrolls only as far as it takes to show a row, so it goes to its foot
     // first, and the row kept is then above it and lands at the top.
     if (kept.length > 0 && (turned || resized(before, this.heights, top))) {
@@ -3412,9 +3406,8 @@ export default class HeelrReview extends View {
             // changes under the list.
             .when(this.finish !== null && this.sending, (el) => el.opacity(0.5))
             .child(
-              // The app keeps a group's sizes under its id, and reads a panel's size
-              // only when the id is new. So the id names the width the list is made, and
-              // a round with wider names, or a list shown again, gets one made again.
+              // The app reads a panel's size only when its group's id is new, so the id
+              // changes with the list's width and when the list is hidden or shown.
               h_resizable(
                 `heelr-review-columns-${this.hidden ? "alone" : this.sideFit}`,
               )
