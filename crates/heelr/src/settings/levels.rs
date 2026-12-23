@@ -195,15 +195,15 @@ pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
     if space.demo().is_some_and(|demo| !demo.fake) {
         let session = Place::session(space);
         let news = seen::compare(space, &session, at)?;
+        let own = session.read()?;
         return Ok(Levels {
-            // The keys `Key::is_in_demo` leaves out set nothing, even written by hand.
+            // The keys `Key::is_in_demo` names. Any other sets nothing, even written by hand.
             session: Set {
-                news_days: None,
-                clean_auto: None,
-                reflect_on_down: None,
-                review_layout: None,
-                review_colours: None,
-                ..session.read()?
+                review_rounds: own.review_rounds,
+                review_clean_rounds: own.review_clean_rounds,
+                review_verifiers: own.review_verifiers,
+                models: own.models,
+                ..Set::default()
             },
             user: Set::default(),
             news,

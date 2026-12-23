@@ -285,6 +285,27 @@ fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
 }
 
 #[test]
+fn levels_reads_every_key_that_is_in_a_demo_and_no_other() {
+    let root = tempfile::tempdir().unwrap();
+    let demo = demo_in(root.path(), "sp1", false);
+    let named = Key::ModelsNamed(crate::findings::Reviewer::Named("sceptic"));
+    let keys = || Key::ALL.into_iter().chain([named]);
+    for key in keys() {
+        let value = match key.default() {
+            Value::Text(word) if word.is_empty() => Value::Text("opus".to_string()),
+            value => value,
+        };
+        set(&Place::session(&demo), key, Some(value), 1);
+    }
+
+    let own = levels(&demo, 2).unwrap().session;
+
+    let read: Vec<_> = keys().filter(|key| key.of(&own).is_some()).collect();
+    let in_demo: Vec<_> = keys().filter(|key| key.is_in_demo()).collect();
+    assert_eq!(read, in_demo);
+}
+
+#[test]
 fn named_is_the_level_a_demo_with_real_agents_reads_and_its_news_names_that_space() {
     let root = tempfile::tempdir().unwrap();
     let place = |space| Place::named(root.path(), space, Some(Key::ReviewRounds)).unwrap();
