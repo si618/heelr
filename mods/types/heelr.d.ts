@@ -882,6 +882,10 @@ export type ReviewDiff = { schema: number, space: string,
  */
 worktree: string, round: number, 
 /**
+ * Every round of the review, the oldest first.
+ */
+rounds: Array<RoundSummary>, 
+/**
  * The commit the diff compares with: the newest one the branch merged in from a base
  * branch, when it leaves out all that merges brought in, or the review's base.
  */
@@ -943,6 +947,41 @@ layout: string,
  * they can be read.
  */
 settings_error: string | null, };
+
+export type RoundSummary = { 
+/**
+ * Counted from 1.
+ */
+n: number, 
+/**
+ * The files its change holds. Null for a round opened before Heelr recorded it.
+ */
+files: number | null, 
+/**
+ * How many more lines its change adds and removes than the round before's. Null for
+ * round 1, and when either round has no size.
+ */
+grew: number | null, 
+/**
+ * The threads its reviewers started, by how much each matters.
+ */
+must: number, should: number, consider: number, note: number, 
+/**
+ * The threads the engineer started.
+ */
+comments: number, 
+/**
+ * The threads the worker fixed.
+ */
+fixed: number, 
+/**
+ * The threads that are over with no fix: left as they are, answered, or not real.
+ */
+no_fix: number, 
+/**
+ * The threads that still wait for the engineer or the worker.
+ */
+open: number, };
 
 export type DiffFile = { status: FileStatus, 
 /**

@@ -17,6 +17,9 @@ use crate::text::{fence, one_line};
 /// How a thread that the engineer left as it is says so.
 pub(crate) const LEFT: &str = "left as it is";
 
+/// How a thread that the worker fixed says so.
+pub(crate) const FIXED: &str = "fixed";
+
 /// What a thread waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -168,7 +171,7 @@ impl Standing {
             return (Group::Decide, "the worker suggests a change");
         }
         if self.fixed {
-            return (Group::Settled, "fixed");
+            return (Group::Settled, FIXED);
         }
         if self.left {
             return (Group::Settled, LEFT);

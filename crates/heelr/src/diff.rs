@@ -14,7 +14,7 @@ use crate::error::{Error, advice, error_of};
 use crate::findings::{self, Reviewer};
 use crate::finish;
 use crate::git::{self, Change};
-use crate::review;
+use crate::review::{self, Summary, summary};
 use crate::reviewers;
 use crate::reviewing;
 use crate::run;
@@ -118,6 +118,8 @@ pub struct Diff {
     /// The name the review goes by: the worktree's folder name.
     pub worktree: String,
     pub round: u32,
+    /// Every round of the review, the oldest first.
+    pub rounds: Vec<Summary>,
     /// The commit the diff compares with: the newest one the branch merged in from a base
     /// branch, when it leaves out all that merges brought in, or the review's base.
     pub base: String,
@@ -291,6 +293,8 @@ fn read(
     let mut threads = threads::all(&entries, &handed);
     let latest = rounds.last().map_or(found.n, |last| last.n);
     let finish = finish::list(&threads, latest, finish::approved(&entries, latest));
+    // The list of rounds counts the settled threads, which the page leaves out.
+    let summaries = summary::of(&rounds, &threads);
     threads.retain(|thread| threads::shown_in(thread, found.n));
     let unplaced = place(&mut files, &threads, found.n);
     // After the threads are placed, so a held file's aren't listed as
@@ -308,6 +312,7 @@ fn read(
         space: space_id.to_string(),
         worktree,
         round: found.n,
+        rounds: summaries,
         base: found.compared_with().to_string(),
         old_commit: found.own_from.clone(),
         merged_note: found.merged_note(),

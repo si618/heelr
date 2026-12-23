@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::comments::{self, Comment};
-use crate::decisions::Action;
-use crate::findings::Entry;
+use crate::decisions::{self, Action};
+use crate::findings::{Entry, Proposal};
 
 /// A thread that a comment starts.
 fn comment(id: &str, file: Option<&str>, side: Side, lines: Option<(u32, u32)>) -> Thread {
@@ -320,4 +320,20 @@ fn of_round_says_which_run_ended_while_a_submission_waited() {
         serde_json::to_value(&ended).unwrap()["waited"],
         serde_json::json!([{ "submission": "S1", "sent": null, "ended": "fix-anchors" }])
     );
+}
+
+#[test]
+fn of_round_lists_every_round_and_counts_a_settled_thread_the_page_leaves_out() {
+    let (_state, repo, space) = threads::fixture::answered(Proposal::Fixed);
+    decisions::open(&space, repo.path(), "C1", 8).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 9).unwrap();
+
+    let latest = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+    let first = of_round(&space, "sp1", repo.path(), Some(1), &[]).unwrap();
+
+    let fixed: Vec<_> = latest.rounds.iter().map(|it| (it.n, it.fixed)).collect();
+    assert_eq!(fixed, [(1, 1), (2, 0)]);
+    assert_eq!(latest.threads, []);
+    assert_eq!(first.rounds, latest.rounds);
 }

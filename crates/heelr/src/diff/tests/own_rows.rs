@@ -143,3 +143,24 @@ fn of_round_opens_a_round_written_before_heelr_recorded_what_it_compares_with() 
     assert_eq!(diff.old_commit, None);
     assert_eq!(diff.to_text().lines().nth(1), Some(note));
 }
+
+#[test]
+fn of_round_after_a_merge_counts_a_rounds_size_as_the_files_it_shows() {
+    let (_state, _repo, fix, space) = merged_round();
+    fs::write(fix.join("both.txt"), format!("top\n{TEN}more\n")).unwrap();
+    fs::write(fix.join("own.txt"), "one\ntwo\n").unwrap();
+    review::start(&space, "sp1", &fix, None, 3).unwrap();
+
+    let shown = [1, 2, 3].map(|n| {
+        let diff = of_round(&space, "sp1", &fix, Some(n), &[]).unwrap();
+        (diff.files.len(), changed(&diff).len())
+    });
+    let latest = of_round(&space, "sp1", &fix, None, &[]).unwrap();
+
+    let listed: Vec<_> = latest.rounds.iter().map(|it| (it.files, it.grew)).collect();
+    assert_eq!(shown, [(1, 2), (1, 2), (2, 3)]);
+    assert_eq!(
+        listed,
+        [(Some(1), None), (Some(1), Some(0)), (Some(2), Some(1))]
+    );
+}

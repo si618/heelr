@@ -386,6 +386,43 @@ export function samePlace(a, b) {
   );
 }
 
+/**
+ * What asking for the composer does, when it can be open for something else already. Text
+ * you typed is never lost: `keep` leaves it where it is, and `move` takes it along.
+ * @param {{ mode: Mode | null, place: Place | null, round: number | null, text: string, filled: string }} open
+ *   `filled` is the text it opened with, which you didn't type.
+ * @param {{ mode: Mode | null, place?: Place | null, round?: number }} to No `mode` for what
+ *   closes the composer, such as the finish list.
+ * @returns {"open" | "close" | "move" | "keep"}
+ */
+export function composerStep({ mode, place, round, text, filled }, to) {
+  if (!mode) return "open";
+  const typed = text.trim() !== "" && text !== filled;
+  const comments = mode.kind === "comment" && to.mode?.kind === "comment";
+  const same = comments
+    ? samePlace(place, to.place ?? null) && round === to.round
+    : "id" in mode &&
+      to.mode !== null &&
+      "id" in to.mode &&
+      mode.kind === to.mode.kind &&
+      mode.id === to.mode.id;
+  if (!typed) return same ? "close" : "open";
+  return comments && !same ? "move" : "keep";
+}
+
+/**
+ * What Esc closes. While a composer is open, Esc in the filter only leaves the filter, and
+ * the question of which side closes alone. A held Esc closes one thing.
+ * @param {{ open: boolean, filtering: boolean, sides: boolean, composing: boolean }} pane
+ * @param {boolean} again Whether the key was already down.
+ * @returns {"filter" | "sides" | "all" | null}
+ */
+export function escapeCloses({ open, filtering, sides, composing }, again) {
+  if (again || !open) return null;
+  if (filtering && composing) return "filter";
+  return sides && composing ? "sides" : "all";
+}
+
 // A row that holds a line of the file, on one side or both.
 const isLine = (/** @type {DiffRow} */ row) =>
   row.kind === "context" || row.kind === "added" || row.kind === "removed";
@@ -1307,7 +1344,7 @@ export function headline(diff) {
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false) {
   if (again && !["n", "p", "j", "k"].includes(key)) return null;
@@ -1320,6 +1357,7 @@ export function keyAction(key, held, again = false) {
   if (key === "m") return "markdown";
   if (key === "s") return "layout";
   if (key === "h") return "list";
+  if (key === "o") return "rounds";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
   if (key === "a") return "ask";
@@ -1349,6 +1387,7 @@ export const KEYS = [
   ["m", "A Markdown file as its source, or as a document again"],
   ["s", "The next layout of the diff: unified, split, or auto"],
   ["h", "Hide the list on the left, or show it again"],
+  ["o", "The list of rounds, where Up, Down, and Enter choose one"],
   [
     "Space / Page Down",
     "Scroll the file down by a screen, and at its foot show more of it",
@@ -1360,8 +1399,99 @@ export const KEYS = [
     "Ctrl+Enter",
     "Do what the finish list's button says, or the composer's first",
   ],
-  ["Esc", "Close the composer or the finish list, or leave the filter"],
+  ["Esc", "Close the composer or an open list, or leave the filter"],
 ];
+
+/** @typedef {import("../types/heelr").RoundSummary} RoundSummary */
+
+/**
+ * What the header's control for the rounds says: the round the pane shows, and whether a
+ * later one is there. `round` is null until heelr has said which is the latest.
+ * @param {RoundSummary[]} rounds
+ * @param {number | null} round
+ */
+export function roundLabel(rounds, round) {
+  const latest = rounds.at(-1)?.n ?? null;
+  const shown = round ?? latest;
+  if (shown === null) return null;
+  return {
+    label: `On round ${shown} ▾`,
+    behind: latest !== null && shown < latest,
+  };
+}
+
+/**
+ * What `go` takes to show round `n`: null for the latest, so the pane follows the rounds
+ * that open after it.
+ * @param {RoundSummary[]} rounds
+ * @param {number} n
+ */
+export const roundToShow = (rounds, n) => (n === rounds.at(-1)?.n ? null : n);
+
+// "1 must, 2 should", without what there's none of.
+const counts = (/** @type {[number, string][]} */ parts) =>
+  parts
+    .filter(([count]) => count > 0)
+    .map(([count, name]) => `${count} ${name}`)
+    .join(", ");
+
+const plural = (/** @type {number} */ count, /** @type {string} */ name) =>
+  `${count} ${name}${count === 1 ? "" : "s"}`;
+
+/**
+ * The rows of the list of rounds, newest first. A text is empty when heelr has no number for
+ * it, as for the size of a round opened before heelr recorded one.
+ * @param {RoundSummary[]} rounds
+ */
+export const roundRows = (rounds) =>
+  rounds
+    .map((round) => {
+      const { n, files, grew } = round;
+      return {
+        n,
+        key: `round|${n}`,
+        name: `Round ${n}`,
+        files: files === null ? "" : plural(files, "file"),
+        grew:
+          grew === null
+            ? ""
+            : grew === 0
+              ? "same size"
+              : `${grew > 0 ? "grew" : "shrank"} ${plural(Math.abs(grew), "line")}`,
+        found: counts([
+          [round.must, "must"],
+          [round.should, "should"],
+          [round.consider, "consider"],
+          [round.note, round.note === 1 ? "note" : "notes"],
+          [round.comments, round.comments === 1 ? "comment" : "comments"],
+        ]),
+        became: counts([
+          [round.fixed, "fixed"],
+          [round.no_fix, "no fix"],
+        ]),
+        open: counts([[round.open, "open"]]),
+      };
+    })
+    .reverse();
+
+/**
+ * What a key does while the list of rounds is open: mark another row, show the marked
+ * round, or close the list. Null for any other key, and for a held one that doesn't move.
+ * @param {string} key
+ * @param {RoundSummary[]} rounds
+ * @param {number} at The marked round.
+ * @param {boolean} [again] Whether the key was already down.
+ * @returns {{ at: number } | { show: number } | "close" | null}
+ */
+export function roundsKey(key, rounds, at, again = false) {
+  if (again && key !== "up" && key !== "down") return null;
+  if (key === "escape" || key === "o") return "close";
+  if (key === "enter") return { show: at };
+  if (key !== "up" && key !== "down") return null;
+  const numbers = rounds.map((round) => round.n);
+  const to = numbers[numbers.indexOf(at) + (key === "up" ? 1 : -1)];
+  return { at: to ?? at };
+}
 
 /**
  * Whether an error of `exec` says the program started and was stopped at its time limit.
@@ -1472,6 +1602,35 @@ export function bodyParts(body) {
   said(body.slice(from));
   return parts;
 }
+
+/** Whether a comment's body holds a suggestion, which is code. @param {string} body */
+export const suggests = (body) => bodyParts(body).some((it) => it.suggests);
+
+/** The box a comment is typed in, in pixels: its fewest rows, a row, and its frame. */
+export const TYPED = { rows: 4, line: 19, frame: 18 };
+
+/**
+ * How high the box a comment is typed in is, in whole rows. It holds all of its text until
+ * it's half the pane high, and then scrolls.
+ * @param {number} text How high the text is, with its long lines wrapped.
+ * @param {number} pane How high the pane is, under its header.
+ */
+export function typedHeight(text, pane) {
+  const { rows, line, frame } = TYPED;
+  const most = Math.max(rows, Math.floor((pane / 2 - frame) / line));
+  const takes = Math.max(rows, Math.round(text / line));
+  return Math.min(takes, most) * line + frame;
+}
+
+/**
+ * Whether the page goes to the composer's buttons once its text is another height. It does
+ * when the last render asked for it or changed the text, unless the pane's width changed.
+ * @param {{ asked: boolean, before: string, text: string }} render
+ * @param {number} was How wide the pane was at the measure before.
+ * @param {number} is
+ */
+export const followsText = ({ asked, before, text }, was, is) =>
+  (asked || text !== before) && Math.abs(is - was) < 1;
 
 /**
  * One part of a finding's or a comment's box: a label over its text. `code` says the

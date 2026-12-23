@@ -65,6 +65,7 @@ export const MOD_KEYS = [
       ["m", "A Markdown file as its source, or as a document again"],
       ["s", "The next layout of the diff: unified, split, or auto"],
       ["h", "Hide the list on the left, or show it again"],
+      ["o", "The list of rounds, where Up, Down, and Enter choose one"],
       [
         "Space / Page Down",
         "Scroll the file down by a screen, and at its foot show more of it",
@@ -76,7 +77,7 @@ export const MOD_KEYS = [
         "Ctrl+Enter",
         "Do what the finish list's button says, or the composer's first",
       ],
-      ["Esc", "Close the composer or the finish list, or leave the filter"],
+      ["Esc", "Close the composer or an open list, or leave the filter"],
     ],
   },
   {

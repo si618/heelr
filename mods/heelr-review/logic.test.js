@@ -116,10 +116,19 @@ import {
   snapAt,
   snapped,
   resized,
+  composerStep,
+  escapeCloses,
+  roundLabel,
+  roundRows,
+  roundsKey,
+  roundToShow,
   stamps,
   stretches,
   STRIP,
   stripOf,
+  suggests,
+  followsText,
+  typedHeight,
   receipt,
   receiptLine,
   suggestion,
@@ -1695,6 +1704,7 @@ test("keyAction names what a key does on the page", () => {
   assert.equal(keyAction("k", {}), "file-back");
   assert.equal(keyAction("v", {}), "viewed");
   assert.equal(keyAction("h", {}), "list");
+  assert.equal(keyAction("o", {}), "rounds");
 });
 
 test("keyAction leaves a key alone when it's held with another, or does nothing", () => {
@@ -4913,4 +4923,248 @@ test("cellAt takes the side clicked first, and then the nearest mark", () => {
   assert.equal(at(0, 2), 1);
   assert.equal(at(0, 1), null);
   assert.equal(at(0, 10), null);
+});
+
+// A round heelr has a size for, with nothing found in it.
+const summary = (n, extra = {}) => ({
+  n,
+  files: 3,
+  grew: 12,
+  must: 0,
+  should: 0,
+  consider: 0,
+  note: 0,
+  comments: 0,
+  fixed: 0,
+  no_fix: 0,
+  open: 0,
+  ...extra,
+});
+const three = [summary(1), summary(2), summary(3)];
+
+test("roundLabel names the round shown, and says when a later one is there", () => {
+  assert.deepEqual(roundLabel(three, 3), {
+    label: "On round 3 ▾",
+    behind: false,
+  });
+  assert.deepEqual(roundLabel(three, 2), {
+    label: "On round 2 ▾",
+    behind: true,
+  });
+  assert.deepEqual(roundLabel(three, null), {
+    label: "On round 3 ▾",
+    behind: false,
+  });
+});
+
+test("roundLabel names the diff's round when heelr lists none, and nothing before a diff", () => {
+  assert.deepEqual(roundLabel([], 4), { label: "On round 4 ▾", behind: false });
+  assert.equal(roundLabel([], null), null);
+});
+
+test("roundLabel starts with the key that opens the list", () => {
+  const { label } = roundLabel(three, 1);
+
+  assert.deepEqual(letterOf(label, "o"), ["", "O", "n round 1 ▾"]);
+});
+
+test("roundToShow follows the latest round once that's the one picked", () => {
+  assert.equal(roundToShow(three, 3), null);
+  assert.equal(roundToShow(three, 2), 2);
+});
+
+test("roundRows lists the newest round first", () => {
+  assert.deepEqual(
+    roundRows(three).map(({ n, key, name }) => [n, key, name]),
+    [
+      [3, "round|3", "Round 3"],
+      [2, "round|2", "Round 2"],
+      [1, "round|1", "Round 1"],
+    ],
+  );
+});
+
+test("roundRows says what a round found, what became of it, and what's open", () => {
+  const counts = { must: 1, should: 2, consider: 3, note: 1, comments: 2 };
+  const [row] = roundRows([
+    summary(1, { ...counts, fixed: 4, no_fix: 3, open: 2 }),
+  ]);
+
+  assert.equal(row.found, "1 must, 2 should, 3 consider, 1 note, 2 comments");
+  assert.equal(row.became, "4 fixed, 3 no fix");
+  assert.equal(row.open, "2 open");
+});
+
+test("roundRows leaves out what there's none of", () => {
+  const [row] = roundRows([summary(1, { note: 2, comments: 1 })]);
+  const [empty] = roundRows([summary(1)]);
+
+  assert.equal(row.found, "2 notes, 1 comment");
+  assert.deepEqual([empty.found, empty.became, empty.open], ["", "", ""]);
+});
+
+test("roundRows gives a round's size, and none for one heelr has no number for", () => {
+  const sizes = roundRows([
+    summary(1, { files: null, grew: null }),
+    summary(2, { files: 1, grew: null }),
+    summary(3, { grew: 1 }),
+    summary(4, { grew: -40 }),
+    summary(5, { grew: 0 }),
+  ]).map(({ files, grew }) => [files, grew]);
+
+  assert.deepEqual(sizes, [
+    ["3 files", "same size"],
+    ["3 files", "shrank 40 lines"],
+    ["3 files", "grew 1 line"],
+    ["1 file", ""],
+    ["", ""],
+  ]);
+});
+
+test("roundsKey moves up to a newer round and down to an older one, and stops at each end", () => {
+  assert.deepEqual(roundsKey("up", three, 2), { at: 3 });
+  assert.deepEqual(roundsKey("down", three, 2), { at: 1 });
+  assert.deepEqual(roundsKey("up", three, 3), { at: 3 });
+  assert.deepEqual(roundsKey("down", three, 1), { at: 1 });
+});
+
+test("roundsKey shows the marked round, closes the list, and does nothing for another key", () => {
+  assert.deepEqual(roundsKey("enter", three, 2), { show: 2 });
+  assert.equal(roundsKey("escape", three, 2), "close");
+  assert.equal(roundsKey("o", three, 2), "close");
+  assert.equal(roundsKey("f", three, 2), null);
+});
+
+test("roundsKey ignores a held key, unless it moves the mark", () => {
+  assert.equal(roundsKey("escape", three, 2, true), null);
+  assert.equal(roundsKey("o", three, 2, true), null);
+  assert.equal(roundsKey("enter", three, 2, true), null);
+  assert.deepEqual(roundsKey("up", three, 2, true), { at: 3 });
+  assert.deepEqual(roundsKey("down", three, 2, true), { at: 1 });
+});
+
+test("escapeCloses ignores a held Esc, so your text stays", () => {
+  const pane = { open: true, sides: false, composing: true };
+
+  assert.equal(escapeCloses(pane, false), "all");
+  assert.equal(escapeCloses(pane, true), null);
+  assert.equal(escapeCloses({ ...pane, open: false }, false), null);
+});
+
+test("escapeCloses leaves the filter alone while a composer is open", () => {
+  const pane = { open: true, filtering: true, sides: true, composing: true };
+
+  assert.equal(escapeCloses(pane, false), "filter");
+  assert.equal(escapeCloses({ ...pane, composing: false }, false), "all");
+});
+
+test("escapeCloses closes the question of a side before the composer", () => {
+  const asks = { open: true, sides: true, composing: true };
+
+  assert.equal(escapeCloses(asks, false), "sides");
+  assert.equal(escapeCloses({ ...asks, composing: false }, false), "all");
+});
+
+const onLine2 = { file: "src/a.rs", line: 2, end: null, old: false };
+const composing = (extra = {}) => ({
+  mode: { kind: "comment" },
+  place: onLine2,
+  round: 2,
+  text: "half typed",
+  filled: "",
+  ...extra,
+});
+const commentOn = (place, round) => ({
+  mode: { kind: "comment" },
+  place,
+  round,
+});
+
+test("composerStep takes typed text to the same place in another round", () => {
+  assert.equal(composerStep(composing(), commentOn(onLine2, 1)), "move");
+});
+
+test("composerStep takes typed text to another place, and keeps it on its own", () => {
+  const line3 = { ...onLine2, line: 3 };
+
+  assert.equal(composerStep(composing(), commentOn(line3, 2)), "move");
+  assert.equal(composerStep(composing(), commentOn(onLine2, 2)), "keep");
+});
+
+test("composerStep closes an empty composer on its own place, and opens it on another", () => {
+  const empty = composing({ text: " " });
+
+  assert.equal(composerStep(empty, commentOn(onLine2, 2)), "close");
+  assert.equal(composerStep(empty, commentOn(onLine2, 1)), "open");
+  assert.equal(composerStep(empty, { mode: null }), "open");
+});
+
+test("composerStep opens a closed composer", () => {
+  const closed = composing({ mode: null, place: null, text: "" });
+
+  assert.equal(composerStep(closed, commentOn(onLine2, 2)), "open");
+});
+
+test("composerStep keeps typed text when a thread, or no composer, is asked for", () => {
+  const ask = { mode: { kind: "ask", id: "F1" } };
+
+  assert.equal(composerStep(composing(), ask), "keep");
+  assert.equal(composerStep(composing(), { mode: null }), "keep");
+  assert.equal(composerStep(composing(ask), commentOn(onLine2, 2)), "keep");
+});
+
+test("composerStep tells what you typed in a thread from what it opened with", () => {
+  const edit = { mode: { kind: "edit", id: "C1" } };
+  const opened = composing({ ...edit, place: null, filled: "half typed" });
+
+  assert.equal(composerStep(opened, edit), "close");
+  assert.equal(composerStep({ ...opened, text: "more" }, edit), "keep");
+  assert.equal(
+    composerStep(opened, { mode: { kind: "edit", id: "C2" } }),
+    "open",
+  );
+  assert.equal(
+    composerStep(opened, { mode: { kind: "ask", id: "C1" } }),
+    "open",
+  );
+  assert.equal(composerStep(opened, { mode: null }), "open");
+  assert.equal(composerStep(opened, commentOn(onLine2, 2)), "open");
+});
+
+test("typedHeight grows by whole rows from four, and shrinks again", () => {
+  const heights = [0, 19, 76, 95, 190].map((text) => typedHeight(text, 1000));
+
+  assert.deepEqual(heights, [94, 94, 94, 113, 208]);
+});
+
+test("typedHeight takes a text laid out a fraction of a pixel off as its rows", () => {
+  assert.equal(typedHeight(95.4, 1000), 113);
+  assert.equal(typedHeight(94.6, 1000), 113);
+});
+
+test("typedHeight stops inside half the pane, and never under four rows", () => {
+  assert.equal(typedHeight(1200, 1000), 493);
+  assert.equal(typedHeight(1200, 100), 94);
+  assert.equal(typedHeight(1200, 0), 94);
+});
+
+test("suggests finds a suggestion's block, and no other", () => {
+  assert.equal(suggests("why?\n\n```suggestion\n  a\n```"), true);
+  assert.equal(suggests("why?\n\n```js\n  a\n```"), false);
+  assert.equal(suggests(""), false);
+});
+
+test("followsText goes to the buttons for new text or a box that just opened", () => {
+  const still = { asked: false, before: "a", text: "a" };
+
+  assert.equal(followsText({ ...still, text: "a\n" }, 640, 640.4), true);
+  assert.equal(followsText({ ...still, asked: true }, 640, 640), true);
+  assert.equal(followsText(still, 640, 640), false);
+});
+
+test("followsText leaves the page alone when the pane's width changed", () => {
+  const typed = { asked: true, before: "a", text: "ab" };
+
+  assert.equal(followsText(typed, 640, 620), false);
+  assert.equal(followsText(typed, 620, 640), false);
 });
