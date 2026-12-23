@@ -82,8 +82,8 @@ Run at least these, and look at `heelr status`, `heelr inbox`, and `hc get` afte
 - A worker whose agent never becomes ready: give the `heelr-worker` template the command `sleep 600`, and put the template back after. `heelr run start` takes 60 seconds to give up.
 - A space with no drover, a paused one, and one that's down. Deliver a run in each.
 - Each command of a review while its reviewers still read, not only once they're done.
-- A drover that's told of each run. Outside a demo, the watcher holds a fake drover's news until it has played a scenario, because its first task names none. Send it one, such as `{ "steps": [{ "say": "ready" }] }`, with `hc send <address> "Play <file>"`. An inbox that says `not told` before that is the lab's fault, and one that says it later is a finding.
-- A whole review, with `heelr demo --fake`. Its worktrees are `$HEELR_STATE/demo/alpha` and `beta`, and its space is `heelr-demo-fake`. Outside a demo, a fake reviewer waits, because its brief is no scenario. Send it one with `hc send <address> "Play <file>"`, whose `run` steps are `heelr review finding`, `heelr review vote`, or `heelr review done`.
+- A drover that's told of each run. Outside a demo, the watcher holds a fake drover's news until it has played a scenario, because its first task names none. Send it one, such as `{ "steps": [{ "say": "ready" }] }`, with `hc send <address> "Play $LAB/<file>"`. The fake agent plays nothing when the name has no path. An inbox that says `not told` before that is the lab's fault, and one that says it later is a finding.
+- A whole review, with `heelr demo --fake`. Its worktrees are `$HEELR_STATE/demo/alpha` and `beta`, and its space is `heelr-demo-fake`. Outside a demo, a fake reviewer waits, because its brief is no scenario. Send it one with `hc send <address> "Play $LAB/<file>"`, whose `run` steps are `heelr review finding`, `heelr review vote`, or `heelr review done`.
 
 `heelr --help` says whether a flag exists. It doesn't show these, which is where the manual goes wrong:
 
