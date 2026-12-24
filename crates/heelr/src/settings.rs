@@ -448,7 +448,7 @@ impl Key {
     /// What the setting decides, in one line.
     const fn about(self) -> &'static str {
         match self {
-            Self::NewsDays => "`heelr status` shows news from this many days",
+            Self::NewsDays => "`heelr status` hides news older than this",
             Self::ReviewRounds => {
                 "A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it"
             }
@@ -456,7 +456,7 @@ impl Key {
                 "A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it"
             }
             Self::ReviewVerifiers => {
-                "This many verifiers vote on each finding that isn't a note, and more than half decide it. A repository's `.heelr.json` wins over it"
+                "Agents that double-check a review's findings. More than half must agree. A repository's `.heelr.json` wins over it"
             }
             Self::CleanAuto => {
                 "Removes finished runs and other leftovers once they're older than your days of news"
@@ -1217,7 +1217,7 @@ mod tests {
                 Setting {
                     key: "news.days",
                     label: "Days of news".to_string(),
-                    about: "`heelr status` shows news from this many days",
+                    about: "`heelr status` hides news older than this",
                     value: Value::Count(days.0),
                     default: Value::Count(7),
                     choices: &[],
@@ -1247,7 +1247,7 @@ mod tests {
                 Setting {
                     key: "review.verifiers",
                     label: "Verifiers".to_string(),
-                    about: "This many verifiers vote on each finding that isn't a note, and more than half decide it. A repository's `.heelr.json` wins over it",
+                    about: "Agents that double-check a review's findings. More than half must agree. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     choices: &[],
@@ -1656,10 +1656,10 @@ mod tests {
         assert_eq!(
             text,
             "your settings are in settings.json\n\
-             news.days           14   yours, and 7 without it: `heelr status` shows news from this many days\n\
+             news.days           14   yours, and 7 without it: `heelr status` hides news older than this\n\
              review.rounds       3    the default: A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it\n\
              review.clean_rounds 1    the default: A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it\n\
-             review.verifiers    1    the default: This many verifiers vote on each finding that isn't a note, and more than half decide it. A repository's `.heelr.json` wins over it\n\
+             review.verifiers    1    the default: Agents that double-check a review's findings. More than half must agree. A repository's `.heelr.json` wins over it\n\
              clean.auto          off  the default: Removes finished runs and other leftovers once they're older than your days of news\n\
              reflect.on_down     on   the default: An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read\n\
              review.layout       unified the default: Auto splits when each side has 80 columns\n\

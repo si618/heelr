@@ -144,7 +144,7 @@ Your own settings are in `settings.json` in Heelr's config folder: `~/.config/he
 
 | Setting           | What it sets                                                                            | Default           |
 | ----------------- | --------------------------------------------------------------------------------------- | ----------------- |
-| `news.days`       | `heelr status` shows news from this many days                                           | 7                 |
+| `news.days`       | `heelr status` hides news older than this many days                                     | 7                 |
 | `clean.auto`      | Removes finished runs and other leftovers once they're older than `news.days`           | `false`           |
 | `reflect.on_down` | At `heelr down`, an agent reads what the space's agents learned and suggests changes    | `true`            |
 | `review.layout`   | How a review's diff opens: `unified`, `split`, or `auto`, which splits a wide pane      | `unified`         |
