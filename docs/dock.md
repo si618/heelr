@@ -96,7 +96,7 @@ A key does nothing on a greyed button, with a modifier held, or while a list is 
 
 `Space Station` shows every space's drover in one dialog. While it's open, the signal runs `heelr status --all --json` on each machine: every 5 seconds, and when a terminal changes in any space, as [the panel](#when-the-panel-asks-heelr-again) does. `stationOf` in the `heelr` mod's `logic.js` works out what it shows with the panel's own functions, so the two agree, and `station.js` in `mods/heelr-menu` draws it.
 
-- **`heelr status --all` lists each space with a live drover or herd, or with something in its inbox.** Each has the report `heelr status` gives it, from one listing of `hc`'s terminals and one `hc get` for each. A space that can't be read has why in `error`. It only reads, so it starts no watcher and takes `news.days` from your own settings alone.
+- **`heelr status --all` lists each space with a live drover or herd, or with something in its inbox.** Each has the report `heelr status` gives it, from one listing of `hc`'s terminals and one `hc get` for each. A live space that can't be read has why in `error`, and one with no live drover or herd is left out. It only reads, so it starts no watcher and takes `news.days` from your own settings alone.
 - **The rows are in the order of whose move it is,** and among equals the longest wait is first. A wait that heelr has no time for, such as a drover's question, comes after those with one.
 
   | A space is | When                                                                                                 |

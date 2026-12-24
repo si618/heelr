@@ -50,7 +50,7 @@ impl All {
 }
 
 /// Every space on this machine with a live drover or herd, or something in its inbox, at the
-/// time `at`, with `news_days` days of news. A space that can't be read is listed with why.
+/// time `at`, with `news_days` days of news. A live one that can't be read has why.
 ///
 /// # Errors
 ///
@@ -70,7 +70,7 @@ pub fn all(hc: &impl Hc, root: &Path, news_days: u32, at: u64) -> anyhow::Result
                 .and_then(|gathered| report_of(hc, root, gathered, news_days, at));
             match read {
                 Ok(report) => (live || !report.inbox.is_empty()).then_some(report),
-                Err(error) => Some(unread(space, name, &error)),
+                Err(error) => live.then(|| unread(space, name, &error)),
             }
         })
         .collect();
@@ -331,6 +331,17 @@ mod tests {
         assert!(all.spaces[0].error.is_some());
         assert_eq!(all.spaces[1].error, None);
         assert_eq!(all.spaces[1].terminals.len(), 1);
+    }
+
+    #[test]
+    fn all_leaves_out_a_space_that_cant_be_read_and_has_no_terminal() {
+        let state = tempfile::tempdir().unwrap();
+        let log = Space::new(state.path(), "closed").unwrap().news();
+        fs::create_dir_all(log.path()).unwrap();
+
+        let all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+
+        assert_eq!(ids(&all), ["sp1", "sp2"]);
     }
 
     #[test]
