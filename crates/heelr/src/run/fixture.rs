@@ -25,6 +25,7 @@ pub(crate) fn started(space: &Space, run: &str, at: u64) {
             text: STARTED.to_string(),
             done: None,
             ready: false,
+            starts: true,
             folder: None,
             tree: None,
         })
@@ -41,6 +42,7 @@ pub(crate) fn delivered(space: &Space, run: &str, folder: &Path, at: u64) {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(folder.to_path_buf()),
             tree: None,
         })

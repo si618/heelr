@@ -116,6 +116,8 @@ const COLOURS = {
   "needs-you": "blocked",
   failed: "blocked",
   "turn-ended": "idle",
+  // The work is delivered, and its review waits for `heelr up`.
+  "not-reviewed": "idle",
   // The engineer paused the space, so it waits on them, and nothing is wrong.
   paused: "idle",
   ready: "done",
@@ -293,8 +295,7 @@ export function isReviewTab(tab, run) {
  * review is of the folder heelr gives for the run's work, which it still knows once the
  * run's terminal is gone. A CLI too old to give one leaves the folder the run's live
  * terminal is in. `null` for an item that names no run, for a run with neither, and for a
- * run heelr says got no review because nothing differs from its base. The inbox doesn't
- * say whether any other run has a review, so the mod says when it has none. A run
+ * run whose worktree has no review round, as heelr says for each. A run
  * whose review already has a tab in the space gets the command that shows that tab, so a
  * second click opens no second review. The tab is found by `isReviewTab`.
  * @param {{ run?: string | null, address: string, folder?: string | null, no_review?: boolean }} item

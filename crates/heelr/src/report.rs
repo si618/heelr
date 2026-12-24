@@ -516,6 +516,7 @@ pub(crate) const fn kind_label(kind: Kind) -> &'static str {
         Kind::Failed => "failed",
         Kind::WorkingAgain => "working again",
         Kind::Approved => "approved",
+        Kind::ConfirmedLate => "confirmed late",
         Kind::ChangesRequested => "changes requested",
         Kind::WorkSent => "work sent",
         Kind::Done => "done",
@@ -530,7 +531,7 @@ fn news_html(news: &News) -> String {
         // A review is work in hand, and one that stopped waits on the engineer, so each
         // takes the colour the page already has for that.
         Kind::Reviewing => "working-again",
-        Kind::ReviewStopped => "needs-you",
+        Kind::ReviewStopped | Kind::ConfirmedLate => "needs-you",
         Kind::TurnEnded => "turn-ended",
         Kind::NeedsYou => "needs-you",
         Kind::Failed => "failed",

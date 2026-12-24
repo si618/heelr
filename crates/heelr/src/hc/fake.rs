@@ -87,6 +87,8 @@ pub(crate) struct FakeHc {
     /// Terminals `hc` knows only once `start` or `run_program` has launched one, as the
     /// terminals a command starts.
     pub launched_terminals: Vec<Detail>,
+    /// Whether a terminal that `kill` ended is listed no more, as the core does it.
+    pub forgets_killed: bool,
     /// How many times `terminals_in_space` listed a space.
     pub listings: Cell<u32>,
     pub templates: Vec<String>,
@@ -191,12 +193,16 @@ impl FakeHc {
         self.watched.borrow_mut().push((call, held));
     }
 
-    /// The terminals `hc` knows: `terminals`, and `launched_terminals` once one launched.
+    /// The terminals `hc` knows: `terminals`, and `launched_terminals` once one launched,
+    /// without the ones it killed when `forgets_killed` says so.
     fn known(&self) -> impl Iterator<Item = &Detail> {
         let launched = !self.launched.borrow().is_empty() || !self.programs.borrow().is_empty();
         self.terminals
             .iter()
             .chain(self.launched_terminals.iter().filter(move |_| launched))
+            .filter(|detail| {
+                !self.forgets_killed || !self.killed.borrow().contains(&detail.address)
+            })
     }
 
     /// The terminals `wanted` takes, as `hc ls` lists them.

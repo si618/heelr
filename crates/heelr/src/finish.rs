@@ -8,9 +8,10 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::change::Change;
-use crate::findings::{self, Entry};
+use crate::findings::{self, Done, Entry, Judged, Reviewer, Verdict};
 use crate::record::Finish;
 use crate::review;
+use crate::reviewers;
 use crate::reviewing;
 use crate::state::Space;
 use crate::text::one_line;
@@ -70,11 +71,14 @@ pub struct List {
     pub schema: u32,
     pub round: u32,
     pub groups: Vec<Batch>,
+    /// What isn't over in the round, one sentence each. They warn, and refuse nothing.
+    pub warnings: Vec<String>,
     /// None once the round is approved and nothing waits to be sent.
     pub button: Option<Button>,
     /// What the button leads to, or why there's none.
     pub outcome: String,
-    /// What the list says, as a short string that differs when any of it does.
+    /// What the list says, as a short string that differs when any of it does. It leaves
+    /// out the warnings, so a reviewer that finishes doesn't refuse a list you read.
     pub stamp: String,
 }
 
@@ -95,9 +99,89 @@ fn left_out(thread: &Thread) -> Option<String> {
     (!why.is_empty()).then(|| why.join(", and "))
 }
 
+/// The reviewers that were started for round `n` of the review of `worktree` and haven't said
+/// they're done, among `started`, the round's own. `done` is what the round's reviewers said.
+pub(crate) fn reading(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+    started: &[Reviewer],
+    done: &[Done],
+) -> Vec<Reviewer> {
+    started
+        .iter()
+        .copied()
+        .filter(|reviewer| space.started(worktree, n, *reviewer))
+        .filter(|reviewer| !done.iter().any(|done| done.reviewer == *reviewer))
+        .collect()
+}
+
+/// The latest round's reviewers that haven't finished, for its finish list.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when the round's reviewers or threads can't be read.
+pub(crate) fn still_reading(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+) -> anyhow::Result<Vec<Reviewer>> {
+    let started = reviewers::of_round(space, worktree, n)?;
+    let (_, done) = findings::threads(space, worktree, n)?;
+    Ok(reading(space, worktree, n, &started, &done))
+}
+
+/// What isn't over in a review with `threads`, whose latest round `reading` still read: who
+/// hasn't finished, what isn't verified, and what's confirmed and not decided.
+fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
+    let ids = |wanted: fn(&Judged) -> bool| -> Vec<String> {
+        threads
+            .iter()
+            .filter(|thread| {
+                thread.decision.is_none() && matches!(thread.group, Group::Decide | Group::Waiting)
+            })
+            .filter(|thread| thread.finding.as_ref().is_some_and(wanted))
+            .map(|thread| thread.id.clone())
+            .collect()
+    };
+    let be = |count: usize| if count == 1 { "is" } else { "are" };
+    let mut warnings = Vec::new();
+    match reading {
+        [] => {}
+        [one] => warnings.push(format!("1 reviewer is still reading: `{}`", one.name())),
+        many => warnings.push(format!(
+            "{} reviewers are still reading: {}",
+            many.len(),
+            findings::named(many)
+        )),
+    }
+    let unverified = ids(Judged::awaits_verdict);
+    if !unverified.is_empty() {
+        warnings.push(format!(
+            "{} {} not verified yet",
+            findings::joined(&unverified),
+            be(unverified.len())
+        ));
+    }
+    let confirmed = ids(|judged| judged.verdict == Verdict::Confirmed);
+    if !confirmed.is_empty() {
+        warnings.push(format!(
+            "{} {} confirmed and not decided",
+            findings::joined(&confirmed),
+            be(confirmed.len())
+        ));
+    }
+    warnings
+}
+
 /// The list for round `n`, from every thread of the review. `approved` is the submission that
-/// approved the round, when the latest one on it did.
-pub(crate) fn list(threads: &[Thread], n: u32, approved: Option<&str>) -> List {
+/// approved the round, when the latest one on it did. `reading` is who still reads it.
+pub(crate) fn list(
+    threads: &[Thread],
+    n: u32,
+    approved: Option<&str>,
+    reading: &[Reviewer],
+) -> List {
     let change = Change::Run;
     let item = |thread: &Thread, what: String, note: Option<String>| Item {
         id: thread.id.clone(),
@@ -147,6 +231,7 @@ pub(crate) fn list(threads: &[Thread], n: u32, approved: Option<&str>) -> List {
                 items: left,
             },
         ],
+        warnings: warnings(threads, reading),
         button: Some(Button {
             approves: fixes == 0,
             label: change.button(fixes, n),
@@ -209,7 +294,8 @@ pub fn of(space: &Space, folder: &Path) -> anyhow::Result<List> {
     let entries = findings::entries(space, &worktree)?;
     let threads = reviewing::threads_of(space, &worktree, &rounds)?;
     let n = rounds.last().map_or(0, |round| round.n);
-    Ok(list(&threads, n, approved(&entries, n)))
+    let reading = still_reading(space, &worktree, n)?;
+    Ok(list(&threads, n, approved(&entries, n), &reading))
 }
 
 impl List {
@@ -228,6 +314,9 @@ impl List {
                     let _ = write!(text, ": {note}");
                 }
             }
+        }
+        for warning in &self.warnings {
+            let _ = write!(text, "\nwarning: {warning}");
         }
         let _ = write!(text, "\n{}", self.outcome);
         if let Some(button) = &self.button {

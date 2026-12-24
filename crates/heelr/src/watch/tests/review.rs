@@ -11,6 +11,7 @@ fn say_delivered(root: &Path, folder: &Path) {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: Some(folder.to_path_buf()),
         tree: None,
     };
@@ -394,7 +395,7 @@ fn watch_says_a_run_is_ready_when_its_review_ends_with_nothing_to_fix() {
             "watching space sp1\n\
              run `fix-anchors` was delivered in terminal t2, and its review starts\n\
              run `fix-anchors`: review of {name}, round 1: nothing changed since it opened\n\
-             run `fix-anchors` is ready in terminal t2: round 1 of its review, read by `standards`, found nothing to fix\n"
+             run `fix-anchors` is ready in terminal t2: round 1 found nothing to fix\n"
         )
     );
 }
@@ -416,7 +417,8 @@ fn watch_tells_the_drover_of_a_run_when_its_review_ends_and_not_when_it_starts()
 
     kinds_recorded(state.path(), &hc);
 
-    let message = "heelr news: run `fix-anchors` is ready in terminal t2: round 1 of its review, read by `standards`, found nothing to fix";
+    let message =
+        "heelr news: run `fix-anchors` is ready in terminal t2: round 1 found nothing to fix";
     assert_eq!(nudges(&hc), 1);
     assert_eq!(
         told(&hc, state.path()),
@@ -433,6 +435,7 @@ fn watch_records_a_run_as_ready_at_once_when_its_delivery_gets_no_review() {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: None,
         tree: None,
     };
@@ -634,8 +637,126 @@ fn watch_makes_one_news_line_for_two_reviewers_of_a_round_that_end_their_turns_w
     assert_eq!(
         stopped,
         [Some(
-            "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 of its review ended their turns without `heelr review done`"
+            "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 ended their turns without `heelr review done`"
                 .to_string()
         )]
+    );
+}
+
+/// What a watcher records of `events`, each a minute after the one before it.
+fn kinds_a_minute_apart(root: &Path, hc: &FakeHc) -> Vec<(Kind, Option<String>)> {
+    let clock = std::cell::Cell::new(0);
+    let _ = watch(
+        hc,
+        root,
+        None,
+        Some("sp1"),
+        || {
+            clock.set(clock.get() + 60_000);
+            clock.get()
+        },
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+    let news = Space::new(root, "sp1").unwrap().news();
+    let recorded = news.read::<News>().unwrap().records;
+    recorded
+        .into_iter()
+        .map(|news| (news.kind, news.detail))
+        .collect()
+}
+
+#[test]
+fn watch_says_once_that_a_review_could_not_start_after_a_minute_of_trying() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let mut events = a_delivery_with_a_drover();
+    events.extend([Event::Heartbeat, Event::Heartbeat, Event::Heartbeat]);
+    let hc = reviewing(events);
+    hc.refuse_start.set(true);
+
+    let told = kinds_a_minute_apart(folder.path(), &hc);
+
+    let kinds: Vec<Kind> = told.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, [Kind::Reviewing, Kind::ReviewStopped]);
+    let why = told[1].1.as_deref().unwrap();
+    assert!(why.starts_with("its review couldn't start: "), "{why}");
+}
+
+#[test]
+fn watch_says_a_review_starts_after_all_once_what_kept_it_is_over() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let mut events = a_delivery_with_a_drover();
+    events.extend([Event::Heartbeat, Event::Heartbeat]);
+    let stuck = reviewing(events);
+    stuck.refuse_start.set(true);
+    kinds_a_minute_apart(folder.path(), &stuck);
+    let recovered = reviewing(vec![
+        Event::Snapshot(vec![worker("t2", "fix-anchors", Some("done"), 1)]),
+        Event::Heartbeat,
+    ]);
+
+    let told = kinds_a_minute_apart(folder.path(), &recovered);
+
+    let kinds: Vec<Kind> = told.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(
+        kinds,
+        [Kind::Reviewing, Kind::ReviewStopped, Kind::Reviewing]
+    );
+}
+
+#[test]
+fn watch_calls_a_run_ready_when_it_starts_and_the_delivery_gets_no_review_after_all() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = crate::git::fixture::repository();
+    std::fs::write(repo.path().join(".heelr.json"), r#"{"review": false}"#).unwrap();
+    crate::git::fixture::run(repo.path(), &["add", ".heelr.json"]);
+    crate::git::fixture::run(repo.path(), &["commit", "--quiet", "--message", "settings"]);
+    std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+    say_delivered(folder.path(), repo.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let starts = News {
+        address: "t2".to_string(),
+        ..news(Kind::Reviewing, None)
+    };
+    space.news().append(&starts).unwrap();
+    let hc = reviewing(vec![
+        // The worker's terminal is gone, so no event of its own says that it's ready.
+        Event::Snapshot(vec![drover("t1")]),
+        Event::Heartbeat,
+    ]);
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    assert_eq!(kinds, [Kind::Reviewing, Kind::Ready]);
+}
+
+#[test]
+fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_lists() {
+    let kinds = [0, 1, 2].map(|listed| {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = work();
+        say_delivered(folder.path(), repo.path());
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        let stopped = News {
+            at: 4,
+            ..news(Kind::ReviewStopped, None)
+        };
+        space.news().append(&stopped).unwrap();
+        let ended = ["t2", "t5"].map(|address| {
+            finished_terminal(worker(address, "fix-anchors", Some("done"), 1), Some(0))
+        });
+        let terminals = std::iter::once(drover("t1")).chain(ended.into_iter().take(listed));
+        let hc = reviewing(vec![Event::Snapshot(terminals.collect()), Event::Heartbeat]);
+        kinds_recorded(folder.path(), &hc)
+    });
+
+    assert_eq!(
+        kinds,
+        [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
     );
 }

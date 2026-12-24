@@ -249,3 +249,41 @@ fn a_finished_worker_labelled_into_the_space_is_not_followed() {
     assert_eq!(made, []);
     assert_eq!(after, [], "a followed worker's removal would be news");
 }
+
+#[test]
+fn a_finished_terminal_is_no_news_of_a_delivery_that_the_log_already_says_is_ready() {
+    let mut tracker = Tracker::new(&[news(Kind::Ready, None)]);
+    let ended = finished_terminal(worker("t2", "fix-anchors", Some("done"), 1), Some(0));
+
+    let told = tracker.hear_after_delivery(Event::Snapshot(vec![ended]), 6, 5, true);
+
+    assert_eq!(told, []);
+}
+
+#[test]
+fn a_snapshot_makes_no_news_of_an_unseen_delivery_of_a_run_that_is_live_or_done() {
+    let mut live = Tracker::new(&[news(Kind::ReviewStopped, None)]);
+    let mut over = Tracker::new(&[news(Kind::ReviewStopped, None)]);
+    let mut done = Space {
+        ready_at: Some(6),
+        done_at: Some(7),
+        ..nothing_done()
+    };
+
+    let working = Event::Snapshot(vec![worker("t5", "fix-anchors", Some("working"), 0)]);
+    let live = live.hear_after_delivery(working, 8, 6, true);
+    let over = over.apply(Event::Snapshot(Vec::new()), 8, &mut done);
+
+    assert_eq!(live, []);
+    assert_eq!(over, []);
+}
+
+#[test]
+fn a_snapshot_tells_once_of_a_delivery_that_its_finished_terminal_already_says() {
+    let mut tracker = Tracker::new(&[news(Kind::WorkingAgain, None)]);
+    let ended = finished_terminal(worker("t2", "fix-anchors", Some("done"), 1), Some(0));
+
+    let told = tracker.hear_after_delivery(Event::Snapshot(vec![ended]), 8, 6, true);
+
+    assert_eq!(told.len(), 1, "{told:?}");
+}

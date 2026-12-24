@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
 use crate::error::Error;
-use crate::findings::Entry;
+use crate::findings::{Entry, joined};
 use crate::reach::Reach;
 use crate::record::{Action, Finish, Submission};
 use crate::review::Round;
+use crate::reviewing::confirmed_since;
 use crate::state::Space;
 use crate::watch::Kind;
 
@@ -138,16 +139,6 @@ fn outcome(entries: &[Entry], place: usize, submission: &Submission) -> [Vec<Str
     })
 }
 
-/// `items` as a sentence lists them: `a`, `a and b`, or `a, b, and c`.
-fn joined(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
-}
-
 /// What `decided` is to its run now, in the order the drover hears it. An approval is of the
 /// work as its round froze it, so one of a round that isn't the review's latest approves
 /// nothing: the worker has delivered since. One that leaves something as it is also gives the
@@ -200,7 +191,10 @@ pub(crate) fn announce(space: &Space, decided: &Decided) -> anyhow::Result<Vec<A
         clippy::indexing_slicing,
         reason = "`place` is the position of an entry in `entries`"
     )]
-    let repeats = crate::finish::approved(&entries[..place], *round).is_some();
+    let earlier = &entries[..place];
+    // An approval after a finding was confirmed is news again, because it takes that finding.
+    let repeats = crate::finish::approved(earlier, *round)
+        .is_some_and(|id| confirmed_since(earlier, *round, id).is_empty());
     let rounds: Vec<Round> = space.review(worktree).read()?.records;
     let latest = rounds.last().map_or(*round, |last| last.n);
     let approval = if decided.finish != Finish::Approve || repeats {

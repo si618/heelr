@@ -60,6 +60,10 @@ pub struct Progress {
     #[serde(default, skip_serializing_if = "is_false")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub ready: bool,
+    /// Whether `heelr run start` made this record. A worker's own status can say `started` too.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub starts: bool,
     /// The folder `heelr run deliver` ran in, which says where the run's work is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -159,7 +163,7 @@ pub fn now() -> u64 {
 }
 
 /// What `heelr run start` records as a run's progress before its worker starts.
-pub(crate) const STARTED: &str = "started";
+const STARTED: &str = "started";
 
 /// Starts a worker for `run` in `space`, or in the space this runs in, with the brief in
 /// the file at `brief`. The brief is copied into the state folder first, so the worker
@@ -248,6 +252,7 @@ pub fn start(
         text: STARTED.to_string(),
         done: None,
         ready: false,
+        starts: true,
         folder: None,
         tree: None,
     })?;
@@ -262,6 +267,7 @@ pub fn start(
                 text: format!("didn't start: {error:#}"),
                 done: None,
                 ready: false,
+                starts: false,
                 folder: None,
                 tree: None,
             })?;
@@ -431,6 +437,7 @@ impl<'a> Worker<'a> {
             text: text.to_string(),
             done,
             ready,
+            starts: false,
             folder: delivered_in.map(Path::to_path_buf),
             tree: delivered_in.and_then(|folder| work_tree(&space, folder)),
         };

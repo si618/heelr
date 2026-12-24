@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use crate::fixes;
-use crate::review;
+use crate::review::Round;
 use crate::reviewing;
 use crate::state::Space;
 use crate::threads::Thread;
@@ -40,20 +40,23 @@ fn waits_since(thread: &Thread) -> Option<u64> {
     decided.or_else(|| thread.comment.as_ref().map(|comment| comment.at))
 }
 
-/// What each review in `space` holds for its next submission, in the order of the
-/// worktrees' names. A review whose worktree is gone is left out, because a review is
+/// What each of `reviews`, all of `space`'s, holds for its next submission, in the order of
+/// the worktrees' names. A review whose worktree is gone is left out, because a review is
 /// read in its worktree. So is one with no run delivered in its worktree: the engineer
 /// started it by hand, and an inbox item names a run.
-pub(crate) fn in_space(space: &Space) -> anyhow::Result<Vec<Unsent>> {
+pub(crate) fn in_space(
+    space: &Space,
+    reviews: &[(String, Vec<Round>)],
+) -> anyhow::Result<Vec<Unsent>> {
     let mut unsent = Vec::new();
-    for (worktree, rounds) in review::all(space)? {
+    for (worktree, rounds) in reviews {
         let Some(root) = rounds.first().map(|first| first.root.clone()) else {
             continue;
         };
         if !root.is_dir() {
             continue;
         }
-        let waits: Vec<u64> = reviewing::threads_of(space, &worktree, &rounds)?
+        let waits: Vec<u64> = reviewing::threads_of(space, worktree, rounds)?
             .iter()
             .filter_map(waits_since)
             .collect();

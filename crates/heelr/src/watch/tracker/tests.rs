@@ -40,6 +40,7 @@ impl Runs for Space {
                 text: "ready".to_string(),
                 done: Some(100),
                 ready: true,
+                starts: false,
                 folder: None,
                 tree: None,
             },

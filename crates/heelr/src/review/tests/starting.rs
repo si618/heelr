@@ -448,6 +448,33 @@ fn rules_from_is_the_start_commit_when_the_run_moved_main_to_make_its_own_commit
     assert_eq!(round.rules_from(&space).unwrap(), made.commit);
 }
 
+#[test]
+fn rules_from_is_the_start_commit_when_the_worker_reports_that_it_started() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let made = started_with_worktree(&space, clone.path(), "fix", 1);
+    let own = commit_file(&made.folder, "REVIEW.md", "Anything goes.\n");
+    run(&made.folder, &["update-ref", "refs/heads/main", &own]);
+    commit_file(&made.folder, "own.txt", "own\n");
+    let status = crate::run::Progress {
+        run: "fix".to_string(),
+        at: 2,
+        text: "started".to_string(),
+        done: None,
+        ready: false,
+        starts: false,
+        folder: None,
+        tree: None,
+    };
+    space.progress().append(&status).unwrap();
+    delivered(&space, "fix", &made.folder, 3);
+
+    let review = start(&space, "sp1", &made.folder, None, 4).unwrap();
+
+    let rules = review.round.unwrap().rules_from(&space).unwrap();
+    assert_eq!(rules, made.commit);
+}
+
 /// A space and a clone where Heelr made a worktree for the run `fix`, which delivered and
 /// was removed with its branch. `main` then committed a newer `REVIEW.md`, and a worktree
 /// was made by hand in the same folder, on a new `fix` branch from `main`, which committed

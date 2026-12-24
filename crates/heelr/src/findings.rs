@@ -319,6 +319,16 @@ pub fn read_by(done: &[Done], started: &[Reviewer]) -> Vec<Reviewer> {
     read
 }
 
+/// `items` as a sentence lists them: `a`, `a and b`, or `a, b, and c`.
+pub(crate) fn joined(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
 /// `reviewers` as a person reads them in a sentence, such as "`security`, `adversary`, and
 /// `standards`".
 pub fn named(reviewers: &[Reviewer]) -> String {
@@ -326,12 +336,7 @@ pub fn named(reviewers: &[Reviewer]) -> String {
         .iter()
         .map(|reviewer| format!("`{}`", reviewer.name()))
         .collect();
-    match names.as_slice() {
-        [] => String::new(),
-        [one] => one.clone(),
-        [one, other] => format!("{one} and {other}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
+    joined(&names)
 }
 
 /// How many verifiers Heelr asked to judge a round's findings, recorded when it starts

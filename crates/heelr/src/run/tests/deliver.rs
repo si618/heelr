@@ -114,6 +114,7 @@ fn ready_records_the_run_as_ready_and_done() {
             text: "Moved the anchors".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: None,
         }]
@@ -342,6 +343,7 @@ fn unchanged_cannot_say_for_a_record_with_no_tree() {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: Some(repo.path().to_path_buf()),
         tree: None,
     };

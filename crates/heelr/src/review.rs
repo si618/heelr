@@ -529,7 +529,7 @@ pub(crate) fn rules_commit(space: &Space, root: &Path) -> anyhow::Result<Option<
         .read::<run::Progress>()?
         .records
         .into_iter()
-        .filter(|progress| progress.run == delivered && progress.text == run::STARTED)
+        .filter(|progress| progress.run == delivered && progress.starts)
         .map(|progress| progress.at)
         .max();
     let current = made.run == delivered && started.is_none_or(|at| at <= made.at);

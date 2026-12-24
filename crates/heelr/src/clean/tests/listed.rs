@@ -54,6 +54,7 @@ fn clean_listed_removes_nothing_when_a_listed_run_has_a_new_line() {
                 text: "one more".to_string(),
                 done: None,
                 ready: false,
+                starts: false,
                 folder: None,
                 tree: None,
             })

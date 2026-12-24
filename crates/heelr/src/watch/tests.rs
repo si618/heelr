@@ -14,6 +14,7 @@ mod demo;
 mod done;
 mod held;
 mod kept_lines;
+mod late;
 mod news_records;
 mod page;
 mod paused;
@@ -200,6 +201,7 @@ fn say_ready(root: &Path, run: &str, at: u64) {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: None,
         tree: None,
     };

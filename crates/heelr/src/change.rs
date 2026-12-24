@@ -28,7 +28,7 @@ impl Change {
     /// What finishing round `n` leads to, with `fixes` to send.
     pub(crate) fn outcome(self, fixes: usize, n: u32) -> String {
         match (self, fixes) {
-            (Self::Run, 0) => "The run is approved, and nothing is pushed or merged".to_string(),
+            (Self::Run, 0) => "Approves the run, and pushes and merges nothing".to_string(),
             (Self::Run, _) => format!("The worker makes the fixes and delivers round {}", n + 1),
         }
     }

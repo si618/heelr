@@ -15,6 +15,7 @@ mod agents;
 mod delivery;
 #[cfg(test)]
 mod fixture;
+mod late;
 mod resume;
 mod retry;
 mod settings;
@@ -23,10 +24,11 @@ mod turn;
 mod unstarted;
 mod untasked;
 
-pub(crate) use advance::{earlier, handed_back, handed_back_within, threads_of};
+pub(crate) use advance::{earlier, handed_back, handed_back_within, read_clean, threads_of};
 pub use agents::{Agents, Ended, ReviewRole};
 pub use delivery::{expected, of_run};
-pub use resume::owed_at_start;
+pub(crate) use late::{Late, confirmed_since, late_in};
+pub use resume::{at_start, owed_at_start};
 pub use retry::retry;
 pub use settings::verifiers_in;
 #[cfg(test)]
@@ -37,16 +39,9 @@ pub use turn::turn_ended_among;
 /// differs from the base.
 pub const NO_CHANGE: &str = "it got no review: no file differs from the base";
 
-/// What goes between the news that a review ended and what its earlier rounds came to.
-const EARLIER: &str = ". Earlier rounds: ";
-
-/// The `detail` of news without its earlier rounds. Their counts can change after a review
-/// stopped, and that alone is no news.
-pub(crate) fn without_earlier(detail: &str) -> &str {
-    detail
-        .rsplit_once(EARLIER)
-        .map_or(detail, |(ended, _)| ended)
-}
+/// How the news starts that says a review couldn't start. The watcher still tries, so a
+/// review that then starts takes the run off the inbox again.
+pub(crate) const NOT_STARTED: &str = "its review couldn't start";
 
 /// What the watcher still has to do for a review. It tries again when a reviewer's turn
 /// ends, and at each heartbeat.
@@ -59,11 +54,16 @@ pub struct Owed {
 
 /// What came of a step of a review: the lines to write, which can be none, what the
 /// watcher still owes the review, and how the review ended when the step ended it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Said {
     pub line: String,
     pub owed: Option<Owed>,
     pub closed: Option<Closed>,
+    /// The news that the review couldn't start, when the step failed and nobody reads the
+    /// delivery. The watcher tells it once trying again hasn't helped.
+    pub stuck: Option<Closed>,
+    /// What verifiers confirmed after the engineer approved the latest round.
+    pub(crate) late: Option<Late>,
 }
 
 /// How a review ended.
