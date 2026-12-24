@@ -450,13 +450,13 @@ impl Key {
         match self {
             Self::NewsDays => "`heelr status` hides news older than this",
             Self::ReviewRounds => {
-                "A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it"
+                "Rounds of fixes in a row before a review stops. Repositories can override"
             }
             Self::ReviewCleanRounds => {
-                "A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it"
+                "Clean rounds in a row before a run is ready. Repositories can override"
             }
             Self::ReviewVerifiers => {
-                "Agents that double-check a review's findings. More than half must agree. A repository's `.heelr.json` wins over it"
+                "Agents that check findings. Most must agree. Repositories can override"
             }
             Self::CleanAuto => {
                 "Removes finished runs and other leftovers once they're older than your days of news"
@@ -1227,7 +1227,7 @@ mod tests {
                 Setting {
                     key: "review.rounds",
                     label: "Review rounds".to_string(),
-                    about: "A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it",
+                    about: "Rounds of fixes in a row before a review stops. Repositories can override",
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
                     choices: &[],
@@ -1237,7 +1237,7 @@ mod tests {
                 Setting {
                     key: "review.clean_rounds",
                     label: "Clean review rounds".to_string(),
-                    about: "A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it",
+                    about: "Clean rounds in a row before a run is ready. Repositories can override",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     choices: &[],
@@ -1247,7 +1247,7 @@ mod tests {
                 Setting {
                     key: "review.verifiers",
                     label: "Verifiers".to_string(),
-                    about: "Agents that double-check a review's findings. More than half must agree. A repository's `.heelr.json` wins over it",
+                    about: "Agents that check findings. Most must agree. Repositories can override",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     choices: &[],
@@ -1657,9 +1657,9 @@ mod tests {
             text,
             "your settings are in settings.json\n\
              news.days           14   yours, and 7 without it: `heelr status` hides news older than this\n\
-             review.rounds       3    the default: A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it\n\
-             review.clean_rounds 1    the default: A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it\n\
-             review.verifiers    1    the default: Agents that double-check a review's findings. More than half must agree. A repository's `.heelr.json` wins over it\n\
+             review.rounds       3    the default: Rounds of fixes in a row before a review stops. Repositories can override\n\
+             review.clean_rounds 1    the default: Clean rounds in a row before a run is ready. Repositories can override\n\
+             review.verifiers    1    the default: Agents that check findings. Most must agree. Repositories can override\n\
              clean.auto          off  the default: Removes finished runs and other leftovers once they're older than your days of news\n\
              reflect.on_down     on   the default: An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read\n\
              review.layout       unified the default: Auto splits when each side has 80 columns\n\
