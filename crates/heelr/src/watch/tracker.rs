@@ -17,7 +17,8 @@ enum Phase {
     Working,
     /// The worker ended its turn after `heelr run deliver`.
     Ready,
-    /// The worker ended its turn without `heelr run deliver`, so the run isn't finished.
+    /// The worker ended its turn without `heelr run deliver`. A run that only reads
+    /// is finished then, and any other isn't.
     TurnEnded,
     NeedsYou,
     Failed,
@@ -1069,7 +1070,7 @@ impl Tracker {
 
     /// The news that a run failed, unless it was already ready, failed, or done when its
     /// terminal went. A worker that ended its turn without `heelr run deliver` hadn't
-    /// finished, so its end is news.
+    /// said its run was ready, so its end is news.
     ///
     /// `heelr run done` records `done` news before it ends the worker's terminal, and this
     /// tracker didn't make that news, so it asks `latest` whether the run's last news is

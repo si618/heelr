@@ -23,8 +23,8 @@ pub enum Kind {
     /// decides: its rounds ran out, a round couldn't be read, or its reviewer stopped before
     /// it said it was done.
     ReviewStopped,
-    /// The worker ended its turn without `heelr run deliver`: it asks something, or it
-    /// stopped before the run was done.
+    /// The worker ended its turn without `heelr run deliver`: it asks something,
+    /// stopped early, or finished a run that only reads, whose report is ready.
     TurnEnded,
     /// The worker is blocked on a permission, a question, or a sign-in.
     NeedsYou,
