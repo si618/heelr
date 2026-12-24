@@ -394,7 +394,7 @@ fn watch_says_a_run_is_ready_when_its_review_ends_with_nothing_to_fix() {
             "watching space sp1\n\
              run `fix-anchors` was delivered in terminal t2, and its review starts\n\
              run `fix-anchors`: review of {name}, round 1: nothing changed since it opened\n\
-             run `fix-anchors` is ready in terminal t2: round 1 of its review, read by `standards`, found nothing to fix\n"
+             run `fix-anchors` is ready in terminal t2: round 1 found nothing to fix\n"
         )
     );
 }
@@ -416,7 +416,8 @@ fn watch_tells_the_drover_of_a_run_when_its_review_ends_and_not_when_it_starts()
 
     kinds_recorded(state.path(), &hc);
 
-    let message = "heelr news: run `fix-anchors` is ready in terminal t2: round 1 of its review, read by `standards`, found nothing to fix";
+    let message =
+        "heelr news: run `fix-anchors` is ready in terminal t2: round 1 found nothing to fix";
     assert_eq!(nudges(&hc), 1);
     assert_eq!(
         told(&hc, state.path()),
@@ -634,7 +635,7 @@ fn watch_makes_one_news_line_for_two_reviewers_of_a_round_that_end_their_turns_w
     assert_eq!(
         stopped,
         [Some(
-            "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 of its review ended their turns without `heelr review done`"
+            "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 ended their turns without `heelr review done`"
                 .to_string()
         )]
     );

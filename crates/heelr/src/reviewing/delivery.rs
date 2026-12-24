@@ -864,7 +864,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review has nothing left for its worker to fix. Its worker declined F1: `heelr review show` gives why"
+                "round 1 has nothing left for its worker to fix, 1 finding still open"
             )
         );
     }
@@ -933,7 +933,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 1 of its review was started by hand, and has F1 to fix: `heelr review show` lists them"
+                "round 1 was started by hand, and has 1 finding to fix"
             )
         );
     }

@@ -8,7 +8,7 @@ use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
 use crate::reach::Reach;
-use crate::reviewing::{Late, NOT_STARTED, without_earlier};
+use crate::reviewing::{Late, NOT_STARTED};
 use crate::run::{Delivery, Progress};
 
 /// How far a run has got, as the watcher last saw it.
@@ -526,8 +526,7 @@ impl Tracker {
         let ends_anew = match last.kind {
             Kind::Reviewing => true,
             Kind::ReviewStopped => {
-                kind != Kind::ReviewStopped
-                    || last.detail.as_deref().map(without_earlier) != Some(without_earlier(&detail))
+                kind != Kind::ReviewStopped || last.detail.as_deref() != Some(detail.as_str())
             }
             // It already waits on the engineer, so only a review with nothing left to fix is news.
             Kind::ConfirmedLate => kind == Kind::Ready,

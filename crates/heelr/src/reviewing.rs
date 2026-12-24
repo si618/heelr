@@ -43,17 +43,6 @@ pub const NO_CHANGE: &str = "it got no review: no file differs from the base";
 /// review that then starts takes the run off the inbox again.
 pub(crate) const NOT_STARTED: &str = "its review couldn't start";
 
-/// What goes between the news that a review ended and what its earlier rounds came to.
-const EARLIER: &str = ". Earlier rounds: ";
-
-/// The `detail` of news without its earlier rounds. Their counts can change after a review
-/// stopped, and that alone is no news.
-pub(crate) fn without_earlier(detail: &str) -> &str {
-    detail
-        .rsplit_once(EARLIER)
-        .map_or(detail, |(ended, _)| ended)
-}
-
 /// What the watcher still has to do for a review. It tries again when a reviewer's turn
 /// ends, and at each heartbeat.
 #[derive(Debug, Clone, PartialEq, Eq)]

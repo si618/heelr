@@ -69,7 +69,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the security reviewer of round 1 of its review ended before it finished"
+                "the security reviewer of round 1 ended before it finished"
             )
         );
     }
@@ -322,7 +322,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 1 of its review still has F1 to fix, and a review stops after 1 round: `heelr review read --round 1` prints them, and choosing `Fix it` on them and sending the review gives its worker another"
+                "round 1 still has 1 finding to fix, and a review stops after 1 round"
             )
         );
     }
@@ -380,7 +380,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the standards reviewer of round 1 of its review ended before it finished"
+                "the standards reviewer of round 1 ended before it finished"
             )
         );
     }
@@ -408,7 +408,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the `spec` reviewer of round 1 of its review ended before it finished"
+                "the `spec` reviewer of round 1 ended before it finished"
             )
         );
     }
@@ -429,7 +429,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the security reviewer of round 1 of its review ended before it finished"
+                "the security reviewer of round 1 ended before it finished"
             )
         );
     }
@@ -455,7 +455,7 @@ mod tests {
                 said.closed,
                 closed(
                     Close::Stopped,
-                    "the standards reviewer of round 1 of its review ended before it finished"
+                    "the standards reviewer of round 1 ended before it finished"
                 ),
                 "{was}"
             );
@@ -498,7 +498,7 @@ mod tests {
                 task_not_sent("t3", Some(NOT_STARTED))
             )
         );
-        let detail = format!("its worker didn't take F1 from round 1 of its review: {NOT_STARTED}");
+        let detail = format!("its worker didn't take F1 from round 1: {NOT_STARTED}");
         assert_eq!(said.closed, closed(Close::Stopped, &detail));
         assert_eq!(said.owed, None);
         assert!(!space.unstarted(&name_of(&repo), 1).exists());
@@ -556,7 +556,7 @@ mod tests {
 
         let said = retry(&hc, &space, "sp1", &owed_of(&repo), 9 + GRACE_MS);
 
-        let detail = format!("its worker didn't take F1 from round 1 of its review: {NOT_STARTED}");
+        let detail = format!("its worker didn't take F1 from round 1: {NOT_STARTED}");
         assert_eq!(said.closed, closed(Close::Stopped, &detail));
         assert!(!space.unstarted(&name_of(&repo), 1).exists());
     }

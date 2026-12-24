@@ -11,10 +11,10 @@ use super::resume::owed_at_start;
 use super::settings::{clean_rounds, reviewer_on, rounds as rounds_allowed, verifiers};
 use super::unstarted::{self, Look};
 use super::untasked;
-use super::{Close, Closed, EARLIER, Owed, ReviewRole, Said, heading};
+use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
 use crate::error::{Error, error_of};
-use crate::findings::{self, Judged, Proposal, Reviewer};
+use crate::findings::{self, Judged, Reviewer};
 use crate::fixes::{self, Reached};
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
@@ -54,16 +54,13 @@ pub(super) fn said(
         ));
         None
     });
-    let closed = closed
-        .or(news)
-        .map(|closed| with_earlier(space, &worktree, closed, &mut lines));
     Said {
         line: lines.join("\n"),
         owed: owed.map(|delivered| Owed {
             worktree,
             delivered,
         }),
-        closed,
+        closed: closed.or(news),
         stuck,
         late,
     }
@@ -102,39 +99,6 @@ fn not_begun(
             super::NOT_STARTED
         ),
     })
-}
-
-/// Adds what each earlier round of the review of `worktree` came to, when it has any, to the
-/// news in `closed`. When they can't be read, a line says why, and the news goes without them.
-pub(super) fn with_earlier(
-    space: &Space,
-    worktree: &str,
-    mut closed: Closed,
-    lines: &mut Vec<String>,
-) -> Closed {
-    // This news is of a delivery that got no review, so the earlier rounds aren't its end.
-    if closed.detail == super::NO_CHANGE {
-        return closed;
-    }
-    let read = || {
-        let rounds = space.review(worktree).read()?.records;
-        earlier(
-            space,
-            worktree,
-            &rounds,
-            &threads_of(space, worktree, &rounds)?,
-        )
-    };
-    match read() {
-        Ok(Some(rounds)) => {
-            closed.detail = format!("{}{EARLIER}{rounds}", closed.detail.trim_suffix('.'));
-        }
-        Ok(None) => {}
-        Err(error) => lines.push(format!(
-            "review of {worktree}: couldn't count its earlier rounds: {error:#}"
-        )),
-    }
-    closed
 }
 
 /// What each round before the latest of the review of `worktree` came to. `rounds` and
@@ -511,7 +475,7 @@ struct Handed {
 fn not_taken(run: String, findings: &[String], n: u32, reason: Option<&str>) -> Closed {
     Closed {
         detail: format!(
-            "its worker didn't take {} from round {n} of its review: {}",
+            "its worker didn't take {} from round {n}: {}",
             findings.join(", "),
             reason.unwrap_or("hc gave no reason")
         ),
@@ -714,6 +678,14 @@ fn count(rounds: u32) -> String {
     }
 }
 
+/// A number of findings, such as `1 finding` or `3 findings`.
+fn findings(count: usize) -> String {
+    match count {
+        1 => "1 finding".to_string(),
+        count => format!("{count} findings"),
+    }
+}
+
 /// The ids of `threads`, such as `F3, F4`.
 fn ids(threads: &[&Judged]) -> String {
     let ids: Vec<&str> = threads
@@ -745,14 +717,14 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         let why = match said.last() {
             // A reviewer that was started and is gone, with no word that it finished.
             None if space.started(worktree, n, reviewer) => Some(format!(
-                "the {} of round {n} of its review ended before it finished",
+                "the {} of round {n} ended before it finished",
                 reviewer.title()
             )),
             None => None,
             Some(last) if said.iter().all(|done| done.not_reviewed.is_some()) => {
                 any_said = true;
                 Some(format!(
-                    "the {} couldn't read round {n} of its review: {}",
+                    "the {} couldn't read round {n}: {}",
                     reviewer.title(),
                     last.not_reviewed.as_deref().unwrap_or_default()
                 ))
@@ -766,65 +738,33 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
     }
     let fixes = fixes::to_fix(&threads);
     // The findings that wait for the engineer, in whatever round they were recorded.
-    let open: Vec<Thread> = threads_of(space, worktree, rounds)?
+    let open = threads_of(space, worktree, rounds)?
         .into_iter()
         .filter(|thread| thread.finding.is_some() && thread.group == Group::Decide)
-        .collect();
-    // A finding the worker declined is one it won't fix.
-    let declined: Vec<&str> = open
-        .iter()
-        .filter(|thread| {
-            let replies = thread.finding.iter().flat_map(|judged| &judged.replies);
-            replies.last().map(|reply| reply.proposes) == Some(Proposal::Wontfix)
-        })
-        .map(|thread| thread.id.as_str())
-        .collect();
-    let and_declined = if declined.is_empty() {
-        String::new()
-    } else {
-        format!(
-            ". Its worker declined {}: `heelr review show` gives why",
-            declined.join(", ")
-        )
+        .count();
+    let still_open = match open {
+        0 => String::new(),
+        open => format!(", {} still open", findings(open)),
     };
     let allowed = rounds_allowed(space, round)?;
     let (close, detail) = match stopped {
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
-        None if fixes.is_empty() => {
-            // Which reviewers read it says what kind of review found nothing.
-            let mut detail = format!(
-                "round {n} of its review, read by {}, found nothing to fix",
-                findings::named(&findings::read_by(
-                    &reviewers,
-                    &reviewers::of_round(space, worktree, n)?
-                ))
-            );
-            // A declined one is named after it.
-            match open.len() - declined.len() {
-                0 => {}
-                1 => detail.push_str(", and 1 finding is still open: `heelr review show` lists it"),
-                open => {
-                    let _ = write!(
-                        detail,
-                        ", and {open} findings are still open: `heelr review show` lists them"
-                    );
-                }
-            }
-            detail.push_str(&and_declined);
-            (Close::Ready, detail)
-        }
+        None if fixes.is_empty() => (
+            Close::Ready,
+            format!("round {n} found nothing to fix{still_open}"),
+        ),
         // The worker answered every finding it was given with `wontfix`, so it has nothing
         // to fix, and the engineer decides.
         None if space.fixes(worktree, n).exists() && fixes.iter().all(|fix| fix.declined()) => (
             Close::Ready,
-            format!("round {n} of its review has nothing left for its worker to fix{and_declined}"),
+            format!("round {n} has nothing left for its worker to fix{still_open}"),
         ),
         None if ran_out(space, worktree, n, allowed) => (
             Close::Stopped,
             format!(
-                "round {n} of its review still has {} to fix, and a review stops after {}: `heelr review read --round {n}` prints them, and choosing `Fix it` on them and sending the review gives its worker another",
-                ids(&fixes),
+                "round {n} still has {} to fix, and a review stops after {}",
+                findings(fixes.len()),
                 count(allowed)
             ),
         ),
@@ -833,8 +773,8 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         None => (
             Close::Stopped,
             format!(
-                "round {n} of its review was started by hand, and has {} to fix: `heelr review show` lists them",
-                ids(&fixes)
+                "round {n} was started by hand, and has {} to fix",
+                findings(fixes.len())
             ),
         ),
     };
@@ -921,87 +861,12 @@ fn to_verify<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::NO_CHANGE;
     use super::super::fixture::*;
-    use super::super::of_run;
     use super::*;
 
-    use tempfile::TempDir;
-
-    use crate::git::fixture::repository;
     use crate::reviewer::fixture::{name_of, reviewed};
 
     use crate::state::write_whole;
-
-    #[test]
-    fn with_earlier_keeps_the_news_of_a_delivery_that_got_no_review_as_it_is() {
-        let (_state, repo, space, _) = answered(Proposal::Fixed);
-        next_round(&space, &repo, 11);
-        let news = closed(Close::Ready, NO_CHANGE).unwrap();
-        let mut lines = Vec::new();
-
-        let told = with_earlier(&space, &name_of(&repo), news.clone(), &mut lines);
-
-        assert_eq!(told, news);
-        assert_eq!(lines, Vec::<String>::new());
-    }
-
-    #[test]
-    fn with_earlier_says_a_round_with_a_reviewer_that_never_started_was_not_read_in_full() {
-        let (state, repo) = (TempDir::new().unwrap(), repository());
-        let user = state.path().join("user.json");
-        let space = Space::own(state.path(), "sp1")
-            .unwrap()
-            .with_settings(Some(user));
-        let refused = r#"{"models": {"reviewers": {"security": "contoso/large"}}}"#;
-        commit_settings(&repo, refused);
-        std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
-        deliver(&space, Some(repo.path()));
-        let hc = watcher();
-        of_run(&hc, &space, "sp1", "fix-anchors", 5);
-        for reviewer in [Reviewer::Adversary, Reviewer::Standards] {
-            findings::done(&space, repo.path(), None, reviewer, None, 6).unwrap();
-        }
-        next_round(&space, &repo, 7);
-        let news = closed(Close::Ready, "it ended").unwrap();
-
-        let told = with_earlier(&space, &name_of(&repo), news, &mut Vec::new());
-
-        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
-        assert_eq!(
-            told.detail,
-            "it ended. Earlier rounds: round 1: not read in full"
-        );
-    }
-
-    #[test]
-    fn with_earlier_writes_one_full_stop_after_a_reason_that_ends_with_one() {
-        let (_state, repo, space, _) = answered(Proposal::Fixed);
-        next_round(&space, &repo, 11);
-        let news = closed(Close::Stopped, "it stopped.").unwrap();
-
-        let told = with_earlier(&space, &name_of(&repo), news, &mut Vec::new());
-
-        assert_eq!(told.detail, "it stopped. Earlier rounds: round 1: 1 fixed");
-    }
-
-    #[test]
-    fn with_earlier_keeps_the_news_and_says_why_when_the_log_cannot_be_read() {
-        let (_state, repo, space, _) = answered(Proposal::Fixed);
-        next_round(&space, &repo, 11);
-        let name = name_of(&repo);
-        std::fs::remove_file(space.threads(&name).path()).unwrap();
-        std::fs::create_dir(space.threads(&name).path()).unwrap();
-        let news = closed(Close::Stopped, "it stopped").unwrap();
-        let mut lines = Vec::new();
-
-        let told = with_earlier(&space, &name, news.clone(), &mut lines);
-
-        assert_eq!(told, news);
-        assert_eq!(lines.len(), 1);
-        let why = format!("review of {name}: couldn't count its earlier rounds: ");
-        assert!(lines[0].starts_with(&why), "{lines:?}");
-    }
 
     #[test]
     fn handed_back_gives_what_went_to_the_worker_and_nothing_kept_for_the_engineer() {

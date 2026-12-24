@@ -91,7 +91,7 @@ pub(super) fn detail(n: u32, stopped: &[Stopped]) -> Option<String> {
     match stopped {
         [] => None,
         [one] => Some(format!(
-            "the {} of round {n} of its review ended its turn in terminal {} without `heelr review done`",
+            "the {} of round {n} ended its turn in terminal {} without `heelr review done`",
             one.reviewer.title(),
             one.address
         )),
@@ -107,7 +107,7 @@ pub(super) fn detail(n: u32, stopped: &[Stopped]) -> Option<String> {
                 })
                 .collect();
             Some(format!(
-                "{} of round {n} of its review ended their turns without `heelr review done`",
+                "{} of round {n} ended their turns without `heelr review done`",
                 listed(&named)
             ))
         }
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(
             detail.as_deref(),
             Some(
-                "the security reviewer of round 1 of its review ended its turn in terminal t7 without `heelr review done`"
+                "the security reviewer of round 1 ended its turn in terminal t7 without `heelr review done`"
             )
         );
     }
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(
             detail.as_deref(),
             Some(
-                "the standards reviewer in terminal t6, the security reviewer in terminal t7, and the adversarial reviewer in terminal t8 of round 2 of its review ended their turns without `heelr review done`"
+                "the standards reviewer in terminal t6, the security reviewer in terminal t7, and the adversarial reviewer in terminal t8 of round 2 ended their turns without `heelr review done`"
             )
         );
     }

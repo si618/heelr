@@ -411,7 +411,7 @@ mod tests {
             said,
             format!("round 3: {each}; round 4: {each}; round 5: {each}; and 2 more")
         );
-        assert!(". Earlier rounds: ".len() + said.len() < 200, "{said}");
+        assert!(said.len() < 200, "{said}");
     }
 
     #[test]
