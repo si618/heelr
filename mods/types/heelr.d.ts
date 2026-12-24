@@ -48,8 +48,8 @@ paused_since: number | null,
  */
 reflect: ReflectOutlook | null, 
 /**
- * Why the space couldn't be read, in an entry of `heelr status --all`. The other fields
- * are then empty. `None` for a space that was read.
+ * Why the space couldn't be read, in an entry of `heelr status --all`. `space_name` is
+ * then still given when a terminal has it, and `state` is `down` even for a live space.
  */
 error: string | null, };
 
@@ -95,9 +95,10 @@ run: string | null,
  */
 progress: Progress | null, 
 /**
- * The latest news of the run from this terminal, which says how its review stands.
+ * The latest news of the run from this terminal that isn't of a turn its worker took. It
+ * says how the run's review stands, while the worker makes changes too.
  */
-last_news: Told | null, 
+review_news: Told | null, 
 /**
  * Whether the command that made this report ran in this terminal. An agent that reads
  * the report then knows which line is its own. Only [`report`] sets it.

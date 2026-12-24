@@ -981,8 +981,8 @@ export const LONGEST_TEXT = 300;
 // Whose move a space is, in the order the rows take.
 const MOVES = ["waiting", "blocked", "working", "quiet"];
 
-// The colour of a run's review when nothing in it waits on the engineer, by its last news.
-// Any other kind of news isn't about a review.
+// The colour of a run's review when nothing in it waits on the engineer, by `review_news`.
+// Any other kind says nothing more than the inbox does.
 /** @type {Record<string, string>} */
 const REVIEWS = {
   reviewing: "working",
@@ -1204,7 +1204,7 @@ function runsOf(report) {
   return [...names].map((name) => {
     const seat = seats.find(({ run }) => run === name);
     const item = report.inbox.find(({ run }) => run === name);
-    const news = seat?.last_news;
+    const news = seat?.review_news;
     const review = REVIEWS[news?.kind ?? ""];
     return {
       name,

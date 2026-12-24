@@ -5,7 +5,7 @@ use crate::error::Error;
 
 fn entry(address: &str, role: Option<&str>) -> Entry {
     Entry {
-        last_news: None,
+        review_news: None,
         address: address.to_string(),
         agent: None,
         model: None,

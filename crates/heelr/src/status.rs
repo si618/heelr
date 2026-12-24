@@ -73,8 +73,8 @@ pub struct Report {
     /// What `heelr down` would do about a reflection. `heelr status` fills it in from the
     /// engineer's settings, and it's `None` where no settings were read.
     pub reflect: Option<Outlook>,
-    /// Why the space couldn't be read, in an entry of `heelr status --all`. The other fields
-    /// are then empty. `None` for a space that was read.
+    /// Why the space couldn't be read, in an entry of `heelr status --all`. `space_name` is
+    /// then still given when a terminal has it, and `state` is `down` even for a live space.
     pub error: Option<String>,
 }
 
@@ -123,8 +123,9 @@ pub struct Entry {
     pub run: Option<String>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
-    /// The latest news of the run from this terminal, which says how its review stands.
-    pub last_news: Option<Told>,
+    /// The latest news of the run from this terminal that isn't of a turn its worker took. It
+    /// says how the run's review stands, while the worker makes changes too.
+    pub review_news: Option<Told>,
     /// The run's last delivery, while it stands, as [`crate::run::last_delivery`] says. A
     /// worker that ended its turn is ready by it, as the watcher says.
     #[serde(skip)]
@@ -221,7 +222,7 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                 run: detail.labels.remove(RUN_LABEL),
                 model: detail.labels.remove(MODEL_LABEL),
                 progress: None,
-                last_news: None,
+                review_news: None,
                 delivery: None,
                 own: false,
                 turns: detail.turn,
@@ -332,9 +333,11 @@ fn gather_from(
         if let Some(run) = &entry.run {
             entry.delivery = deliveries.remove(run);
             entry.progress = progress.remove(run);
-            entry.last_news = news
+            entry.review_news = news
                 .iter()
-                .rfind(|told| told.run == *run && told.address == entry.address)
+                .rfind(|told| {
+                    told.run == *run && told.address == entry.address && !told.kind.is_of_a_turn()
+                })
                 .cloned()
                 .map(Told::from);
         }

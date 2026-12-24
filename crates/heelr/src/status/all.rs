@@ -310,8 +310,37 @@ mod tests {
 
         let all = all(&three_spaces(), state.path(), 7, 9).unwrap();
 
-        let told = all.spaces[0].terminals[1].last_news.as_ref();
+        let told = all.spaces[0].terminals[1].review_news.as_ref();
         assert_eq!(told.map(|told| told.label), Some("in review"));
+    }
+
+    #[test]
+    fn all_keeps_how_a_review_stands_through_its_workers_turns() {
+        let told_after = |kinds: &[Kind]| {
+            let state = tempfile::tempdir().unwrap();
+            let log = Space::new(state.path(), "sp1").unwrap().news();
+            for kind in kinds {
+                log.append(&news("fix-anchors", *kind, 5)).unwrap();
+            }
+            let mut all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+            let told = all.spaces[0].terminals.remove(1).review_news;
+            told.map(|told| told.news.kind)
+        };
+        let asked = Kind::ChangesRequested;
+
+        for turn in [
+            Kind::WorkingAgain,
+            Kind::NeedsYou,
+            Kind::TurnEnded,
+            Kind::Failed,
+        ] {
+            assert_eq!(told_after(&[asked, turn]), Some(asked), "{turn:?}");
+        }
+        for next in [Kind::Ready, Kind::Reviewing, Kind::Approved] {
+            let kinds = [asked, Kind::WorkingAgain, next];
+            assert_eq!(told_after(&kinds), Some(next));
+        }
+        assert_eq!(told_after(&[Kind::WorkingAgain]), None);
     }
 
     #[test]

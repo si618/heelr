@@ -107,7 +107,7 @@ A key does nothing on a greyed button, with a modifier held, or while a list is 
   | Quiet      | None of these                                                                                        |
 
 - **`quiet` doesn't mean that nothing waits on you.** A drover that asks in plain text ends its turn, `hc` reports it `idle`, and the inbox doesn't list it. So the row shows what the drover last said, and the first count is `In your inbox`.
-- **A row has** the space's name, its drover's status and last line, the first three things in its inbox, and its first three runs, with a count of the rest. A run has its progress, and the inbox's word for it or else how its review stands, from `last_news`.
+- **A row has** the space's name, its drover's status and last line, the first three things in its inbox, and its first three runs, with a count of the rest. A run has its progress, and the inbox's word for it or else how its review stands, from `review_news`. That leaves out the news of the worker's own turns, so a run keeps `changes requested` while its worker makes them.
 - **The counts are** what's in your inbox, the agents blocked, the agents working, the runs in hand, and the longest wait. A blocked worker is in both of the first two.
 - **A click on a row opens the space and closes the dialog.** It does nothing else. A space the app has closed takes no click, and its tooltip says so.
 - **When a machine's `heelr` can't answer,** its rows stay, and the dialog's foot says why and how old they are.

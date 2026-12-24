@@ -2058,7 +2058,7 @@ const agent = (role, status, extra = {}) => ({
   reviewer_title: null,
   run: null,
   progress: null,
-  last_news: null,
+  review_news: null,
   ...extra,
 });
 const runner = (run, status, extra = {}) =>
@@ -2270,14 +2270,16 @@ test("stationOf shows what waits in the panel's words and colours, with how long
   ]);
 });
 
-test("stationOf shows a run's progress, and its review from the inbox or else its last news", () => {
-  const news = (kind) => ({ last_news: { kind, label: `label of ${kind}` } });
+test("stationOf shows a run's progress, and its review from the inbox or else its news", () => {
+  const news = (kind) => ({
+    review_news: { kind, label: `label of ${kind}` },
+  });
   const station = stationFor(
     space("sp1", {
       terminals: [
         runner("a", "working", {
           progress: { done: 40, text: "Moved two" },
-          ...news("working-again"),
+          ...news("changes-requested"),
         }),
         runner("b", "idle", { ...news("reviewing"), message: "Waiting" }),
         runner("c", "done", news("reviewing")),
@@ -2293,7 +2295,12 @@ test("stationOf shows a run's progress, and its review from the inbox or else it
       text: "",
       state: { label: "label of ready", colour: "done" },
     },
-    { name: "a", done: 40, text: "40% Moved two", state: null },
+    {
+      name: "a",
+      done: 40,
+      text: "40% Moved two",
+      state: { label: "label of changes-requested", colour: "working" },
+    },
     {
       name: "b",
       done: null,
@@ -2301,6 +2308,15 @@ test("stationOf shows a run's progress, and its review from the inbox or else it
       state: { label: "label of reviewing", colour: "working" },
     },
   ]);
+});
+
+test("stationOf gives a run no state while its worker has gone on from a ready run", () => {
+  const ready = { review_news: { kind: "ready", label: "ready" } };
+  const station = stationFor(
+    space("sp1", { terminals: [runner("a", "working", ready)] }),
+  );
+
+  assert.equal(station.rows[0].runs[0].state, null);
 });
 
 test("stationOf shows a space's first three runs and waiting things, and counts the rest", () => {
