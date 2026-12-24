@@ -372,6 +372,9 @@ export const AGENT = 130;
 /** The width of the effort's box. */
 export const EFFORT = 96;
 
+/** The width of a count's number between `−` and `+`, for three digits. */
+export const COUNT = 34;
+
 /** The room between two controls of a row. */
 export const BOX_GAP = 8;
 

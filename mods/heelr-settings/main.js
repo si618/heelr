@@ -10,6 +10,7 @@ import {
   AGENTS,
   BOX_GAP,
   COLUMNS,
+  COUNT,
   LOOK,
   ROW_WIDTH,
   applied,
@@ -224,7 +225,8 @@ export default class HeelrSettings extends View {
       .child(step("less", "−", row.less))
       .child(
         div()
-          .w(54)
+          .w(COUNT)
+          .flex_none()
           .flex()
           .justify_center()
           .text_size(13)

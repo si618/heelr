@@ -26,6 +26,7 @@ import {
   ROW_WIDTH,
   AGENTS,
   COLUMNS,
+  COUNT,
   DEMO_TASKS,
   MOST_TASKS,
   NOT_BUILT,
@@ -1044,7 +1045,14 @@ function setting(view, t, row, layout, live) {
               .border_color(t.border)
               .bg(t.raised)
               .child(step("less", "−", row.less))
-              .child(div().w(54).flex().justify_center().child(row.shown))
+              .child(
+                div()
+                  .w(COUNT)
+                  .flex_none()
+                  .flex()
+                  .justify_center()
+                  .child(row.shown),
+              )
               .child(step("more", "+", row.more)),
           ];
   return field(

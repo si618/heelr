@@ -7,6 +7,7 @@ import {
   COLUMNS,
   listKey,
   CONTROLS,
+  COUNT,
   MODEL_MIN,
   MODEL_NAMES,
   SCHEMA,
@@ -280,6 +281,11 @@ test("roomBelow is at least the sides' room, in each layout", () => {
   const rooms = layouts.map((layout) => roomBelow(layout));
 
   assert.deepEqual(rooms, [28, 16]);
+});
+
+test("a count's number is as wide in both mods, and holds three digits", () => {
+  assert.equal(COUNT, 34);
+  assert.equal(COUNT, menu.COUNT);
 });
 
 test("listKey moves past what can't be picked, and wraps", () => {
