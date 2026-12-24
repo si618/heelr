@@ -1339,6 +1339,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: None,
             tree: None,
         })
@@ -1364,6 +1365,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(work.to_path_buf()),
             tree: crate::run::work_tree(&space, work),
         };
@@ -1371,6 +1373,7 @@ mod tests {
             at: 6,
             text: "Delivered: checks pass".to_string(),
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
             ..delivery.clone()
@@ -1893,6 +1896,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: None,
             tree: None,
         });
@@ -2077,6 +2081,7 @@ mod tests {
             text: "started".to_string(),
             done: None,
             ready: false,
+            starts: true,
             folder: None,
             tree: None,
         });
@@ -2350,6 +2355,7 @@ mod tests {
                     text: "ready".to_string(),
                     done: Some(100),
                     ready: true,
+                    starts: false,
                     folder: Some(folder),
                     tree: None,
                 })

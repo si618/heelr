@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 
 use crate::hc::Role;
 use crate::reviewing;
-use crate::run::{Progress, STARTED, last_delivery};
+use crate::run::{Progress, last_delivery};
 use crate::state::Space;
 use crate::status::Entry;
 use crate::watch::News;
@@ -72,7 +72,7 @@ impl<'a> Unopened<'a> {
     /// Whether `heelr run start` started a run by the name of `news`'s after it, so the news
     /// is of an earlier run. A log that can't be read says it didn't.
     pub(super) fn started_since(&self, news: &News) -> bool {
-        self.reported_since(news).any(|it| it.text == STARTED)
+        self.reported_since(news).any(|it| it.starts)
     }
 
     /// When the run of `news` was delivered after it, while that delivery stands. It compares
@@ -115,6 +115,7 @@ mod tests {
     use crate::hc::{Detail, ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL};
     use crate::inbox::{Item, Why, inbox};
     use crate::review;
+    use crate::run::fixture::started;
     use crate::watch::Kind;
 
     /// Space `sp1`, whose drover works in `t1`, with a terminal for each of `others`.
@@ -169,6 +170,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(folder.to_path_buf()),
             tree: crate::run::work_tree(&space, folder),
         };
@@ -184,6 +186,7 @@ mod tests {
             text: text.to_string(),
             done: None,
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
         };
@@ -366,11 +369,26 @@ mod tests {
         let hc = space_with(vec![watcher(), working("t7", "a")]);
 
         let fixing = items(&hc, state.path());
-        report(&space, 9, STARTED);
+        started(&space, "a", 9);
         let reused = items(&hc, state.path());
 
         assert_eq!(shown(&fixing), [("a", Why::NeedsYou, Some(7), None)]);
         assert_eq!(reused, [], "another run has the name");
+    }
+
+    #[test]
+    fn inbox_keeps_a_late_finding_when_its_restarted_worker_reports_that_it_started() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let space = deliver(state.path(), "a", work.path());
+        tell(&space, 7, Kind::ConfirmedLate, "a", "t2");
+        report(&space, 8, "started");
+
+        let items = items(
+            &space_with(vec![watcher(), working("t7", "a")]),
+            state.path(),
+        );
+
+        assert_eq!(shown(&items), [("a", Why::NeedsYou, Some(7), None)]);
     }
 
     #[test]
@@ -404,7 +422,7 @@ mod tests {
     #[test]
     fn inbox_shows_a_failed_worker_over_a_late_finding_and_the_finding_once_a_gone_one_did_less() {
         let (state, work) = (TempDir::new().unwrap(), work());
-        report(&Space::own(state.path(), "sp1").unwrap(), 1, STARTED);
+        started(&Space::own(state.path(), "sp1").unwrap(), "a", 1);
         let space = deliver(state.path(), "a", work.path());
         // Every run starts, and only a start after the news is another run's.
         let live = space_with(vec![done("t2", "a")]);
@@ -482,7 +500,7 @@ mod tests {
         let hc = space_with(Vec::new());
 
         let before = items(&hc, state.path()).len();
-        report(&space, 7, STARTED);
+        started(&space, "a", 7);
         let untold = items(&hc, state.path());
         tell(&space, 8, Kind::TurnEnded, "a", "t3");
         let told = items(&hc, state.path());

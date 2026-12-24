@@ -84,6 +84,7 @@ fn start_records_a_fresh_start_in_the_progress_log() {
             text: "finished last time".to_string(),
             done: Some(100),
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
         })
@@ -110,6 +111,7 @@ fn start_records_a_fresh_start_in_the_progress_log() {
             text: "started".to_string(),
             done: None,
             ready: false,
+            starts: true,
             folder: None,
             tree: None,
         }

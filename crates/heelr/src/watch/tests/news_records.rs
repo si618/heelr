@@ -69,6 +69,7 @@ fn watch_takes_a_report_after_run_ready_as_more_work() {
         text: "One more fix".to_string(),
         done: Some(90),
         ready: false,
+        starts: false,
         folder: None,
         tree: None,
     };
@@ -1061,6 +1062,7 @@ fn deliver_in(root: &Path, work: &Path, at: u64) {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: Some(work.to_path_buf()),
         tree: crate::run::work_tree(&space, work),
     };
@@ -1117,6 +1119,7 @@ fn report_status(root: &Path, at: u64) {
         text: "Delivered: checks pass".to_string(),
         done: Some(100),
         ready: false,
+        starts: false,
         folder: None,
         tree: None,
     };

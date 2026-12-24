@@ -140,10 +140,9 @@ impl Recorded {
     }
 }
 
-/// What the tracker asks about a space's runs. It asks only when a turn ends, or when a
-/// worker on a ready run starts a turn, so the progress log, the news log, and the work are
-/// read then and at no other time. It asks about a pause then too, and at each heartbeat
-/// while a turn the pause ended waits.
+/// What the tracker asks about a space's runs: at a snapshot, when a turn, a terminal, or a
+/// review ends, when a ready run's worker starts a turn, and at a heartbeat while a paused
+/// turn waits. An answer can read whole logs and start git.
 pub trait Runs {
     /// The last delivery of `run`, while it stands, as [`crate::run::last_delivery`] says.
     /// Finding it reads the progress log, and when a status follows the delivery, the news

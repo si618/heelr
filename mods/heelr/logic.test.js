@@ -531,6 +531,20 @@ test("inboxRows keep heelr's order and say who waits, why, and how long", () => 
   ]);
 });
 
+test("inboxRows give a delivery whose review hasn't started the colour of an idle run", () => {
+  const waits = {
+    why: "not-reviewed",
+    address: "t2",
+    since: 0,
+    role: "worker",
+  };
+  const inbox = [{ ...waits, run: "alpha" }];
+
+  const [row] = inboxRows({ ...report(), inbox }, 0);
+
+  assert.equal(row.colour, "idle");
+});
+
 test("inboxRows give each row a key of its own, though two have no address", () => {
   const drafts = { why: "not-submitted", address: "", since: 0, role: null };
   const inbox = [

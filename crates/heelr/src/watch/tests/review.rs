@@ -11,6 +11,7 @@ fn say_delivered(root: &Path, folder: &Path) {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: Some(folder.to_path_buf()),
         tree: None,
     };
@@ -434,6 +435,7 @@ fn watch_records_a_run_as_ready_at_once_when_its_delivery_gets_no_review() {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: None,
         tree: None,
     };

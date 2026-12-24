@@ -1090,6 +1090,7 @@ mod tests {
             text: text.to_string(),
             done,
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
         };

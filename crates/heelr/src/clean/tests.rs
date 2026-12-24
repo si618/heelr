@@ -77,6 +77,7 @@ fn left(space: &Space, run: &str, kind: Kind, at: u64) {
                 text: text.to_string(),
                 done: None,
                 ready: false,
+                starts: false,
                 folder: None,
                 tree: None,
             })

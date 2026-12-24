@@ -50,6 +50,7 @@ fn delivered_in(root: &Path, folder: &Path) {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(folder.to_path_buf()),
             tree: None,
         })

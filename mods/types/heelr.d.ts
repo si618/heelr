@@ -127,6 +127,10 @@ done: number | null,
  */
 ready?: boolean, 
 /**
+ * Whether `heelr run start` made this record. A worker's own status can say `started` too.
+ */
+starts?: boolean, 
+/**
  * The folder `heelr run deliver` ran in, which says where the run's work is.
  */
 folder?: string, 

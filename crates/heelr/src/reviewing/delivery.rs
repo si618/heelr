@@ -920,6 +920,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: None,
         };

@@ -38,6 +38,7 @@ fn progressed(space: &Space, run: &str, delivered_in: Option<&str>) {
         text: "moved an anchor".to_string(),
         done: None,
         ready: delivered_in.is_some(),
+        starts: false,
         folder: delivered_in.map(PathBuf::from),
         tree: None,
     };

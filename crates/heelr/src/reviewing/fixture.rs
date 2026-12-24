@@ -36,6 +36,7 @@ pub(super) fn deliver(space: &Space, folder: Option<&Path>) {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: folder.map(Path::to_path_buf),
         tree: None,
     };

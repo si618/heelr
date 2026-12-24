@@ -90,6 +90,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: crate::run::work_tree(&space, repo.path()),
         };
@@ -97,6 +98,7 @@ mod tests {
             at: 4,
             text: "Delivered: checks pass".to_string(),
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
             ..delivery.clone()

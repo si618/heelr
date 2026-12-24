@@ -20,6 +20,7 @@ fn report_progress_appends_to_the_log_of_the_workers_space() {
         text: "Moved two anchors".to_string(),
         done: Some(40),
         ready: false,
+        starts: false,
         folder: None,
         tree: None,
     };
