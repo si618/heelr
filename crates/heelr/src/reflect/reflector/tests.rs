@@ -1,9 +1,12 @@
 use std::assert_matches;
 use std::fs;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::json;
 
 use super::*;
+use crate::demo::fixture::{as_kept_reflector, kept};
 use crate::hc::DEMO_LABEL;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FirstMessage, REFLECTOR_TEMPLATE};
@@ -13,6 +16,7 @@ use crate::reflect::fixture::{
     AT, finished, for_reflector, in_terminal, learned, ready, sp1, state,
 };
 use crate::reflect::{READS_FOR, READS_FOR_FILE, reflect};
+use crate::state::{lock_file, reflector_lock};
 
 /// Runs `heelr reflect --read` as the drover of `sp1`.
 fn started(root: &Path) -> (FakeHc, Read) {
@@ -279,7 +283,7 @@ fn read_that_cannot_start_the_reflector_says_where_the_reflection_is_and_keeps_i
     let path = space.reflection(1);
     assert!(
         error.starts_with(&format!(
-            "wrote reflection 1 to {}, and couldn't start a reflector on it, so its learnings stay unread until the next reflection: ",
+            "wrote reflection 1 to {}, and couldn't start a reflector on it, so its learnings stay unread: ",
             path.display()
         )),
         "{error:#}"
@@ -472,4 +476,52 @@ fn unfinished_is_the_last_reflection_whose_reflector_ended_and_the_learnings_it_
     assert_eq!(ended, Some(Unfinished { n: 1, learnings: 2 }));
     assert_eq!(reading, None);
     assert_eq!(done, None);
+}
+
+#[test]
+fn reading_counts_only_the_reflector_of_the_same_demo() {
+    let state = state();
+    let (old, new) = (kept(state.path(), 60_000), kept(state.path(), 120_000));
+    let space = Space::new(state.path(), "heelr-demo-fake").unwrap();
+    let live = as_kept_reflector(60_000).terminals;
+
+    let found = [&old, &new, &space].map(|space| reading(space, &live).unwrap().is_some());
+
+    assert_eq!(found, [true, false, false]);
+}
+
+#[test]
+fn read_holds_the_lock_from_its_look_for_a_reflector_until_its_own_has_started() {
+    let state = state();
+    learned(&sp1(state.path()), "L1", None, None);
+    let hc = FakeHc {
+        lock_file: Some(reflector_lock(state.path())),
+        ..ready(Some("drover"))
+    };
+
+    read(&hc, state.path(), None, &Installed::default(), AT).unwrap();
+
+    assert_eq!(*hc.watched.borrow(), [("ls", true), ("start", true)]);
+}
+
+#[test]
+fn read_refuses_a_closed_space_that_clean_removed_while_it_waited() {
+    let state = state();
+    let space = sp1(state.path());
+    learned(&space, "L1", None, None);
+    let held = lock_file(&reflector_lock(state.path())).unwrap();
+
+    let read = thread::scope(|scope| {
+        let reading = scope.spawn(|| {
+            let hc = ready(Some("drover"));
+            read(&hc, state.path(), None, &Installed::default(), AT)
+        });
+        thread::sleep(Duration::from_millis(200));
+        fs::remove_dir_all(space.dir()).unwrap();
+        drop(held);
+        reading.join().unwrap()
+    });
+
+    assert_matches!(read, Err(Error::NoSpaceState { space }) if space == "sp1");
+    assert!(!space.dir().exists());
 }

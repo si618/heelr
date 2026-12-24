@@ -415,6 +415,7 @@ fn start_stops_the_terminals_it_started_when_a_later_step_fails() {
             sent: false,
             reason: None,
         }),
+        lock_file: Some(Space::of_demo(root.path()).watcher_lock()),
         ..hc()
     };
     hc.launched_terminals.push(terminal(
@@ -429,6 +430,43 @@ fn start_stops_the_terminals_it_started_when_a_later_step_fails() {
         60_000,
         fake_repo,
         |_| true,
+        &mut Vec::new(),
+    );
+
+    assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
+    assert_eq!(*hc.killed.borrow(), ["t98"]);
+    let watched = hc.watched.borrow();
+    assert!(
+        watched.ends_with(&[("ls", true), ("kill", true)]),
+        "a watcher could start meanwhile: {watched:?}"
+    );
+    assert!(!root.path().join("demo").exists());
+}
+
+#[test]
+fn start_that_fails_stops_its_terminals_even_when_it_cannot_hold_the_watcher() {
+    let root = tempfile::tempdir().unwrap();
+    let mut hc = FakeHc {
+        first_message: Some(FirstMessage {
+            sent: false,
+            reason: None,
+        }),
+        ..hc()
+    };
+    hc.launched_terminals.push(terminal(
+        "t98",
+        &[(SPACE_LABEL, "heelr-demo"), (DEMO_LABEL, "60000")],
+    ));
+    let hold = Space::of_demo(root.path()).watcher_down();
+
+    let result = start(
+        &hc,
+        root.path(),
+        options(),
+        60_000,
+        fake_repo,
+        // A folder in the hold's place refuses its file, once the terminals have started.
+        |_| fs::create_dir_all(hold.join("in-the-way")).is_ok(),
         &mut Vec::new(),
     );
 

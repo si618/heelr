@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::reflector::reading;
+use super::reflector::{command_for, reading};
 use super::suggestions::{Record, Suggestion, finished, records, waiting};
 use super::{Reflection, checked_space, count, one_line};
+use crate::demo::kept::{all, newest_reflected};
 use crate::error::Error;
 use crate::hc::{Hc, live_terminals};
+use crate::report::utc;
 use crate::roles::{self, Command};
 use crate::state::Space;
 
@@ -44,41 +46,92 @@ pub struct Reading {
     pub suggestions: Vec<Suggestion>,
 }
 
+/// Whose suggestions `heelr reflect show` prints.
+#[derive(Debug, Clone, Copy)]
+pub enum Of<'a> {
+    /// The space named, else the one of the terminal this runs in.
+    Space(Option<&'a str>),
+    /// The demo that ended and started at this time, else the newest that has a reflection, else
+    /// the newest.
+    Demo(Option<u64>),
+}
+
 /// What `heelr reflect show` found.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Shown {
     pub schema: u32,
     pub space: String,
+    /// When the demo started, when these are of a demo that ended in that space.
+    pub demo: Option<u64>,
     /// The reflections written for a reflector, the first first.
     pub reflections: Vec<Reading>,
+    /// How to read what a demo that ended left. `None` for a space.
+    #[serde(skip)]
+    pub to_read: Option<String>,
 }
 
 impl Shown {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
         if self.reflections.is_empty() {
+            if let Some(at) = self.demo {
+                let mut text = format!("no reflector has read the demo of {}", utc(at));
+                if let Some(to_read) = &self.to_read {
+                    let _ = write!(text, ": {to_read}");
+                }
+                return text;
+            }
             return format!(
                 "no reflector has read space {}: `heelr reflect --read --space {}` starts one",
                 self.space, self.space
             );
         }
-        let reflections: Vec<String> = self.reflections.iter().map(Reading::to_text).collect();
+        let heading = self
+            .demo
+            .map(|at| format!("the demo of {}, in space {}", utc(at), self.space));
+        let readings = self.reflections.iter().map(|reading| reading.to_text(self));
+        let reflections: Vec<String> = heading.into_iter().chain(readings).collect();
         reflections.join("\n\n")
     }
 }
 
+/// How to read what's kept of a demo that no later reflection covers: what it learned, or its
+/// runs' news when it learned nothing. `None` for a space, or when it holds neither.
+fn to_read(space: &Space) -> Option<String> {
+    let at = space.kept_demo()?.at;
+    let (file, what) = [
+        (space.learnings(), "what it learned"),
+        (space.news(), "the news of its runs"),
+    ]
+    .into_iter()
+    .find(|(log, _)| log.path().is_file())?;
+    let file = file.path().file_name()?.to_string_lossy();
+    Some(format!(
+        "`heelr state --demo {at} --file {file}` prints {what}"
+    ))
+}
+
 impl Reading {
-    fn to_text(&self) -> String {
+    /// The reflection as text, as one of `shown`.
+    fn to_text(&self, shown: &Shown) -> String {
         let made = count(self.suggestions.len(), "suggestion", "suggestions");
         let mut text = format!("reflection {}: {made}", self.n);
         match &self.progress {
             Progress::Done => {}
             Progress::Reading { address } => {
-                let _ = write!(text, " so far, and its reflector still reads in terminal {address}");
+                let _ = write!(
+                    text,
+                    " so far, and its reflector still reads in terminal {address}"
+                );
             }
-            Progress::Unfinished => text.push_str(
-                ", and its reflector didn't finish, so the next reflection covers the same learnings",
-            ),
+            Progress::Unfinished => {
+                text.push_str(", and its reflector didn't finish");
+                if let Some(to_read) = &shown.to_read {
+                    let _ = write!(text, ": {to_read}");
+                } else if shown.demo.is_none() {
+                    text.push_str(", so the next reflection covers the same learnings");
+                }
+            }
         }
         for suggestion in &self.suggestions {
             let cited: Vec<&str> = suggestion
@@ -105,25 +158,46 @@ impl Reading {
     }
 }
 
-/// What the reflectors of the space `named` suggested, else of the space of the terminal this
-/// runs in: of reflection `n` alone, or of each one. The drover and the engineer can run it.
+/// What the reflectors of the space or the demo `of` suggested: of reflection `n` alone, or of
+/// each one. The drover and the engineer can run it.
 /// It records nothing, so JSON for a program doesn't count as the engineer reading.
 ///
 /// # Errors
 ///
 /// Returns [`Error::EngineerOrRole`] when an agent other than the drover runs it, and
-/// [`Error::NoSpaceState`] when the space has no state folder. Returns [`Error::NoReflection`] when
-/// `n` names no reflection for a reflector, and [`Error::State`] when a log can't be read.
-pub fn show(
-    hc: &impl Hc,
-    root: &Path,
-    named: Option<&str>,
-    n: Option<u32>,
-) -> anyhow::Result<Shown> {
-    let (space, id) = checked_space(hc, root, named, Command::ReflectShow)?;
+/// [`Error::NoSpaceState`] when the space has no state folder. Returns [`Error::NoKeptDemo`] when
+/// no such demo is kept, and [`Error::NoReflection`] when `n` names no reflection for a reflector, and [`Error::State`] when a log can't be read.
+pub fn show(hc: &impl Hc, root: &Path, of: Of<'_>, n: Option<u32>) -> anyhow::Result<Shown> {
+    let (space, id) = checked(hc, root, of)?;
+    shown(hc, &space, id, n)
+}
+
+/// The state that holds what `of` names, and its space's id, once `heelr reflect show` can run
+/// here.
+fn checked(hc: &impl Hc, root: &Path, of: Of<'_>) -> Result<(Space, String), Error> {
+    let started = match of {
+        Of::Space(named) => return checked_space(hc, root, named, Command::ReflectShow),
+        Of::Demo(started) => started,
+    };
+    roles::check(hc, Command::ReflectShow, None)?;
+    let kept = match started {
+        Some(at) => Space::of_kept_demo(root, at)?,
+        None => match newest_reflected(root)? {
+            Some(kept) => Some(kept),
+            None => all(root)?.pop(),
+        },
+    };
+    let kept = kept.ok_or(Error::NoKeptDemo)?;
+    let id = kept.demo().map(|demo| demo.space.clone());
+    Ok((kept, id.ok_or(Error::NoKeptDemo)?))
+}
+
+fn shown(hc: &impl Hc, space: &Space, id: String, n: Option<u32>) -> anyhow::Result<Shown> {
     Ok(Shown {
         schema: SCHEMA,
-        reflections: readings(hc, &space, &id, n)?,
+        reflections: readings(hc, space, &id, n)?,
+        demo: space.kept_demo().map(|demo| demo.at),
+        to_read: to_read(space),
         space: id,
     })
 }
@@ -140,18 +214,19 @@ pub fn show(
 pub fn print(
     hc: &impl Hc,
     root: &Path,
-    named: Option<&str>,
+    of: Of<'_>,
     n: Option<u32>,
     at: u64,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
-    let shown = show(hc, root, named, n)?;
+    let (space, id) = checked(hc, root, of)?;
+    let shown = shown(hc, &space, id, n)?;
     let to_the_engineer = roles::check(hc, Command::ReflectShow, None)?.is_none();
     writeln!(out, "{}", shown.to_text())
         .and_then(|()| out.flush())
         .map_err(|source| Error::Print { source })?;
     if to_the_engineer {
-        mark_shown(&Space::new(root, &shown.space)?, &shown.reflections, at)?;
+        mark_shown(&space, &shown.reflections, at)?;
     }
     Ok(())
 }
@@ -197,7 +272,8 @@ fn readings(hc: &impl Hc, space: &Space, id: &str, n: Option<u32>) -> anyhow::Re
             n,
         }
         .advise(format!(
-            "`heelr reflect show --space {id}` lists the reflections a reflector read"
+            "`{}` lists the reflections a reflector read",
+            command_for(space, id)
         ))),
         _ => Ok(readings),
     }

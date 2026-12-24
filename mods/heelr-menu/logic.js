@@ -1333,14 +1333,14 @@ export function demoArgs(demo, form, settings) {
 }
 
 /**
- * How many agents a start brings, and what they cost. The verifiers aren't counted, because
- * they start only for what a review finds.
+ * How many agents a demo starts, with the reflector its end starts, and what they cost. The
+ * verifiers aren't counted, because they start only for what a review finds.
  * @param {ReturnType<typeof demoForm>} demo
  * @param {string[] | undefined} reviewers The playbook's, or undefined until `heelr` lists them.
  */
 export function demoAgents(demo, reviewers) {
   const tasks = tasksOf(demo).length;
-  const count = reviewers && 1 + tasks * (1 + reviewers.length);
+  const count = reviewers && 2 + tasks * (1 + reviewers.length);
   const of = (/** @type {number} */ n, /** @type {string} */ what) =>
     `${n} ${what}${n === 1 ? "" : "s"}`;
   const cost = demo.fake
@@ -1350,7 +1350,7 @@ export function demoAgents(demo, reviewers) {
     return { short: "heelr hasn't said how many agents start", long: cost };
   return {
     short: `Starts at least ${of(count, demo.fake ? "fake agent" : "real agent")}`,
-    long: `At least ${of(count, "agent")}: a drover, and for each of ${of(tasks, "task")} a worker and ${of(reviewers.length, "reviewer")}. A review that finds something adds verifiers. ${cost}`,
+    long: `At least ${of(count, "agent")}: a drover, for each of ${of(tasks, "task")} a worker and ${of(reviewers.length, "reviewer")}, and one that starts as the demo ends and reads what they learned. A review that finds something adds verifiers. ${cost}`,
   };
 }
 

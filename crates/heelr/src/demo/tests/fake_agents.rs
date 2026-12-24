@@ -80,7 +80,7 @@ fn start_with_fake_agents_names_a_scenario_in_the_drovers_task() {
     assert_eq!(
         scenario.steps.last(),
         Some(&Step::Say(format!(
-            "`alpha` is done: it left the inbox, its worker's terminal ended, and `heelr clean` keeps what it left for an hour, so the `heelr` panel can close its review tab. `beta` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
+            "`alpha` is done: it left the inbox, its worker's terminal ended, and `heelr clean` keeps what it left for an hour, so the `heelr` panel can close its review tab. `beta` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it, and starts a reflector on what the two workers learned.",
             demo.display()
         )))
     );
@@ -188,7 +188,7 @@ fn end_ends_a_demo_with_fake_agents_and_stops_a_demos_terminal_in_the_other_spac
         .demo_pointer();
     let hc = hc_in_a_fake_demo();
 
-    let ended = end(&hc, root.path()).unwrap();
+    let ended = end_in(&hc, root.path()).unwrap();
 
     assert_eq!(ended.space, "heelr-demo-fake");
     assert_eq!(*hc.killed.borrow(), ["t8", "t6"]);
@@ -207,7 +207,7 @@ fn end_finds_a_demo_with_fake_agents_from_its_space_when_its_record_cannot_be_re
     let mut hc = hc_in_a_fake_demo();
     hc.terminals.pop();
 
-    let ended = end(&hc, root.path()).unwrap();
+    let ended = end_in(&hc, root.path()).unwrap();
 
     assert_eq!(ended.space, "heelr-demo-fake");
     assert_eq!(*hc.killed.borrow(), ["t6"]);
@@ -303,7 +303,7 @@ fn end_finds_a_demo_from_its_terminals_when_its_record_and_both_spaces_files_are
     let mut hc = hc_in_a_fake_demo();
     hc.terminals.pop();
 
-    let ended = end(&hc, root.path()).unwrap();
+    let ended = end_in(&hc, root.path()).unwrap();
 
     assert_eq!(ended.space, "heelr-demo-fake");
     assert_eq!(*hc.killed.borrow(), ["t6"]);
@@ -316,7 +316,7 @@ fn end_finds_no_demo_when_only_the_terminal_it_runs_in_is_of_one() {
     hc.terminals.pop();
     hc.own_address = Some("t6".to_string());
 
-    let result = end(&hc, root.path());
+    let result = end_in(&hc, root.path());
 
     assert_matches!(error_of(&result), Some(Error::NoDemo));
 }

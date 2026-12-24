@@ -208,7 +208,7 @@ fn down_and_reflect_ends_the_watcher_and_says_why_a_reflection_did_not_start() {
     let line = last_line(&ended);
     assert!(
         line.starts_with(&format!(
-            "couldn't start a reflection: wrote reflection 1 to {}, and couldn't start a reflector on it, so its learnings stay unread until the next reflection: ",
+            "couldn't start a reflection: wrote reflection 1 to {}, and couldn't start a reflector on it, so its learnings stay unread: ",
             space.reflection(1).display()
         )),
         "{line}"

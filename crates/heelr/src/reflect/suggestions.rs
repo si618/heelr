@@ -5,7 +5,7 @@
 //! The log also holds which suggestions the engineer has been shown, so `heelr up` can say
 //! that some wait.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -174,12 +174,12 @@ fn own_reflection(
 ) -> anyhow::Result<(Space, String, Reflection)> {
     roles::check(hc, command, None)?;
     let id = space_of(hc, None)?;
-    let space = Space::new(root, &id)?;
-    let n = match hc.own_address() {
-        Some(address) => reflection_of(&hc.terminal(address)?.labels),
-        None => None,
-    }
-    .ok_or_else(no_reflection_label)?;
+    let labels = match hc.own_address() {
+        Some(address) => hc.terminal(address)?.labels,
+        None => BTreeMap::new(),
+    };
+    let space = Space::of_terminal(root, &id, &labels)?;
+    let n = reflection_of(&labels).ok_or_else(no_reflection_label)?;
     let reflection = space
         .reflections()
         .read::<Reflection>()?
@@ -197,7 +197,7 @@ fn no_reflection_label() -> anyhow::Error {
 }
 
 /// The number of the reflection that a terminal with `labels` reads.
-pub(super) fn reflection_of(labels: &std::collections::BTreeMap<String, String>) -> Option<u32> {
+pub(super) fn reflection_of(labels: &BTreeMap<String, String>) -> Option<u32> {
     labels.get(REFLECTION_LABEL)?.parse().ok()
 }
 

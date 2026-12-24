@@ -22,6 +22,7 @@ mod closed_spaces;
 mod contents;
 mod done_runs;
 mod gone_reviews;
+mod kept_demos;
 mod listed;
 mod old_lines;
 mod over_runs;
@@ -190,6 +191,20 @@ fn session_of(space: &Space, role: Role, review: Option<&str>, at: u64) {
             at,
         })
         .unwrap();
+}
+
+/// Makes every file under `folder` as old as `at`.
+fn all_written(folder: &Path, at: u64) {
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all_written(&path, at);
+            continue;
+        }
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(UNIX_EPOCH + std::time::Duration::from_millis(at))
+            .unwrap();
+    }
 }
 
 /// Makes the brief of `run` as old as `at`.

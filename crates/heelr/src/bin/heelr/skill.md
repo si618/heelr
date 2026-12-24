@@ -96,15 +96,15 @@ heelr learn "<what happened>" --helped "<what would have helped>"
 
 - **`heelr state --file learnings.jsonl`** prints the learnings and changes nothing.
 - **`heelr reflect`** writes the unread ones and a digest of each run to a file, and marks them read, so no reflector sees them. `heelr reflect --read` starts a reflector, which reads them itself.
-- **`heelr reflect show --json`** gives what the reflectors suggested. Act on one only when the engineer says so.
+- **`heelr reflect show --json`** gives what the reflectors suggested, and `--demo` what the last demo's did. Act on one only when the engineer says so.
 
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can follow, and the reviewers a playbook can name. `show <name>` prints one.
 - **`heelr settings show`:** the engineer's settings. `--folder <folder>` gives what a new space there would start with.
 - **`heelr report render`:** writes a page that shows the space's progress, and prints its path.
-- **`heelr clean`:** lists what a space still holds about runs that are over.
+- **`heelr clean`:** lists what a space still holds about runs that are over, and what's kept of closed spaces and ended demos.
 - **`heelr dock` and `heelr undock`:** put Heelr's panel into the Herdr app's layout, and take it out.
-- **`heelr demo --fake`:** shows the features with no model, and `--playbook <name>` chooses its playbook. `heelr demo end` removes it.
+- **`heelr demo --fake`:** shows the features with no model, and `--playbook <name>` chooses its playbook. `heelr demo end` removes it, keeps what its agents learned, and starts a reflector on that unless you give `--no-reflect`. The reflector's terminal stays: end it with `hc kill <address>` once it's done.
 - **`heelr news` and `heelr watch`:** the drover's and the watcher's own.
 - **`heelr start`:** the command of the template a terminal starts from, so don't run it.

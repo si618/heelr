@@ -27,6 +27,7 @@ fn clean_lists_what_the_runs_that_are_over_left_and_removes_nothing_until_told()
             refs: 0,
             review_sessions: 0,
             closed: vec![],
+            demos: Vec::new(),
             learnings: vec![],
             log: 0,
             done: vec![],

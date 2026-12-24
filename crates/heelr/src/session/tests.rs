@@ -1,6 +1,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::demo::fixture::{as_kept_reflector, kept};
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, WORKER_TEMPLATE};
@@ -520,4 +521,23 @@ fn last_session_is_the_latest_one_the_run_recorded() {
         Some(SESSION.to_string())
     );
     assert_eq!(none, None);
+}
+
+#[test]
+fn start_records_the_session_of_a_kept_demos_reflector_with_what_was_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let demo = kept(root.path(), 60_000);
+
+    start(
+        &as_kept_reflector(60_000),
+        root.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+        nothing_delivered,
+    )
+    .unwrap();
+
+    assert_eq!(demo.sessions().read::<Session>().unwrap().records.len(), 1);
+    assert!(!root.path().join("spaces").exists());
 }

@@ -47,6 +47,8 @@ pub struct Digest {
     pub wontfix: Vec<Wontfix>,
     /// Each reviewer that said it didn't read a round, with why.
     pub not_reviewed: Vec<NotReviewed>,
+    /// Whether the run was open when `heelr demo end` stopped it.
+    pub stopped_by_end: bool,
     /// The run's news of the [`KINDS`], the oldest first.
     pub news: Vec<News>,
 }
@@ -136,6 +138,7 @@ pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Erro
             .filter(|told| told.run == *run && KINDS.contains(&told.kind))
             .cloned()
             .collect();
+        digest.stopped_by_end = space.stopped_runs().contains(run);
         digest.run = Some(run.clone());
         digests.push(digest);
     }
@@ -240,6 +243,7 @@ fn of_review(space: &Space, worktree: String, rounds: &[Round]) -> Result<Digest
         findings: counts,
         wontfix,
         not_reviewed,
+        stopped_by_end: false,
         news: Vec::new(),
     })
 }

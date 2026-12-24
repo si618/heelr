@@ -322,7 +322,7 @@ pub(super) fn remember_debug(space: &Space, debug: bool) -> anyhow::Result<()> {
 }
 
 /// Removes what [`hold`] recorded, so a watcher that ends is started again.
-pub(super) fn release(space: &Space) -> anyhow::Result<()> {
+pub(crate) fn release(space: &Space) -> anyhow::Result<()> {
     let path = space.watcher_down();
     match std::fs::remove_file(&path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::State {

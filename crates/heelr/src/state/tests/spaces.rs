@@ -86,7 +86,13 @@ fn space_names_its_folder_and_files_after_the_plan() {
     assert_eq!(space.reflections_folder(), dir.join("reflections"));
     assert_eq!(space.reflection(2), dir.join("reflections").join("2.md"));
     assert_eq!(space.suggestions().path(), dir.join("suggestions.jsonl"));
-    assert_eq!(space.reflector_lock(), dir.join("reflector.lock"));
+}
+
+#[test]
+fn reflector_lock_is_in_no_folder_that_moves_or_goes() {
+    let lock = reflector_lock(Path::new("/state"));
+
+    assert_eq!(lock, Path::new("/state").join("reflector.lock"));
 }
 
 #[test]

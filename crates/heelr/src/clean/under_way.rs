@@ -15,16 +15,11 @@ use serde::{Deserialize, Serialize};
 
 use super::items::Items;
 use crate::error::Error;
-use crate::state::Space;
+use crate::state::{LOCK_TRIED, Space};
 use crate::watch::Logged;
 
 /// What the file says while a removal runs, so it's what's left when one is stopped.
 const STOPPED: &str = "it was stopped before it finished";
-
-/// How long [`find`] tries for the lock before it says a removal runs. A process another
-/// one starts holds a copy of its open files, and so its locks, until the program it runs
-/// starts, which takes far less.
-const TRIED: Duration = Duration::from_millis(250);
 
 /// What a removal was to take, to tell what it left from what came later.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +31,9 @@ pub(super) struct Taking {
     pub(super) reviews: Vec<String>,
     /// The spaces that had closed. The app makes an id at random, so none comes back.
     pub(super) closed: Vec<String>,
+    /// The kept demos, by when each started.
+    #[serde(default)]
+    pub(super) demos: Vec<u64>,
     /// The newest old line of the watcher's log, as [`Logged::digest`] tells it, if it had
     /// any. The oldest go first, so it's the last of them to go.
     pub(super) log: Option<u64>,
@@ -60,11 +58,10 @@ impl Taking {
         }) || items.reviews.iter().any(|review| {
             self.reviews.contains(&review.worktree)
                 && review.rounds.iter().any(|round| before(round.at))
-        }) || items
-            .closed
-            .iter()
-            .any(|space| self.closed.contains(&space.space))
-            || old.iter().any(|line| Some(line.digest()) == self.log)
+        }) || items.closed.iter().any(|space| match space.demo {
+            Some(at) => self.demos.contains(&at),
+            None => self.closed.contains(&space.space),
+        }) || old.iter().any(|line| Some(line.digest()) == self.log)
     }
 }
 
@@ -173,7 +170,7 @@ pub(super) fn find(space: &Space) -> anyhow::Result<UnderWay> {
     loop {
         match file.try_lock_shared() {
             Ok(()) => break,
-            Err(TryLockError::WouldBlock) if tried.elapsed() < TRIED => {
+            Err(TryLockError::WouldBlock) if tried.elapsed() < LOCK_TRIED => {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(TryLockError::WouldBlock) => return Ok(UnderWay::Running),

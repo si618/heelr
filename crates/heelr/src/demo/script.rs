@@ -187,7 +187,8 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
    - {source}. Do it in 3 steps. After step N, report it with `heelr run status \"<what you did>\" --done <N times 30>`.
    Then it has the run's own task:
 {tasks}   And it closes with these lines:
-   - After step 3, run `heelr run deliver \"<your task, in a few words>\"` in that folder. Then end your turn.
+   - After step 3, record one learning, which an agent reads when the demo ends: `heelr learn \"<the one thing this brief left you to work out or guess>\" --helped \"<what the brief should have said>\" --about prompt`. Make nothing up. If it left you nothing, run `heelr learn \"The brief left me nothing to work out\" --helped \"nothing\" --about prompt`.
+   - Then run `heelr run deliver \"<your task, in a few words>\"` in that folder. Then end your turn.
    - Heelr then reviews what you wrote. When findings arrive, fix and answer each as your instructions say, and deliver again.
    - The engineer reviews it after that. When their review arrives, make each change it asks for, even one that goes past your task, answer each comment as your instructions say, and deliver again if you changed anything.
    - Don't commit, push, or start other agents.
@@ -201,7 +202,7 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
 6. Wait for the news of each verdict. Don't start anything else.
    - News that a run has changes to make means its worker has them. Tell the engineer so in one line. Its reviewers review the change, so wait for the news that the run is ready again, then tell the engineer it waits for their review once more.
    - News that a run was approved means the engineer accepted it. Tell them so in one line.
-7. When the news has said that {were} approved, tell the engineer the demo is finished, and that `heelr demo end` removes it.
+7. When the news has said that {were} approved, tell the engineer the demo is finished, and that `heelr demo end` removes it, keeps what the workers learned, and starts one more agent that reads that.
 ",
         repo = repo.display(),
         worktree = folder.join("<run>").display(),
@@ -236,8 +237,8 @@ const ENGINEER_BODY: &str =
 /// A demo has no engineer, so the drover then plays the engineer's round too. Once both
 /// runs are ready it adds a pending comment on each and asks for changes, and once both are ready
 /// again it approves each, and waits for the news that says so. Then it ends the first run
-/// with `heelr run done`, as a drover does once the engineer has merged a run's work, and
-/// starts a reflector with `heelr reflect --read`.
+/// with `heelr run done`, as a drover does once the engineer has merged a run's work. The
+/// workers' learnings stay unread, so `heelr demo end` starts a reflector on them.
 ///
 /// The route is Markdown that holds the scenario in a fenced `json` block, as a brief is,
 /// so the `heelr-debug` dialog shows it as code.
@@ -312,15 +313,10 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
         "say": format!("Both runs are approved. A demo has no engineer to merge one, so the drover stands in again, and ends `{done}` as if its work were merged.")
     }));
     steps.push(json!({ "run": ["heelr", "run", "done", done] }));
-    // Last, so the reflection covers what every agent of the demo learned.
-    steps.push(json!({
-        "say": "Starting a reflector, which reads what the two workers learned. `heelr reflect show` prints what it suggests."
-    }));
-    steps.push(json!({ "run": ["heelr", "reflect", "--read"] }));
     steps.push(json!({
         "say":
             format!(
-                "`{done}` is done: it left the inbox, its worker's terminal ended, and `heelr clean` keeps what it left for an hour, so the `heelr` panel can close its review tab. `{kept}` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
+                "`{done}` is done: it left the inbox, its worker's terminal ended, and `heelr clean` keeps what it left for an hour, so the `heelr` panel can close its review tab. `{kept}` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it, and starts a reflector on what the two workers learned.",
                 folder.display()
             )
     }));
@@ -598,6 +594,18 @@ mod tests {
     }
 
     #[test]
+    fn route_tells_each_worker_to_record_one_learning_before_it_delivers() {
+        let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
+
+        let learn = "After step 3, record one learning, which an agent reads when the demo ends: `heelr learn \"<the one thing this brief left you to work out or guess>\" --helped \"<what the brief should have said>\" --about prompt`.";
+        assert!(route.contains(learn), "{route}");
+        assert!(
+            route.find("`heelr learn ") < route.find("`heelr run deliver "),
+            "{route}"
+        );
+    }
+
+    #[test]
     fn route_gives_each_run_a_task_of_its_own_in_three_steps() {
         let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
 
@@ -848,20 +856,17 @@ mod tests {
     }
 
     #[test]
-    fn fake_route_starts_a_reflector_last() {
+    fn fake_route_leaves_the_reflector_to_the_demos_end() {
         let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
 
         let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
-        let last = scenario.steps.iter().rev().find_map(|step| match step {
-            Step::Run(argv) => Some(argv.clone()),
-            Step::RunIn(run) => Some(run.command.clone()),
-            _ => None,
+        let reflects = scenario.steps.iter().any(|step| match step {
+            Step::Run(argv) => argv.iter().any(|word| word == "reflect"),
+            Step::RunIn(run) => run.command.iter().any(|word| word == "reflect"),
+            _ => false,
         });
-        assert_eq!(
-            last,
-            Some(["heelr", "reflect", "--read"].map(String::from).to_vec())
-        );
+        assert!(!reflects);
     }
 
     #[test]
