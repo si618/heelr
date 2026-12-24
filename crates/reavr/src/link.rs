@@ -58,6 +58,11 @@ impl Link {
         format!("{}/{}", self.owner, self.repository)
     }
 
+    /// The owner and the repository, for a path to join each of.
+    pub(crate) fn parts(&self) -> (&str, &str) {
+        (&self.owner, &self.repository)
+    }
+
     /// The pull request's page.
     #[must_use]
     pub fn url(&self) -> String {

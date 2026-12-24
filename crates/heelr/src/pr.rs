@@ -300,15 +300,17 @@ fn open(
     let prs = reavr.join("prs");
     // Two commands at once would each start a review of the same pull request.
     let _lock = state::lock_file(&reavr.join("prs.lock"))?;
-    let known = records(reavr)?;
-    let known = clones.iter().find_map(|clone| {
-        let same = |record: &&Record| record.space == clone.0 && link.is_page(&record.pull.url);
-        let record = known.iter().filter(same).find(|record| {
-            // A checkout whose clone is gone has lost its rounds, so the review starts again.
-            !record.folder.exists() || git::common_dir(&record.folder).is_some()
-        })?;
-        Some((clone, record.key.clone()))
-    });
+    let records = records(reavr)?;
+    let mut known = None;
+    'clones: for clone in clones {
+        for record in &records {
+            let is_same = record.space == clone.0 && link.is_page(&record.pull.url);
+            if is_same && has_rounds(heelr, record, &clone.1)? {
+                known = Some((clone, record.key.clone()));
+                break 'clones;
+            }
+        }
+    }
     let ((space, clone), key) = known.unwrap_or_else(|| {
         let random = uuid::Uuid::new_v4().simple().to_string();
         (
@@ -362,6 +364,23 @@ fn open(
         new_round,
         record,
     })
+}
+
+/// Whether the review of `record` can go on, from its checkout or from `clone` when that's gone.
+/// A new clone might lack the commits of its rounds, and a new review then starts.
+fn has_rounds(heelr: &Path, record: &Record, clone: &Path) -> anyhow::Result<bool> {
+    if record.folder.exists() {
+        return Ok(git::common_dir(&record.folder).is_some());
+    }
+    let space = Space::new(heelr, &record.space)?;
+    for round in review::rounds(&space, &record.key, &record.folder)? {
+        for commit in [&round.base, &round.snapshot] {
+            if git::commit(clone, commit)?.is_none() {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// Where the pull request left its base branch, and its latest commit, once `refs` are fetched.

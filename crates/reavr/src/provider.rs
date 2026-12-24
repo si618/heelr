@@ -104,18 +104,14 @@ fn plain(text: &str) -> String {
 /// Whether git allows `name` for a branch, by the rules of `git check-ref-format`, and it
 /// reads as it is. A name that passes can't add a second part to a refspec.
 fn is_branch(name: &str) -> bool {
-    let part = |part: &str| {
-        !part.is_empty()
-            && !part.starts_with('.')
-            && !part.ends_with('.')
-            && !part.ends_with(".lock")
-    };
+    let part = |part: &str| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock");
     let refused = |c: char| c.is_control() || is_unseen(c) || " ~^:?*[\\".contains(c);
     name.split('/').all(part)
         && !name.contains(refused)
         && !name.contains("..")
         && !name.contains("@{")
         && !name.starts_with('-')
+        && !name.ends_with('.')
 }
 
 /// Whether `text` is a commit's whole id.
@@ -137,10 +133,11 @@ impl Provider {
     pub fn address(&self, link: &Link) -> String {
         match self {
             Self::Gh => format!("https://github.com/{}.git", link.repository()),
-            Self::Fake(folder) => folder
-                .join(format!("{}.git", link.repository()))
-                .to_string_lossy()
-                .into_owned(),
+            Self::Fake(folder) => {
+                let (owner, repository) = link.parts();
+                let bare = folder.join(owner).join(format!("{repository}.git"));
+                bare.to_string_lossy().into_owned()
+            }
         }
     }
 
@@ -158,7 +155,8 @@ impl Provider {
     fn answer(&self, link: &Link) -> Result<Vec<u8>, Error> {
         let (repository, number) = (link.repository(), link.number());
         if let Self::Fake(folder) = self {
-            let file = folder.join(repository).join(format!("{number}.json"));
+            let (owner, name) = link.parts();
+            let file = folder.join(owner).join(name).join(format!("{number}.json"));
             return fs::read(file).map_err(|source| Error::NotStarted { source });
         }
         let output = Command::new("gh")
@@ -315,11 +313,20 @@ mod tests {
             "*",
             "a b",
             "x.lock",
+            "x.lock/y",
+            "fix.",
         ] {
             let pull = read_changed(|it| it["base"]["ref"] = json!(name));
 
             assert_matches!(pull, Err(Error::Branch), "{name}");
         }
+    }
+
+    #[test]
+    fn read_takes_a_base_branch_with_a_dot_at_the_end_of_a_part() {
+        let pull = read_changed(|it| it["base"]["ref"] = json!("release./fix"));
+
+        assert_eq!(pull.unwrap().base, "release./fix");
     }
 
     #[test]

@@ -170,6 +170,46 @@ fn open_makes_no_round_when_nothing_was_pushed() {
 }
 
 #[test]
+fn open_keeps_the_review_when_only_its_checkout_is_deleted() {
+    let site = Site::new();
+    let first = site.open();
+    note(&site, &first);
+    fs::remove_dir_all(&first.record.folder).unwrap();
+
+    let again = site.open();
+
+    assert_eq!(again.record.key, first.record.key);
+    assert_eq!(site.diff(&again).threads[0].claim, "Why one?");
+}
+
+#[test]
+fn open_starts_a_new_review_in_a_clone_that_lacks_the_earlier_rounds() {
+    let site = Site::new();
+    let first = site.open();
+    fs::remove_dir_all(&first.record.folder).unwrap();
+    git_run(
+        &site.author(),
+        &["commit", "--quiet", "--amend", "-m", "again"],
+    );
+    site.push();
+    let clone = site.folder.path().join("new-clone");
+    let (from, to) = (site.bare(), clone.to_str().unwrap());
+    // Without this, git copies every commit of a repository on the same disk.
+    let whole = "--no-local";
+    let args = ["clone", "--quiet", whole, from.to_str().unwrap(), to];
+    git_run(site.folder.path(), &args);
+    let clones = [("sp1".to_string(), clone)];
+
+    let second = site.open_in(&clones).unwrap();
+    let third = site.open_in(&clones).unwrap();
+
+    assert_ne!(second.record.key, first.record.key);
+    assert_eq!((second.round, second.new_round), (1, true));
+    assert_eq!(files(&site.diff(&second))[0].0, "new.txt");
+    assert_eq!(third.record.key, second.record.key);
+}
+
+#[test]
 fn a_link_in_another_letter_case_opens_the_same_review() {
     let mut site = Site::new();
     let first = site.open();
