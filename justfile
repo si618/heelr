@@ -477,6 +477,86 @@ check-mods app="":
     done
     if [ -n "$failed" ]; then echo "check-mods: failed:$failed" >&2; exit 1; fi
 
+# On Linux, start the Herdr app headless with this branch's mods, and an app home, `hc` session, and state of its own in a folder. `just sample-window <folder> stop` ends it
+sample-window folder action="start":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail() { echo "sample-window: $1" >&2; exit 1; }
+    [ "$(uname -s)" = Linux ] || fail "it runs on Linux only, because it needs gamescope"
+    [ -n "$1" ] || fail "name a folder"
+    folder="$(realpath -m -- "$1")"
+    # The name comes from the folder, so no environment file can name the engineer's session.
+    session="heelr-sample-$(printf %s "$folder" | sha256sum | cut -c1-12)"
+    mark="$folder/.heelr-sample-window"
+    made() { [ -f "$mark" ] && [ "$(cat "$mark")" = "$session" ]; }
+    # A process number is used again after its process ends, so check whose it is.
+    live() { [ -s "$folder/pid" ] && tr '\0' '\n' 2>/dev/null < "/proc/$(cat "$folder/pid")/environ" | grep -qx "HC_SESSION=$session"; }
+    stop() {
+        # setsid made gamescope lead a process group. gamescope ends the app and its X server.
+        if live; then
+            group="$(cat "$folder/pid")"
+            kill "$group"
+            for _ in {1..50}; do kill -0 -- "-$group" 2>/dev/null || break; sleep 0.1; done
+            kill -KILL -- "-$group" 2>/dev/null || true
+        fi
+        rm -f "$folder/pid"
+        ( . "$folder/env"; hc server stop )
+    }
+    case "$2" in
+        stop) made || fail "$folder holds no sample window"; stop; exit ;;
+        start) ;;
+        *) fail "unknown action $2: use start or stop" ;;
+    esac
+    for program in gamescope herdr-app hc; do
+        command -v "$program" >/dev/null || fail "$program isn't on PATH, so install it first"
+    done
+    if [ -e "$folder" ] && ! made && [ -n "$(ls -A "$folder")" ]; then fail "$folder holds something this recipe didn't make"; fi
+    for home in "$HOME/.config/herdr-app" "$(made || echo "${HERDR_APP_HOME:-}")"; do
+        if [ -n "$home" ] && [ "$(realpath -m -- "$home")" = "$(realpath -m -- "$folder/app")" ]; then fail "$folder/app is your own app home"; fi
+    done
+    if live; then fail "it's running already: run just sample-window $1 stop"; fi
+    # The path of a socket has at most 107 bytes.
+    socket="$folder/app/herdr-app.sock"
+    [ "$(printf %s "$socket" | wc -c)" -le 107 ] || fail "$folder is too long a path for the app's socket"
+    cargo build --workspace --locked
+    mkdir -p "$folder"/{app,bin,config,state}
+    echo "$session" > "$mark"
+    printf '#!/bin/sh\necho "claude is a stub in a sample window" >&2\nexit 1\n' > "$folder/bin/claude"
+    chmod +x "$folder/bin/claude"
+    # install-templates puts hc's folder first on a terminal's PATH, so hc sits beside the stub.
+    ln -sf "$(command -v hc)" "$folder/bin/hc"
+    [ -e "$folder/app/settings.json" ] || echo '{ "telemetry": false, "sounds": { "enabled": false } }' > "$folder/app/settings.json"
+    [ -e "$folder/app/shared.json" ] || echo '{ "frame.welcomed": "finished" }' > "$folder/app/shared.json"
+    # Your own shell's start files put ~/.local/bin first on PATH, so a terminal gets /bin/sh.
+    # herdr-core drops HEELR_STATE and HEELR_CONFIG, so both are where the XDG folders put them.
+    {
+        echo "unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HC_SOCKET HEELR_HC REAVR_STATE WAYLAND_DISPLAY DISPLAY"
+        printf 'export %s=%q\n' HC_SESSION "$session" HERDR_APP_HOME "$folder/app" \
+            XDG_CONFIG_HOME "$folder/config" XDG_STATE_HOME "$folder/state" \
+            HEELR_CONFIG "$folder/config/heelr" HEELR_STATE "$folder/state/heelr" \
+            POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD true SHELL /bin/sh ENV "$folder/shell"
+        printf 'export PATH=%q:%q:"$PATH"\n' "$(pwd)/target/debug" "$folder/bin"
+    } > "$folder/env"
+    just install-mods "$folder/app"
+    . "$folder/env"
+    trap 'stop; echo "sample-window: it did not start, and $folder/log says why" >&2' EXIT
+    # The app would start a core with a cut-down environment, so start it from this one first.
+    hc server start
+    just install-templates
+    # gamescope sets DISPLAY to its own X server, which the environment file then names.
+    setsid gamescope --backend headless -W 1600 -H 1000 -- bash -c \
+        'unset WAYLAND_DISPLAY; printf "export DISPLAY=%s\\nunset WAYLAND_DISPLAY\\n" "$DISPLAY" | tee "$1/shell" >> "$1/env"; exec herdr-app' _ "$folder" > "$folder/log" 2>&1 < /dev/null &
+    echo $! > "$folder/pid"
+    for _ in {1..100}; do
+        if herdr-app status >/dev/null 2>&1; then
+            trap - EXIT
+            echo "sample-window: started. In bash or zsh, run: . $(printf %q "$folder/env")"
+            exit
+        fi
+        sleep 0.2
+    done
+    exit 1
+
 # Run every check: `just check`, the dependency checks, the Rust lint, and the tests
 verify: check audit deny clippy test
 
