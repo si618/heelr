@@ -359,8 +359,8 @@ impl Space {
         Log::new(self.dir.join(NEWS))
     }
 
-    /// The file `heelr down` writes when it ends the space's watcher, and `heelr up`
-    /// removes. While it's there, no command starts the watcher on its own.
+    /// The hold: while it's there, no command starts the watcher on its own. `heelr down` and a
+    /// demo that ends or fails to start write it, and `heelr up` or a failed end removes it.
     pub fn watcher_down(&self) -> PathBuf {
         self.dir.join("watcher-down")
     }
@@ -390,8 +390,8 @@ impl Space {
         self.dir.join("clean.lock")
     }
 
-    /// The file a command locks while it decides whether to start or end the space's
-    /// watcher, so `heelr down` and a command that starts the watcher take turns.
+    /// The file a command locks while it decides whether to start or end the space's watcher, so
+    /// one that starts it takes turns with `heelr down` and with a demo that ends.
     pub fn watcher_lock(&self) -> PathBuf {
         self.dir.join("watcher.lock")
     }
