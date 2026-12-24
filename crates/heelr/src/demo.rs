@@ -415,9 +415,8 @@ fn claim(root: &Path, demo: &Demo) -> anyhow::Result<()> {
     }
 }
 
-/// Runs `stop`, which lists and stops a demo's terminals, while no command can start a watcher
-/// on the demo's `state`. The hold stays with that state once `stop` worked, and goes when it
-/// failed, so what's still live gets its watcher back.
+/// Runs `stop`, which lists and stops a demo's terminals, while no command can start a watcher on
+/// its `state`. When it fails, what's still live can have its watcher back.
 fn halt<T>(state: &Space, at: u64, stop: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
     // It ends with this function, because Windows can't move a folder with an open file in it.
     let _lock = up::lock(state)?;
@@ -430,11 +429,8 @@ fn halt<T>(state: &Space, at: u64, stop: impl FnOnce() -> anyhow::Result<T>) -> 
     stopped
 }
 
-/// Stops the demo's live terminals in `space`, but not the one this runs in, and returns their
-/// addresses. The watcher goes first, so it makes no news of the others' end, then the drover.
-///
-/// `only` is the label value of one demo, and `None` stops the terminals of any. A terminal that
-/// ended on its own counts as stopped, and one that can't be stopped doesn't keep the rest running.
+/// Stops the live terminals in `space` of the demo labelled `only`, or of any, and returns their
+/// addresses: the watcher first, then the drover, and never the one this runs in.
 fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> anyhow::Result<Vec<String>> {
     let ended = |address: &str| {
         hc.terminal(address)
