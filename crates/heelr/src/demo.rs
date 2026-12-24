@@ -362,7 +362,9 @@ pub fn start(
     if made.is_err() {
         // Half a demo would hide the space's own state for nothing, and a terminal of
         // it that outlived the state could only be stopped by hand.
-        let _ = stop(hc, &demo.space, Some(&demo.label()));
+        let _ = halt(&Space::of_demo(root), at, || {
+            stop(hc, &demo.space, Some(&demo.label()))
+        });
         let _ = remove(root, std::slice::from_ref(&own));
     }
     made
@@ -413,10 +415,26 @@ fn claim(root: &Path, demo: &Demo) -> anyhow::Result<()> {
     }
 }
 
-/// Stops the demo's live terminals in `space`, and returns their addresses. `only` is the
-/// label value of one demo, and `None` stops the terminals of any. The watcher goes first, so
-/// it makes no news of the others' end, and then the drover. The terminal this runs in is left alone. A terminal that ended on its own counts as stopped, and one that
-/// can't be stopped doesn't keep the rest running.
+/// Runs `stop`, which lists and stops a demo's terminals, while no command can start a watcher
+/// on the demo's `state`. The hold stays with that state once `stop` worked, and goes when it
+/// failed, so what's still live gets its watcher back.
+fn halt<T>(state: &Space, at: u64, stop: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    // It ends with this function, because Windows can't move a folder with an open file in it.
+    let _lock = up::lock(state)?;
+    let was_held = state.watcher_down().exists();
+    up::hold(state, at)?;
+    let stopped = stop();
+    if stopped.is_err() && !was_held {
+        let _ = up::release(state);
+    }
+    stopped
+}
+
+/// Stops the demo's live terminals in `space`, but not the one this runs in, and returns their
+/// addresses. The watcher goes first, so it makes no news of the others' end, then the drover.
+///
+/// `only` is the label value of one demo, and `None` stops the terminals of any. A terminal that
+/// ended on its own counts as stopped, and one that can't be stopped doesn't keep the rest running.
 fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> anyhow::Result<Vec<String>> {
     let ended = |address: &str| {
         hc.terminal(address)

@@ -135,10 +135,10 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `agents.seen.json`: the last copy of the profile files in `agents/` in Heelr's config folder that `heelr start` or the watcher saw in this space, from [Agent profiles](#agent-profiles)
   - `watcher-heartbeat`: when the watcher last called `hc` or read an event from `hc events`, so a command can tell a stuck watcher from a working one
   - `watcher-debug`: written by `heelr up --debug`, and removed by `heelr up` without it, so a watcher started again runs with `--debug` as `heelr up` started it
-  - `watcher-down`: written by `heelr down`, and removed by `heelr up`, so nothing starts the watcher in between
+  - `watcher-down`: written by `heelr down` and `heelr demo end`, and removed by `heelr up`, so nothing starts the watcher in between
   - `paused.json`: written by `heelr pause`, with when it paused the space, each agent's status and count of turns then, and the agents whose stop key it pressed, and removed by `heelr resume` once it has told each of them to carry on, except a worker that already has. While it's there, the watcher holds its news and reviews, and `heelr up` and `heelr run start` refuse
   - `clean.lock`: locked by `heelr clean --yes` while it removes, so a list taken meanwhile says so. It holds why the last removal failed and what it was to take, and nothing once one succeeds
-  - `watcher.lock`: locked by `heelr down` while it holds and ends the watcher, by `heelr up` from before it lists the terminals until its drover has started, and by another command while it decides to start the watcher, so they take turns
+  - `watcher.lock`: locked by `heelr down` and `heelr demo end` while they hold and end the watcher, by `heelr up` from before it lists the terminals until its drover has started, and by another command while it decides to start the watcher, so they take turns
   - `sessions.jsonl`: the agent session each terminal Heelr started began with
   - `learnings.jsonl`: each learning `heelr learn` recorded, which `heelr clean` keeps while the space is open. Once it closes, `clean.auto` keeps the space while a learning or a suggestion is unread
   - `reflections/<n>.md`: each reflection `heelr reflect` wrote, counted from 1. Once the space closes, one keeps the space only until `news.days` would hide it

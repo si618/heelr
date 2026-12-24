@@ -415,6 +415,7 @@ fn start_stops_the_terminals_it_started_when_a_later_step_fails() {
             sent: false,
             reason: None,
         }),
+        lock_file: Some(Space::of_demo(root.path()).watcher_lock()),
         ..hc()
     };
     hc.launched_terminals.push(terminal(
@@ -434,6 +435,11 @@ fn start_stops_the_terminals_it_started_when_a_later_step_fails() {
 
     assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
     assert_eq!(*hc.killed.borrow(), ["t98"]);
+    let watched = hc.watched.borrow();
+    assert!(
+        watched.ends_with(&[("ls", true), ("kill", true)]),
+        "a watcher could start meanwhile: {watched:?}"
+    );
     assert!(!root.path().join("demo").exists());
 }
 

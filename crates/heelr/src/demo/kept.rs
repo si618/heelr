@@ -12,8 +12,8 @@ use crate::reflect::Reflection;
 use crate::reflect::reflector::something_to_read;
 use crate::run::latest_progress;
 use crate::state::{
-    DEMO, Demo, EndedDemo, Log, Space, demo_folder, kept_demos_folder, names, read_record,
-    write_whole,
+    DEMO, Demo, EndedDemo, Log, Space, demo_folder, kept_demos_folder, move_folder, names,
+    read_record, write_whole,
 };
 use crate::watch::{Kind, News};
 
@@ -93,7 +93,7 @@ pub(super) fn keep(root: &Path, ended: &EndedDemo) -> anyhow::Result<Option<Spac
         source,
     };
     fs::create_dir_all(kept_demos_folder(root)).map_err(failed)?;
-    fs::rename(state.dir(), &to).map_err(failed)?;
+    move_folder(state.dir(), &to).map_err(failed)?;
     Ok(Space::of_kept_demo(root, at)?)
 }
 

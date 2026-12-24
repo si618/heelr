@@ -27,8 +27,8 @@ use crate::state::{Space, write_whole};
 mod watcher;
 
 pub use watcher::{Revival, Revived, STUCK_MS, revive, revive_from};
-pub(crate) use watcher::{hold, lock};
-use watcher::{release, remember_debug, start_watcher};
+pub(crate) use watcher::{hold, lock, release};
+use watcher::{remember_debug, start_watcher};
 
 /// What `heelr up` found or did.
 #[derive(Debug, PartialEq, Eq, Serialize)]

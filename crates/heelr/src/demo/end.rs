@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{SCHEMA, kept, live_demo_terminal, recorded, remove, stop};
+use super::{SCHEMA, halt, kept, live_demo_terminal, recorded, remove, stop};
 use crate::down::reflection::{Outcome, Why, begin};
 use crate::error::Error;
 use crate::hc::{DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, FAKE_DEMO_SPACE, Hc};
@@ -108,13 +108,16 @@ pub fn end(hc: &impl Hc, root: &Path, options: &EndOptions, at: u64) -> anyhow::
         .and_then(|space| publish_artifact::setting(&space).ok())
         .and_then(|setting| setting.url);
 
-    let ended = kept::mark(hc, root, demo, &spaces)?;
-    // A terminal that can't be stopped returns before the next space is tried and before
-    // anything is removed, on purpose: the state stays, so running `end` again recovers.
-    let mut stopped = Vec::new();
-    for space in &spaces {
-        stopped.extend(stop(hc, space, None)?);
-    }
+    let (ended, stopped) = halt(&Space::of_demo(root), at, || {
+        let ended = kept::mark(hc, root, demo, &spaces)?;
+        // A terminal that can't be stopped returns before the next space is tried and before
+        // anything is removed, on purpose: the state stays, so running `end` again recovers.
+        let mut stopped = Vec::new();
+        for space in &spaces {
+            stopped.extend(stop(hc, space, None)?);
+        }
+        Ok((ended, stopped))
+    })?;
     let kept = kept::keep(root, &ended)?;
     let owns = spaces
         .iter()
@@ -743,6 +746,79 @@ mod tests {
         assert_eq!(ended.kept, Some(root.path().join("demos").join("60000")));
         assert_eq!(hc.launched.borrow().len(), 1);
         assert!(!root.path().join("demo").exists());
+    }
+
+    #[test]
+    fn end_lists_and_stops_the_terminals_while_no_watcher_can_start() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            lock_file: Some(Space::of_demo(root.path()).watcher_lock()),
+            ..a_demo_that_learned(root.path())
+        };
+
+        end_in(&hc, root.path()).unwrap();
+
+        let watched = hc.watched.borrow();
+        let locked = watched.iter().position(|(_, held)| *held).unwrap();
+        // The first listing locked is the one that marks the runs, one for each demo space.
+        assert_eq!(
+            watched[locked..],
+            [
+                ("ls", true),
+                ("ls", true),
+                ("ls", true),
+                ("kill", true),
+                ("kill", true),
+                ("kill", true),
+                ("ls", true),
+                ("ls", false),
+                ("start", false),
+            ]
+        );
+        // Whoever waited for the lock then finds the hold, until the state is moved.
+        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
+        assert!(kept.watcher_down().exists());
+    }
+
+    #[test]
+    fn halt_closes_the_lock_file_so_windows_can_move_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let state = Space::of_demo(root.path());
+
+        halt(&state, 5, || Ok(())).unwrap();
+
+        let file = fs::File::open(state.watcher_lock()).unwrap();
+        assert_matches!(file.try_lock(), Ok(()));
+    }
+
+    #[test]
+    fn end_that_cannot_stop_a_terminal_lets_the_demo_have_a_watcher_again() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+        let state = Space::of_demo(root.path());
+        hc.refuse_kill.set(true);
+
+        end_in(&hc, root.path()).unwrap_err();
+        let after_ours = state.watcher_down().exists();
+        crate::up::hold(&state, 5).unwrap();
+        end_in(&hc, root.path()).unwrap_err();
+
+        assert!(!after_ours);
+        assert!(
+            state.watcher_down().exists(),
+            "the hold of `heelr down` stays"
+        );
+    }
+
+    #[test]
+    fn end_leaves_no_hold_on_the_next_demos_watcher() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+        end_in(&hc, root.path()).unwrap();
+
+        start_in(&super::super::fixture::hc(), root.path(), options()).unwrap();
+
+        assert!(!Space::of_demo(root.path()).watcher_down().exists());
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1196,6 +1197,30 @@ pub(crate) fn lock_file(path: &Path) -> Result<File, Error> {
         .map_err(failed)?;
     file.lock().map_err(failed)?;
     Ok(file)
+}
+
+/// How long [`move_folder`] tries before it fails.
+const MOVE_TRIED: Duration = Duration::from_secs(1);
+
+/// Renames the folder `from` to `to`. Windows refuses while any file in it is open, which a
+/// command that reads the state has for a moment, so this tries again for [`MOVE_TRIED`].
+pub(crate) fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
+    try_again(|| fs::rename(from, to))
+}
+
+/// Runs `attempt` until it works, finds nothing there, or has failed for [`MOVE_TRIED`].
+fn try_again(mut attempt: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let tried = Instant::now();
+    loop {
+        match attempt() {
+            Err(error)
+                if error.kind() != io::ErrorKind::NotFound && tried.elapsed() < MOVE_TRIED =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Writes `text` to a file beside `path`, then moves it there, and creates the folder
