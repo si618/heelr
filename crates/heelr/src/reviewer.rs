@@ -31,7 +31,8 @@ use crate::threads::{self, Thread};
 
 mod declared;
 
-pub(crate) use declared::{of_round, runs_on};
+pub(crate) use declared::{of_round, reviewer_on, runs_on};
+use declared::{raiser, readers};
 
 /// The file at a repository's root that holds the rules its reviewer judges by.
 pub const RULES_FILE: &str = "REVIEW.md";
@@ -274,6 +275,7 @@ pub(crate) fn read(
             rules: &rules,
             own_from: review::merged::newest(root, &round.merges)?,
             others: &others,
+            readers: &readers(space, &worktree, round)?,
             known: &known,
             left: &left_alone,
         })
@@ -498,6 +500,8 @@ struct Slice<'a> {
     own_from: Option<&'a review::Merged>,
     /// The round's other reviewers that read it.
     others: &'a [Reviewer],
+    /// Every reviewer the round has, which split what no verifier judged between them.
+    readers: &'a [Reviewer],
     /// The findings of earlier rounds.
     known: &'a [Judged],
     /// The threads the engineer left as they are.
@@ -651,10 +655,12 @@ fn brief(slice: &Slice) -> String {
         }
     }
 
-    let (settled, open): (Vec<&Judged>, Vec<&Judged>) = slice.known.iter().partition(|judged| {
-        let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
-        !judged.awaits_verdict() || slice.left.iter().any(left)
-    });
+    let (settled, mut open): (Vec<&Judged>, Vec<&Judged>) =
+        slice.known.iter().partition(|judged| {
+            let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
+            !judged.awaits_verdict() || slice.left.iter().any(left)
+        });
+    open.retain(|it| raiser(slice.readers, it.finding.reviewer) == Some(slice.reviewer));
     if !settled.is_empty() {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\
@@ -669,8 +675,8 @@ fn brief(slice: &Slice) -> String {
     if !open.is_empty() {
         text.push_str(
             "\n## Findings no verifier judged\n\n\
-             An earlier round found these, and no verifier has judged them. Record one \
-             again if the code still has it, so it's judged this round.\n\n",
+             An earlier round found these, and no verifier has judged them. They're \
+             yours alone to record again, if the code still has them, so they're judged.\n\n",
         );
         for thread in open {
             let _ = writeln!(text, "- {}", thread.to_line());

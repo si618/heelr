@@ -8,9 +8,11 @@ use std::path::Path;
 use crate::checks;
 #[cfg(doc)]
 use crate::error::Error;
-use crate::findings::{self, Reviewer};
+use crate::findings;
 use crate::review::Round;
 use crate::reviewer::of_round;
+#[cfg(doc)]
+use crate::reviewer::reviewer_on;
 use crate::run;
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
@@ -21,22 +23,6 @@ use crate::state::Space;
 pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> anyhow::Result<bool> {
     match checks::nearest_in(root, prefix, base)? {
         Some((text, shown)) => checks::reviews_on(&text, &shown),
-        None => Ok(true),
-    }
-}
-
-/// Whether `reviewer` reads `round`, by the
-/// `.heelr.json` in the commit its rules come from that's nearest the folder the worktree's run was last
-/// delivered in. A round no run was delivered for reads the file at the worktree's top.
-/// The work under review can't turn one of its own reviewers off, so the file in the folder
-/// isn't read.
-pub(super) fn reviewer_on(
-    space: &Space,
-    round: &Round,
-    reviewer: Reviewer,
-) -> anyhow::Result<bool> {
-    match of_round(space, round)? {
-        Some((text, shown)) => checks::reviewer_on(&text, &shown, reviewer.name()),
         None => Ok(true),
     }
 }
@@ -108,7 +94,9 @@ mod tests {
     use super::*;
     use crate::error::Error;
     use crate::error::error_of;
+    use crate::findings::Reviewer;
     use crate::review;
+    use crate::reviewer::reviewer_on;
     use crate::reviewing::fixture::{commit_settings, delivered, rounds_of};
 
     /// A delivered run whose round 1 opened after `project` was committed as the

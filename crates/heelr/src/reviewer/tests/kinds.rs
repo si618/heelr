@@ -446,3 +446,70 @@ fn read_takes_a_named_reviewer_and_the_reviewer_as_two_reviewers_of_one_round() 
     assert_matches!(error_of(&again), Some(Error::ReviewerRunning { address, .. }) if address == "t5");
     assert!(reviewer.is_ok(), "{reviewer:?}");
 }
+
+/// The findings each of round 2's `readers` is told to raise again: F1 is the security reviewer's,
+/// F2 the adversarial one's, F3 the standards one's, and F4 is `lean`'s, which isn't in round 2.
+fn raised_in_round_2(settings: &str, kept: Option<&str>, readers: &[Reviewer]) -> Vec<Vec<String>> {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    commit_file(repo.path(), ".heelr.json", settings);
+    fs::write(repo.path().join("work.txt"), "a\nb\nc\nd\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    let found = [
+        Reviewer::Security,
+        Reviewer::Adversary,
+        Reviewer::Standards,
+        lean(&space, false),
+    ];
+    for (line, reviewer) in (1..).zip(found) {
+        let report = findings::Report {
+            reviewer,
+            line,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, report, 2).unwrap();
+    }
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 3).unwrap();
+    if let Some(kept) = kept {
+        write_whole(&space.reviewers(&name_of(&repo), 2), kept).unwrap();
+    }
+    let ids = |reviewer: &Reviewer| {
+        let reading = read_as(&shell(), &space, &repo, *reviewer).unwrap();
+        let brief = fs::read_to_string(reading.brief).unwrap();
+        let (_, open) = brief
+            .split_once("## Findings no verifier judged")
+            .unwrap_or_default();
+        let (open, _) = open.split_once("\n## ").unwrap_or_default();
+        let listed = open.lines().filter_map(|line| line.strip_prefix("- "));
+        listed.map(|line| line[..2].to_string()).collect()
+    };
+    readers.iter().map(ids).collect()
+}
+
+#[test]
+fn read_gives_each_finding_no_verifier_judged_to_one_reviewer_of_the_round() {
+    let three = [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards];
+    let kept = Some("security\nadversary\nstandards\n");
+    let off = r#"{"review": {"security": false, "adversary": false, "standards": false}}"#;
+
+    let all_on = raised_in_round_2("{}", kept, &three);
+    let no_adversary = raised_in_round_2(
+        r#"{"review": {"adversary": false}}"#,
+        kept,
+        &[Reviewer::Security, Reviewer::Standards],
+    );
+    let no_standards = raised_in_round_2(
+        r#"{"review": {"standards": false}}"#,
+        kept,
+        &[Reviewer::Security, Reviewer::Adversary],
+    );
+    let all_off = raised_in_round_2(off, kept, &[Reviewer::Security]);
+    let by_hand = raised_in_round_2("{}", None, &[Reviewer::Standards]);
+
+    assert_eq!(all_on, [vec!["F1"], vec!["F2"], vec!["F3", "F4"]]);
+    assert_eq!(no_adversary, [vec!["F1"], vec!["F2", "F3", "F4"]]);
+    assert_eq!(no_standards, [vec!["F1", "F3", "F4"], vec!["F2"]]);
+    assert_eq!(all_off, [["F1", "F2", "F3", "F4"]]);
+    assert_eq!(by_hand, [["F1", "F2", "F3", "F4"]]);
+}
