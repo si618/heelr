@@ -32,6 +32,10 @@ const CHOICES = {
   "blue-orange": "Blue and orange",
 };
 
+/** What the dialog calls a choice, on its button and as a default. @param {string} choice */
+const choiceName = (choice) =>
+  CHOICES[choice] ?? choice.charAt(0).toUpperCase() + choice.slice(1);
+
 /**
  * The programs to try for the CLI, in order. herdr-core runs a program with the PATH the
  * core started with, which on Linux and macOS leaves out `~/.local/bin`, where the CLI is
@@ -254,7 +258,7 @@ function settingRow(setting, all) {
     label: model ? roleName(key) : setting.label,
     about: model
       ? `${unset}New agents only.`
-      : `${setting.about}. Default: ${CHOICES[String(setting.default)] ?? settingText(setting.default)}.`,
+      : `${setting.about}. Default: ${choices.length > 0 ? choiceName(String(setting.default)) : settingText(setting.default)}.`,
     tip: model ? `${setting.about}.` : null,
     value: settingText(value),
     on: value === true,
@@ -262,8 +266,7 @@ function settingRow(setting, all) {
     more: count !== null ? to(count + 1) : null,
     turn: typeof value === "boolean" ? to(!value) : null,
     picks: choices.map((choice) => ({
-      label:
-        CHOICES[choice] ?? choice.charAt(0).toUpperCase() + choice.slice(1),
+      label: choiceName(choice),
       on: choice === value,
       change: to(choice),
     })),

@@ -613,7 +613,7 @@ test("sections offer each value of a setting that has choices, with the one in e
 test("a setting that has choices names its default", () => {
   const [row] = rowsOf(layout());
 
-  assert.equal(row.about, "How a diff is laid out. Default: unified.");
+  assert.equal(row.about, "How a diff is laid out. Default: Unified.");
 });
 
 test("sections offer nothing to pick for a setting with no choices", () => {

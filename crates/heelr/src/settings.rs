@@ -464,12 +464,8 @@ impl Key {
             Self::ReflectOnDown => {
                 "An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read"
             }
-            Self::ReviewLayout => {
-                "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns"
-            }
-            Self::ReviewColours => {
-                "The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart"
-            }
+            Self::ReviewLayout => "Auto splits when each side has 80 columns",
+            Self::ReviewColours => "Blue and orange for colour blindness",
             Self::ModelsDrover => {
                 "The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default"
             }
@@ -1281,7 +1277,7 @@ mod tests {
                 Setting {
                     key: "review.layout",
                     label: "Diff layout".to_string(),
-                    about: "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns",
+                    about: "Auto splits when each side has 80 columns",
                     value: Value::Text("unified".to_string()),
                     default: Value::Text("unified".to_string()),
                     choices: &["unified", "split", "auto"],
@@ -1291,7 +1287,7 @@ mod tests {
                 Setting {
                     key: "review.colours",
                     label: "Diff colours".to_string(),
-                    about: "The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart",
+                    about: "Blue and orange for colour blindness",
                     value: Value::Text("green-red".to_string()),
                     default: Value::Text("green-red".to_string()),
                     choices: &["green-red", "blue-orange"],
@@ -1666,8 +1662,8 @@ mod tests {
              review.verifiers    1    the default: This many verifiers vote on each finding, and more than half decide it. A repository's `.heelr.json` wins over it\n\
              clean.auto          off  the default: Removes finished runs and other leftovers once they're older than your days of news\n\
              reflect.on_down     on   the default: An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read\n\
-             review.layout       unified the default: How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns\n\
-             review.colours      green-red the default: The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart\n\
+             review.layout       unified the default: Auto splits when each side has 80 columns\n\
+             review.colours      green-red the default: Blue and orange for colour blindness\n\
              models.drover       none the default: The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.worker       none the default: The model a worker starts on, such as `sonnet`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.reviewer     none the default: The model each reviewer starts on. A repository's `.heelr.json` wins over it, and with neither it's the workers' model\n\
