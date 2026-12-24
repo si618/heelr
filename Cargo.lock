@@ -291,6 +291,7 @@ dependencies = [
  "ctrlc",
  "heelr-fake-agent",
  "proptest",
+ "reavr",
  "serde",
  "serde_json",
  "tempfile",
@@ -492,6 +493,11 @@ dependencies = [
 [[package]]
 name = "reavr"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "regex-syntax"

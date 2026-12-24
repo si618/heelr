@@ -1,4 +1,13 @@
-//! Reavr, the pull request reviewer that will sit beside Heelr.
-//!
-//! This crate holds Reavr's place in the workspace and has no code in it yet. The name is
-//! held on crates.io by the placeholder `reavr` 0.0.1.
+//! Reavr reads a pull request from its provider: what its link names, and what the provider
+//! says of it. It knows nothing of Heelr, whose `pr` module is the one part that uses it.
+//! What a provider sends is a stranger's text, so it's checked here before anything uses it.
+
+#![warn(clippy::indexing_slicing, clippy::unwrap_used)]
+
+mod error;
+mod link;
+mod provider;
+
+pub use error::Error;
+pub use link::Link;
+pub use provider::{FAKE_VARIABLE, Provider, PullRequest};
