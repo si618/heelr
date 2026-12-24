@@ -359,15 +359,18 @@ impl Tracker {
 
     /// The news that `late` was confirmed after the engineer approved its run, once for each
     /// approval. `None` for a run that's done, as `latest` says, or that made no news, and
-    /// for one delivered again, whose new review says how it ends.
+    /// for one delivered again, whose new review says how it ends. `worker` is the terminal of
+    /// its live worker, which might have started since the last event.
     pub(crate) fn confirmed_late(
         &mut self,
         late: Late,
+        worker: Option<String>,
         at: u64,
         latest: Latest<'_>,
     ) -> Option<News> {
         let Late { run, detail } = late;
-        let address = self.address_of(&run)?;
+        let known = self.address_of(&run)?;
+        let address = worker.unwrap_or(known);
         let told = self.late.get(&run).is_some_and(|it| it.contains(&detail));
         let again = self
             .recorded
@@ -1295,13 +1298,7 @@ fn report(
     let last_news = last.map(|(_, at)| at);
     // Whether the run's last news says it's ready, so a turn that changes nothing keeps it.
     // Work the engineer sent counts, so its turn waits to end before it makes news.
-    let ready = matches!(
-        last,
-        Some((
-            Kind::Ready | Kind::Reviewing | Kind::ReviewStopped | Kind::Approved | Kind::WorkSent,
-            _
-        ))
-    );
+    let ready = last.is_some_and(|(kind, _)| kind.outlasts_a_quiet_turn());
     // Whether the drover was told the run's worker has work, so it hears how the turn ends.
     let sent = matches!(last, Some((Kind::WorkSent, _)));
     // Whether the work changed since the run was ready, when a quiet turn ends.

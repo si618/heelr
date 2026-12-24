@@ -10,6 +10,7 @@ use crate::findings::{Entry, joined};
 use crate::reach::Reach;
 use crate::record::{Action, Finish, Submission};
 use crate::review::Round;
+use crate::reviewing::confirmed_since;
 use crate::state::Space;
 use crate::watch::Kind;
 
@@ -190,7 +191,10 @@ pub(crate) fn announce(space: &Space, decided: &Decided) -> anyhow::Result<Vec<A
         clippy::indexing_slicing,
         reason = "`place` is the position of an entry in `entries`"
     )]
-    let repeats = crate::finish::approved(&entries[..place], *round).is_some();
+    let earlier = &entries[..place];
+    // An approval after a finding was confirmed is news again, because it takes that finding.
+    let repeats = crate::finish::approved(earlier, *round)
+        .is_some_and(|id| confirmed_since(earlier, *round, id).is_empty());
     let rounds: Vec<Round> = space.review(worktree).read()?.records;
     let latest = rounds.last().map_or(*round, |last| last.n);
     let approval = if decided.finish != Finish::Approve || repeats {

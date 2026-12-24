@@ -27,7 +27,7 @@ mod untasked;
 pub(crate) use advance::{earlier, handed_back, handed_back_within, threads_of};
 pub use agents::{Agents, Ended, ReviewRole};
 pub use delivery::{expected, of_run};
-pub(crate) use late::{Late, late_in};
+pub(crate) use late::{Late, confirmed_since, late_in};
 pub use resume::{at_start, owed_at_start};
 pub use retry::retry;
 pub use settings::verifiers_in;

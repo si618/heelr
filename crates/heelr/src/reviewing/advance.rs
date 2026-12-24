@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::agents::named;
 use super::late::late;
+use super::resume::owed_at_start;
 use super::settings::{clean_rounds, reviewer_on, rounds as rounds_allowed, verifiers};
 use super::unstarted::{self, Look};
 use super::untasked;
@@ -68,8 +69,8 @@ pub(super) fn said(
     }
 }
 
-/// The news that `error` keeps the review of `worktree` from starting: no round holds
-/// `delivered`, or no reviewer was started for the latest round. `None` otherwise.
+/// The news that `error` keeps the review of `worktree` from starting: no round holds the
+/// delivery, or no reviewer was started for the latest round. `None` otherwise.
 fn not_begun(
     space: &Space,
     worktree: &str,
@@ -77,19 +78,24 @@ fn not_begun(
     error: &anyhow::Error,
 ) -> Option<Closed> {
     let rounds: Vec<Round> = space.review(worktree).read().ok()?.records;
-    let root = match (delivered, rounds.last()) {
-        (Some(folder), _) => git::root(folder).ok()?,
-        (None, Some(round)) => {
-            let all = reviewers::of_round(space, worktree, round.n).unwrap_or_default();
-            if all.iter().any(|it| space.started(worktree, round.n, *it)) {
-                return None;
-            }
-            round.root.clone()
-        }
-        (None, None) => return None,
+    let latest = rounds.last();
+    let root = match delivered {
+        Some(folder) => git::root(folder).ok()?,
+        None => latest?.root.clone(),
     };
+    let run = fixes::last_delivered(space, &root).ok().flatten()?;
+    // A step that failed gives the delivery back even when the round it opened holds it.
+    let held = delivered.is_none()
+        || owed_at_start(space, &run)
+            .is_ok_and(|owed| owed.is_some_and(|owed| owed.delivered.is_none()));
+    if held && let Some(round) = latest {
+        let all = reviewers::of_round(space, worktree, round.n).unwrap_or_default();
+        if all.iter().any(|it| space.started(worktree, round.n, *it)) {
+            return None;
+        }
+    }
     Some(Closed {
-        run: fixes::last_delivered(space, &root).ok().flatten()?,
+        run,
         close: Close::Stopped,
         detail: format!(
             "{}: {error:#}. The watcher tries again every 15 seconds",

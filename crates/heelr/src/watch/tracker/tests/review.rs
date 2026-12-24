@@ -285,12 +285,12 @@ fn late(detail: &str) -> Late {
 fn confirmed_late_is_news_once_for_each_approval_across_a_restart() {
     let mut tracker = Tracker::new(&[news(Kind::Approved, Some("S1"))]);
 
-    let first = tracker.confirmed_late(late("F2"), 9, &mut nothing_done());
-    let again = tracker.confirmed_late(late("F2"), 10, &mut nothing_done());
+    let first = tracker.confirmed_late(late("F2"), None, 9, &mut nothing_done());
+    let again = tracker.confirmed_late(late("F2"), None, 10, &mut nothing_done());
     let recorded = [news(Kind::Approved, Some("S1")), first.clone().unwrap()];
     let mut restarted = Tracker::new(&recorded);
-    let after_restart = restarted.confirmed_late(late("F2"), 11, &mut nothing_done());
-    let more = restarted.confirmed_late(late("F2 and F3"), 12, &mut nothing_done());
+    let after_restart = restarted.confirmed_late(late("F2"), None, 11, &mut nothing_done());
+    let more = restarted.confirmed_late(late("F2 and F3"), None, 12, &mut nothing_done());
 
     assert_eq!(
         first,
@@ -314,13 +314,13 @@ fn confirmed_late_is_no_news_of_a_run_that_is_done_delivered_again_or_unheard_of
         ..nothing_done()
     };
 
-    assert_eq!(done.confirmed_late(late("F2"), 9, &mut over), None);
+    assert_eq!(done.confirmed_late(late("F2"), None, 9, &mut over), None);
     assert_eq!(
-        again.confirmed_late(late("F2"), 9, &mut nothing_done()),
+        again.confirmed_late(late("F2"), None, 9, &mut nothing_done()),
         None
     );
     assert_eq!(
-        unheard.confirmed_late(late("F2"), 9, &mut nothing_done()),
+        unheard.confirmed_late(late("F2"), None, 9, &mut nothing_done()),
         None
     );
 }
@@ -349,4 +349,27 @@ fn started_after_all_is_news_only_after_news_that_the_review_could_not_start() {
     assert_eq!(told.map(|news| news.kind), Some(Kind::Reviewing));
     assert_eq!(again, None);
     assert_eq!(out.started_after_all("fix-anchors", 9), None);
+}
+
+#[test]
+fn confirmed_late_names_the_live_workers_terminal_before_the_one_the_last_news_named() {
+    let mut tracker = Tracker::new(&[news(Kind::Approved, None)]);
+
+    let worker = Some("t7".to_string());
+    let told = tracker.confirmed_late(late("F2"), worker, 9, &mut nothing_done());
+
+    assert_eq!(told.map(|news| news.address), Some("t7".to_string()));
+}
+
+#[test]
+fn a_turn_after_a_late_confirmation_that_leaves_the_work_unchanged_makes_no_news() {
+    let mut tracker = ready();
+    tracker.decided("fix-anchors", Kind::Approved, "S1".to_string(), 5);
+    tracker.confirmed_late(late("F2"), None, 6, &mut nothing_done());
+
+    let working = tracker.hear_after_delivery(status("t2", "working"), 7, 4, true);
+    let done = tracker.hear_after_delivery(status("t2", "done"), 8, 4, true);
+
+    assert_eq!(working, []);
+    assert_eq!(done, []);
 }

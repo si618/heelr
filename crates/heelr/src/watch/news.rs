@@ -71,6 +71,20 @@ impl Kind {
             Self::WorkingAgain | Self::Reviewing | Self::Done | Self::Setting
         )
     }
+
+    /// Whether a turn that leaves the delivered work as it was makes no news after this, so
+    /// this stays true of the run, whatever terminal its worker has.
+    pub(crate) const fn outlasts_a_quiet_turn(self) -> bool {
+        matches!(
+            self,
+            Self::Ready
+                | Self::Reviewing
+                | Self::ReviewStopped
+                | Self::Approved
+                | Self::ConfirmedLate
+                | Self::WorkSent
+        )
+    }
 }
 
 /// One status change the watcher recorded, as a line of `news.jsonl`.

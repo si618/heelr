@@ -813,6 +813,21 @@ mod tests {
     }
 
     #[test]
+    fn of_run_says_a_review_could_not_start_only_while_no_reviewer_has() {
+        let stuck_after = |starts: usize| {
+            let (_state, _repo, space) = delivered();
+            let hc = watcher();
+            hc.start_at_most.set(Some(starts));
+            let said = of_run(&hc, &space, "sp1", "fix-anchors", 5);
+            assert!(said.owed.unwrap().delivered.is_some());
+            said.stuck.map(|stuck| stuck.close)
+        };
+
+        assert_eq!(stuck_after(0), Some(Close::Stopped));
+        assert_eq!(stuck_after(1), None);
+    }
+
+    #[test]
     fn of_run_opens_no_round_while_a_reviewer_reads_and_owes_the_delivery() {
         let (_state, repo, space) = delivered();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);

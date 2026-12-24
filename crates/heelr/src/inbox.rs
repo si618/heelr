@@ -245,6 +245,13 @@ fn ended(entry: &Entry) -> Why {
     }
 }
 
+/// Whether `news` of an earlier terminal still says how the run in `entry` stands: Heelr
+/// started its worker again, and nothing it did since changed what it delivered before.
+fn outlives(news: &News, entry: &Entry) -> bool {
+    let delivery = entry.delivery.as_ref();
+    news.kind.outlasts_a_quiet_turn() && delivery.is_some_and(|it| it.at <= news.at)
+}
+
 /// What waits on the engineer at `at`, from the terminals in `live`, the space's `news`, and
 /// `places`, the folder of each run's work. docs/drover.md gives the rules, under Inbox.
 pub(crate) fn items(
@@ -288,7 +295,7 @@ pub(crate) fn items(
             .run
             .as_deref()
             .and_then(|run| last.remove(run))
-            .filter(|news| news.address == entry.address);
+            .filter(|news| news.address == entry.address || outlives(news, entry));
         let is_ours = entry.run.is_some() || entry.role == Some(Role::Drover);
         if !is_ours {
             continue;
@@ -362,7 +369,7 @@ pub(crate) fn items(
                 let run = entry.run.as_deref().unwrap_or_default();
                 let delivered = entry.delivery.as_ref().map(|delivery| delivery.at);
                 match unopened.awaits(run, reviewing) {
-                    Awaits::Watcher => {}
+                    Awaits::Watcher | Awaits::Worker => {}
                     Awaits::Up => {
                         let detail = Some(NOT_STARTED.to_string());
                         items.push(Item::of(entry, Why::NotReviewed, delivered, detail));
@@ -401,10 +408,11 @@ pub(crate) fn items(
         let folder = places.get(&told.run);
         let why = match told.kind {
             Kind::Reviewing if folder.is_some() => match unopened.awaits(&told.run, true) {
-                Awaits::Watcher => continue,
+                Awaits::Watcher | Awaits::Worker => continue,
                 Awaits::Engineer => Why::Ready,
                 Awaits::Up => {
                     items.push(Item {
+                        since: unopened.delivered_at(&told.run).or(Some(told.at)),
                         detail: Some(NOT_STARTED.to_string()),
                         ..Item::gone(told, Why::NotReviewed, folder)
                     });

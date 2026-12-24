@@ -27,6 +27,20 @@ fn confirmed(entries: &[Entry], n: u32) -> BTreeSet<String> {
         .collect()
 }
 
+/// The findings of round `n` that `entries` confirm and that weren't confirmed yet when the
+/// engineer sent submission `id`, which approved the round.
+pub(crate) fn confirmed_since(entries: &[Entry], n: u32, id: &str) -> Vec<String> {
+    let before: Vec<Entry> = entries
+        .iter()
+        .take_while(|entry| !matches!(entry, Entry::Submission(sent) if sent.id == id))
+        .cloned()
+        .collect();
+    confirmed(entries, n)
+        .difference(&confirmed(&before, n))
+        .cloned()
+        .collect()
+}
+
 /// What was confirmed on the latest round of the review of `worktree` since the engineer
 /// approved it. `None` when they haven't, or nothing was, and when no run was delivered in
 /// the worktree.
@@ -43,16 +57,7 @@ pub(super) fn late(space: &Space, worktree: &str) -> anyhow::Result<Option<Late>
     let Some(id) = finish::approved(&entries, round.n) else {
         return Ok(None);
     };
-    let before = entries
-        .iter()
-        .take_while(|entry| !matches!(entry, Entry::Submission(sent) if sent.id == id))
-        .cloned()
-        .collect::<Vec<_>>();
-    let before = confirmed(&before, round.n);
-    let since: Vec<String> = confirmed(&entries, round.n)
-        .difference(&before)
-        .cloned()
-        .collect();
+    let since = confirmed_since(&entries, round.n, id);
     if since.is_empty() {
         return Ok(None);
     }

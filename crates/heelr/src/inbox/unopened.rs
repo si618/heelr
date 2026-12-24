@@ -4,6 +4,7 @@
 
 use crate::hc::Role;
 use crate::reviewing;
+use crate::run::last_delivery;
 use crate::state::Space;
 use crate::status::Entry;
 
@@ -19,6 +20,8 @@ pub(super) const NOT_STARTED_PAUSED: &str =
 pub(super) enum Awaits {
     /// The space's watcher, which opens the review or is running it.
     Watcher,
+    /// The run's worker, which has findings to fix: no delivery stands.
+    Worker,
     /// Nobody opens the review until the engineer runs `heelr up`.
     Up,
     /// The engineer: the delivery gets no review.
@@ -46,6 +49,7 @@ impl<'a> Unopened<'a> {
             return Awaits::Watcher;
         }
         match reviewing::owed_at_start(self.space, run) {
+            Ok(None) if reviewing && self.delivered_at(run).is_none() => Awaits::Worker,
             Ok(None) => Awaits::Engineer,
             // A round holds the delivery, so its review is under way.
             Ok(Some(owed)) if reviewing && owed.delivered.is_none() => Awaits::Watcher,
@@ -55,6 +59,12 @@ impl<'a> Unopened<'a> {
             Err(_) if reviewing => Awaits::Up,
             Err(_) => Awaits::Engineer,
         }
+    }
+
+    /// When `run` was last delivered, while that delivery stands.
+    pub(super) fn delivered_at(&self, run: &str) -> Option<u64> {
+        let delivery = last_delivery(self.space, run).ok().flatten();
+        delivery.map(|delivered| delivered.at)
     }
 }
 
@@ -250,7 +260,7 @@ mod tests {
 
         assert_eq!(
             shown(&down),
-            [("a", Why::NotReviewed, Some(6), Some(NOT_STARTED))]
+            [("a", Why::NotReviewed, Some(5), Some(NOT_STARTED))]
         );
         assert_eq!(up, []);
     }
@@ -264,6 +274,41 @@ mod tests {
         let items = items(&space_with(Vec::new()), state.path());
 
         assert_eq!(shown(&items), [("a", Why::Ready, Some(6), None)]);
+    }
+
+    #[test]
+    fn inbox_leaves_out_a_gone_run_whose_worker_ended_part_way_through_its_fixes() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let space = deliver(state.path(), "a", work.path());
+        tell(&space, 6, Kind::Reviewing, "a", "t2");
+        let status = Progress {
+            run: "a".to_string(),
+            at: 7,
+            text: "fixing F1".to_string(),
+            done: Some(50),
+            ready: false,
+            folder: None,
+            tree: None,
+        };
+        space.progress().append(&status).unwrap();
+
+        assert_eq!(items(&space_with(Vec::new()), state.path()), []);
+    }
+
+    #[test]
+    fn inbox_keeps_how_a_review_ended_when_a_question_starts_the_worker_in_a_new_terminal() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let space = deliver(state.path(), "a", work.path());
+        let hc = space_with(vec![watcher(), done("t5", "a")]);
+
+        let listed = [Kind::Ready, Kind::ReviewStopped, Kind::ConfirmedLate].map(|kind| {
+            tell(&space, 6, kind, "a", "t2");
+            let items = items(&hc, state.path());
+            (items.len(), items[0].why, items[0].address.clone())
+        });
+
+        let whys = [Why::Ready, Why::NeedsYou, Why::NeedsYou];
+        assert_eq!(listed, whys.map(|why| (1, why, "t5".to_string())));
     }
 
     #[test]

@@ -9,8 +9,8 @@ use std::time::Duration;
 use crate::clean;
 use crate::error::Error;
 use crate::hc::{
-    DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
-    space_of, space_shown,
+    DEMO_LABEL, Detail, Event, Hc, Line, RUN_LABEL, Role, SILENCE, SPACE_LABEL, live_terminals,
+    space_name, space_of, space_shown,
 };
 use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
@@ -1495,13 +1495,23 @@ pub fn watch(
                     ended_reviews = true;
                 }
             }
+            let live = if late.is_empty() {
+                Vec::new()
+            } else {
+                // Without `hc`'s answer, the news names the terminal the tracker knows.
+                live_terminals(hc, &space_id).unwrap_or_default()
+            };
             for late in late {
+                let worker = live
+                    .iter()
+                    .find(|it| it.has_role(&Role::Worker) && it.has_label(RUN_LABEL, &late.run))
+                    .map(|it| it.address.clone());
                 let mut runs = Runs {
                     space: &folder,
                     unread: None,
                     pause_unread: None,
                 };
-                let item = tracker.confirmed_late(late, at, &mut runs);
+                let item = tracker.confirmed_late(late, worker, at, &mut runs);
                 if let Some(error) = runs.unread {
                     progress_trouble.say(
                         &mut journal,
