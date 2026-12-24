@@ -1,0 +1,87 @@
+//! Why a pull request can't be read.
+
+use std::{fmt, io};
+
+/// Why a pull request can't be read. [`Error::kind`] says which failure it is.
+#[derive(Debug)]
+pub struct Error(Box<Repr>);
+
+/// Which failure an [`Error`] is, for a caller that branches on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// The text isn't a link to a GitHub pull request.
+    Link,
+    /// `gh` can't start, or the fake provider's file can't be read.
+    NotStarted,
+    /// The provider refused, and said why.
+    Refused,
+    /// The provider's answer isn't a pull request that Reavr can use.
+    Answer,
+    /// The base branch's name is one git refuses, or hides text.
+    Branch,
+    /// The repository isn't public.
+    Private,
+}
+
+/// What an [`Error`] holds: each kind, with what its message or its source needs.
+#[derive(Debug)]
+pub(crate) enum Repr {
+    Link,
+    NotStarted { source: io::Error },
+    Refused { why: String },
+    Answer { source: serde_json::Error },
+    Branch,
+    Private { repository: String },
+}
+
+impl Error {
+    /// Which failure it is.
+    #[must_use]
+    pub fn kind(&self) -> ErrorKind {
+        match *self.0 {
+            Repr::Link => ErrorKind::Link,
+            Repr::NotStarted { .. } => ErrorKind::NotStarted,
+            Repr::Refused { .. } => ErrorKind::Refused,
+            Repr::Answer { .. } => ErrorKind::Answer,
+            Repr::Branch => ErrorKind::Branch,
+            Repr::Private { .. } => ErrorKind::Private,
+        }
+    }
+}
+
+impl From<Repr> for Error {
+    fn from(repr: Repr) -> Self {
+        Self(Box::new(repr))
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &*self.0 {
+            Repr::Link => f.write_str(
+                "that isn't a link to a GitHub pull request, such as https://github.com/<owner>/<repository>/pull/<number>",
+            ),
+            Repr::NotStarted { .. } => {
+                f.write_str("can't ask GitHub for the pull request with `gh`")
+            }
+            Repr::Refused { why } => write!(f, "GitHub gave no pull request: {why}"),
+            Repr::Answer { .. } => f.write_str("can't read what GitHub said of the pull request"),
+            Repr::Branch => f.write_str("the pull request's base branch has a name git refuses, or one that hides text"),
+            Repr::Private { repository } => write!(
+                f,
+                "{repository} is private, and Heelr reviews pull requests of public repositories only"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &*self.0 {
+            Repr::NotStarted { source } => Some(source),
+            Repr::Answer { source } => Some(source),
+            Repr::Link | Repr::Refused { .. } | Repr::Branch | Repr::Private { .. } => None,
+        }
+    }
+}

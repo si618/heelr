@@ -347,6 +347,9 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
         Command::Session => crate::start::session(&hc),
         Command::Report { command } => crate::report::command(&hc, command),
         Command::Review { command } => crate::review::command(&hc, command),
+        Command::Pr { command } => {
+            crate::pr::command(&hc, command).map(|output| (output, ExitCode::SUCCESS))
+        }
         Command::Learn {
             happened,
             helped,

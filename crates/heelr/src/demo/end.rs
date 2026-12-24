@@ -918,6 +918,10 @@ mod tests {
             self.hc.role_terminals(role)
         }
 
+        fn live_terminals(&self) -> Result<Vec<crate::hc::Listed>, Error> {
+            self.hc.live_terminals()
+        }
+
         fn terminal(&self, address: &str) -> Result<Detail, Error> {
             let tried = self
                 .hc

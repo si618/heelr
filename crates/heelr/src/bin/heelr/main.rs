@@ -11,6 +11,7 @@ use heelr::commands;
 mod args;
 mod dispatch;
 mod news;
+mod pr;
 mod reflect;
 mod report;
 mod review;

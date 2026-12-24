@@ -669,7 +669,8 @@ pub(crate) fn threads_of(
     rounds: &[Round],
 ) -> anyhow::Result<Vec<Thread>> {
     let handed = handed_back(space, worktree, rounds)?;
-    Ok(threads::all(&findings::entries(space, worktree)?, &handed))
+    let threads = threads::all(&findings::entries(space, worktree)?, &handed);
+    Ok(review::change_of(rounds).word(threads))
 }
 
 /// A number of rounds, such as `1 round` or `3 rounds`.

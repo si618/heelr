@@ -170,7 +170,7 @@ pub fn submit(
             let threads = threads::all(&entries, &handed);
             // The stamp leaves the warnings out, so who still reads isn't read here.
             let approved = finish::approved(&entries, round.n);
-            let list = finish::list(&threads, round.n, approved, &[]);
+            let list = finish::list(round.change(), &threads, round.n, approved, &[]);
             if list.stamp != seen {
                 return Err(Error::ListChanged.advise(advice::FINISH_LIST));
             }

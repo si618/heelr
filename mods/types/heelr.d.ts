@@ -896,7 +896,11 @@ export type ReviewDiff = { schema: number, space: string,
 /**
  * The name the review goes by: the worktree's folder name.
  */
-worktree: string, round: number, 
+worktree: string, 
+/**
+ * The pull request the review is of. Null for a run's review.
+ */
+pull: PullRequest | null, round: number, 
 /**
  * Every round of the review, the oldest first.
  */
@@ -967,6 +971,24 @@ colours: string,
  * in a demo with real agents perhaps only the layout and colours. Null when they can be read.
  */
 settings_error: string | null, };
+
+export type PullRequest = { 
+/**
+ * The repository, as `owner/repository`.
+ */
+repository: string, number: number, url: string, title: string, author: string, 
+/**
+ * The branch it merges into.
+ */
+base: string, 
+/**
+ * The branch it comes from, which might be deleted.
+ */
+head: string, 
+/**
+ * Whether it comes from another repository.
+ */
+fork: boolean, };
 
 export type RoundSummary = { 
 /**
@@ -1318,7 +1340,7 @@ stamp: string, };
 
 export type FinishGroup = { to: Destination, title: string, items: Array<FinishItem>, };
 
-export type Destination = "author" | "not-included";
+export type Destination = "author" | "you" | "not-included";
 
 export type FinishItem = { id: string, 
 /**

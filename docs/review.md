@@ -418,11 +418,11 @@ The watcher prints a line for each thing it does, and about half of them are in 
 
 `heelr review finish` prints what finishing the review would do. `heelr review diff --json` holds the same list in `finish`.
 
-- **A group is a destination.** `For the worker` has each decision and comment to send. `Not included` has each thread to decide, each question or fix with no answer yet, and each answer the engineer hasn't opened, with why.
-- **One button fits the list.** With a fix to send it's `Send 2 fixes`, which is `heelr review send`. With none it's `Approve round 4`, which is `heelr review approve`. A round that's approved, with nothing new to send, has none.
+- **A group is a destination.** In a run's review, `For the worker` has each decision and comment to send. In a pull request's, `Your notes` has each, and only the engineer sees them. `Not included` has each thread to decide, each question or fix with no answer yet, and each answer the engineer hasn't opened, with why.
+- **One button fits the list.** With a fix to send it's `Send 2 fixes`, which is `heelr review send`. With none it's `Approve round 4`, which is `heelr review approve`. A round that's approved, with nothing new to send, has none, and neither does a pull request's round, where nothing is posted.
 - **It warns of what isn't over, and refuses nothing.** `warnings` has a sentence for the reviewers that still read, one for the findings not verified yet, and one for those confirmed and not decided. `heelr review finish` prints them over the last lines, and the pane draws them over the button. The stamp leaves them out, so a reviewer that finishes doesn't refuse an approval. Built on 2026-12-24 for [heelr#222](https://github.com/si618/heelr/issues/222).
 - **Both commands take `--seen <stamp>`,** and refuse a list that isn't the one the engineer saw. The stamp is an FNV-1a hash of everything else the list says and of everything said in its threads, so an answer, a new finding, or a later round changes it. A new suggestion in a thread whose fix waits changes it too, though the list reads the same. The refusal names `heelr review finish`.
-- **`change.rs` says what finishing does.** Its one kind of change is a run's: the worker changes the code and answers questions. Nothing else asks which kind it is.
+- **`change.rs` says what finishing does.** It has two kinds of change. In a run's, the worker changes the code and answers questions. In a pull request's, nobody here does, and nothing is sent: [Pull requests](pull-requests.md). Nothing else asks which kind it is.
 
 ## Finishing as built
 

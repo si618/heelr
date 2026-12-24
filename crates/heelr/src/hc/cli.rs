@@ -501,9 +501,12 @@ impl HcCli {
 impl HcCli {
     /// The terminals that carry `key=value`.
     fn labelled(&self, key: &str, value: &str) -> Result<Vec<Listed>, Error> {
-        let label = format!("{key}={value}");
-        let args = ["ls", "--json", "--label", &label];
-        let json = self.run(&args)?;
+        self.listing(&["ls", "--json", "--label", &format!("{key}={value}")])
+    }
+
+    /// The terminals that `hc <args>` lists.
+    fn listing(&self, args: &[&str]) -> Result<Vec<Listed>, Error> {
+        let json = self.run(args)?;
         parse_listing(&json).map_err(|source| Error::HcOutput {
             args: args.iter().map(ToString::to_string).collect(),
             source,
@@ -549,6 +552,10 @@ impl Hc for HcCli {
 
     fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>> {
         Ok(self.labelled(ROLE_LABEL, role.as_str())?)
+    }
+
+    fn live_terminals(&self) -> Result<Vec<Listed>, Error> {
+        self.listing(&["ls", "--json"])
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {
