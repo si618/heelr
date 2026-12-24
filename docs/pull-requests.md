@@ -28,7 +28,7 @@ The rounds, the notes, and the viewed marks are in the space's folder with the r
 
 - **Sign in as you:** the fetch turns off git's credential helpers, its prompts, and any `http.extraHeader`, and allows no protocol but HTTPS. Git can still read `~/.netrc`, and uses it only when the server asks for a sign-in, which GitHub doesn't for a public repository.
 - **Run anything:** the fetch and the checkout run with hooks off, and take no submodules.
-- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in a diff's text. A base branch with one in its name is refused. In a diff, an emoji keeps the two characters that draw it, U+FE0F after a symbol and the joiner between two.
+- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in a diff's text. A base branch with one in its name is refused. In a diff, most emoji keep the two characters that draw them: U+FE0F after a symbol, and the joiner between two. `is_emoji` in `text.rs` lists the blocks of Unicode it goes by. An emoji whose symbol is outside them still shows a `�`, such as the information sign, the trade mark sign, or a keycap's digit. So does a flag spelt with tag characters, such as England's.
 
 ## Not built yet
 
