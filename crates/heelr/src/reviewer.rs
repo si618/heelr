@@ -695,8 +695,8 @@ fn brief(slice: &Slice) -> String {
          Run both commands in the folder you started in. A line number counts from 1 in \
          the file as the round froze it.\n\n\
          - **Each finding:** `heelr review finding{named} --file <path> --line <n> --severity \
-         <must|should|consider|note> --summary \"<one sentence>\" --scenario \"<what goes \
-         wrong, and for whom>\" --evidence \"<what you read to try to disprove it>\"`\n\
+         <must|should|consider|note> --summary \"<one sentence>\" --scenario \"<the steps to \
+         what goes wrong, and for whom>\" --evidence \"<what you read to try to disprove it>\"`\n\
          - **When you've read every file:** `heelr review done{named}`\n\
          - **When you can't read the change:** `heelr review done{named} --not-reviewed \
          \"<why>\"`\n"

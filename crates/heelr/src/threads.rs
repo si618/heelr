@@ -12,7 +12,7 @@ use crate::comments::{self, Comment, Side};
 use crate::error::{Error, advice};
 use crate::findings::{self, Entry, Judged, Proposal, Severity, Verdict};
 use crate::record::{Action, Decision, Finish, Mark};
-use crate::text::{fence, one_line};
+use crate::text::{fence, one_line, under_label};
 
 /// How a thread that the engineer left as it is says so.
 pub(crate) const LEFT: &str = "left as it is";
@@ -500,12 +500,12 @@ impl Thread {
             }
             let _ = write!(
                 text,
-                "{level} {}: {place}\n\nThe {} found, as `{}`:\n\n{}\n\nFailure scenario: {}\n",
+                "{level} {}: {place}\n\nThe {} found, as `{}`:\n\n{}\n\nFailure scenario:{}\n",
                 finding.id,
                 finding.reviewer.title(),
                 finding.severity.name(),
                 one_line(&finding.summary),
-                one_line(&finding.failure_scenario)
+                under_label(&finding.failure_scenario)
             );
             code = Some(finding.code.clone());
         }

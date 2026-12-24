@@ -85,6 +85,37 @@ fn skill_names_every_command() {
     );
 }
 
+/// The reviewer's, the verifier's, and the worker's templates ask for these as lists.
+#[test]
+fn review_commands_take_text_that_starts_with_a_bullet() {
+    let list = "- `a.rs:1`: reads it.\n- `b.rs:2`: writes it.";
+    let texts = |typed: &[&str], names: &[&str]| -> Vec<String> {
+        let typed = ["heelr", "review"].iter().chain(typed);
+        let matches = Cli::command().try_get_matches_from(typed).unwrap();
+        let (_, review) = matches.subcommand().unwrap();
+        let (_, command) = review.subcommand().unwrap();
+        let text = |name: &&str| command.get_one::<String>(name).unwrap().clone();
+        names.iter().map(text).collect()
+    };
+    let finding = [
+        ["--file", "a.rs"],
+        ["--line", "1"],
+        ["--severity", "must"],
+        ["--summary", "s"],
+        ["--scenario", list],
+        ["--evidence", list],
+    ];
+    let finding = [&["finding"][..], finding.as_flattened()].concat();
+
+    let found = texts(&finding, &["scenario", "evidence"]);
+    let voted = texts(&["vote", "F1", "--real", "--reason", list], &["reason"]);
+    let replied = texts(&["reply", "F1", "--fixed", "--note", list], &["note"]);
+
+    assert_eq!(found, [list, list]);
+    assert_eq!(voted, [list]);
+    assert_eq!(replied, [list]);
+}
+
 #[test]
 fn heelr_still_runs_the_command_of_a_template_installed_before_heelr_start_and_hides_it() {
     let command = Cli::command();
