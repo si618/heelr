@@ -1148,14 +1148,15 @@ function stationRow(machine, report, now, open) {
     working,
     waits: waits
       .slice(0, SHOWN_IN_ROW)
-      .map(({ key, label, colour, who, age, detail }) => ({
+      .map(({ key, label, colour, who, age, detail }, at) => ({
         key,
         label,
         colour,
         who,
         age,
         detail: oneLine(detail),
-        progress: progressOf(report, who),
+        // By the item's own run, because `who` is a role for an item with none.
+        progress: progressOf(report, report.inbox[at].run),
       })),
     moreWaits: moreOf(waits.length, "thing waits", "things wait"),
     runCount: count,
@@ -1178,8 +1179,9 @@ function moreOf(count, one, many) {
   return more > 0 ? `${more} more ${more === 1 ? one : many}` : null;
 }
 
-/** What the worker of `run` last reported, or empty. @param {StatusReport} report @param {string} run */
+/** What the worker of `run` last reported, or empty. @param {StatusReport} report @param {string | null} run */
 function progressOf(report, run) {
+  if (run === null) return "";
   const seat = report.terminals.find((terminal) => terminal.run === run);
   return oneLine(progressLine(seat?.progress ?? null) ?? "");
 }

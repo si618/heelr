@@ -2410,6 +2410,30 @@ test("stationOf gives a run no state while its worker has gone on from a ready r
   assert.equal(station.rows[0].runs[0].state, null);
 });
 
+test("stationOf gives a drover's question no progress from a run named drover", () => {
+  const progress = { done: 30, text: "Reading the rows" };
+  const station = stationFor(
+    space("sp1", {
+      terminals: [
+        agent("drover", "blocked"),
+        runner("drover", "blocked", { progress }),
+      ],
+      inbox: [
+        item("needs-you", { role: "drover" }),
+        item("needs-you", { role: "worker", run: "drover" }),
+      ],
+    }),
+  );
+
+  assert.deepEqual(
+    station.rows[0].waits.map(({ who, progress }) => [who, progress]),
+    [
+      ["drover", ""],
+      ["drover", "30% Reading the rows"],
+    ],
+  );
+});
+
 test("stationOf shows a space's first three runs and waiting things, and counts the rest", () => {
   const names = (count) =>
     Array.from({ length: count }, (_, at) => `run-${at}`);
