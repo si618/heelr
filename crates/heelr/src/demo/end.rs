@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use super::kept::Kept;
 use super::{SCHEMA, halt, kept, live_demo_terminal, recorded, remove, stop};
 use crate::down::reflection::{Outcome, Why, begin};
 use crate::error::Error;
@@ -137,7 +138,7 @@ pub fn end(hc: &impl Hc, root: &Path, options: &EndOptions, at: u64) -> anyhow::
         stopped,
         folder: demo_folder(root),
         artifact,
-        kept: kept.map(|kept| kept.dir().to_path_buf()),
+        kept: kept.map(|kept| kept.space.dir().to_path_buf()),
         reflection,
     })
 }
@@ -181,7 +182,7 @@ fn unrecorded(
 /// Starts a reflection of what's `kept` of `demo`, or says why it didn't.
 fn reflect(
     hc: &impl Hc,
-    kept: Option<&Space>,
+    kept: Option<&Kept>,
     demo: &Demo,
     options: &EndOptions,
     at: u64,
@@ -198,8 +199,9 @@ fn reflect(
             why: Why::NothingToRead,
         });
     };
-    begin(kept, show_kept_command(demo.at), || {
-        read_kept(hc, kept, demo, &options.installed, at)
+    let Kept { space, held } = kept;
+    begin(space, show_kept_command(demo.at), || {
+        read_kept(hc, space, demo, &options.installed, at, held)
     })
 }
 
@@ -207,6 +209,8 @@ fn reflect(
 mod tests {
     use std::assert_matches;
     use std::fs;
+    use std::thread;
+    use std::time::Duration;
 
     use super::super::fixture::*;
     use super::*;
@@ -216,7 +220,7 @@ mod tests {
     use crate::publish_artifact::Setting;
     use crate::reflect::fixture::learned;
     use crate::run::Progress;
-    use crate::state::write_whole;
+    use crate::state::{lock_file, reflector_lock, try_lock_file, write_whole};
     use crate::watch::{Kind, News};
 
     #[test]
@@ -759,10 +763,13 @@ mod tests {
         end_in(&hc, root.path()).unwrap();
 
         let watched = hc.watched.borrow();
-        let locked = watched.iter().position(|(_, held)| *held).unwrap();
-        // The first listing locked is the one that marks the runs, one for each demo space.
+        let first = watched
+            .iter()
+            .position(|(call, _)| *call == "kill")
+            .unwrap();
+        // The two listings that mark the runs and the one that finds what to stop come first.
         assert_eq!(
-            watched[locked..],
+            watched[first - 3..first + 3],
             [
                 ("ls", true),
                 ("ls", true),
@@ -770,9 +777,6 @@ mod tests {
                 ("kill", true),
                 ("kill", true),
                 ("kill", true),
-                ("ls", true),
-                ("ls", false),
-                ("start", false),
             ]
         );
         // Whoever waited for the lock then finds the hold, until the state is moved.
@@ -787,8 +791,7 @@ mod tests {
 
         halt(&state, 5, || Ok(())).unwrap();
 
-        let file = fs::File::open(state.watcher_lock()).unwrap();
-        assert_matches!(file.try_lock(), Ok(()));
+        assert!(try_lock_file(&state.watcher_lock()).unwrap().is_some());
     }
 
     #[test]
@@ -819,6 +822,43 @@ mod tests {
         start_in(&super::super::fixture::hc(), root.path(), options()).unwrap();
 
         assert!(!Space::of_demo(root.path()).watcher_down().exists());
+    }
+
+    #[test]
+    fn end_holds_the_reflectors_lock_until_its_reflector_has_started() {
+        let root = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            lock_file: Some(reflector_lock(root.path())),
+            ..a_demo_that_learned(root.path())
+        };
+
+        end_in(&hc, root.path()).unwrap();
+
+        let watched = hc.watched.borrow();
+        assert_eq!(watched.last(), Some(&("start", true)));
+        assert!(watched.contains(&("kill", false)), "{watched:?}");
+    }
+
+    #[test]
+    fn end_keeps_a_demo_where_it_can_be_found_only_once_it_has_the_reflectors_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let kept = root.path().join("demos").join("60000");
+        let held = lock_file(&reflector_lock(root.path())).unwrap();
+
+        let found_early = thread::scope(|scope| {
+            let ending = scope.spawn(|| {
+                let hc = a_demo_that_learned(root.path());
+                end_in(&hc, root.path()).unwrap();
+            });
+            thread::sleep(Duration::from_millis(200));
+            let found_early = kept.is_dir();
+            drop(held);
+            ending.join().unwrap();
+            found_early
+        });
+
+        assert!(!found_early);
+        assert!(kept.is_dir());
     }
 
     #[test]

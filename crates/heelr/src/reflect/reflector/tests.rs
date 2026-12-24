@@ -1,5 +1,7 @@
 use std::assert_matches;
 use std::fs;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -485,4 +487,40 @@ fn reading_counts_only_the_reflector_of_the_same_demo() {
     let found = [&old, &new, &space].map(|space| reading(space, &live).unwrap().is_some());
 
     assert_eq!(found, [true, false, false]);
+}
+
+#[test]
+fn read_holds_the_lock_from_its_look_for_a_reflector_until_its_own_has_started() {
+    let state = state();
+    learned(&sp1(state.path()), "L1", None, None);
+    let hc = FakeHc {
+        lock_file: Some(reflector_lock(state.path())),
+        ..ready(Some("drover"))
+    };
+
+    read(&hc, state.path(), None, &Installed::default(), AT).unwrap();
+
+    assert_eq!(*hc.watched.borrow(), [("ls", true), ("start", true)]);
+}
+
+#[test]
+fn read_refuses_a_closed_space_that_clean_removed_while_it_waited() {
+    let state = state();
+    let space = sp1(state.path());
+    learned(&space, "L1", None, None);
+    let held = lock_file(&reflector_lock(state.path())).unwrap();
+
+    let read = thread::scope(|scope| {
+        let reading = scope.spawn(|| {
+            let hc = ready(Some("drover"));
+            read(&hc, state.path(), None, &Installed::default(), AT)
+        });
+        thread::sleep(Duration::from_millis(200));
+        fs::remove_dir_all(space.dir()).unwrap();
+        drop(held);
+        reading.join().unwrap()
+    });
+
+    assert_matches!(read, Err(Error::NoSpaceState { space }) if space == "sp1");
+    assert!(!space.dir().exists());
 }

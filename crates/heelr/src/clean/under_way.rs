@@ -15,16 +15,11 @@ use serde::{Deserialize, Serialize};
 
 use super::items::Items;
 use crate::error::Error;
-use crate::state::Space;
+use crate::state::{LOCK_TRIED, Space};
 use crate::watch::Logged;
 
 /// What the file says while a removal runs, so it's what's left when one is stopped.
 const STOPPED: &str = "it was stopped before it finished";
-
-/// How long [`find`] tries for the lock before it says a removal runs. A process another
-/// one starts holds a copy of its open files, and so its locks, until the program it runs
-/// starts, which takes far less.
-const TRIED: Duration = Duration::from_millis(250);
 
 /// What a removal was to take, to tell what it left from what came later.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,7 +170,7 @@ pub(super) fn find(space: &Space) -> anyhow::Result<UnderWay> {
     loop {
         match file.try_lock_shared() {
             Ok(()) => break,
-            Err(TryLockError::WouldBlock) if tried.elapsed() < TRIED => {
+            Err(TryLockError::WouldBlock) if tried.elapsed() < LOCK_TRIED => {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(TryLockError::WouldBlock) => return Ok(UnderWay::Running),

@@ -1,5 +1,8 @@
 //! What `heelr demo end` kept of the demos that ended, which goes by a closed space's rules.
 
+use std::thread;
+use std::time::Duration;
+
 use super::*;
 use crate::demo::fixture::{as_kept_reflector, kept as kept_demo};
 
@@ -126,4 +129,60 @@ fn clean_hidden_leaves_only_the_demo_whose_suggestions_cannot_be_read() {
 
     assert_eq!(cleaned.demos, [2]);
     assert!(broken.dir().is_dir());
+}
+
+#[test]
+fn clean_looks_for_a_live_reflector_while_none_can_start() {
+    let (state, _space) = space();
+    unread(&state, 60_000);
+    let hc = FakeHc {
+        lock_file: Some(reflector_lock(state.path())),
+        ..hc()
+    };
+
+    clean(&hc, state.path(), Some("sp1"), true, NOW).unwrap();
+
+    assert_eq!(hc.watched.borrow().last(), Some(&("ls", true)));
+}
+
+#[test]
+fn clean_removes_no_kept_demo_or_closed_space_while_a_reflector_is_being_started() {
+    let (state, _space) = space();
+    let demo = unread(&state, 60_000);
+    let gone = closed(&state, "sp2");
+    let held = lock_file(&reflector_lock(state.path())).unwrap();
+
+    let left = thread::scope(|scope| {
+        let cleaning = scope.spawn(|| clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap());
+        thread::sleep(Duration::from_millis(200));
+        let left = [&demo, &gone].map(|space| space.dir().is_dir());
+        drop(held);
+        cleaning.join().unwrap();
+        left
+    });
+
+    assert_eq!(left, [true, true]);
+    assert!(!demo.dir().exists());
+    assert!(!gone.dir().exists());
+}
+
+#[test]
+fn clean_hidden_leaves_kept_demos_and_closed_spaces_for_later_while_a_reflector_is_being_started() {
+    let (state, _space) = aged_space();
+    let demo = kept_demo(state.path(), 1);
+    reflected(&demo);
+    let gone = closed(&state, "sp2");
+    for space in [&demo, &gone] {
+        all_written(space.dir(), NOW - 7 * DAY - 1);
+    }
+    let held = lock_file(&reflector_lock(state.path())).unwrap();
+
+    let during = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+    drop(held);
+    let after = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+    assert_eq!(during.demos, Vec::<u64>::new());
+    assert_eq!(during.closed, Vec::<String>::new());
+    assert_eq!(after.demos, [1]);
+    assert_eq!(after.closed, ["sp2"]);
 }

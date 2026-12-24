@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -162,6 +162,12 @@ pub fn demo_folder(root: &Path) -> PathBuf {
 /// The folder that holds what each demo that ended learned, in a folder of its own.
 pub fn kept_demos_folder(root: &Path) -> PathBuf {
     root.join("demos")
+}
+
+/// The file a command locks while it starts a reflector on any space or kept demo, or removes
+/// one. It's outside each folder that moves or goes, because Windows does neither to an open file.
+pub fn reflector_lock(root: &Path) -> PathBuf {
+    root.join("reflector.lock")
 }
 
 /// One space's folder in the state folder, or the folder a demo that ended was kept in.
@@ -388,12 +394,6 @@ impl Space {
     /// watcher, so `heelr down` and a command that starts the watcher take turns.
     pub fn watcher_lock(&self) -> PathBuf {
         self.dir.join("watcher.lock")
-    }
-
-    /// The file `heelr reflect --read` locks from before it looks for a live reflector until
-    /// its own has started, so two at once start one.
-    pub fn reflector_lock(&self) -> PathBuf {
-        self.dir.join("reflector.lock")
     }
 
     /// The last piece of news the space's drover took from the watcher, which a watcher
@@ -1182,21 +1182,53 @@ pub(crate) fn names(folder: &Path) -> Result<Vec<String>, Error> {
 /// Locks the file at `path` until the returned file is dropped, and waits while another
 /// command holds it. It creates the file, and the folder it's in, when they aren't there.
 pub(crate) fn lock_file(path: &Path) -> Result<File, Error> {
-    let failed = |source| Error::State {
+    let locked = || {
+        let file = to_lock(path)?;
+        file.lock()?;
+        Ok(file)
+    };
+    locked().map_err(|source| Error::State {
         path: path.to_path_buf(),
         source,
+    })
+}
+
+/// How long to try for a lock before another command counts as holding it. A process that one
+/// starts has a copy of its locks until the program it runs starts, which takes far less.
+pub(crate) const LOCK_TRIED: Duration = Duration::from_millis(250);
+
+/// [`lock_file`] without the wait: `None` when another command still holds it after
+/// [`LOCK_TRIED`].
+pub(crate) fn try_lock_file(path: &Path) -> Result<Option<File>, Error> {
+    let locked = || {
+        let file = to_lock(path)?;
+        let tried = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(TryLockError::WouldBlock) if tried.elapsed() < LOCK_TRIED => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(TryLockError::WouldBlock) => return Ok(None),
+                Err(TryLockError::Error(source)) => return Err(source),
+            }
+        }
     };
+    locked().map_err(|source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn to_lock(path: &Path) -> io::Result<File> {
     if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).map_err(failed)?;
+        fs::create_dir_all(folder)?;
     }
-    let file = File::options()
+    File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(path)
-        .map_err(failed)?;
-    file.lock().map_err(failed)?;
-    Ok(file)
 }
 
 /// How long [`move_folder`] tries before it fails.

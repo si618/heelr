@@ -1,7 +1,7 @@
 //! What `heelr demo end` keeps of a demo: its whole state folder, moved to
 //! `demos/<started>/`, so its learnings and what a reflector makes of them outlive it.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 
@@ -12,8 +12,8 @@ use crate::reflect::Reflection;
 use crate::reflect::reflector::something_to_read;
 use crate::run::latest_progress;
 use crate::state::{
-    DEMO, Demo, EndedDemo, Log, Space, demo_folder, kept_demos_folder, move_folder, names,
-    read_record, write_whole,
+    DEMO, Demo, EndedDemo, Log, Space, demo_folder, kept_demos_folder, lock_file, move_folder,
+    names, read_record, reflector_lock, write_whole,
 };
 use crate::watch::{Kind, News};
 
@@ -77,24 +77,33 @@ fn is_settled(state: &Space, news: &[News], run: &str) -> bool {
     })
 }
 
-/// Moves the state of the demo that `ended` to a folder of its own, and returns it. The move
-/// is one rename, so a failure leaves all of it in one place. A demo that an earlier end moved
-/// is found where it is. `None` when the demo learned nothing.
-pub(super) fn keep(root: &Path, ended: &EndedDemo) -> anyhow::Result<Option<Space>> {
+/// What's kept of a demo, and the [`reflector_lock`], which keeps `heelr clean` off it until
+/// this is dropped.
+pub(super) struct Kept {
+    pub(super) space: Space,
+    pub(super) held: File,
+}
+
+/// Moves the state of the demo that `ended` to a folder of its own, in one rename under the
+/// [`reflector_lock`], or finds it where an earlier end did. `None` when it learned nothing.
+pub(super) fn keep(root: &Path, ended: &EndedDemo) -> anyhow::Result<Option<Kept>> {
     let at = ended.demo.at;
     let state = Space::of_demo(root);
     let to = kept_demos_folder(root).join(at.to_string());
-    if to.is_dir() || !state.dir().is_dir() || !is_worth_keeping(&state) {
-        return Ok(Space::of_kept_demo(root, at)?);
+    if !to.is_dir() && !is_worth_keeping(&state) {
+        return Ok(None);
     }
-    write_whole(&state.dir().join(DEMO), &as_json(ended))?;
-    let failed = |source: io::Error| Error::State {
-        path: to.clone(),
-        source,
-    };
-    fs::create_dir_all(kept_demos_folder(root)).map_err(failed)?;
-    move_folder(state.dir(), &to).map_err(failed)?;
-    Ok(Space::of_kept_demo(root, at)?)
+    let held = lock_file(&reflector_lock(root))?;
+    if !to.is_dir() && is_worth_keeping(&state) {
+        write_whole(&state.dir().join(DEMO), &as_json(ended))?;
+        let failed = |source: io::Error| Error::State {
+            path: to.clone(),
+            source,
+        };
+        fs::create_dir_all(kept_demos_folder(root)).map_err(failed)?;
+        move_folder(state.dir(), &to).map_err(failed)?;
+    }
+    Ok(Space::of_kept_demo(root, at)?.map(|space| Kept { space, held }))
 }
 
 /// Every demo that ended and was kept, the oldest first. A folder with no demo's name or no

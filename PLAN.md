@@ -144,7 +144,6 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `reflections/<n>.md`: each reflection `heelr reflect` wrote, counted from 1. Once the space closes, one keeps the space only until `news.days` would hide it
   - `reflections.jsonl`: the number of each reflection and the ids of the learnings it covered. `heelr reflect` reads it, numbers the next, and records what it covers under the file's lock, so two at once don't cover a learning twice. One written for a reflector covers its learnings once the reflector is done
   - `suggestions.jsonl`: each change a reflector suggested, each reflector's word that it's done, and which suggestions the engineer has been shown
-  - `reflector.lock`: locked by `heelr reflect --read` and `heelr down` from before they look for a reflector that still reads until theirs has started, so two at once start one
   - `worktrees.jsonl`: each worktree `heelr run start --worktree` made, with its repository and its run
   - `briefs/<run>.md`: a copy of each run's brief
   - `reviews/`: from Phase 2, each worktree's review
@@ -156,6 +155,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
     - `<worktree>.round-<n>.fixes.md`: the findings a round handed back
     - `<worktree>.submission-<id>.md`: each round the engineer submitted
 - **Per demo that ended:** `demos/<started>/` holds what `heelr demo end` kept of a demo, with the files a space's folder has and the demo's `demo.json`. No space's id leads there: [Demo](docs/demo.md).
+- **For all of them:** `reflector.lock` is locked by a command from before it looks for a reflector that still reads until its own has started, so two at once start one. `heelr clean` locks it while it removes closed spaces and kept demos, so neither goes while a reflector for it is being started.
 - **Reavr's own:** Reavr keeps what it fetched from a provider in a state folder of its own, and Heelr records only a pull request's key: [Reavr's state](#reavrs-state).
 - **Per repo:** `<git-dir>/heelr/` holds session baselines. Snapshots are commit objects at `refs/heelr/<space>/<worktree>/round-N`, built with a temporary index so the engineer's index is never touched.
 - **The state directory is the platform's own:** `~/.local/state/heelr/` on Linux, `%LOCALAPPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. On Linux, `XDG_STATE_HOME` replaces `~/.local/state`. `HEELR_STATE` names another folder on any platform, which the tests use.

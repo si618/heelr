@@ -50,7 +50,7 @@ use crate::reflect;
 use crate::reflect::reflector::{reading, show_kept_command};
 use crate::report::utc;
 use crate::review::{self, Round};
-use crate::state::{Space, names};
+use crate::state::{Space, lock_file, names, reflector_lock, try_lock_file};
 use crate::status::{self, Entry, Gathered};
 use crate::waiting::Waiting;
 use crate::watch::{self, Kind, Logged, News};
@@ -840,8 +840,23 @@ fn sweep(
         .iter()
         .map(|(_, rounds)| refs_of(rounds))
         .collect();
-    let mut closed = closed_spaces(hc, root, since)?;
-    closed.extend(kept_demos(hc, root, since)?);
+    // Held from before it looks for a live reflector until the removal ends, so none that's
+    // being started loses what it's to read. The watcher doesn't wait: it looks again later.
+    let reflectors = reflector_lock(root);
+    let (_held, is_starting) = match removal {
+        Removal::Nothing => (None, false),
+        Removal::All | Removal::Listed(_) => (Some(lock_file(&reflectors)?), false),
+        Removal::Hidden { .. } => {
+            let held = try_lock_file(&reflectors)?;
+            let is_starting = held.is_none();
+            (held, is_starting)
+        }
+    };
+    let mut closed = Vec::new();
+    if !is_starting {
+        closed = closed_spaces(hc, root, since)?;
+        closed.extend(kept_demos(hc, root, since)?);
+    }
     let gone: BTreeSet<&str> = found
         .gone
         .iter()
