@@ -34,7 +34,7 @@ fn decided() -> (TempDir, TempDir, Space) {
 fn in_space_counts_what_waits_and_gives_when_the_first_was_said() {
     let (_state, repo, space) = decided();
 
-    let unsent = in_space(&space).unwrap();
+    let unsent = in_space(&space, &crate::review::all(&space).unwrap()).unwrap();
 
     let expected = Unsent {
         run: "fix-anchors".to_string(),
@@ -52,8 +52,14 @@ fn in_space_leaves_out_a_review_with_nothing_to_send() {
     send(&with_worker(), &space, repo.path(), 9).unwrap();
     let (_other_state, _other, undecided) = found(Severity::Must);
 
-    assert_eq!(in_space(&space).unwrap(), []);
-    assert_eq!(in_space(&undecided).unwrap(), []);
+    assert_eq!(
+        in_space(&space, &crate::review::all(&space).unwrap()).unwrap(),
+        []
+    );
+    assert_eq!(
+        in_space(&undecided, &crate::review::all(&undecided).unwrap()).unwrap(),
+        []
+    );
 }
 
 #[test]
@@ -63,8 +69,14 @@ fn in_space_leaves_out_a_review_with_no_run_and_one_whose_worktree_is_gone() {
     let (_other_state, other, gone) = decided();
     fs::remove_dir_all(other.path()).unwrap();
 
-    assert_eq!(in_space(&by_hand).unwrap(), []);
-    assert_eq!(in_space(&gone).unwrap(), []);
+    assert_eq!(
+        in_space(&by_hand, &crate::review::all(&by_hand).unwrap()).unwrap(),
+        []
+    );
+    assert_eq!(
+        in_space(&gone, &crate::review::all(&gone).unwrap()).unwrap(),
+        []
+    );
 }
 
 #[test]

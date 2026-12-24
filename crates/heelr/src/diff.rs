@@ -281,11 +281,7 @@ fn read(
     let (_, done) = findings::threads(space, &worktree, found.n)?;
     let started = reviewers::of_round(space, &worktree, found.n)?;
     let read_by = findings::read_by(&done, &started);
-    let reading = started
-        .into_iter()
-        .filter(|reviewer| space.started(&worktree, found.n, *reviewer))
-        .filter(|reviewer| !done.iter().any(|done| done.reviewer == *reviewer))
-        .collect();
+    let reading = finish::reading(space, &worktree, found.n, &started, &done);
     let entries = findings::entries(space, &worktree)?;
     let Configured {
         handed,
@@ -295,7 +291,12 @@ fn read(
     } = configured(space, &worktree, &rounds)?;
     let mut threads = threads::all(&entries, &handed);
     let latest = rounds.last().map_or(found.n, |last| last.n);
-    let finish = finish::list(&threads, latest, finish::approved(&entries, latest));
+    let finish = finish::list(
+        &threads,
+        latest,
+        finish::approved(&entries, latest),
+        &finish::still_reading(space, &worktree, latest)?,
+    );
     // The list of rounds counts the settled threads, which the page leaves out.
     let summaries = summary::of(&rounds, &threads);
     threads.retain(|thread| threads::shown_in(thread, found.n));

@@ -186,7 +186,8 @@ role: Role | null, run: string | null,
 /**
  * When the watcher recorded it, in milliseconds since the Unix epoch. `None` when no
  * news says: a drover makes no news, and a watcher might not be running. For what the
- * engineer hasn't submitted, it's when they said the earliest of it.
+ * engineer hasn't submitted, it's when they said the earliest of it. For a review that
+ * hasn't started, it's when the run was delivered.
  */
 since: number | null, 
 /**
@@ -201,12 +202,11 @@ detail: string | null,
  */
 folder: string | null, 
 /**
- * Whether the run's last delivery got no review, because no file differs from the base,
- * so it has no review to open.
+ * Whether the run's worktree has no review round, so there's no review to open.
  */
 no_review: boolean, };
 
-export type Why = "no-drover" | "paused" | "untold" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
+export type Why = "no-drover" | "paused" | "untold" | "needs-you" | "failed" | "turn-ended" | "not-reviewed" | "ready" | "not-submitted";
 
 export type State = "up" | "paused" | "down";
 
@@ -297,7 +297,7 @@ fix: string | null, };
 
 export type DoctorOutcome = "ok" | "warn" | "fail" | "skipped";
 
-export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested" | "work-sent" | "done" | "drover-ended" | "setting";
+export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "confirmed-late" | "changes-requested" | "work-sent" | "done" | "drover-ended" | "setting";
 
 export type Logged = { 
 /**
@@ -1279,6 +1279,10 @@ export type Side = "old" | "new";
 
 export type FinishList = { schema: number, round: number, groups: Array<FinishGroup>, 
 /**
+ * What isn't over in the round, one sentence each. They warn, and refuse nothing.
+ */
+warnings: Array<string>, 
+/**
  * None once the round is approved and nothing waits to be sent.
  */
 button: FinishButton | null, 
@@ -1287,7 +1291,8 @@ button: FinishButton | null,
  */
 outcome: string, 
 /**
- * What the list says, as a short string that differs when any of it does.
+ * What the list says, as a short string that differs when any of it does. It leaves
+ * out the warnings, so a reviewer that finishes doesn't refuse a list you read.
  */
 stamp: string, };
 

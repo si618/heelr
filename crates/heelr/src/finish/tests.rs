@@ -3,7 +3,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::comments::{self, Said};
 use crate::decisions::{self, Action};
-use crate::findings::{Proposal, Severity};
+use crate::findings::{self, Proposal, Reviewer, Severity};
 use crate::fixes::fixture::with_worker;
 use crate::submit::fixture::{approve, send};
 use crate::threads::fixture::{answered, comment, decide, delivered, found, listed, log, reply};
@@ -289,9 +289,75 @@ fn list_is_the_latest_rounds_and_holds_what_an_earlier_one_left() {
             "round 2\n\
              For the worker (1)\n  C1 at the whole change: split it\n    Fix it\n\
              Not included (1)\n  F1 at work.txt:2: beta is never read\n    undecided: not verified\n\
+             warning: F1 is not verified yet\n\
              The worker makes the fixes and delivers round 3\n\
              Send 1 fix: `heelr review send --seen {}`",
             text.stamp
         )
     );
+}
+
+/// Starts each of `reviewers` on round 1, as far as its folder says.
+fn started(space: &Space, repo: &TempDir, reviewers: &[Reviewer]) {
+    let worktree = crate::reviewer::fixture::name_of(repo);
+    for reviewer in reviewers {
+        std::fs::write(space.reviewer_brief(&worktree, 1, *reviewer), "read it").unwrap();
+    }
+}
+
+fn warnings_of(space: &Space, repo: &TempDir) -> Vec<String> {
+    of(space, repo.path()).unwrap().warnings
+}
+
+#[test]
+fn warnings_name_each_reviewer_that_was_started_and_has_not_finished() {
+    let (_state, repo, space) = delivered();
+    let none = warnings_of(&space, &repo);
+    started(&space, &repo, &[Reviewer::Security]);
+    let one = warnings_of(&space, &repo);
+    started(&space, &repo, &[Reviewer::Standards]);
+    let two = warnings_of(&space, &repo);
+    findings::done(&space, repo.path(), None, Reviewer::Security, None, 5).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
+    let finished = warnings_of(&space, &repo);
+
+    assert_eq!(none, [""; 0]);
+    assert_eq!(one, ["1 reviewer is still reading: `security`"]);
+    assert_eq!(two.len(), 1);
+    assert!(
+        two[0].starts_with("2 reviewers are still reading: `"),
+        "{two:?}"
+    );
+    assert_eq!(finished, [""; 0]);
+}
+
+#[test]
+fn warnings_name_a_finding_until_it_is_verified_and_then_until_it_is_decided() {
+    let (_state, repo, space) = found(Severity::Must);
+
+    let unverified = warnings_of(&space, &repo);
+    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+    let confirmed = warnings_of(&space, &repo);
+    decide(&space, &repo, "F1", Action::Leave);
+    let decided = warnings_of(&space, &repo);
+    decide(&space, &repo, "F1", Action::Fix);
+    send(&with_worker(), &space, repo.path(), 6).unwrap();
+    let sent = warnings_of(&space, &repo);
+
+    assert_eq!(sent, [""; 0]);
+    assert_eq!(unverified, ["F1 is not verified yet"]);
+    assert_eq!(confirmed, ["F1 is confirmed and not decided"]);
+    assert_eq!(decided, [""; 0]);
+}
+
+#[test]
+fn stamp_leaves_out_the_warnings_so_a_reviewer_that_starts_refuses_no_approval() {
+    let (_state, repo, space) = delivered();
+    let before = of(&space, repo.path()).unwrap();
+    started(&space, &repo, &[Reviewer::Security]);
+
+    let after = of(&space, repo.path()).unwrap();
+
+    assert_ne!(before.warnings, after.warnings);
+    assert_eq!(before.stamp, after.stamp);
 }

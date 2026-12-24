@@ -639,3 +639,95 @@ fn watch_makes_one_news_line_for_two_reviewers_of_a_round_that_end_their_turns_w
         )]
     );
 }
+
+/// What a watcher records of `events`, each a minute after the one before it.
+fn kinds_a_minute_apart(root: &Path, hc: &FakeHc) -> Vec<(Kind, Option<String>)> {
+    let clock = std::cell::Cell::new(0);
+    let _ = watch(
+        hc,
+        root,
+        None,
+        Some("sp1"),
+        || {
+            clock.set(clock.get() + 60_000);
+            clock.get()
+        },
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+    let news = Space::new(root, "sp1").unwrap().news();
+    let recorded = news.read::<News>().unwrap().records;
+    recorded
+        .into_iter()
+        .map(|news| (news.kind, news.detail))
+        .collect()
+}
+
+#[test]
+fn watch_says_once_that_a_review_could_not_start_after_a_minute_of_trying() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let mut events = a_delivery_with_a_drover();
+    events.extend([Event::Heartbeat, Event::Heartbeat, Event::Heartbeat]);
+    let hc = reviewing(events);
+    hc.refuse_start.set(true);
+
+    let told = kinds_a_minute_apart(folder.path(), &hc);
+
+    let kinds: Vec<Kind> = told.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, [Kind::Reviewing, Kind::ReviewStopped]);
+    let why = told[1].1.as_deref().unwrap();
+    assert!(why.starts_with("its review couldn't start: "), "{why}");
+}
+
+#[test]
+fn watch_says_a_review_starts_after_all_once_what_kept_it_is_over() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let mut events = a_delivery_with_a_drover();
+    events.extend([Event::Heartbeat, Event::Heartbeat]);
+    let stuck = reviewing(events);
+    stuck.refuse_start.set(true);
+    kinds_a_minute_apart(folder.path(), &stuck);
+    let recovered = reviewing(vec![
+        Event::Snapshot(vec![worker("t2", "fix-anchors", Some("done"), 1)]),
+        Event::Heartbeat,
+    ]);
+
+    let told = kinds_a_minute_apart(folder.path(), &recovered);
+
+    let kinds: Vec<Kind> = told.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(
+        kinds,
+        [Kind::Reviewing, Kind::ReviewStopped, Kind::Reviewing]
+    );
+}
+
+#[test]
+fn watch_calls_a_run_ready_when_it_starts_and_the_delivery_gets_no_review_after_all() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = crate::git::fixture::repository();
+    std::fs::write(repo.path().join(".heelr.json"), r#"{"review": false}"#).unwrap();
+    crate::git::fixture::run(repo.path(), &["add", ".heelr.json"]);
+    crate::git::fixture::run(repo.path(), &["commit", "--quiet", "--message", "settings"]);
+    std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+    say_delivered(folder.path(), repo.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let starts = News {
+        address: "t2".to_string(),
+        ..news(Kind::Reviewing, None)
+    };
+    space.news().append(&starts).unwrap();
+    let hc = reviewing(vec![
+        // The worker's terminal is gone, so no event of its own says that it's ready.
+        Event::Snapshot(vec![drover("t1")]),
+        Event::Heartbeat,
+    ]);
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    assert_eq!(kinds, [Kind::Reviewing, Kind::Ready]);
+}

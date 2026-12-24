@@ -33,7 +33,7 @@ heelr state      # what the state folder holds, for finding why something went w
 
 `(this terminal)` is you. A status is the one `hc` reports: `working`, `blocked`, `idle`, `done`, or `error`, and `-` for none. `error` means a turn failed.
 
-In the inbox, `ready` with no time beside it is a delivery whose review hasn't started. It's ready for the engineer once the line has a time and says what the review found.
+In the inbox, `ready` means that the review ended with nothing to fix, or that the delivery gets no review. `not reviewed` is a delivery whose review waits for `heelr up`. A run under review isn't listed.
 
 ## Start and stop a space's drover
 
@@ -47,7 +47,7 @@ heelr resume                  # tell each stopped agent to carry on
 ```
 
 - `heelr down` can also start a reflector, an agent session that reads what the space's agents learned. It prints whether it did, or why not. `--no-reflect` starts none.
-- A run delivered after `heelr down` gets no review until `heelr up`, and the inbox shows it as `ready` with no time. `heelr inbox --all` says which spaces are `down`.
+- A run delivered after `heelr down` gets no review until `heelr up`, and the inbox shows it as `not reviewed`. `heelr inbox --all` says which spaces are `down`.
 - `heelr down --drover` ends the drover too, and loses its conversation.
 - When `heelr up` or `heelr doctor` warns that the drover's agent can't load a playbook's skill, tell the engineer. Change no agent's settings.
 
@@ -78,7 +78,7 @@ heelr review read    # the findings the latest round handed back to the worker
 heelr review finish  # what finishing the review would send, and what it leaves out
 ```
 
-`heelr review finish` offers `approve` even while reviewers still read. So wait until `heelr inbox` says how the review ended. Then, when the engineer tells you what they decided:
+`heelr review finish` warns of each reviewer that still reads, and of each finding that isn't verified or decided. `approve` still works, so show the engineer the warnings first. A finding confirmed after an approval puts the run back in the inbox as `needs you`. When the engineer tells you what they decided:
 
 1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note "<their words>"`.
 2. Record each change they ask for that no finding covers: `heelr review comment --body "<their words>" --file <path> --line <n>`.

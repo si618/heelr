@@ -84,6 +84,7 @@ import {
   movedOn,
   nameRoom,
   needsWhole,
+  notReviewed,
   movedFrom,
   nextToDecide,
   nextToView,
@@ -693,6 +694,18 @@ test("movedOn is true only when the pane shows another round than the one opened
   assert.equal(movedOn(2, { round: 2 }), false);
   assert.equal(movedOn(null, { round: 2 }), false);
   assert.equal(movedOn(1, null), false);
+});
+
+test("notReviewed says what starts a review, for the error of a worktree with none", () => {
+  const plain = "fix-anchors has no review round yet";
+  const advice = `error: heelr failed\n  1: ${plain}\nstart a review with \`heelr review start\``;
+  const said =
+    "fix-anchors hasn't been reviewed yet. A review starts when its worker delivers.";
+
+  assert.equal(notReviewed(plain), said);
+  assert.equal(notReviewed(advice), said);
+  assert.equal(notReviewed("cannot run heelr"), null);
+  assert.equal(notReviewed(`${plain}, it says`), null);
 });
 
 test("ranOut tells a program stopped at its time limit from one that didn't start", () => {

@@ -319,6 +319,16 @@ pub fn read_by(done: &[Done], started: &[Reviewer]) -> Vec<Reviewer> {
     read
 }
 
+/// `items` as a sentence lists them: `a`, `a and b`, or `a, b, and c`.
+pub(crate) fn joined(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
 /// `reviewers` as a person reads them in a sentence, such as "`security`, `adversary`, and
 /// `standards`".
 pub fn named(reviewers: &[Reviewer]) -> String {

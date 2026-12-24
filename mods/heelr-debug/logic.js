@@ -333,6 +333,7 @@ const COLOURS = {
   "working-again": "working",
   reviewing: "working",
   "review-stopped": "blocked",
+  "confirmed-late": "blocked",
   approved: "done",
   "changes-requested": "working",
   "work-sent": "working",

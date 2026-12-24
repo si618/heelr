@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
 use crate::error::Error;
-use crate::findings::Entry;
+use crate::findings::{Entry, joined};
 use crate::reach::Reach;
 use crate::record::{Action, Finish, Submission};
 use crate::review::Round;
@@ -136,16 +136,6 @@ fn outcome(entries: &[Entry], place: usize, submission: &Submission) -> [Vec<Str
             .cloned()
             .collect()
     })
-}
-
-/// `items` as a sentence lists them: `a`, `a and b`, or `a, b, and c`.
-fn joined(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
 }
 
 /// What `decided` is to its run now, in the order the drover hears it. An approval is of the

@@ -12,16 +12,20 @@ use serde::Serialize;
 use crate::demo::Notice;
 #[cfg(doc)]
 use crate::error::Error;
+use crate::git;
 use crate::hc::{AgentState, Hc, Role, space_shown};
 use crate::pause::State;
 use crate::report::utc;
-use crate::reviewing;
 use crate::status::{self, Entry, Gathered};
 use crate::unsent::Unsent;
 use crate::waiting::Waiting;
 use crate::watch::{self, Kind, News};
 
 pub mod all;
+mod unopened;
+
+pub(crate) use unopened::Unopened;
+use unopened::{Awaits, NOT_STARTED};
 
 /// The version of the JSON `heelr inbox --json` prints.
 pub const SCHEMA: u32 = 1;
@@ -66,7 +70,9 @@ pub enum Why {
     Failed,
     /// A worker ended its turn without `heelr run deliver`.
     TurnEnded,
-    /// A run is ready for review.
+    /// A run was delivered, and nothing opens its review until `heelr up` starts a watcher.
+    NotReviewed,
+    /// A run is ready for the engineer: its review ended, or it gets none.
     Ready,
     /// The engineer said something in a run's review and hasn't submitted it.
     NotSubmitted,
@@ -82,6 +88,7 @@ impl Why {
             Self::NeedsYou => "needs you",
             Self::Failed => "failed",
             Self::TurnEnded => "ended its turn",
+            Self::NotReviewed => "not reviewed",
             Self::Ready => "ready",
             Self::NotSubmitted => "not sent",
         }
@@ -105,7 +112,8 @@ pub struct Item {
     pub run: Option<String>,
     /// When the watcher recorded it, in milliseconds since the Unix epoch. `None` when no
     /// news says: a drover makes no news, and a watcher might not be running. For what the
-    /// engineer hasn't submitted, it's when they said the earliest of it.
+    /// engineer hasn't submitted, it's when they said the earliest of it. For a review that
+    /// hasn't started, it's when the run was delivered.
     pub since: Option<u64>,
     /// What a blocked agent waits for, how a failed run ended, or what the engineer has
     /// still to submit.
@@ -114,8 +122,7 @@ pub struct Item {
     /// recorded, or the folder its live terminal is in when Heelr recorded none. `None`
     /// when nothing says, and for a terminal with no run.
     pub folder: Option<PathBuf>,
-    /// Whether the run's last delivery got no review, because no file differs from the base,
-    /// so it has no review to open.
+    /// Whether the run's worktree has no review round, so there's no review to open.
     pub no_review: bool,
 }
 
@@ -228,8 +235,8 @@ fn reported(entry: &Entry) -> Option<Why> {
     }
 }
 
-/// Why a worker whose turn ended waits: its run is ready while its last delivery stands,
-/// as the watcher says.
+/// Why a worker whose turn ended waits, from what it reported alone. [`Unopened`] says
+/// what a run it calls ready waits for, because its review might not have opened.
 fn ended(entry: &Entry) -> Why {
     if entry.delivery.is_some() {
         Why::Ready
@@ -238,58 +245,40 @@ fn ended(entry: &Entry) -> Why {
     }
 }
 
-/// The inbox for the terminals in `live` and the space's `news`, at the time `at`:
-///
-/// - every live agent that reports `blocked`, the drover included
-/// - every live worker that isn't working, and whose last news says its run is ready, ended
-///   its turn, or failed
-/// - every live worker that reports `error`, or that ended a turn, when no news says so:
-///   the watcher might not be running
-/// - every live worker whose run's review stopped, as `needs you`
-///
-/// A run whose last news says its review started isn't there until the review ends. Neither
-/// is one whose last news is the engineer's own verdict, until its worker makes other news.
-/// A run the engineer approved stays out, whatever terminal its worker has now and whatever
-/// turn it ends, until the worker reports progress, delivers again, blocks, or fails.
-/// A run whose last news is `done` is over, so it's out whether or not its terminal is
-/// live, and whatever news came before, such as `failed`.
-/// - every run with no live terminal that failed in the last day
-/// - every run with no live terminal whose review ended, and whose work is still where
-///   `places` says: as `ready` when the review found nothing to fix, and as `needs you`
-///   when it stopped. It stays until the engineer gives a verdict on it. A run that was
-///   ready with no review has nothing to open, so it goes with its terminal.
-///
-/// [`note_unsent`] adds what the engineer hasn't submitted in a review.
-///
-/// News counts for a live worker only when it names that worker's terminal, so a run that
-/// reuses a name starts with nothing in the inbox. `places` says where the work of a run
-/// is, by run name. A live terminal's folder counts only for a run it has no place for,
-/// because a worker's terminal stays where it started and its work can move to a worktree.
-pub fn items(
+/// What waits on the engineer at `at`, from the terminals in `live`, the space's `news`, and
+/// `places`, the folder of each run's work. docs/drover.md gives the rules, under Inbox.
+pub(crate) fn items(
     live: &[Entry],
     news: &[News],
     places: &BTreeMap<String, PathBuf>,
+    unopened: &Unopened<'_>,
     at: u64,
 ) -> Vec<Item> {
     let mut last: BTreeMap<&str, &News> = BTreeMap::new();
-    // Each run whose last news says it got no review because nothing differs from the base.
-    let mut unchanged: BTreeSet<&str> = BTreeSet::new();
     // Each worker whose run got a review, by its run and its terminal.
     let mut reviewed: BTreeSet<(&str, &str)> = BTreeSet::new();
     // When the engineer last approved each run.
     let mut approved: BTreeMap<&str, u64> = BTreeMap::new();
     for item in news {
-        last.insert(&item.run, item);
-        if item.kind == Kind::Ready && item.detail.as_deref() == Some(reviewing::NO_CHANGE) {
-            unchanged.insert(&item.run);
-        } else {
-            unchanged.remove(item.run.as_str());
+        // The worker that fixes a finding confirmed after an approval works again, and the
+        // engineer still has to know what they approved.
+        let late = last.get(item.run.as_str());
+        let stays = late.is_some_and(|last| last.kind == Kind::ConfirmedLate);
+        if !(stays && item.kind == Kind::WorkingAgain) {
+            last.insert(&item.run, item);
         }
         if item.kind == Kind::Reviewing {
             reviewed.insert((&item.run, &item.address));
         }
-        if item.kind == Kind::Approved {
-            approved.insert(&item.run, item.at);
+        match item.kind {
+            Kind::Approved => {
+                approved.insert(&item.run, item.at);
+            }
+            // The engineer approved without it, so the approval doesn't keep the run out.
+            Kind::ConfirmedLate => {
+                approved.remove(item.run.as_str());
+            }
+            _ => {}
         }
     }
 
@@ -312,8 +301,10 @@ pub fn items(
             items.push(Item::of(entry, Why::NeedsYou, since, waits_for(entry)));
             continue;
         }
-        // An agent that works waits on nobody, whatever the news last said.
-        if entry.run.is_none() || status == Some(&AgentState::Working) {
+        // An agent that works waits on nobody, whatever the news last said. The exception is
+        // a finding confirmed after an approval, which stays until its fix is delivered.
+        let late = told.is_some_and(|news| news.kind == Kind::ConfirmedLate);
+        if entry.run.is_none() || (status == Some(&AgentState::Working) && !late) {
             continue;
         }
         // The engineer approved what the run last delivered, and that delivery still stands,
@@ -341,12 +332,13 @@ pub fn items(
                         | Kind::Done
                 )
             });
+        let reviewing = told.is_some_and(|news| news.kind == Kind::Reviewing);
         let told = told.and_then(|news| {
             let why = match news.kind {
                 // The run stays approved until its worker delivers again.
                 Kind::Ready | Kind::ReviewStopped | Kind::TurnEnded if approved => return None,
                 Kind::Ready => Why::Ready,
-                Kind::ReviewStopped => Why::NeedsYou,
+                Kind::ReviewStopped | Kind::ConfirmedLate => Why::NeedsYou,
                 Kind::TurnEnded => Why::TurnEnded,
                 Kind::Failed => Why::Failed,
                 // The agent isn't blocked now, so the news is out of date.
@@ -365,6 +357,19 @@ pub fn items(
             Some((why, news))
         });
         match (told, reported(entry)) {
+            // No news says how the delivery's review went, so the run isn't called ready yet.
+            (None, Some(Why::Ready)) if !elsewhere || (reviewing && !approved) => {
+                let run = entry.run.as_deref().unwrap_or_default();
+                let delivered = entry.delivery.as_ref().map(|delivery| delivery.at);
+                match unopened.awaits(run, reviewing) {
+                    Awaits::Watcher => {}
+                    Awaits::Up => {
+                        let detail = Some(NOT_STARTED.to_string());
+                        items.push(Item::of(entry, Why::NotReviewed, delivered, detail));
+                    }
+                    Awaits::Engineer => items.push(Item::of(entry, Why::Ready, None, None)),
+                }
+            }
             // A worker that reports an error failed, whatever its review does.
             (None, Some(why)) if elsewhere && why != Why::Failed => {}
             // The worker failed after the news was made, and nothing recorded it.
@@ -395,6 +400,17 @@ pub fn items(
     for told in last.into_values() {
         let folder = places.get(&told.run);
         let why = match told.kind {
+            Kind::Reviewing if folder.is_some() => match unopened.awaits(&told.run, true) {
+                Awaits::Watcher => continue,
+                Awaits::Engineer => Why::Ready,
+                Awaits::Up => {
+                    items.push(Item {
+                        detail: Some(NOT_STARTED.to_string()),
+                        ..Item::gone(told, Why::NotReviewed, folder)
+                    });
+                    continue;
+                }
+            },
             Kind::Failed if told.at >= since => Why::Failed,
             Kind::Ready
                 if folder.is_some()
@@ -402,18 +418,10 @@ pub fn items(
             {
                 Why::Ready
             }
-            Kind::ReviewStopped if folder.is_some() => Why::NeedsYou,
+            Kind::ReviewStopped | Kind::ConfirmedLate if folder.is_some() => Why::NeedsYou,
             _ => continue,
         };
         items.push(Item::gone(told, why, folder));
-    }
-    // A run that got no review has none to open, so a panel offers no link to one.
-    for item in &mut items {
-        item.no_review = item.why == Why::Ready
-            && item
-                .run
-                .as_deref()
-                .is_some_and(|run| unchanged.contains(run));
     }
     // The most urgent first, and the longest wait first among equals. `sort_by_key` is
     // stable, so items with no time keep the order `hc` listed their terminals in.
@@ -459,10 +467,22 @@ pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
         waited,
         nudged,
         paused,
+        folder,
+        reviewed,
         ..
     } = gathered;
-    let mut items = items(terminals, news, places, at);
+    let mut items = items(
+        terminals,
+        news,
+        places,
+        &Unopened::of(folder, terminals),
+        at,
+    );
     if let Some(paused) = paused {
+        // `heelr up` refuses a paused space, and `heelr resume` starts no watcher.
+        for item in items.iter_mut().filter(|it| it.why == Why::NotReviewed) {
+            item.detail = Some(unopened::NOT_STARTED_PAUSED.to_string());
+        }
         items.retain(|item| {
             item.why != Why::TurnEnded
                 || !terminals.iter().any(|entry| {
@@ -473,12 +493,27 @@ pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
     }
     note_waiting(&mut items, waiting);
     note_unsent(&mut items, unsent, terminals, news);
+    note_no_review(&mut items, reviewed);
     if paused.is_none() {
         note_untold(&mut items, untold, *waited, nudged.as_ref(), terminals, at);
     }
     note_paused(&mut items, paused.as_ref().map(|paused| paused.at));
     note_no_drover(&mut items, terminals);
     items
+}
+
+/// Says on each run's item whether its worktree has a round to open, whatever put the run in
+/// the inbox. `reviewed` holds the top folder of each worktree with one.
+fn note_no_review(items: &mut [Item], reviewed: &[PathBuf]) {
+    // The same folder can be reached by a link, so what's compared is where each one is.
+    let real = |path: &Path| path.canonicalize().ok();
+    let reviewed: BTreeSet<PathBuf> = reviewed.iter().filter_map(|root| real(root)).collect();
+    for item in items.iter_mut().filter(|item| item.run.is_some()) {
+        let top = item.folder.as_deref().and_then(git::top_on_disk);
+        item.no_review = !top
+            .and_then(real)
+            .is_some_and(|top| reviewed.contains(&top));
+    }
 }
 
 /// Puts `no drover` first in `items` while one of the herd in `live` lives and no drover
@@ -705,6 +740,18 @@ mod tests {
         }
     }
 
+    /// The inbox of a space whose watcher is gone, where no run's delivery is recorded.
+    fn items(
+        live: &[Entry],
+        news: &[News],
+        places: &BTreeMap<String, PathBuf>,
+        at: u64,
+    ) -> Vec<Item> {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::own(state.path(), "sp1").unwrap();
+        super::items(live, news, places, &Unopened::of(&space, live), at)
+    }
+
     fn worker(address: &str, status: &str, run: &str) -> Entry {
         entry(address, Some(status), Some("worker"), Some(run))
     }
@@ -804,55 +851,6 @@ mod tests {
     }
 
     #[test]
-    fn items_says_a_ready_run_that_got_no_review_has_none_to_open() {
-        let live = [
-            worker("t2", "done", "research"),
-            worker("t3", "done", "fix"),
-        ];
-        let log = [
-            news(1, Kind::Reviewing, "research", "t2", None),
-            news(2, Kind::Ready, "research", "t2", Some(reviewing::NO_CHANGE)),
-            news(3, Kind::Reviewing, "fix", "t3", None),
-            news(
-                4,
-                Kind::Ready,
-                "fix",
-                "t3",
-                Some("round 1 of its review found nothing to fix"),
-            ),
-        ];
-
-        let items = items(&live, &log, &nowhere(), 9);
-
-        let no_review: Vec<(&str, bool)> = items
-            .iter()
-            .map(|item| (item.run.as_deref().unwrap_or_default(), item.no_review))
-            .collect();
-        assert_eq!(no_review, [("research", true), ("fix", false)]);
-    }
-
-    #[test]
-    fn items_offers_the_review_of_a_run_delivered_with_a_change_after_one_without() {
-        let live = [worker("t2", "done", "research")];
-        let log = [
-            news(2, Kind::Ready, "research", "t2", Some(reviewing::NO_CHANGE)),
-            news(3, Kind::Reviewing, "research", "t2", None),
-            news(
-                4,
-                Kind::Ready,
-                "research",
-                "t2",
-                Some("round 1 of its review found nothing to fix"),
-            ),
-        ];
-
-        let items = items(&live, &log, &nowhere(), 9);
-
-        assert_eq!(whys(&items), [(Why::Ready, "t2")]);
-        assert!(!items[0].no_review);
-    }
-
-    #[test]
     fn items_lists_a_live_worker_by_the_last_news_of_its_run() {
         let live = [
             worker("t2", "done", "ready-run"),
@@ -918,24 +916,6 @@ mod tests {
 
         assert_eq!(whys(&items), [(Why::TurnEnded, "t2")]);
         assert_eq!(items[0].since, None);
-    }
-
-    #[test]
-    fn items_calls_a_run_ready_without_news_while_its_last_delivery_stands() {
-        let mut ready = worker("t2", "done", "fix-anchors");
-        ready.delivery = Some(Progress {
-            run: "fix-anchors".to_string(),
-            at: 5,
-            text: "ready".to_string(),
-            done: Some(100),
-            ready: true,
-            folder: None,
-            tree: None,
-        });
-
-        let items = items(&[ready], &[], &nowhere(), 9);
-
-        assert_eq!(whys(&items), [(Why::Ready, "t2")]);
     }
 
     #[test]
@@ -1363,14 +1343,14 @@ mod tests {
     }
 
     #[test]
-    fn inbox_calls_ready_a_run_whose_worker_reported_a_status_after_delivering_unchanged_work() {
+    fn inbox_still_lists_a_delivery_whose_worker_reported_a_status_after_it() {
         let folder = tempfile::tempdir().unwrap();
         let work = crate::git::fixture::repository();
         let hc = status_after_an_unchanged_delivery(folder.path(), work.path());
 
         let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
 
-        assert_eq!(whys(&inbox.items), [(Why::Ready, "t2")]);
+        assert_eq!(whys(&inbox.items), [(Why::NotReviewed, "t2")]);
     }
 
     #[test]
@@ -1878,10 +1858,44 @@ mod tests {
     #[test]
     fn items_leaves_out_a_delivered_run_while_its_review_goes_on() {
         let log = [news(3, Kind::Reviewing, "fix-anchors", "t2", None)];
+        let mut watcher = worker("t9", "running", "fix-anchors");
+        (watcher.role, watcher.run) = (Some(Role::Watch), None);
+        let live = [delivered("t2", "fix-anchors"), watcher];
 
-        let items = items(&[delivered("t2", "fix-anchors")], &log, &nowhere(), 9);
+        let items = items(&live, &log, &nowhere(), 9);
 
         assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_lists_a_run_with_a_finding_confirmed_after_its_approval_while_its_worker_works() {
+        let late = Some("F2 was confirmed");
+        let mut log = vec![
+            news(3, Kind::Approved, "fix-anchors", "t2", None),
+            news(4, Kind::ConfirmedLate, "fix-anchors", "t2", late),
+        ];
+        let places = BTreeMap::from([("fix-anchors".to_string(), PathBuf::from("/repos/fix"))]);
+
+        let working = items(&[worker("t2", "working", "fix-anchors")], &log, &places, 9);
+        let gone = items(&[], &log, &places, 9);
+        log.push(news(5, Kind::Approved, "fix-anchors", "t2", None));
+        let approved = items(&[delivered("t2", "fix-anchors")], &log, &places, 9);
+        log.insert(2, news(5, Kind::WorkingAgain, "fix-anchors", "t2", None));
+        let fixing = items(
+            &[worker("t2", "working", "fix-anchors")],
+            &log[..3],
+            &places,
+            9,
+        );
+        log[2] = news(5, Kind::Ready, "fix-anchors", "t2", None);
+        let ready = items(&[delivered("t2", "fix-anchors")], &log[..3], &places, 9);
+
+        assert_eq!(whys(&ready), [(Why::Ready, "t2")]);
+        for items in [working, gone, fixing] {
+            assert_eq!(whys(&items), [(Why::NeedsYou, "t2")]);
+            assert_eq!(items[0].detail.as_deref(), late);
+        }
+        assert_eq!(approved, []);
     }
 
     #[test]

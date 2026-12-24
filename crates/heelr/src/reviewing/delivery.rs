@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use super::Said;
 use super::advance::{advance, said};
 use super::settings::reviews_on;
+use super::{Close, Closed, Said};
 use crate::checks;
 use crate::git;
 use crate::hc::Hc;
@@ -18,11 +18,6 @@ use crate::state::Space;
 /// what the review still owes is tried again later, so a run is never left unreviewed
 /// without a word.
 pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -> Said {
-    let not_started = |why: String| Said {
-        line: format!("no review of run `{run}`: {why:#}"),
-        owed: None,
-        closed: None,
-    };
     match reviewed_in(space, run) {
         Ok(Ok((folder, worktree))) => {
             let mut lines = Vec::new();
@@ -41,8 +36,39 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
             said.line = format!("run `{run}`: {}", said.line);
             said
         }
-        Ok(Err(why)) => not_started(why),
-        Err(error) => not_started(format!("{error:#}")),
+        Ok(Err(why)) => gets_none(run, &why),
+        Err(error) => not_started(run, &error),
+    }
+}
+
+/// What's said of a delivery of `run` that gets no review, for `why`. A run whose last news
+/// says its review starts is then ready, because nothing else would end that review.
+pub(super) fn gets_none(run: &str, why: &str) -> Said {
+    Said {
+        line: format!("no review of run `{run}`: {why}"),
+        closed: Some(Closed {
+            run: run.to_string(),
+            close: Close::Ready,
+            detail: format!("it got no review: {why}"),
+        }),
+        ..Said::default()
+    }
+}
+
+/// What's said of a delivery of `run` whose review `error` kept from starting. Nothing says
+/// which worktree to try again, so the engineer hears of it.
+pub(super) fn not_started(run: &str, error: &anyhow::Error) -> Said {
+    Said {
+        line: format!("no review of run `{run}`: {error:#}"),
+        closed: Some(Closed {
+            run: run.to_string(),
+            close: Close::Stopped,
+            detail: format!(
+                "{}: {error:#}. Its next delivery starts one",
+                super::NOT_STARTED
+            ),
+        }),
+        ..Said::default()
     }
 }
 
@@ -87,7 +113,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::super::fixture::*;
-    use super::super::{Close, Owed, retry, turn_ended};
+    use super::super::{Owed, retry, turn_ended};
     use super::*;
     use crate::error::Error;
     use crate::findings::{self, Proposal, Reviewer};

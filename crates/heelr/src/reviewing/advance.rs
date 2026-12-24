@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::agents::named;
+use super::late::late;
 use super::settings::{clean_rounds, reviewer_on, rounds as rounds_allowed, verifiers};
 use super::unstarted::{self, Look};
 use super::untasked;
@@ -36,14 +37,22 @@ pub(super) fn said(
     worktree: String,
 ) -> Said {
     let mut lines = lines;
+    let mut stuck = None;
     let (owed, closed) = match advanced {
         Ok(Advanced::Done { closed }) => (None, closed),
         Ok(Advanced::Waiting { delivered }) => (Some(delivered), None),
         Err((error, delivered)) => {
             lines.push(format!("review of {worktree}: {error:#}"));
+            stuck = not_begun(space, &worktree, delivered.as_deref(), &error);
             (Some(delivered), None)
         }
     };
+    let late = late(space, &worktree).unwrap_or_else(|error| {
+        lines.push(format!(
+            "review of {worktree}: couldn't read what was confirmed since the engineer approved it: {error:#}"
+        ));
+        None
+    });
     let closed = closed
         .or(news)
         .map(|closed| with_earlier(space, &worktree, closed, &mut lines));
@@ -54,7 +63,39 @@ pub(super) fn said(
             delivered,
         }),
         closed,
+        stuck,
+        late,
     }
+}
+
+/// The news that `error` keeps the review of `worktree` from starting: no round holds
+/// `delivered`, or no reviewer was started for the latest round. `None` otherwise.
+fn not_begun(
+    space: &Space,
+    worktree: &str,
+    delivered: Option<&Path>,
+    error: &anyhow::Error,
+) -> Option<Closed> {
+    let rounds: Vec<Round> = space.review(worktree).read().ok()?.records;
+    let root = match (delivered, rounds.last()) {
+        (Some(folder), _) => git::root(folder).ok()?,
+        (None, Some(round)) => {
+            let all = reviewers::of_round(space, worktree, round.n).unwrap_or_default();
+            if all.iter().any(|it| space.started(worktree, round.n, *it)) {
+                return None;
+            }
+            round.root.clone()
+        }
+        (None, None) => return None,
+    };
+    Some(Closed {
+        run: fixes::last_delivered(space, &root).ok().flatten()?,
+        close: Close::Stopped,
+        detail: format!(
+            "{}: {error:#}. The watcher tries again every 15 seconds",
+            super::NOT_STARTED
+        ),
+    })
 }
 
 /// Adds what each earlier round of the review of `worktree` came to, when it has any, to the
@@ -65,7 +106,7 @@ pub(super) fn with_earlier(
     mut closed: Closed,
     lines: &mut Vec<String>,
 ) -> Closed {
-    // This news is of a delivery that got no review, and the inbox knows it by its words.
+    // This news is of a delivery that got no review, so the earlier rounds aren't its end.
     if closed.detail == super::NO_CHANGE {
         return closed;
     }

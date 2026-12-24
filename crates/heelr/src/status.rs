@@ -19,6 +19,7 @@ use crate::hc::{
 use crate::inbox::{self, Item};
 use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
+use crate::review;
 use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
@@ -252,6 +253,10 @@ pub(crate) struct Gathered {
     pub waiting: Vec<Waiting>,
     /// Where each run's work is, by run name, for a run whose folder is still there.
     pub places: BTreeMap<String, PathBuf>,
+    /// The top folder of each worktree that has a review round.
+    pub reviewed: Vec<PathBuf>,
+    /// The space's state folder.
+    pub folder: Space,
     /// What the engineer hasn't submitted in each of the space's reviews.
     pub unsent: Vec<Unsent>,
     /// The news that waits for the drover, which it hasn't taken, the oldest first.
@@ -327,6 +332,7 @@ fn gather_from(
     let untold = watch::untold(&folder, &news)
         .map(Vec::from)
         .unwrap_or_default();
+    let reviews = review::all(&folder)?;
     Ok(Gathered {
         paused: pause::read(&folder)?,
         held_down: folder.watcher_down().exists(),
@@ -340,7 +346,13 @@ fn gather_from(
         news,
         waiting,
         places,
-        unsent: unsent::in_space(&folder)?,
+        unsent: unsent::in_space(&folder, &reviews)?,
+        reviewed: reviews
+            .into_iter()
+            .filter_map(|(_, rounds)| rounds.into_iter().next())
+            .map(|first| first.root)
+            .collect(),
+        folder,
     })
 }
 

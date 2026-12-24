@@ -98,11 +98,11 @@ fn done_clears_a_run_already_in_the_inbox_as_failed() {
     };
     space(state.path()).news().append(&failed).unwrap();
     let hc = drover_beside(Vec::new());
-    let before = inbox::items(&[], &news_in(state.path()), &Default::default(), 4);
+    let before = listed(state.path(), 4);
 
     let done = done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap();
 
-    let after = inbox::items(&[], &news_in(state.path()), &Default::default(), 5);
+    let after = listed(state.path(), 5);
     assert_eq!(before.len(), 1, "{before:?}");
     assert_eq!(after, []);
     // The news names the terminal the failed news named, which is gone.
@@ -866,4 +866,11 @@ fn done_with_worktree_refuses_a_commit_made_after_the_squash_merge_and_changes_n
     assert!(made.folder.is_dir());
     assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
     assert_eq!(news_in(state.path()), []);
+}
+
+/// The inbox of `sp1` at `at`, once its terminals have gone.
+fn listed(root: &Path, at: u64) -> Vec<inbox::Item> {
+    let space = space(root);
+    let unopened = inbox::Unopened::of(&space, &[]);
+    inbox::items(&[], &news_in(root), &Default::default(), &unopened, at)
 }

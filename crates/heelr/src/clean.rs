@@ -732,7 +732,13 @@ fn sweep(
     };
     let space = Space::new(root, &space_id)?;
     // A run the engineer has something to submit to is in the inbox, so it isn't over.
-    let mut waits = inbox::items(&terminals, &news, &places, at);
+    let mut waits = inbox::items(
+        &terminals,
+        &news,
+        &places,
+        &inbox::Unopened::of(&space, &terminals),
+        at,
+    );
     inbox::note_unsent(&mut waits, &unsent, &terminals, &news);
     let others = kept(&terminals, &waits, &waiting, &[], at);
     let done: Vec<String> = lately_done(&news, at)

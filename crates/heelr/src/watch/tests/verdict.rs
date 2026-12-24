@@ -572,3 +572,85 @@ fn watch_says_when_it_cannot_read_where_sent_work_found_each_worker() {
         "{out}"
     );
 }
+
+#[test]
+fn watch_says_what_was_confirmed_after_an_approval_and_keeps_the_approval() {
+    let (state, repo, space) = decided(Did::Approve);
+    crate::findings::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+    // The run whose news it is, as its delivery names it.
+    let run = crate::fixes::last_delivered(&space, &crate::git::root(repo.path()).unwrap());
+    assert_eq!(run.unwrap().as_deref(), Some("fix-anchors"));
+
+    let events = || {
+        vec![
+            Event::Snapshot(vec![drover("t1")]),
+            Event::Heartbeat,
+            Event::Heartbeat,
+        ]
+    };
+    let (out, _) = follow(&state, events());
+    follow(&state, events());
+
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::Approved, Kind::ConfirmedLate]);
+    assert!(
+        out.contains("F1 was confirmed after the engineer approved round 1"),
+        "{out}"
+    );
+}
+
+#[test]
+fn watch_makes_an_approval_news_before_what_a_verifier_that_then_ended_confirmed() {
+    let (state, repo, space) = found(Severity::Must);
+    let ready = News {
+        at: 3,
+        address: "t3".to_string(),
+        ..news(Kind::Ready, None)
+    };
+    space.news().append(&ready).unwrap();
+    let name = name_of(&repo);
+    let verifier = terminal(
+        "t6",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "verifier"),
+            (crate::hc::REVIEW_LABEL, &name),
+            (crate::hc::ROUND_LABEL, "1"),
+        ],
+        Some("done"),
+        1,
+    );
+    let hc = FakeHc {
+        // A terminal that's new is no status, which alone would have the verdicts told.
+        events: vec![
+            Event::Snapshot(vec![drover("t1")]),
+            Event::Created(verifier),
+        ],
+        terminals: vec![shell("t9")],
+        ..FakeHc::default()
+    };
+    // The clock is read at the start and at each event, so this is while the second is handled.
+    let asked = std::cell::Cell::new(0);
+    let now = || {
+        asked.set(asked.get() + 1);
+        if asked.get() == 3 {
+            finish(&with_worker(), &space, repo.path(), true, 4).unwrap();
+            crate::findings::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+        }
+        5
+    };
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        now,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::Approved, Kind::ConfirmedLate]);
+}

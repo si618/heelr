@@ -1510,6 +1510,18 @@ export function ranOut(error) {
  */
 
 /**
+ * What the pane says of a worktree with no review round yet, or null for any other error.
+ * heelr names the worktree in the error that `heelr review diff` prints for one.
+ * @param {string} error
+ */
+export function notReviewed(error) {
+  const name = /^\s*(?:\d+: )?(\S+) has no review round yet$/m.exec(error)?.[1];
+  return name === undefined
+    ? null
+    : `${name} hasn't been reviewed yet. A review starts when its worker delivers.`;
+}
+
+/**
  * What a submission that succeeded left for the line under the header: the review it was
  * submitted in, and what the command printed, or null for output that
  * isn't a submission.

@@ -57,7 +57,7 @@ pub fn turn_ended_among(
             return Said {
                 line: format!("review of {worktree}: {error:#}"),
                 owed: Some(owed_still()),
-                closed: None,
+                ..Said::default()
             };
         }
     };
@@ -72,7 +72,7 @@ pub fn turn_ended_among(
         return Said {
             line: format!("review of {worktree}: {error:#}"),
             owed: delivered.map(|_| owed_still()),
-            closed: None,
+            ..Said::default()
         };
     };
     let heading = heading(worktree, round.n);
@@ -82,7 +82,7 @@ pub fn turn_ended_among(
             return Said {
                 line: format!("{heading}: {error:#}"),
                 owed: Some(owed_still()),
-                closed: None,
+                ..Said::default()
             };
         }
     };
@@ -141,6 +141,7 @@ pub fn turn_ended_among(
                     line: lines.join("\n"),
                     owed: (lacks || delivered.is_some()).then(owed_still),
                     closed,
+                    ..Said::default()
                 };
             };
             if said.iter().any(|done| done.not_reviewed.is_none()) {

@@ -79,6 +79,7 @@ import {
   nameRoom,
   overran,
   needsWhole,
+  notReviewed,
   movedFrom,
   nextToDecide,
   nextToView,
@@ -2978,108 +2979,131 @@ export default class HeelrReview extends View {
       };
     };
     const go = stale ? "Show it" : list.button?.label;
-    return v_flex()
-      .id("review-finish")
-      .flex_none()
-      .border_b(1)
-      .border_color(t.border)
-      .bg(t.raised)
-      .child(
-        v_flex()
-          .id("review-finish-list")
-          .max_h(FINISH_MOST)
-          .overflow_y_scrollbar()
-          .px(12)
-          .py(8)
-          .gap(4)
-          .children(
-            finishRows(diff, list).flatMap((group) => [
-              div()
-                .pt(4)
-                .text_size(11)
-                .font_semibold()
-                .text_color(t.muted)
-                .child(`${group.title} · ${group.items.length}`),
-              ...(group.items.length === 0 ? [small(group.empty)] : []),
-              ...group.items.map((item) =>
-                h_flex()
-                  .gap(8)
-                  .py(6)
-                  .items_start()
+    return (
+      v_flex()
+        .id("review-finish")
+        .flex_none()
+        .border_b(1)
+        .border_color(t.border)
+        .bg(t.raised)
+        .child(
+          v_flex()
+            .id("review-finish-list")
+            .max_h(FINISH_MOST)
+            .overflow_y_scrollbar()
+            .px(12)
+            .py(8)
+            .gap(4)
+            .children(
+              finishRows(diff, list).flatMap((group) => [
+                div()
+                  .pt(4)
+                  .text_size(11)
+                  .font_semibold()
+                  .text_color(t.muted)
+                  .child(`${group.title} · ${group.items.length}`),
+                ...(group.items.length === 0 ? [small(group.empty)] : []),
+                ...group.items.map((item) =>
+                  h_flex()
+                    .gap(8)
+                    .py(6)
+                    .items_start()
+                    .border_t(1)
+                    .border_color(t.border)
+                    .child(
+                      div()
+                        .w(32)
+                        .flex_none()
+                        .text_size(11)
+                        .font_semibold()
+                        .child(item.id),
+                    )
+                    .child(
+                      v_flex()
+                        .flex_1()
+                        .min_w(0)
+                        .child(div().truncate().child(item.claim))
+                        .child(small(`${item.what} · ${item.place}`))
+                        .when(item.note !== null, (el) =>
+                          el.child(small(`You add: ${item.note}`)),
+                        ),
+                    )
+                    .children(
+                      item.buttons.map((button) =>
+                        this.push(button.label, t, does(item.id, button.name), {
+                          id: item.id,
+                        }),
+                      ),
+                    ),
+                ),
+              ]),
+            ),
+        )
+        // What isn't over is over the button, and outside the list, so no scroll hides it. The
+        // latest diff says it, because the list you opened doesn't change under you.
+        .children(
+          (diff.finish.warnings ?? []).length === 0
+            ? []
+            : [
+                v_flex()
+                  .px(12)
+                  .py(8)
+                  .gap(2)
                   .border_t(1)
                   .border_color(t.border)
-                  .child(
-                    div()
-                      .w(32)
-                      .flex_none()
-                      .text_size(11)
-                      .font_semibold()
-                      .child(item.id),
-                  )
-                  .child(
-                    v_flex()
-                      .flex_1()
-                      .min_w(0)
-                      .child(div().truncate().child(item.claim))
-                      .child(small(`${item.what} · ${item.place}`))
-                      .when(item.note !== null, (el) =>
-                        el.child(small(`You add: ${item.note}`)),
-                      ),
-                  )
+                  .text_size(12)
+                  .text_color(t.ansi3)
                   .children(
-                    item.buttons.map((button) =>
-                      this.push(button.label, t, does(item.id, button.name), {
-                        id: item.id,
-                      }),
+                    diff.finish.warnings.map((warning) =>
+                      div().whitespace_normal().child(warning),
                     ),
                   ),
-              ),
-            ]),
-          ),
-      )
-      .child(
-        h_flex()
-          .px(12)
-          .py(8)
-          .gap(BUTTON_GAP)
-          .items_center()
-          .border_t(1)
-          .border_color(t.border)
-          .child(
-            this.push("Comment on the whole change", t, (_event, cx) => {
-              this.show(null, cx);
-              this.compose(placeOfFile(null), cx);
-            }),
-          )
-          .child(
-            div()
-              .flex_1()
-              .min_w(0)
-              .whitespace_normal()
-              .text_size(12)
-              .text_color(this.sendError || stale ? t.blocked : t.muted)
-              .child(
-                this.sendError ??
-                  (stale
-                    ? "The list changed after you opened it"
-                    : list.outcome),
-              ),
-          )
-          .when(this.sending, (el) => el.child(spinner(t)))
-          .child(
-            this.push("Close", t, (_event, cx) => this.decide(cx), {
-              key: "Esc",
-            }),
-          )
-          .when(go !== undefined, (el) =>
-            el.child(
-              this.push(go ?? "", t, (_event, cx) => this.submit(cx), {
-                go: true,
-                key: "Ctrl+Enter",
+              ],
+        )
+        .child(
+          h_flex()
+            .px(12)
+            .py(8)
+            .gap(BUTTON_GAP)
+            .items_center()
+            .border_t(1)
+            .border_color(t.border)
+            .child(
+              this.push("Comment on the whole change", t, (_event, cx) => {
+                this.show(null, cx);
+                this.compose(placeOfFile(null), cx);
               }),
+            )
+            .child(
+              div()
+                .flex_1()
+                .min_w(0)
+                .whitespace_normal()
+                .text_size(12)
+                .text_color(this.sendError || stale ? t.blocked : t.muted)
+                .child(
+                  this.sendError ??
+                    (stale
+                      ? "The list changed after you opened it"
+                      : list.outcome),
+                ),
+            )
+            .when(this.sending, (el) => el.child(spinner(t)))
+            .child(
+              this.push("Close", t, (_event, cx) => this.decide(cx), {
+                key: "Esc",
+              }),
+            )
+            .when(go !== undefined, (el) =>
+              el.child(
+                this.push(go ?? "", t, (_event, cx) => this.submit(cx), {
+                  go: true,
+                  key: "Ctrl+Enter",
+                }),
+              ),
             ),
-          ),
-      );
+        )
+    );
   }
 
   /**
@@ -3476,9 +3500,13 @@ export default class HeelrReview extends View {
         .child(header("").child(this.roundControl(t)))
         .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
         .child(
-          this.error
-            ? message(this.error, t.blocked)
-            : message("Asking heelr", t.dim),
+          this.error === null
+            ? message("Asking heelr", t.dim)
+            : // A worktree nobody has reviewed is no fault, so it isn't drawn as one.
+              message(
+                notReviewed(this.error) ?? this.error,
+                notReviewed(this.error) === null ? t.blocked : t.muted,
+              ),
         );
     }
 

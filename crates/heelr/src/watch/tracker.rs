@@ -1,14 +1,14 @@
 //! Turns a space's events into news. It holds what each worker last did, so a status
 //! that repeats makes no news.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::news::{Kind, News};
 use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
 use crate::reach::Reach;
-use crate::reviewing::without_earlier;
+use crate::reviewing::{Late, NOT_STARTED, without_earlier};
 use crate::run::{Delivery, Progress};
 
 /// How far a run has got, as the watcher last saw it.
@@ -47,6 +47,7 @@ impl From<Kind> for Phase {
             | Kind::Reviewing
             | Kind::ReviewStopped
             | Kind::Approved
+            | Kind::ConfirmedLate
             | Kind::ChangesRequested
             | Kind::WorkSent => Self::Ready,
             Kind::TurnEnded => Self::TurnEnded,
@@ -131,6 +132,12 @@ impl Recorded {
             detail: news.detail.clone(),
         }
     }
+
+    /// Whether it says that the run's review couldn't start.
+    fn could_not_start(&self) -> bool {
+        let detail = self.detail.as_deref().unwrap_or_default();
+        self.kind == Kind::ReviewStopped && detail.starts_with(NOT_STARTED)
+    }
 }
 
 /// What the tracker asks about a space's runs. It asks only when a turn ends, or when a
@@ -174,6 +181,8 @@ pub struct Tracker {
     /// Where the latest work the engineer sent each run found its worker, while the run's
     /// last news says it was sent work.
     reaches: BTreeMap<String, Reach>,
+    /// What each run's news has said was confirmed since its last approval, so it's news once.
+    late: BTreeMap<String, BTreeSet<String>>,
     drover: Option<String>,
     /// The last drover the space had, which stays when that drover ends.
     last_drover: Option<String>,
@@ -314,13 +323,68 @@ impl Tracker {
         tracker
     }
 
-    /// The runs whose last news says their review started, and nothing since says it ended.
+    /// The runs whose last news says their review started, or that it couldn't, and nothing
+    /// since says it ended.
     pub fn reviewing_runs(&self) -> Vec<String> {
         self.recorded
             .iter()
-            .filter(|(_, last)| last.kind == Kind::Reviewing)
+            .filter(|(_, last)| last.kind == Kind::Reviewing || last.could_not_start())
             .map(|(run, _)| run.clone())
             .collect()
+    }
+
+    /// Whether the last news of `run` says that its review couldn't start.
+    pub fn could_not_start(&self, run: &str) -> bool {
+        self.recorded
+            .get(run)
+            .is_some_and(Recorded::could_not_start)
+    }
+
+    /// The news that the review of `run` starts after all, when its last news says that it
+    /// couldn't.
+    pub fn started_after_all(&mut self, run: &str, at: u64) -> Option<News> {
+        if !self.could_not_start(run) {
+            return None;
+        }
+        let news = News {
+            at,
+            kind: Kind::Reviewing,
+            run: run.to_string(),
+            address: self.address_of(run)?,
+            detail: None,
+        };
+        self.record(&news);
+        Some(news)
+    }
+
+    /// The news that `late` was confirmed after the engineer approved its run, once for each
+    /// approval. `None` for a run that's done, as `latest` says, or that made no news, and
+    /// for one delivered again, whose new review says how it ends.
+    pub(crate) fn confirmed_late(
+        &mut self,
+        late: Late,
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Option<News> {
+        let Late { run, detail } = late;
+        let address = self.address_of(&run)?;
+        let told = self.late.get(&run).is_some_and(|it| it.contains(&detail));
+        let again = self
+            .recorded
+            .get(&run)
+            .is_some_and(|last| last.kind == Kind::Reviewing);
+        if told || again || self.takes_done(&run, &address, latest) {
+            return None;
+        }
+        let news = News {
+            at,
+            kind: Kind::ConfirmedLate,
+            run,
+            address,
+            detail: Some(detail),
+        };
+        self.record(&news);
+        Some(news)
     }
 
     /// The drover's terminal, while it's live.
@@ -414,6 +478,13 @@ impl Tracker {
                 }
             }
             _ => {
+                if item.kind == Kind::Approved {
+                    self.late.remove(&item.run);
+                }
+                if let (Kind::ConfirmedLate, Some(detail)) = (item.kind, &item.detail) {
+                    let told = self.late.entry(item.run.clone()).or_default();
+                    told.insert(detail.clone());
+                }
                 self.sent_over.remove(&item.run);
                 self.reaches.remove(&item.run);
             }
@@ -455,6 +526,8 @@ impl Tracker {
                 kind != Kind::ReviewStopped
                     || last.detail.as_deref().map(without_earlier) != Some(without_earlier(&detail))
             }
+            // It already waits on the engineer, so only a review with nothing left to fix is news.
+            Kind::ConfirmedLate => kind == Kind::Ready,
             // The engineer has decided, which the end of the reviewers' review doesn't undo.
             // A run that's done is over, whatever its review does.
             Kind::Done
@@ -521,7 +594,11 @@ impl Tracker {
         };
         if !matches!(
             last.kind,
-            Kind::Ready | Kind::ReviewStopped | Kind::Approved | Kind::WorkSent
+            Kind::Ready
+                | Kind::ReviewStopped
+                | Kind::Approved
+                | Kind::ConfirmedLate
+                | Kind::WorkSent
         ) {
             return Vec::new();
         }
@@ -1362,6 +1439,7 @@ fn report(
         | Kind::Reviewing
         | Kind::ReviewStopped
         | Kind::Approved
+        | Kind::ConfirmedLate
         | Kind::ChangesRequested
         | Kind::WorkSent
         | Kind::Done

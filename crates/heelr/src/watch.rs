@@ -381,33 +381,91 @@ impl Unwritten {
     }
 }
 
-/// Writes what a step of a review said, and keeps what the review still owes. A review
-/// that still owes something writes the same line once, so a heartbeat that tries again
-/// every 15 seconds doesn't repeat it. It returns how the review ended, when the step
-/// ended it.
+/// How long a review can fail to start before its run waits on the engineer. A call to `hc`
+/// that fails once works at a later heartbeat, and that's no news.
+const NOT_STARTED_AFTER_MS: u64 = 60 * 1000;
+
+/// What a review still owes, and what has gone wrong with it.
+struct Owing {
+    owes: Owed,
+    /// The last trouble it reported.
+    trouble: Complaint,
+    /// Since when it has failed to start, and its run.
+    failing: Option<(u64, String)>,
+}
+
+impl Owing {
+    fn new(owes: Owed) -> Self {
+        Self {
+            owes,
+            trouble: Complaint::default(),
+            failing: None,
+        }
+    }
+}
+
+/// What the steps of the space's reviews came to at one event, for the news.
+#[derive(Default)]
+struct Steps {
+    /// The reviews that ended, or that couldn't start.
+    closed: Vec<Closed>,
+    /// The runs whose review started after news that it couldn't.
+    started: Vec<String>,
+    /// What was confirmed after an approval.
+    late: Vec<reviewing::Late>,
+}
+
+/// Writes what a step of a review said, keeps what the review still owes, and adds what it
+/// came to to `steps`. A review that still owes something writes the same line once, so a
+/// heartbeat that tries again every 15 seconds doesn't repeat it.
 fn keep(
-    owed: &mut BTreeMap<String, (Owed, Complaint)>,
+    owed: &mut BTreeMap<String, Owing>,
     said: Said,
-    trouble: Option<Complaint>,
+    before: Option<Owing>,
+    at: u64,
+    steps: &mut Steps,
     journal: &mut Journal<'_, impl Write>,
-) -> Option<Closed> {
+) {
     let Said {
         line,
         owed: owes,
         closed,
+        stuck,
+        late,
     } = said;
+    let (trouble, failed) = before
+        .map(|before| (before.trouble, before.failing))
+        .unwrap_or_default();
+    let ran_out = |since: u64| at.saturating_sub(since) >= NOT_STARTED_AFTER_MS;
+    let failing = stuck.as_ref().map(|stuck| {
+        let since = failed.as_ref().map_or(at, |(since, _)| *since);
+        (since, stuck.run.clone())
+    });
+    match (&failing, failed) {
+        (Some((since, _)), _) if ran_out(*since) => steps.closed.extend(stuck),
+        (None, Some((since, run))) if ran_out(since) && closed.is_none() => {
+            steps.started.push(run);
+        }
+        _ => {}
+    }
+    steps.closed.extend(closed);
+    steps.late.extend(late);
     match owes {
         Some(owes) => {
-            let mut trouble = trouble.unwrap_or_default();
+            let mut trouble = trouble;
             if !line.is_empty() {
                 trouble.say(journal, line);
             }
-            owed.insert(owes.worktree.clone(), (owes, trouble));
+            let owing = Owing {
+                owes,
+                trouble,
+                failing,
+            };
+            owed.insert(owing.owes.worktree.clone(), owing);
         }
         None if !line.is_empty() => journal.line(&line),
         None => {}
     }
-    closed
 }
 
 /// Sends each submission that waited for a blocked worker, now that the worker might take
@@ -992,18 +1050,26 @@ pub fn watch(
     // What each review still owes, by worktree, with the last trouble it reported. Each is
     // tried again when one of its reviewers ends a turn, and at each heartbeat. A watcher
     // that ended kept it here, so each review still open owes it again.
-    let mut owed: BTreeMap<String, (Owed, Complaint)> = BTreeMap::new();
+    let mut owed: BTreeMap<String, Owing> = BTreeMap::new();
+    // What the start itself finds is news once the first event has told the tracker who lives.
+    let mut steps = Steps::default();
     let mut unread_owed = Vec::new();
     for run in tracker.reviewing_runs() {
-        match reviewing::owed_at_start(&folder, &run) {
-            Ok(Some(owes)) => {
-                owed.insert(owes.worktree.clone(), (owes, Complaint::default()));
-            }
-            Ok(None) => {}
-            Err(error) => unread_owed.push(format!(
-                "couldn't read what the review of run `{run}` owes: {error:#}"
-            )),
+        let said = reviewing::at_start(&folder, &run);
+        unread_owed.extend(Some(said.line).filter(|line| !line.is_empty()));
+        steps.closed.extend(said.closed);
+        if let Some(owes) = said.owed {
+            let mut owing = Owing::new(owes);
+            owing.failing = tracker.could_not_start(&run).then_some((0, run));
+            owed.insert(owing.owes.worktree.clone(), owing);
         }
+    }
+    // A verifier can have ended while no watcher ran, after the engineer approved its round.
+    match reviewing::late_in(&folder) {
+        Ok(late) => steps.late = late,
+        Err(error) => unread_owed.push(format!(
+            "couldn't read what was confirmed since the engineer approved a round: {error:#}"
+        )),
     }
     // Whether the page is out of date. It stays so until a render works.
     let mut stale = false;
@@ -1321,7 +1387,6 @@ pub fn watch(
                 );
                 ask_refused = false;
             }
-            let mut closed = Vec::new();
             // A run that's ready here gets no review, and the line says why.
             let delivered = |item: &&News| item.is_delivery() || item.kind == Kind::Reviewing;
             if paused {
@@ -1335,24 +1400,23 @@ pub fn watch(
             let now_delivered = news.iter().filter(delivered).filter(|_| !paused);
             for item in deliveries.iter().chain(now_delivered) {
                 let said = reviewing::of_run(hc, &folder, &space_id, &item.run, at);
-                closed.extend(keep(&mut owed, said, None, &mut journal));
+                keep(&mut owed, said, None, at, &mut steps, &mut journal);
             }
             // A review's agent whose turn ends while paused might only have been stopped,
             // so its review is tried again once the space resumes, from what it recorded.
             if paused {
                 for ended in &turns_ended {
                     owed.entry(ended.worktree.clone()).or_insert_with(|| {
-                        let owes = Owed {
+                        Owing::new(Owed {
                             worktree: ended.worktree.clone(),
                             delivered: None,
-                        };
-                        (owes, Complaint::default())
+                        })
                     });
                 }
             }
             for ended in turns_ended.iter().filter(|_| !paused) {
                 let before = owed.remove(&ended.worktree);
-                let delivered = before.as_ref().and_then(|(owes, _)| owes.delivered.clone());
+                let delivered = before.as_ref().and_then(|it| it.owes.delivered.clone());
                 let said = reviewing::turn_ended_among(
                     hc,
                     &folder,
@@ -1362,17 +1426,12 @@ pub fn watch(
                     delivered.as_deref(),
                     at,
                 );
-                closed.extend(keep(
-                    &mut owed,
-                    said,
-                    before.map(|(_, trouble)| trouble),
-                    &mut journal,
-                ));
+                keep(&mut owed, said, before, at, &mut steps, &mut journal);
             }
             if (heartbeat && !paused) || resumed {
-                for (owes, trouble) in std::mem::take(&mut owed).into_values() {
-                    let said = reviewing::retry(hc, &folder, &space_id, &owes, at);
-                    closed.extend(keep(&mut owed, said, Some(trouble), &mut journal));
+                for before in std::mem::take(&mut owed).into_values() {
+                    let said = reviewing::retry(hc, &folder, &space_id, &before.owes, at);
+                    keep(&mut owed, said, Some(before), at, &mut steps, &mut journal);
                 }
             }
             if may_unblock && !paused {
@@ -1386,7 +1445,8 @@ pub fn watch(
                 );
             }
             let mut decided = Vec::new();
-            if may_unblock || verdict_given {
+            // An approval is news before what was confirmed after it.
+            if may_unblock || verdict_given || !steps.late.is_empty() {
                 decided = tell_verdicts(
                     &folder,
                     &mut tracker,
@@ -1403,6 +1463,18 @@ pub fn watch(
                 journal.line(&item.to_text());
                 waits = Waits::Owed;
             }
+            let Steps {
+                closed,
+                started,
+                late,
+            } = std::mem::take(&mut steps);
+            for run in started {
+                if let Some(item) = tracker.started_after_all(&run, at) {
+                    unwritten.write(&log, Some(&item), &mut journal);
+                    journal.line(&item.to_text());
+                    ended_reviews = true;
+                }
+            }
             for Closed { run, close, detail } in closed {
                 let kind = match close {
                     Close::Ready => Kind::Ready,
@@ -1417,6 +1489,26 @@ pub fn watch(
                     &mut journal,
                 );
                 if let Some(item) = reviewed {
+                    unwritten.write(&log, Some(&item), &mut journal);
+                    journal.line(&item.to_text());
+                    waits = Waits::Owed;
+                    ended_reviews = true;
+                }
+            }
+            for late in late {
+                let mut runs = Runs {
+                    space: &folder,
+                    unread: None,
+                    pause_unread: None,
+                };
+                let item = tracker.confirmed_late(late, at, &mut runs);
+                if let Some(error) = runs.unread {
+                    progress_trouble.say(
+                        &mut journal,
+                        format!("couldn't read whether an approved run is done: {error:#}"),
+                    );
+                }
+                if let Some(item) = item {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
                     waits = Waits::Owed;
