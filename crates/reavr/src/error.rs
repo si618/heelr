@@ -14,7 +14,7 @@ pub enum Error {
     Refused { why: String },
     /// The provider's answer isn't a pull request that Reavr can use.
     Answer { source: serde_json::Error },
-    /// The base branch's name isn't one git allows.
+    /// The base branch's name is one git refuses, or hides text.
     Branch,
     /// The repository isn't public.
     Private { repository: String },
@@ -31,7 +31,7 @@ impl fmt::Display for Error {
             }
             Self::Refused { why } => write!(f, "GitHub gave no pull request: {why}"),
             Self::Answer { .. } => f.write_str("can't read what GitHub said of the pull request"),
-            Self::Branch => f.write_str("the pull request's base branch has a name git refuses"),
+            Self::Branch => f.write_str("the pull request's base branch has a name git refuses, or one that hides text"),
             Self::Private { repository } => write!(
                 f,
                 "{repository} is private, and Heelr reviews pull requests of public repositories only"

@@ -364,7 +364,7 @@ pub fn start(
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
     let last = rounds.last();
-    if Kind::checked_out_at(&root)? == Kind::Pull {
+    if !Kind::checked_out_at(&root)?.freezes_files() {
         return Err(Error::PullRound { worktree }.advise(
             "after a push to it, run `heelr pr review <url>` again, which opens the round",
         ));

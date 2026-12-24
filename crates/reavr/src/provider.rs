@@ -69,32 +69,34 @@ struct Repository {
     visibility: Option<String>,
 }
 
+/// Whether `c` hides or turns the text around it: the set that Heelr's `text.rs` marks in a
+/// diff, which this crate can't use.
+const fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
 /// `text` as one line that a terminal and a pane show as it reads: no control character,
 /// and none that's unseen or turns the text around it.
 fn plain(text: &str) -> String {
-    // The same set as Heelr's `text.rs` marks in a diff, which this crate can't use.
-    let unseen = |c: &char| {
-        matches!(
-            c,
-            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
-                | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
-                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
-                | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
-                | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
-                | '\u{e0000}'..='\u{e0fff}'
-        )
-    };
     let shown: String = text
         .chars()
-        .filter(|c| !unseen(c))
+        .filter(|c| !is_unseen(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether git allows `name` for a branch, by the rules of `git check-ref-format`. A name
-/// that passes can't add a second part to a refspec.
+/// Whether git allows `name` for a branch, by the rules of `git check-ref-format`, and it
+/// reads as it is. A name that passes can't add a second part to a refspec.
 fn is_branch(name: &str) -> bool {
     let part = |part: &str| {
         !part.is_empty()
@@ -102,7 +104,7 @@ fn is_branch(name: &str) -> bool {
             && !part.ends_with('.')
             && !part.ends_with(".lock")
     };
-    let refused = |c: char| c.is_control() || " ~^:?*[\\".contains(c);
+    let refused = |c: char| c.is_control() || is_unseen(c) || " ~^:?*[\\".contains(c);
     name.split('/').all(part)
         && !name.contains(refused)
         && !name.contains("..")
@@ -276,9 +278,11 @@ mod tests {
     }
 
     #[test]
-    fn read_refuses_a_base_branch_that_could_change_the_fetch() {
+    fn read_refuses_a_base_branch_that_could_change_the_fetch_or_hide_text() {
         for name in [
             "",
+            "main\u{202e}gnp",
+            "ma\u{200d}in",
             "main:refs/heads/main",
             "../x",
             "a..b",

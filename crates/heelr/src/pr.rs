@@ -198,8 +198,8 @@ fn records(root: &Path) -> anyhow::Result<Vec<Record>> {
 /// # Errors
 ///
 /// Returns an error of [`reavr::Error`] when `link` names no public pull request, or GitHub can't
-/// be asked. Returns [`Error::ShallowClone`] when the clone lacks
-/// where it left its base branch, and [`Error::NoClone`] when no open space, or not `space`, works in a clone, and
+/// be asked. Returns [`Error::ShallowClone`] when the clone's
+/// history is cut short, and [`Error::NoClone`] when no open space, or not `space`, works in a clone, and
 /// [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures of git, `hc`,
 /// and the state folders.
 pub fn review(
@@ -318,6 +318,13 @@ fn open(
     });
     let checkout = prs.join(&key).join(&key);
     let repository = if checkout.exists() { &checkout } else { clone };
+    // A cut history can hide where the pull request left, and give an older commit instead.
+    if pull::is_shallow(repository)? {
+        return Err(Error::ShallowClone {
+            folder: repository.to_path_buf(),
+        }
+        .advise("run `git fetch --unshallow` there, which fetches the rest of its history"));
+    }
     let kept = |name: &str| format!("refs/heelr/{space}/{key}/{name}");
     let refs = [
         (format!("refs/pull/{}/head", link.number()), kept("head")),
@@ -373,12 +380,6 @@ fn commits(
         if let Some(left) = left.into_iter().find(|left| *left != head) {
             return Ok((left, head));
         }
-    }
-    if pull::is_shallow(repository)? {
-        return Err(Error::ShallowClone {
-            folder: repository.to_path_buf(),
-        }
-        .advise("run `git fetch --unshallow` there, which fetches the rest of its history"));
     }
     Err(unchanged().into())
 }

@@ -467,27 +467,42 @@ fn open_reads_a_merged_pull_request_whose_base_branch_is_deleted() {
 }
 
 #[test]
-fn open_says_why_a_shallow_clone_cant_show_the_change() {
+fn open_refuses_a_shallow_clone_that_would_give_an_older_base() {
     let site = Site::new();
-    git_run(&site.author(), &["checkout", "--quiet", "main"]);
-    commit_file(&site.author(), "base.txt", "base\n");
-    git_run(&site.author(), &["checkout", "--quiet", "fix"]);
+    let author = site.author();
+    // `fix` leaves `main` at `left`, and `side`, from an older commit, is merged after the clone.
+    git_run(&author, &["checkout", "--quiet", "main"]);
+    git_run(&author, &["branch", "side"]);
+    let left = commit_file(&author, "left.txt", "left\n");
+    git_run(&author, &["checkout", "--quiet", "fix"]);
+    git_run(&author, &["rebase", "--quiet", "main"]);
+    git_run(&author, &["checkout", "--quiet", "main"]);
+    commit_file(&author, "later.txt", "later\n");
+    git_run(&author, &["checkout", "--quiet", "fix"]);
     site.push();
-    site.says(|_| {});
     let shallow = site.folder.path().join("shallow");
     let bare = site.bare().to_string_lossy().replace('\\', "/");
     let from = format!("file:///{}", bare.trim_start_matches('/'));
     let to = shallow.to_str().unwrap();
     let depth = ["clone", "--quiet", "--depth", "1", "--branch", "main"];
     git_run(site.folder.path(), &[&depth[..], &[&from, to]].concat());
+    git_run(&author, &["checkout", "--quiet", "side"]);
+    commit_file(&author, "side.txt", "side\n");
+    git_run(&author, &["checkout", "--quiet", "main"]);
+    let merge = ["merge", "--quiet", "--no-ff", "-m", "merge", "side"];
+    git_run(&author, &merge);
+    git_run(&author, &["checkout", "--quiet", "fix"]);
+    site.push();
+    site.says(|_| {});
     let clone = [("sp1".to_string(), shallow.clone())];
 
-    let refused = format!("{:#}", site.open_in(&clone).unwrap_err());
+    let refused = site.open_in(&clone).map(|opened| site.diff(&opened).base);
     git_run(&shallow, &["fetch", "--quiet", "--unshallow"]);
     let opened = site.open_in(&clone).unwrap();
 
+    let refused = format!("{:#}", refused.unwrap_err());
     assert!(refused.contains("git fetch --unshallow"), "{refused}");
-    assert_eq!(files(&site.diff(&opened))[0].0, "new.txt");
+    assert_eq!(site.diff(&opened).base, left);
 }
 
 #[test]

@@ -12,7 +12,7 @@ What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Re
 4. **Git fetches the change** into `refs/heelr/<space>/<key>/`, and the clone's branches, tags, and working files stay as they are.
 5. **The review engine starts round 1,** from where the pull request left its base branch to its latest commit.
 
-Run it again after a push, or a force-push, and it opens a new round with a base of its own. Notes and viewed marks carry over as they do in a run. When nothing changed, it says so. `heelr review start` refuses the folder in every space, because it holds the base branch and not the change. A pull request that's merged, or whose branch was deleted, opens too, because GitHub keeps `refs/pull/<number>/head`. When a merged one's base branch was deleted, `heelr` fetches the commit GitHub names as its base. A shallow clone might lack the commit where the pull request left its base branch, and `heelr` then names `git fetch --unshallow`.
+Run it again after a push, or a force-push, and it opens a new round with a base of its own. Notes and viewed marks carry over as they do in a run. When nothing changed, it says so. `heelr review start` refuses the folder in every space, because it holds the base branch and not the change. A pull request that's merged, or whose branch was deleted, opens too, because GitHub keeps `refs/pull/<number>/head`. When a merged one's base branch was deleted, `heelr` fetches the commit GitHub names as its base. `heelr` refuses a shallow clone and names `git fetch --unshallow`, because a history that's cut short can hide where the pull request left its base branch.
 
 ## Where it's kept
 
@@ -28,7 +28,7 @@ The rounds, the notes, and the viewed marks are in the space's folder with the r
 
 - **Sign in as you:** the fetch turns off git's credential helpers, its prompts, and any `http.extraHeader`, and allows no protocol but HTTPS. Git can still read `~/.netrc`, and uses it only when the server asks for a sign-in, which GitHub doesn't for a public repository.
 - **Run anything:** the fetch and the checkout run with hooks off, and take no submodules.
-- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in a diff's text. That includes the joiner inside some emoji, because the same character can hide in a name.
+- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in a diff's text. A base branch with one in its name is refused. The set includes the joiner inside some emoji, because the same character can hide in a name.
 
 ## Not built yet
 

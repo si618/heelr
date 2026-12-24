@@ -230,7 +230,7 @@ pub enum Error {
         repository: String,
         space: Option<String>,
     },
-    /// A clone's history stops before the commit where a pull request left its base branch.
+    /// A clone's history is cut short, so it might lack where a pull request left its base.
     ShallowClone { folder: PathBuf },
     /// A pull request has no change that its base branch lacks.
     PullUnchanged { base: String },
@@ -651,7 +651,7 @@ impl Error {
             ),
             Self::ShallowClone { folder } => write!(
                 f,
-                "{} is a shallow clone, without the commit where the pull request left its base",
+                "{} is a shallow clone, which might lack the commit where the pull request left its base",
                 folder.display()
             ),
             Self::PullUnchanged { base } => {

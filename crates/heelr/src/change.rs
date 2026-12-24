@@ -28,10 +28,18 @@ impl Change {
         }
     }
 
-    /// The kind the worktree at `root` is for, whichever space reads it. A pull request's
-    /// holds its base branch, so no round can freeze its files.
+    /// The kind the worktree at `root` is for, whichever space reads it.
     pub(crate) fn checked_out_at(root: &Path) -> anyhow::Result<Self> {
         Ok(pr::at(root)?.map_or(Self::Run, |_| Self::Pull))
+    }
+
+    /// Whether a round can freeze the files of its worktree. A pull request's worktree holds
+    /// its base branch.
+    pub(crate) const fn freezes_files(self) -> bool {
+        match self {
+            Self::Run => true,
+            Self::Pull => false,
+        }
     }
 
     /// Whether a round tells apart what its branch merged in. A pull request's base moves past
