@@ -48,8 +48,8 @@ const EMOJI_STYLE: char = '\u{fe0f}';
 /// Draws the emoji on each side of it as one.
 const JOINER: char = '\u{200d}';
 
-/// Whether `c` is in a block of Unicode that holds emoji, none of which has a letter that a
-/// programming language takes in a name.
+/// Whether `c` is in a block of Unicode that holds emoji. PHP and Swift take some of them in a
+/// name, so two names can print alike: that's accepted, because marking them would break emoji.
 const fn is_emoji(c: char) -> bool {
     matches!(
         c,
