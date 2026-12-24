@@ -13,10 +13,10 @@ import {
   MENU_ROW,
   MOD_KEYS,
   OPEN_KEY,
+  SECTIONS,
   SETTINGS_SCHEMA,
   SIGNAL_KEY,
   SITE,
-  WIDTH_SHARE,
   LOOK,
   ROW_WIDTH,
   AGENTS,
@@ -35,11 +35,13 @@ import {
   NOT_BUILT,
   modelChoices,
   refusal,
+  roomBelow,
   sentForm,
   spaceSections,
   startBlock,
   startProblems,
   titleOn,
+  changedFrom,
   changedWith,
   demoAgents,
   demoArgs,
@@ -63,7 +65,12 @@ import {
   parseDemoStatus,
   parseNewSettings,
   parsePlaybooks,
+  modelBoxes,
   playbookChoices,
+  columnWidth,
+  playbookWidth,
+  aboutRoom,
+  shortened,
   settingSections,
   spaceForm,
   upArgs,
@@ -81,6 +88,9 @@ import {
   downLead,
   downOutcome,
   downStart,
+  isModal,
+  HELP_SECTIONS,
+  helpSection,
   keySections,
   menuRows,
   parseCommands,
@@ -98,7 +108,8 @@ import {
   KEYS as settingsKeys,
   LOOK as settingsLook,
   ROW_WIDTH as settingsRowWidth,
-  sections as settingsSections,
+  dialogSize as settingsSize,
+  SECTIONS as settingsOwnSections,
 } from "../heelr-settings/logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
@@ -130,6 +141,23 @@ test("MOD_KEYS names every mod in the repository", () => {
   assert.deepEqual([...named].sort(), [...mods].sort());
 });
 
+test("the help dialog has Commands, then Keys, each with an icon", () => {
+  assert.deepEqual(
+    HELP_SECTIONS.map(({ id, title, icon }) => [id, title, icon]),
+    [
+      ["commands", "Commands", "mods/workspace-chrome/terminal.svg"],
+      ["keys", "Keys", "mods/heelr-menu/keyboard.svg"],
+    ],
+  );
+  assert.ok(existsSync(new URL("./keyboard.svg", import.meta.url)));
+});
+
+test("helpSection is the picked one, and Commands before any is picked", () => {
+  assert.equal(helpSection("keys").title, "Keys");
+  assert.equal(helpSection("commands").title, "Commands");
+  assert.equal(helpSection("space").title, "Commands");
+});
+
 test("keySections lists only the mods that handle a key, each with a title", () => {
   const sections = keySections();
 
@@ -154,20 +182,87 @@ test("the shared keys and the row's height are copies of the heelr mod's", () =>
   assert.equal(MENU_ROW, heelr.MENU_ROW);
 });
 
-test("each dialog is sized as the panel's other dialog is, at the width the heelr mod opens it", () => {
-  const sizes = (size) =>
-    [
-      [{ width: 1280, height: 800 }, 1],
-      [{ width: 2560, height: 1440 }, 2],
-      [{ width: 600, height: 1000 }, 1],
-    ].map(([window, zoom]) => size(window, zoom));
+test("dialogSize is 80% of the window's width, up to the list beside the widest card", () => {
+  const widths = [
+    [680, 1],
+    [1200, 1],
+    [1210, 1],
+    [1211, 1],
+    [1920, 1],
+    [3840, 1],
+    [1920, 1.25],
+    [1920, 2],
+  ].map(([width, zoom]) => dialogSize({ width, height: 1080 }, zoom).width);
 
-  assert.deepEqual(sizes(dialogSize), sizes(debugSize));
-  assert.equal(heelr.overlay("help").width, WIDTH_SHARE);
+  assert.deepEqual(widths, [544, 960, 968, 968, 968, 968, 968, 768]);
+});
+
+test("dialogSize works out the height from the capped width, with the panel's dialogs' rules", () => {
+  const heights = [
+    [1920, 1080],
+    [1920, 800],
+    [1000, 2000],
+    [600, 2000],
+    [600, 400],
+  ].map(([width, height]) => dialogSize({ width, height }, 1).height);
+
+  assert.deepEqual(heights, [726, 640, 600, HEIGHT_FLOOR, 320]);
   assert.equal(dialogSize(undefined, 1).height, 640);
-  assert.equal(
-    dialogSize({ width: 600, height: 2000 }, 1).height,
-    HEIGHT_FLOOR,
+});
+
+test("dialogSize is Heelr Settings's in every window, and Heelr Debug's until it's capped", () => {
+  const windows = [300, 600, 699, 700, 1210, 1280, 1920, 3840].flatMap(
+    (width) => [300, 480, 800, 1080, 2100].map((height) => ({ width, height })),
+  );
+  const sizesOf = (size) =>
+    [undefined, ...windows].flatMap((window) =>
+      [0.5, 1, 1.5, 2].map((zoom) => size(window, zoom)),
+    );
+  const capped = sizesOf(debugSize).map(({ width }) => width > 968);
+
+  const sizes = sizesOf(dialogSize);
+
+  assert.deepEqual(sizes, sizesOf(settingsSize));
+  assert.deepEqual(
+    sizes.filter((_, at) => !capped[at]),
+    sizesOf(debugSize).filter((_, at) => !capped[at]),
+  );
+  assert.ok(sizes.every(({ width }, at) => !capped[at] || width === 968));
+});
+
+test("Heelr Settings opens as each of the heelr mod's dialogs does", () => {
+  const { overlay } = JSON.parse(
+    readFileSync(
+      new URL("../heelr-settings/mod.json", import.meta.url),
+      "utf8",
+    ),
+  );
+
+  const {
+    mod: _mod,
+    props: _props,
+    modal,
+    ...doctor
+  } = heelr.overlay("doctor");
+
+  assert.deepEqual(overlay, doctor);
+  assert.equal(modal, false);
+});
+
+test("frame.js is a copy of heelr-settings's, so all six dialogs have one frame", () => {
+  const [menu, settings] = ["heelr-menu", "heelr-settings"].map((mod) =>
+    readFileSync(new URL(`../${mod}/frame.js`, import.meta.url), "utf8"),
+  );
+
+  assert.equal(menu, settings);
+});
+
+test("isModal says of each dialog what the overlay that opens it does", () => {
+  const views = ["space", "demo", "doctor", "help", "down"];
+
+  assert.deepEqual(
+    views.map(isModal),
+    views.map((view) => heelr.overlay(view).modal),
   );
 });
 
@@ -975,39 +1070,36 @@ test("formLayout stacks each row once the controls don't fit beside it in the ca
   ]);
 });
 
+test("roomBelow is the sides' room, unless the top's is more", () => {
+  assert.equal(roomBelow({ x: 24, y: 18 }), 24);
+  assert.equal(roomBelow({ x: 14, y: 16 }), 16);
+});
+
 test("a dialog of settings has the sizes Heelr Settings draws with", () => {
   assert.deepEqual(LOOK, settingsLook);
   assert.equal(ROW_WIDTH, settingsRowWidth);
 });
 
-test("each section has an icon, and Review has the one Heelr Settings draws", () => {
-  const sections = spaceSections(SETTINGS, {}, []);
+test("the sections of settings are Heelr Settings's, with its names, icons, and order", () => {
+  const shown = spaceSections(SETTINGS, {}, []).slice(1, -1);
 
+  assert.deepEqual(SECTIONS, settingsOwnSections);
   assert.deepEqual(
-    sections.map((one) => one.icon),
-    [
-      "mods/workspace-chrome/folder.svg",
-      "mods/workspace-chrome/settings.svg",
-      "mods/heelr-settings/review.svg",
-      "mods/workspace-chrome/layers.svg",
-      "mods/workspace-chrome/git-branch.svg",
-    ].slice(0, sections.length),
+    shown.map(({ id, title, icon }) => ({ id, title, icon })),
+    settingsOwnSections,
   );
-  const [review] = settingsSections({
-    schema: 1,
-    file: "settings.json",
-    settings: [
-      {
-        key: "review.rounds",
-        label: "",
-        about: "",
-        value: 3,
-        default: 3,
-        set: false,
-      },
-    ],
-  });
-  assert.equal(sections.find((one) => one.id === "review")?.icon, review.icon);
+});
+
+test("the first and last sections of New Space and Demo have icons that fit them", () => {
+  const icons = (demo) => {
+    const all = spaceSections(SETTINGS, {}, [], demo);
+    return [all[0].icon, all.at(-1)?.icon];
+  };
+
+  const pull = "mods/heelr-menu/git-pull-request-arrow.svg";
+  assert.deepEqual(icons(null), ["mods/workspace-chrome/folder.svg", pull]);
+  assert.deepEqual(icons({ fake: true }), ["mods/heelr/heelr.svg", pull]);
+  assert.ok(existsSync(new URL(`../../${pull}`, import.meta.url)));
 });
 
 test("a model row is named for its role, and says what it takes in few words", () => {
@@ -1071,9 +1163,9 @@ test("spaceSections lists Space first, with no row of its own", () => {
     sections.map((one) => [one.id, one.title]),
     [
       ["space", "Space"],
-      ["models", "Models"],
+      ["general", "General"],
       ["review", "Review"],
-      ["other", "Other settings"],
+      ["models", "Models"],
       ["pull", "Pull request"],
     ],
   );
@@ -1154,9 +1246,9 @@ test("spaceSections marks a section red for something wrong, and warns for an em
     ...[null, null, null, null],
   ]);
   assert.deepEqual(marks(wrong), [
-    null,
-    { colour: "blocked", why: REFUSED.reason },
     ...[null, null, null],
+    { colour: "blocked", why: REFUSED.reason },
+    null,
   ]);
   assert.deepEqual(marks(both)[0], { colour: "blocked", why: "bad" });
 });
@@ -1187,7 +1279,7 @@ test("refusal finds the field heelr names, and the value it was sent", () => {
     "0",
   ]);
   assert.equal(of("`models.reviewers.sceptic` can't be `x`")?.[0], "models");
-  assert.equal(of("`news.days` is too big")?.[0], "other");
+  assert.equal(of("`news.days` is too big")?.[0], "general");
   assert.deepEqual(of("no playbook `x` in /p: it's empty"), [
     "space",
     "playbook",
@@ -1302,12 +1394,14 @@ test("only the reviewers' row has the Alternate reviews switch", () => {
   );
 });
 
-test("settingSections puts models first, then review, then the rest", () => {
+test("settingSections puts General first, then Review, then Models", () => {
   const sections = settingSections(SETTINGS, {});
 
   assert.deepEqual(
     sections.map(({ title, rows }) => [title, rows.map((row) => row.key)]),
     [
+      ["General", ["clean.auto"]],
+      ["Review", ["review.rounds"]],
       [
         "Models",
         [
@@ -1318,8 +1412,6 @@ test("settingSections puts models first, then review, then the rest", () => {
           "models.reviewers.sceptic",
         ],
       ],
-      ["Review", ["review.rounds"]],
-      ["Other settings", ["clean.auto"]],
     ],
   );
   assert.deepEqual(settingSections([], {}), []);
@@ -1370,6 +1462,108 @@ test("changedWith sets a value, and drops it for a blank or a reset", () => {
   assert.deepEqual(changedWith(changed, "a", null), {});
   assert.deepEqual(changedWith(changed, "a", " "), {});
   assert.deepEqual(changed, { a: "1" });
+});
+
+test("changedFrom drops a count or a switch put back to where its row started", () => {
+  const at = (/** @type {string} */ key, /** @type {string | null} */ value) =>
+    changedFrom(SETTINGS, { [key]: "9", other: "1" }, key, value);
+
+  assert.deepEqual(at("review.rounds", "5"), { other: "1" });
+  assert.deepEqual(at("review.rounds", "4"), {
+    "review.rounds": "4",
+    other: "1",
+  });
+  assert.deepEqual(at("review.rounds", null), { other: "1" });
+  assert.deepEqual(at("clean.auto", "false"), { other: "1" });
+  assert.deepEqual(at("clean.auto", "true"), {
+    "clean.auto": "true",
+    other: "1",
+  });
+});
+
+test("changedFrom keeps a value put back once the space is made, so a retry sends it", () => {
+  const failed = { "review.rounds": "9", "clean.auto": "true" };
+
+  const rounds = changedFrom(SETTINGS, failed, "review.rounds", "5", true);
+  const both = changedFrom(SETTINGS, rounds, "clean.auto", "false", true);
+
+  assert.deepEqual(both, { "review.rounds": "5", "clean.auto": "false" });
+  const args = upArgs("sp1", { ...spaceForm(), changed: both }, SETTINGS);
+  assert.ok(args.includes("review.rounds=5"));
+  assert.ok(args.includes("clean.auto=false"));
+  assert.deepEqual(changedFrom(SETTINGS, failed, "review.rounds", null, true), {
+    "clean.auto": "true",
+  });
+});
+
+test("changedFrom keeps a picked model, whose row starts at Default", () => {
+  assert.deepEqual(changedFrom(SETTINGS, {}, "models.worker", "sonnet"), {
+    "models.worker": "sonnet",
+  });
+  assert.deepEqual(
+    changedFrom(SETTINGS, { "models.worker": "opus" }, "models.worker", null),
+    {},
+  );
+});
+
+test("columnWidth is the control's own for a count or a switch beside its label", () => {
+  const wide = formLayout({ width: 968, compact: false });
+  const narrow = formLayout({ width: 544, compact: true });
+  const widths = (/** @type {typeof wide} */ layout) =>
+    ["count", "switch", "model"].map((kind) => columnWidth(layout, kind));
+
+  assert.deepEqual(widths(wide), [null, null, 440]);
+  assert.deepEqual(widths(narrow), [332, 332, 332]);
+});
+
+test("playbookWidth is the model box's beside a label, and the row's under one", () => {
+  const wide = formLayout({ width: 968, compact: false });
+  const narrow = formLayout({ width: 560, compact: true });
+
+  assert.equal(playbookWidth(wide), 198);
+  assert.equal(playbookWidth(wide), modelBoxes(wide)[1].width);
+  assert.equal(narrow.stacked, true);
+  assert.equal(playbookWidth(narrow), narrow.controls);
+});
+
+test("aboutRoom is what a row's words have beside the playbook's box, or over it", () => {
+  const wide = aboutRoom({ width: 968, compact: false });
+  const between = aboutRoom({ width: 940, compact: false });
+  const narrow = aboutRoom({ width: 544, compact: true });
+
+  assert.equal(wide, 720 - 2 - 2 * 16 - 12 - 198);
+  assert.equal(between, 940 - 2 - 190 - 2 * 28 - 2 - 2 * 16 - 12 - 198);
+  assert.equal(narrow, 544 - 2 - 148 - 2 * 14 - 2 - 2 * 16);
+});
+
+test("shortened keeps a text that fits three lines, and has no tooltip for it", () => {
+  assert.deepEqual(shortened("Tests first", 476), {
+    text: "Tests first",
+    tip: null,
+  });
+  const exact = "a".repeat(237);
+  assert.deepEqual(shortened(exact, 476), { text: exact, tip: null });
+});
+
+test("shortened cuts a long text between words, and gives it whole in its tooltip", () => {
+  const long = "word ".repeat(60).trim();
+
+  const { text, tip } = shortened(long, 476);
+
+  assert.equal(tip?.replaceAll("\n", " "), long);
+  assert.deepEqual(
+    tip?.split("\n").map((line) => line.length),
+    [79, 79, 79, 59],
+  );
+  assert.equal(text, `${"word ".repeat(47).trim()}…`);
+  assert.ok(text.length <= 237);
+  assert.equal(shortened("a".repeat(300), 476).text, `${"a".repeat(236)}…`);
+});
+
+test("shortened cuts no character in two", () => {
+  const { text } = shortened("🐕".repeat(300), 476);
+
+  assert.equal(text, `${"🐕".repeat(236)}…`);
 });
 
 test("playbookChoices lists default first, which adds no flag, and marks the one picked", () => {
@@ -1594,17 +1788,18 @@ test("demoSettings has the engineer's models, and Heelr's own review settings", 
   );
 });
 
-test("the Demo dialog greys Models and Review with fake agents, and Pull request always", () => {
+test("the Demo dialog greys its settings with fake agents, and Pull request always", () => {
   const off = (/** @type {boolean} */ fake) =>
     spaceSections(SETTINGS.slice(0, -1), {}, [], { fake }).map((one) => [
       one.id,
       one.off?.split(" ")[0] ?? null,
     ]);
 
-  assert.deepEqual(off(true).slice(0, 3), [
+  assert.deepEqual(off(true).slice(0, -1), [
     ["demo", null],
-    ["models", "Fake"],
+    ["general", "Fake"],
     ["review", "Fake"],
+    ["models", "Fake"],
   ]);
   assert.ok(
     off(false)

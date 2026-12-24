@@ -432,8 +432,8 @@ impl Key {
             Self::ReviewRounds => "Review rounds",
             Self::ReviewCleanRounds => "Clean review rounds",
             Self::ReviewVerifiers => "Verifiers",
-            Self::CleanAuto => "Clean up on its own",
-            Self::ReflectOnDown => "Reflect at the end",
+            Self::CleanAuto => "Clean up automatically",
+            Self::ReflectOnDown => "Reflect when a space goes down",
             Self::ReviewLayout => "Diff layout",
             Self::ReviewColours => "Diff colours",
             Self::ModelsDrover => "Drover's model",
@@ -448,28 +448,24 @@ impl Key {
     /// What the setting decides, in one line.
     const fn about(self) -> &'static str {
         match self {
-            Self::NewsDays => "How many days of news `heelr status` and the panel show",
+            Self::NewsDays => "`heelr status` hides news older than this",
             Self::ReviewRounds => {
-                "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it"
+                "Rounds with findings in a row before a review stops. Repositories can override"
             }
             Self::ReviewCleanRounds => {
-                "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it"
+                "Clean rounds in a row before a run is ready. Repositories can override"
             }
             Self::ReviewVerifiers => {
-                "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it"
+                "Agents that check findings. Most must agree. Repositories can override"
             }
             Self::CleanAuto => {
-                "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows"
+                "Removes finished runs and other leftovers once they're older than your days of news"
             }
             Self::ReflectOnDown => {
-                "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
+                "An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read"
             }
-            Self::ReviewLayout => {
-                "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns"
-            }
-            Self::ReviewColours => {
-                "The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart"
-            }
+            Self::ReviewLayout => "Auto splits when each side has 80 columns",
+            Self::ReviewColours => "Blue and orange for colour blindness",
             Self::ModelsDrover => {
                 "The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default"
             }
@@ -554,8 +550,12 @@ impl Shown {
                 _ if setting.set => format!("yours, and {} without it", setting.default),
                 _ => "the default".to_string(),
             };
+            let values = match setting.choices {
+                [] => String::new(),
+                choices => format!("one of {}. ", choices.join(", ")),
+            };
             lines.push(format!(
-                "{:<19} {:<4} {from}: {}",
+                "{:<19} {:<4} {from}: {values}{}",
                 setting.key,
                 setting.value.to_string(),
                 setting.about
@@ -1221,7 +1221,7 @@ mod tests {
                 Setting {
                     key: "news.days",
                     label: "Days of news".to_string(),
-                    about: "How many days of news `heelr status` and the panel show",
+                    about: "`heelr status` hides news older than this",
                     value: Value::Count(days.0),
                     default: Value::Count(7),
                     choices: &[],
@@ -1231,7 +1231,7 @@ mod tests {
                 Setting {
                     key: "review.rounds",
                     label: "Review rounds".to_string(),
-                    about: "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it",
+                    about: "Rounds with findings in a row before a review stops. Repositories can override",
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
                     choices: &[],
@@ -1241,7 +1241,7 @@ mod tests {
                 Setting {
                     key: "review.clean_rounds",
                     label: "Clean review rounds".to_string(),
-                    about: "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it",
+                    about: "Clean rounds in a row before a run is ready. Repositories can override",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     choices: &[],
@@ -1251,7 +1251,7 @@ mod tests {
                 Setting {
                     key: "review.verifiers",
                     label: "Verifiers".to_string(),
-                    about: "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it",
+                    about: "Agents that check findings. Most must agree. Repositories can override",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     choices: &[],
@@ -1260,8 +1260,8 @@ mod tests {
                 },
                 Setting {
                     key: "clean.auto",
-                    label: "Clean up on its own".to_string(),
-                    about: "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows",
+                    label: "Clean up automatically".to_string(),
+                    about: "Removes finished runs and other leftovers once they're older than your days of news",
                     value: Value::Switch(auto.0),
                     default: Value::Switch(false),
                     choices: &[],
@@ -1270,8 +1270,8 @@ mod tests {
                 },
                 Setting {
                     key: "reflect.on_down",
-                    label: "Reflect at the end".to_string(),
-                    about: "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read",
+                    label: "Reflect when a space goes down".to_string(),
+                    about: "An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read",
                     value: Value::Switch(true),
                     default: Value::Switch(true),
                     choices: &[],
@@ -1281,7 +1281,7 @@ mod tests {
                 Setting {
                     key: "review.layout",
                     label: "Diff layout".to_string(),
-                    about: "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns",
+                    about: "Auto splits when each side has 80 columns",
                     value: Value::Text("unified".to_string()),
                     default: Value::Text("unified".to_string()),
                     choices: &["unified", "split", "auto"],
@@ -1291,7 +1291,7 @@ mod tests {
                 Setting {
                     key: "review.colours",
                     label: "Diff colours".to_string(),
-                    about: "The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart",
+                    about: "Blue and orange for colour blindness",
                     value: Value::Text("green-red".to_string()),
                     default: Value::Text("green-red".to_string()),
                     choices: &["green-red", "blue-orange"],
@@ -1660,18 +1660,39 @@ mod tests {
         assert_eq!(
             text,
             "your settings are in settings.json\n\
-             news.days           14   yours, and 7 without it: How many days of news `heelr status` and the panel show\n\
-             review.rounds       3    the default: How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it\n\
-             review.clean_rounds 1    the default: How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it\n\
-             review.verifiers    1    the default: How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it\n\
-             clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows\n\
-             reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read\n\
-             review.layout       unified the default: How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns\n\
-             review.colours      green-red the default: The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart\n\
+             news.days           14   yours, and 7 without it: `heelr status` hides news older than this\n\
+             review.rounds       3    the default: Rounds with findings in a row before a review stops. Repositories can override\n\
+             review.clean_rounds 1    the default: Clean rounds in a row before a run is ready. Repositories can override\n\
+             review.verifiers    1    the default: Agents that check findings. Most must agree. Repositories can override\n\
+             clean.auto          off  the default: Removes finished runs and other leftovers once they're older than your days of news\n\
+             reflect.on_down     on   the default: An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read\n\
+             review.layout       unified the default: one of unified, split, auto. Auto splits when each side has 80 columns\n\
+             review.colours      green-red the default: one of green-red, blue-orange. Blue and orange for colour blindness\n\
              models.drover       none the default: The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.worker       none the default: The model a worker starts on, such as `sonnet`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.reviewer     none the default: The model each reviewer starts on. A repository's `.heelr.json` wins over it, and with neither it's the workers' model\n\
              models.verifier     none the default: The model each verifier starts on. A repository's `.heelr.json` wins over it, and with neither it's the reviewers' model"
+        );
+    }
+
+    #[test]
+    fn to_text_names_every_value_of_a_setting_that_has_choices() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"layout": "split"}}"#).unwrap();
+        let all = show(Some(&file)).unwrap();
+
+        let text = all.to_text();
+
+        let named: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.split_once("one of ").map(|(_, rest)| rest))
+            .filter_map(|rest| rest.split_once(". ").map(|(values, _)| values))
+            .collect();
+        assert_eq!(named, ["unified, split, auto", "green-red, blue-orange"]);
+        assert!(
+            text.contains("yours, and unified without it: one of unified, "),
+            "{text}"
         );
     }
 

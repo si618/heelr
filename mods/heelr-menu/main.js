@@ -15,6 +15,7 @@ import {
   theme,
 } from "herdr";
 import {
+  HELP_SECTIONS,
   LOOK,
   MENU_HOVER_KEY,
   MENU_OPEN_KEY,
@@ -30,12 +31,15 @@ import {
   demoForm,
   dialogMachine,
   dialogSize,
+  roomBelow,
   doctorLine,
   doctorRows,
   downArgs,
   downLead,
   downOutcome,
   downStart,
+  helpSection,
+  isModal,
   keySections,
   letterPress,
   menuRows,
@@ -52,6 +56,8 @@ import {
   openSpace,
   spacePage,
 } from "./forms.js";
+import { card, heading, sectionList } from "./card.js";
+import { framed } from "./frame.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-base").InputState} InputState */
@@ -75,7 +81,7 @@ const DOWN_MS = 60000;
 // The frames of a spinner, which the app's own mods draw the same way.
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-/** A dialog of settings' padding, for the one with no list of sections. @param {boolean} compact */
+/** The padding of a dialog laid out as Heelr Settings is. @param {boolean} compact */
 const formPad = (compact) =>
   compact
     ? { x: LOOK.page.compactX, y: LOOK.page.compactY }
@@ -286,14 +292,14 @@ export default class HeelrMenu extends View {
       this.view === "doctor"
         ? this.doctor(t)
         : this.view === "help"
-          ? this.help(t)
+          ? this.help(t, size.compact)
           : this.view === "space"
             ? spacePage(this, t, size)
             : this.view === "demo"
               ? demoPage(this, t, size)
               : this.down(t, cx);
     const form = this.view === "space" || this.view === "demo";
-    // New Space and Demo's form have sections.
+    // New Space, Demo's form, and Help have sections.
     const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
       "nav" in page ? page.nav : null
     );
@@ -319,6 +325,7 @@ export default class HeelrMenu extends View {
           ? h_flex()
               .w_full()
               .min_h(0)
+              .when(!form, (el) => el.flex_1())
               .items_stretch()
               .child(nav)
               .child(body.min_w(0))
@@ -331,33 +338,12 @@ export default class HeelrMenu extends View {
         this.pressed = null;
       })
       .on_key_down((event, cx) => this.key(event, cx));
-    if (!form)
-      return (
-        panel
-          .id(`heelr-${this.view}`)
-          // The app sizes the width. The height is the mod's, less the dialog's border, a
-          // window pixel at the top and the bottom.
-          .h(size.height - 2 / zoom)
-      );
-    // New Space and Demo are as tall as what's in them, up to the other dialogs' height.
-    // The app draws no frame, and centres this box, so their top edge is the others'.
-    return div()
-      .id(`heelr-${this.view}`)
-      .w_full()
-      .h(size.height)
-      .child(
-        panel
-          .id(`heelr-${this.view}-panel`)
-          .max_h(size.height)
-          .overflow_hidden()
-          // As the app draws its own frame.
-          .bg(t.popover)
-          .border_1()
-          .border_color(t.border)
-          .rounded(8)
-          .shadow_lg()
-          .children(foot(this, t)),
-      );
+    // New Space and Demo are as tall as what's in them, up to the other dialogs' height, and
+    // keep the others' top edge.
+    const box = form
+      ? panel.max_h(size.height).children(foot(this, t))
+      : panel.h(size.height);
+    return framed(t, box.id(`heelr-${this.view}`), size, isModal(this.view));
   }
 
   /**
@@ -559,6 +545,7 @@ export default class HeelrMenu extends View {
    *   space themselves.
    */
   body(t, content, compact, name, fit = false, pad = undefined) {
+    const room = pad ?? (compact ? { x: 14, y: 14 } : { x: 24, y: 18 });
     return v_flex()
       .relative()
       .when(!fit, (el) => el.flex_1())
@@ -575,8 +562,9 @@ export default class HeelrMenu extends View {
           .child(
             v_flex()
               .w_full()
-              .px(pad?.x ?? (compact ? 14 : 24))
-              .py(pad?.y ?? (compact ? 14 : 18))
+              .px(room.x)
+              .pt(room.y)
+              .pb(roomBelow(room))
               .when(!pad, (el) => el.gap(6))
               .text_size(13)
               .children(content),
@@ -631,20 +619,6 @@ export default class HeelrMenu extends View {
       .cursor_pointer()
       .hover((el) => (main ? el.opacity(0.88) : el.bg(t.hover)))
       .on_click((_event, cx) => act(cx));
-  }
-
-  /**
-   * A section's heading in a dialog's content.
-   * @param {Theme} t
-   * @param {string} text
-   */
-  heading(t, text) {
-    return div()
-      .pt(12)
-      .whitespace_nowrap()
-      .text_size(14)
-      .font_semibold()
-      .child(text);
   }
 
   /** @param {Theme} t */
@@ -726,68 +700,87 @@ export default class HeelrMenu extends View {
 
   /**
    * The Help dialog: the commands you run, as `heelr --commands` gives them, the keys
-   * Heelr's views take, and a link to heelr.dev.
+   * Heelr's views take, each in a section of its own, and a link to heelr.dev.
    * @param {Theme} t
+   * @param {boolean} compact
    */
-  help(t) {
+  help(t, compact) {
     const commands = this.result?.commands ?? [];
     const line = this.busy
       ? "Loading Heelr's commands"
       : capitalised(this.error ?? "Heelr's commands and keys");
-    const content = [
-      this.heading(t, "Commands"),
-      ...commands.map(
-        (/** @type {{ command: string, about: string }} */ line) =>
-          h_flex()
-            .id(`help-${line.command}`)
-            .gap(12)
-            .items_start()
-            .child(
-              div()
-                .w(130)
-                .flex_none()
-                .font_family(mono())
-                .text_size(12.5)
-                .child(line.command),
-            )
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .whitespace_normal()
-                .text_color(t.muted)
-                .child(line.about),
-            ),
-      ),
-      this.heading(t, "Keys"),
-      ...keySections().flatMap((section) => [
-        div().pt(6).font_semibold().text_color(t.muted).child(section.title),
-        ...section.keys.map(([keys, does]) =>
-          h_flex()
-            .id(`keys-${section.mod}-${keys}`)
-            .gap(12)
-            .items_start()
-            .pl(10)
-            .child(
-              div()
-                .w(160)
-                .flex_none()
-                .font_family(mono())
-                .text_size(12.5)
-                .child(keys),
-            )
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .whitespace_normal()
-                .text_color(t.muted)
-                .child(does),
-            ),
-        ),
-      ]),
-    ];
+    const section = helpSection(this.section);
+    const row = (
+      /** @type {string} */ id,
+      /** @type {string} */ name,
+      /** @type {string} */ about,
+    ) =>
+      h_flex()
+        .id(id)
+        .w_full()
+        .gap(LOOK.card.gap)
+        .items_start()
+        .px(LOOK.card.x)
+        .py(7)
+        .child(
+          div()
+            .w(compact ? 120 : 160)
+            .flex_none()
+            .whitespace_normal()
+            .font_family(mono())
+            .text_size(12.5)
+            .child(name),
+        )
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .whitespace_normal()
+            .text_color(t.muted)
+            .child(about),
+        );
+    const rows =
+      section.id === "keys"
+        ? keySections().map((group, index) =>
+            v_flex()
+              .w_full()
+              .gap(6)
+              .when(index > 0, (el) => el.pt(16))
+              .child(
+                div()
+                  .px(LOOK.heading.x)
+                  .font_semibold()
+                  .text_color(t.muted)
+                  .child(group.title),
+              )
+              .child(
+                card(
+                  t,
+                  group.keys.map(([keys, does]) =>
+                    row(`keys-${group.mod}-${keys}`, keys, does),
+                  ),
+                ),
+              ),
+          )
+        : commands.length > 0
+          ? [
+              card(
+                t,
+                commands.map(
+                  (/** @type {{ command: string, about: string }} */ one) =>
+                    row(`help-${one.command}`, one.command, one.about),
+                ),
+              ),
+            ]
+          : [];
+    const width = compact ? LOOK.nav.compact : LOOK.nav.wide;
     return {
+      nav: sectionList(t, HELP_SECTIONS, section.id, width, (id, cx) => {
+        this.section = id;
+        cx.notify();
+      }),
+      pad: formPad(compact),
+      content: [heading(t, section.title), ...rows],
       title: "Heelr Help",
       line,
       buttons: [
@@ -796,7 +789,6 @@ export default class HeelrMenu extends View {
         ),
         this.closeButton(t),
       ],
-      content,
     };
   }
 

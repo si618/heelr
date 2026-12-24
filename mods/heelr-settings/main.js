@@ -7,10 +7,10 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Scrollbar } from "gpui-base";
 import { closeOverlay, exec, props, settings, spaces, theme } from "herdr";
 import {
-  AGENT,
   AGENTS,
+  BOX_GAP,
   COLUMNS,
-  EFFORT,
+  COUNT,
   LOOK,
   ROW_WIDTH,
   applied,
@@ -19,12 +19,15 @@ import {
   dialogSize,
   formLayout,
   kept,
+  keptCopy,
   listKey,
-  modelWidth,
+  modelBoxes,
   parseSettings,
+  roomBelow,
   sections,
   settingsArgs,
 } from "./logic.js";
+import { framed } from "./frame.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-kit").Color} Color */
@@ -58,6 +61,12 @@ export default class HeelrSettings extends View {
     this.shown = null;
     /** @type {string | null} */
     this.error = null;
+    // Whether the file's path was just copied, so its icon is a tick.
+    /** @type {boolean} */
+    this.copied = false;
+    // What takes the tick away again.
+    /** @type {import("gpui-kit").Task | null} */
+    this.copyTimer = null;
     // The section the engineer picked, or none while the first one shows.
     /** @type {string | null} */
     this.section = null;
@@ -191,6 +200,9 @@ export default class HeelrSettings extends View {
         .id(`setting-${name}-${row.key}`)
         .w(28)
         .h(28)
+        // The outline doesn't clip its corners, so each end fits inside its curve.
+        .when(name === "less", (el) => el.rounded_l(6))
+        .when(name === "more", (el) => el.rounded_r(6))
         .flex()
         .items_center()
         .justify_center()
@@ -210,11 +222,11 @@ export default class HeelrSettings extends View {
       .border_1()
       .border_color(t.border)
       .bg(t.raised)
-      .overflow_hidden()
       .child(step("less", "−", row.less))
       .child(
         div()
-          .w(54)
+          .w(COUNT)
+          .flex_none()
           .flex()
           .justify_center()
           .text_size(13)
@@ -261,12 +273,14 @@ export default class HeelrSettings extends View {
       .rounded(7)
       .border_1()
       .border_color(t.border)
-      .overflow_hidden()
       .children(
-        row.picks.map((pick) =>
+        row.picks.map((pick, at) =>
           div()
             .id(`setting-pick-${row.key}-${pick.label}`)
             .h(28)
+            // The outline doesn't clip its corners, so each end fits inside its curve.
+            .when(at === 0, (el) => el.rounded_l(6))
+            .when(at === row.picks.length - 1, (el) => el.rounded_r(6))
             .px(12)
             .flex()
             .items_center()
@@ -377,7 +391,11 @@ export default class HeelrSettings extends View {
               this.showList(open ? id : null, cx),
           )
           .track_focus(this.list)
-          .trigger(this.box(t, `${id}-open`, width, picked).cursor_pointer())
+          .trigger(
+            this.box(t, `${id}-open`, width, picked)
+              .max_w_full()
+              .cursor_pointer(),
+          )
           .content(list),
       );
   }
@@ -407,9 +425,10 @@ export default class HeelrSettings extends View {
     const left = h_flex().gap(LOOK.card.gap).items_center().children(words);
     const right = h_flex()
       .flex_none()
-      .flex_wrap()
+      // Boxes that fill the column can round up to a pixel over it, so only a stacked row wraps.
+      .when(layout.stacked, (el) => el.flex_wrap())
       .w(layout.controls)
-      .gap(8)
+      .gap(BOX_GAP)
       .children(controls);
     const row = layout.stacked
       ? v_flex().gap(8).child(left)
@@ -434,23 +453,24 @@ export default class HeelrSettings extends View {
    */
   modelRow(t, row, layout) {
     const { key } = row;
+    const boxes = modelBoxes(layout);
+    const [agent, model, effort] = boxes.map((one) => one.width);
     return this.columnRow(
       `setting-${key}`,
       layout,
       [this.words(t, row), ...this.resets(t, row)],
       [
-        this.select(t, `setting-agent-${key}`, AGENT, AGENTS),
-        this.select(
-          t,
-          `setting-model-${key}`,
-          modelWidth(layout.controls),
-          row.models,
-        ),
-        this.box(t, `setting-effort-${key}`, EFFORT, "Default")
+        this.select(t, `setting-agent-${key}`, agent, AGENTS),
+        this.select(t, `setting-model-${key}`, model, row.models),
+        this.box(t, `setting-effort-${key}`, effort, "Default")
           .text_color(t.dim)
           .tooltip(NOT_BUILT),
       ].map((box, index) =>
-        layout.stacked ? this.named(t, COLUMNS[index], box) : box,
+        layout.stacked
+          ? this.named(t, COLUMNS[index], box)
+          : box.when(boxes[index].gives, (/** @type {any} */ el) =>
+              el.flex_shrink(1).min_w(0),
+            ),
       ),
     );
   }
@@ -503,6 +523,36 @@ export default class HeelrSettings extends View {
   }
 
   /**
+   * The copy icon beside the settings file's path.
+   * @param {Theme} t
+   * @param {ReturnType<typeof keptCopy>} copy
+   */
+  copyIcon(t, copy) {
+    return h_flex()
+      .id("kept-copy")
+      .flex_none()
+      .p(2)
+      .rounded(4)
+      .cursor_pointer()
+      .text_color(this.copied ? t.accent : t.muted)
+      .hover((el) => el.bg(t.hover).text_color(t.foreground))
+      .tooltip(copy.says)
+      .accessibility_label(copy.says)
+      .on_click((_event, cx) => {
+        cx.write_to_clipboard(copy.text);
+        this.copied = true;
+        // A second press starts the tick's time again.
+        this.copyTimer?.cancel();
+        this.copyTimer = cx.timer.after(1500, (cx) => {
+          this.copied = false;
+          cx.notify();
+        });
+        cx.notify();
+      })
+      .child(svg(copy.icon).size(13));
+  }
+
+  /**
    * What each column of a model's row holds, over the card: inside its padding and border.
    * @param {Theme} t
    * @param {Layout} layout
@@ -511,10 +561,14 @@ export default class HeelrSettings extends View {
     const names = h_flex()
       .flex_none()
       .w(layout.controls)
-      .gap(8)
+      .gap(BOX_GAP)
       .children(
-        [AGENT, modelWidth(layout.controls), EFFORT].map((width, index) =>
-          div().flex_none().w(width).child(COLUMNS[index]),
+        modelBoxes(layout).map(({ width, gives }, index) =>
+          div()
+            .flex_none()
+            .w(width)
+            .when(gives, (el) => el.flex_shrink(1).min_w(0))
+            .child(COLUMNS[index]),
         ),
       );
     return h_flex()
@@ -573,7 +627,7 @@ export default class HeelrSettings extends View {
   }
 
   /**
-   * `Reset`, once the file sets the setting.
+   * `Reset`, where the setting differs from its default.
    * @param {Theme} t
    * @param {Row} row
    */
@@ -599,8 +653,8 @@ export default class HeelrSettings extends View {
   }
 
   /**
-   * One setting: what it is on the left, then `Reset` once the file sets it, then its
-   * control.
+   * One setting: what it is on the left, then `Reset` where it differs from its
+   * default, then its control.
    * @param {Theme} t
    * @param {Row} row
    */
@@ -712,13 +766,22 @@ export default class HeelrSettings extends View {
                 .children(this.rows(t, section.rows, layout)),
             )
             .child(
-              div()
+              h_flex()
+                .w_full()
                 .px(2)
                 .pt(8)
+                .gap(4)
+                .items_start()
                 .text_size(12)
                 .line_height("17px")
                 .text_color(t.muted)
-                .child(kept(this.shown, this.machine)),
+                .child(
+                  div()
+                    .min_w(0)
+                    .whitespace_normal()
+                    .child(kept(this.shown, this.machine)),
+                )
+                .child(this.copyIcon(t, keptCopy(this.shown, this.copied))),
             )
         : body.children(
             this.error
@@ -726,55 +789,57 @@ export default class HeelrSettings extends View {
               : [div().text_size(13).text_color(t.dim).child("Asking heelr")],
           );
 
-    return (
-      h_flex()
-        .id("heelr-settings")
-        .track_focus(this.handle)
-        // The app sizes the width, from `mod.json`. The height is the mod's, less the
-        // dialog's border, a window pixel at the top and the bottom.
-        .w_full()
-        .h(size.height - 2 / zoom)
-        .min_h(0)
-        .items_start()
-        .on_key_down((event, cx) => {
-          if (event.key !== "escape") return;
-          cx.stop_propagation();
-          closeOverlay(props()?.overlay);
-        })
-        .child(
-          div()
-            .id("heelr-settings-nav")
-            .flex_none()
-            .w(layout.nav)
-            .h_full()
-            .min_h(0)
-            .border_r(1)
-            .border_color(t.border)
-            .overflow_y_scroll()
-            .child(nav),
-        )
-        .child(
-          // A bar that always shows, as the app's Settings has, so a page taller than the
-          // dialog is seen to scroll.
-          div()
-            .relative()
-            .flex_1()
-            .min_w(0)
-            .h_full()
-            .child(
-              div()
-                .id("heelr-settings-body")
-                .size_full()
-                .overflow_y_scroll()
-                .child(div().px(layout.x).py(layout.y).child(content)),
-            )
-            .child(
-              Scrollbar.vertical("heelr-settings-body")
-                .mode("always")
-                .absolute()
-                .inset_0(),
-            ),
-        )
-    );
+    const box = h_flex()
+      .id("heelr-settings")
+      .track_focus(this.handle)
+      .h(size.height)
+      .min_h(0)
+      .items_start()
+      .on_key_down((event, cx) => {
+        if (event.key !== "escape") return;
+        cx.stop_propagation();
+        closeOverlay(props()?.overlay);
+      })
+      .child(
+        div()
+          .id("heelr-settings-nav")
+          .flex_none()
+          .w(layout.nav)
+          .h_full()
+          .min_h(0)
+          .border_r(1)
+          .border_color(t.border)
+          .overflow_y_scroll()
+          .child(nav),
+      )
+      .child(
+        // A bar that always shows, as the app's Settings has, so a page taller than the
+        // dialog is seen to scroll.
+        div()
+          .relative()
+          .flex_1()
+          .min_w(0)
+          .h_full()
+          .child(
+            div()
+              .id("heelr-settings-body")
+              .size_full()
+              .overflow_y_scroll()
+              .child(
+                div()
+                  .px(layout.x)
+                  .pt(layout.y)
+                  .pb(roomBelow(layout))
+                  .child(content),
+              ),
+          )
+          .child(
+            Scrollbar.vertical("heelr-settings-body")
+              .mode("always")
+              .absolute()
+              .inset_0(),
+          ),
+      );
+    return framed(t, box, size, false);
   }
 }

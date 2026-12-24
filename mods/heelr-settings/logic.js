@@ -10,10 +10,19 @@
 /** The version of `heelr settings show --json` this mod reads. */
 export const SCHEMA = 1;
 
-// What the dialog calls each section, by the part of a setting's key before its first dot.
-// Each of these has an icon of its own in the mod's folder.
-/** @type {Record<string, string>} */
-const TITLES = { news: "News", review: "Review", clean: "Cleaning up" };
+/**
+ * The dialog's sections, in order, by the part of a setting's key before its first dot. The
+ * first takes a setting of any other part. `heelr-menu` has a copy, and a test compares them.
+ */
+export const SECTIONS = [
+  {
+    id: "general",
+    title: "General",
+    icon: "mods/workspace-chrome/settings.svg",
+  },
+  { id: "review", title: "Review", icon: "mods/heelr-settings/review.svg" },
+  { id: "models", title: "Models", icon: "mods/heelr-settings/bot.svg" },
+];
 
 // What the dialog calls a value of a setting that has choices, where it isn't the value's
 // own word with a capital.
@@ -23,8 +32,9 @@ const CHOICES = {
   "blue-orange": "Blue and orange",
 };
 
-// The icon of a section this mod doesn't know: the app's own for settings.
-const OTHER_ICON = "mods/workspace-chrome/settings.svg";
+/** What the dialog calls a choice, on its button and as a default. @param {string} choice */
+const choiceName = (choice) =>
+  CHOICES[choice] ?? choice.charAt(0).toUpperCase() + choice.slice(1);
 
 /**
  * The programs to try for the CLI, in order. herdr-core runs a program with the PATH the
@@ -235,9 +245,10 @@ function modelChoices({ key, value }) {
  */
 function settingRow(setting, all) {
   const { key, value } = setting;
+  // Going back to the default removes the setting, as `Reset` does.
   const to = (/** @type {number | boolean | string} */ next) => ({
     key,
-    value: next,
+    value: next === setting.default ? null : next,
   });
   const choices = setting.choices ?? [];
   const count = typeof value === "number" ? value : null;
@@ -248,7 +259,7 @@ function settingRow(setting, all) {
     label: model ? roleName(key) : setting.label,
     about: model
       ? `${unset}New agents only.`
-      : `${setting.about}. Default: ${CHOICES[String(setting.default)] ?? settingText(setting.default)}.`,
+      : `${setting.about}. Default: ${choices.length > 0 ? choiceName(String(setting.default)) : settingText(setting.default)}.`,
     tip: model ? `${setting.about}.` : null,
     value: settingText(value),
     on: value === true,
@@ -256,45 +267,36 @@ function settingRow(setting, all) {
     more: count !== null ? to(count + 1) : null,
     turn: typeof value === "boolean" ? to(!value) : null,
     picks: choices.map((choice) => ({
-      label:
-        CHOICES[choice] ?? choice.charAt(0).toUpperCase() + choice.slice(1),
+      label: choiceName(choice),
       on: choice === value,
       change: to(choice),
     })),
     models: model ? modelChoices(setting) : [],
     // The row under it is a second reviewer's, which isn't built.
     alternates: key === "models.reviewer",
-    reset: setting.set ? { key, value: null } : null,
+    reset: value === setting.default ? null : { key, value: null },
   };
 }
 
+/** The id of the section that has the setting `key`. @param {string} key */
+function sectionOf(key) {
+  const part = key.split(".")[0];
+  return SECTIONS.some((one) => one.id === part) ? part : SECTIONS[0].id;
+}
+
 /**
- * The dialog's sections, in the order heelr first lists a setting of each, with a row for
- * each of its settings. A setting belongs to the section its key names before the first
- * dot: `review.rounds` is under `review`. A section this mod has no name for takes its
- * key's, and the app's icon for settings.
+ * The dialog's sections, each with a row for each of its settings, in heelr's order. One
+ * with no setting is left out.
  * @param {SettingsShown} shown
  */
 export function sections(shown) {
-  /** @type {{ id: string, title: string, icon: string, rows: ReturnType<typeof settingRow>[] }[]} */
-  const all = [];
   const settings = shown.settings ?? [];
-  for (const setting of settings) {
-    const id = setting.key.split(".")[0];
-    let section = all.find((one) => one.id === id);
-    if (!section) {
-      const known = Object.hasOwn(TITLES, id);
-      section = {
-        id,
-        title: known ? TITLES[id] : id.charAt(0).toUpperCase() + id.slice(1),
-        icon: known ? `mods/heelr-settings/${id}.svg` : OTHER_ICON,
-        rows: [],
-      };
-      all.push(section);
-    }
-    section.rows.push(settingRow(setting, settings));
-  }
-  return all;
+  return SECTIONS.map((section) => ({
+    ...section,
+    rows: settings
+      .filter(({ key }) => sectionOf(key) === section.id)
+      .map((setting) => settingRow(setting, settings)),
+  })).filter((section) => section.rows.length > 0);
 }
 
 /**
@@ -315,6 +317,19 @@ export function current(all, picked) {
  */
 export function kept(shown, machine) {
   return `Kept in ${shown.file}${machine ? ` on ${machine}` : ""}.`;
+}
+
+/**
+ * The copy icon beside that line: the file's path alone, and what the icon says.
+ * @param {SettingsShown} shown
+ * @param {boolean} copied Whether it was just pressed.
+ */
+export function keptCopy(shown, copied) {
+  return {
+    text: shown.file,
+    says: copied ? "Copied" : "Copy the settings file's path",
+    icon: copied ? "mods/heelr-debug/check.svg" : "mods/heelr-debug/copy.svg",
+  };
 }
 
 /**
@@ -342,6 +357,12 @@ export const LOOK = {
   },
 };
 
+/** A dialog's border, both sides together. */
+const BORDER = 2;
+
+/** The widest the dialog is drawn: the list of sections beside the widest card. */
+export const WIDEST = LOOK.nav.wide + 2 * LOOK.page.x + ROW_WIDTH + BORDER;
+
 // The widths and the layout of a model's row are New Space's, in `heelr-menu`, and a test
 // compares the two.
 
@@ -350,6 +371,12 @@ export const AGENT = 130;
 
 /** The width of the effort's box. */
 export const EFFORT = 96;
+
+/** The width of a count's number between `−` and `+`, for three digits. */
+export const COUNT = 34;
+
+/** The room between two controls of a row. */
+export const BOX_GAP = 8;
 
 /** What each of a role's boxes is called: over the card, or over the box in a narrow dialog. */
 export const COLUMNS = ["Agent", "Model", "Effort"];
@@ -363,9 +390,19 @@ export const CONTROLS = 440;
 // The narrowest a row's label is drawn beside the controls.
 const LABEL_MIN = 200;
 
-/** The model box's width in a column of controls this wide. @param {number} column */
-export const modelWidth = (column) =>
-  Math.max(MODEL_MIN, column - AGENT - EFFORT - 16);
+/**
+ * A role's agent, model, and effort, each `width` wide, which with their gaps fill the column.
+ * Beside the label, the model's box `gives` up what rounding to the screen's pixels adds.
+ * @param {Pick<ReturnType<typeof formLayout>, "stacked" | "controls">} layout
+ */
+export const modelBoxes = ({ stacked, controls }) => [
+  { width: AGENT, gives: false },
+  {
+    width: Math.max(MODEL_MIN, controls - AGENT - EFFORT - 2 * BOX_GAP),
+    gives: !stacked,
+  },
+  { width: EFFORT, gives: false },
+];
 
 /**
  * How the dialog lays out at `size`: `stacked` puts a model's controls under its label,
@@ -382,7 +419,7 @@ export function formLayout({ width, compact }) {
   if (width - list - inside(x) >= CONTROLS + card.gap + LABEL_MIN)
     return { stacked: false, nav: list, x, y, controls: CONTROLS };
   // Less the dialog's own border.
-  const room = width - 2 - nav.compact - inside(page.compactX);
+  const room = width - BORDER - nav.compact - inside(page.compactX);
   return {
     stacked: true,
     nav: nav.compact,
@@ -392,13 +429,16 @@ export function formLayout({ width, compact }) {
   };
 }
 
-// The dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
-// these are copies of the names in `heelr-debug`'s `logic.js`, and a test compares the two.
-
 /**
- * The dialog's share of the window's width. The app sizes the width itself, from `width` in
- * `mod.json`, which a test compares with this too.
+ * The room under the last thing on a page, never less than at its sides.
+ * @param {{ x: number, y: number }} pad The room at the page's sides and at its top.
  */
+export const roomBelow = ({ x, y }) => Math.max(x, y);
+
+// The dialog has the size of `heelr-menu`'s dialogs. A mod can't import another's file, so
+// each has these names, and a test compares the two.
+
+/** The dialog's share of the window's width, up to `WIDEST`. */
 export const WIDTH_SHARE = 0.8;
 
 /** The most of the window's height the dialog takes. */
@@ -421,7 +461,7 @@ export const COMPACT_UNDER = 700;
  * @param {number} zoom
  */
 export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
-  const width = (window.width * WIDTH_SHARE) / zoom;
+  const width = Math.min((window.width * WIDTH_SHARE) / zoom, WIDEST);
   const height = Math.min(
     (window.height * HEIGHT_SHARE) / zoom,
     Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
