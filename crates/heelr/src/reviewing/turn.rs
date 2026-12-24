@@ -1390,7 +1390,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 3 still has 1 finding to fix, and a review stops after 3 rounds"
+                "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more"
             )
         );
         assert_eq!(

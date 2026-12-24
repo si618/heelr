@@ -322,7 +322,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 1 still has 1 finding to fix, and a review stops after 1 round"
+                "round 1 still has 1 finding to fix, and a review stops after 1 round: `Fix it` gives up to 1 more"
             )
         );
     }
