@@ -2018,12 +2018,12 @@ export default class HeelrReview extends View {
    * among them in the font of code.
    * @param {import("./logic.js").SaidRow} row
    */
-  saidRow({ mark, hang, runs }) {
+  saidRow({ mark, indent, hang, runs }) {
     return h_flex()
       .h(DETAIL.row)
       .flex_none()
       .whitespace_nowrap()
-      .child(div().w(hang).flex_none().child(mark))
+      .child(div().w(hang).pl(indent).flex_none().child(mark))
       .children(
         runs.map(({ text, code }) =>
           div()

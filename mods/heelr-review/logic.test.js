@@ -1269,6 +1269,20 @@ test("detailRows starts each row of an item under the item's text", () => {
   assert.equal(part.text, text);
 });
 
+test("detailRows starts an item's mark as far in as the item is nested", () => {
+  const { said } = saidIn("- one\n  - two\n    12. three\nafter", 60);
+
+  assert.deepEqual(
+    said.map(({ mark, indent, hang }) => [mark, indent, hang]),
+    [
+      ["•", 0, 14],
+      ["•", 8, 22],
+      ["12.", 16, 46],
+      ["", 0, 0],
+    ],
+  );
+});
+
 test("detailRows indents an item no further than eight spaces take it", () => {
   assert.equal(saidIn(`${" ".repeat(8)}- a`, 60).said[0].hang, 46);
   assert.equal(saidIn(`${" ".repeat(90)}- a`, 60).said[0].hang, 46);

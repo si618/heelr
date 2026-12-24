@@ -3586,9 +3586,9 @@ const LETTER = 6.5;
 const CODE_LETTER = 7.7;
 
 /**
- * A row of text that holds a list or code. `hang` is the pixels before its text, where the
- * item's `mark` is drawn: empty on the rows its text wraps onto.
- * @typedef {{ mark: string, hang: number, runs: { text: string, code: boolean }[] }} SaidRow
+ * A row of text that holds a list or code. `hang` is the pixels before its text, and `indent`
+ * the ones before the item's `mark`, which is empty on the rows its text wraps onto.
+ * @typedef {{ mark: string, indent: number, hang: number, runs: { text: string, code: boolean }[] }} SaidRow
  */
 
 /**
@@ -3651,9 +3651,8 @@ function saidRows(text, room) {
     const plain = inside[index];
     const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);
     const mark = item ? item[2].replace(/^[-*+]$/, "•") : "";
-    const hang = item
-      ? 4 * Math.min(item[1].length, 8) + 6 + 8 * mark.length
-      : 0;
+    const indent = item ? 4 * Math.min(item[1].length, 8) : 0;
+    const hang = item ? indent + 6 + 8 * mark.length : 0;
     const said = item ? line.slice(item[0].length) : line;
     const runs = plain ? [{ text: said, code: false }] : codeSpans(said);
     const wide = runs.flatMap((run) =>
@@ -3663,6 +3662,7 @@ function saidRows(text, room) {
     const rows = wrap(whole, (room - hang) / LETTER, 20, wide);
     return runRows(runs, rows).map((cut, at) => ({
       mark: at === 0 ? mark : "",
+      indent,
       hang,
       runs: cut,
     }));
