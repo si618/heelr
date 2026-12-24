@@ -901,7 +901,7 @@ const FAKE_READS_NONE =
 
 const SPACE_ICON = "mods/workspace-chrome/folder.svg";
 const DEMO_ICON = "mods/workspace-chrome/terminal.svg";
-const PULL_ICON = "mods/workspace-chrome/git-branch.svg";
+const PULL_ICON = "mods/heelr-menu/git-pull-request-arrow.svg";
 
 /**
  * A dialog's sections. `mark` is the triangle beside one, red for what's wrong and the

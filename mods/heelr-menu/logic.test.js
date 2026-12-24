@@ -1059,18 +1059,19 @@ test("the sections of settings are Heelr Settings's, with its names, icons, and 
   );
 });
 
-test("the first and last sections of New Space and Demo have icons of the app's", () => {
+test("the first and last sections of New Space and Demo have icons that fit them", () => {
   const icons = (demo) => {
     const all = spaceSections(SETTINGS, {}, [], demo);
     return [all[0].icon, all.at(-1)?.icon];
   };
 
-  const branch = "mods/workspace-chrome/git-branch.svg";
-  assert.deepEqual(icons(null), ["mods/workspace-chrome/folder.svg", branch]);
+  const pull = "mods/heelr-menu/git-pull-request-arrow.svg";
+  assert.deepEqual(icons(null), ["mods/workspace-chrome/folder.svg", pull]);
   assert.deepEqual(icons({ fake: true }), [
     "mods/workspace-chrome/terminal.svg",
-    branch,
+    pull,
   ]);
+  assert.ok(existsSync(new URL(`../../${pull}`, import.meta.url)));
 });
 
 test("a model row is named for its role, and says what it takes in few words", () => {
