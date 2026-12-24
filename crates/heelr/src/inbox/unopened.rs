@@ -2,6 +2,8 @@
 //! each review, one at a time, so a run whose worker delivered might have no round yet. The
 //! inbox leaves the run out only while a watcher is there to open one.
 
+use std::cell::OnceCell;
+
 use crate::hc::Role;
 use crate::reviewing;
 use crate::run::{Progress, STARTED, last_delivery};
@@ -34,13 +36,18 @@ pub(super) enum Awaits {
 pub(crate) struct Unopened<'a> {
     space: &'a Space,
     watched: bool,
+    reported: OnceCell<Vec<Progress>>,
 }
 
 impl<'a> Unopened<'a> {
     /// For the runs of `space`, whose live terminals are `live`.
     pub(crate) fn of(space: &'a Space, live: &[Entry]) -> Self {
         let watched = live.iter().any(|entry| entry.role == Some(Role::Watch));
-        Self { space, watched }
+        Self {
+            space,
+            watched,
+            reported: OnceCell::new(),
+        }
     }
 
     /// What `run` waits for. `reviewing` says that its last news is that its review starts,
@@ -65,12 +72,27 @@ impl<'a> Unopened<'a> {
     /// Whether `heelr run start` started a run by the name of `news`'s after it, so the news
     /// is of an earlier run. A log that can't be read says it didn't.
     pub(super) fn started_since(&self, news: &News) -> bool {
-        let reported = self.space.progress().read::<Progress>();
-        reported.is_ok_and(|log| {
-            log.records
-                .iter()
-                .any(|it| it.run == news.run && it.at > news.at && it.text == STARTED)
-        })
+        self.reported_since(news).any(|it| it.text == STARTED)
+    }
+
+    /// When the run of `news` was delivered after it, while that delivery stands. It compares
+    /// the work only for a run with such a delivery, because a comparison starts git.
+    pub(super) fn delivered_after(&self, news: &News) -> Option<u64> {
+        if !self.reported_since(news).any(|it| it.ready) {
+            return None;
+        }
+        self.delivered_at(&news.run)
+    }
+
+    /// What the run of `news` reported after it. The log is read once.
+    fn reported_since(&self, news: &News) -> impl Iterator<Item = &Progress> {
+        self.reported
+            .get_or_init(|| {
+                let read = self.space.progress().read();
+                read.map(|log| log.records).unwrap_or_default()
+            })
+            .iter()
+            .filter(|it| it.run == news.run && it.at > news.at)
     }
 
     /// When `run` was last delivered, while that delivery stands.
@@ -382,7 +404,9 @@ mod tests {
     #[test]
     fn inbox_shows_a_failed_worker_over_a_late_finding_and_the_finding_once_a_gone_one_did_less() {
         let (state, work) = (TempDir::new().unwrap(), work());
+        report(&Space::own(state.path(), "sp1").unwrap(), 1, STARTED);
         let space = deliver(state.path(), "a", work.path());
+        // Every run starts, and only a start after the news is another run's.
         let live = space_with(vec![done("t2", "a")]);
         let gone = space_with(Vec::new());
         tell(&space, 6, Kind::ConfirmedLate, "a", "t2");
@@ -416,6 +440,49 @@ mod tests {
         });
 
         assert_eq!(listed, [Why::NotReviewed; 5]);
+    }
+
+    #[test]
+    fn inbox_says_a_gone_runs_later_delivery_is_not_reviewed_whatever_the_news_before_it_said() {
+        let kinds = [
+            Kind::Ready,
+            Kind::ReviewStopped,
+            Kind::Approved,
+            Kind::ConfirmedLate,
+            Kind::ChangesRequested,
+        ];
+
+        let listed = kinds.map(|kind| {
+            let (state, work) = (TempDir::new().unwrap(), work());
+            let space = deliver(state.path(), "a", work.path());
+            tell(&space, 4, kind, "a", "t2");
+            let item = items(&space_with(Vec::new()), state.path()).remove(0);
+            (item.why, item.since)
+        });
+
+        assert_eq!(listed, [(Why::NotReviewed, Some(5)); 5]);
+    }
+
+    #[test]
+    fn inbox_calls_a_gone_runs_later_delivery_ready_without_the_news_before_it() {
+        let (state, off) = (TempDir::new().unwrap(), work_with_reviews_off());
+        let space = deliver(state.path(), "a", off.path());
+        tell(&space, 4, Kind::ReviewStopped, "a", "t2");
+
+        let items = items(&space_with(Vec::new()), state.path());
+
+        assert_eq!(shown(&items), [("a", Why::Ready, Some(5), None)]);
+    }
+
+    #[test]
+    fn inbox_shows_no_late_finding_of_an_earlier_run_on_a_gone_one_that_took_its_name() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let space = deliver(state.path(), "a", work.path());
+        tell(&space, 6, Kind::ConfirmedLate, "a", "t2");
+        report(&space, 7, STARTED);
+        tell(&space, 8, Kind::TurnEnded, "a", "t3");
+
+        assert_eq!(items(&space_with(Vec::new()), state.path()), []);
     }
 
     #[test]

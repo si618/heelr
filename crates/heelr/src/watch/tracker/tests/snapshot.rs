@@ -249,3 +249,13 @@ fn a_finished_worker_labelled_into_the_space_is_not_followed() {
     assert_eq!(made, []);
     assert_eq!(after, [], "a followed worker's removal would be news");
 }
+
+#[test]
+fn a_finished_terminal_is_no_news_of_a_delivery_that_the_log_already_says_is_ready() {
+    let mut tracker = Tracker::new(&[news(Kind::Ready, None)]);
+    let ended = finished_terminal(worker("t2", "fix-anchors", Some("done"), 1), Some(0));
+
+    let told = tracker.hear_after_delivery(Event::Snapshot(vec![ended]), 6, 5, true);
+
+    assert_eq!(told, []);
+}

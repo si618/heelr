@@ -431,25 +431,33 @@ pub(crate) fn items(
     // What's left is the news of runs with no live terminal.
     let since = at.saturating_sub(FAILED_KEPT_MS);
     for told in last.into_values() {
+        let folder = places.get(&told.run);
+        let reviewing = told.kind == Kind::Reviewing;
+        let delivered = unopened.delivered_after(told);
+        // Its review has still to open, whatever the news before the delivery said.
+        if folder.is_some() && (reviewing || delivered.is_some()) {
+            let (why, since, detail) = match unopened.awaits(&told.run, reviewing) {
+                Awaits::Watcher | Awaits::Worker => continue,
+                Awaits::Engineer => (Why::Ready, delivered, None),
+                Awaits::Up => (
+                    Why::NotReviewed,
+                    unopened.delivered_at(&told.run),
+                    Some(NOT_STARTED.to_string()),
+                ),
+            };
+            items.push(Item {
+                since: since.or(Some(told.at)),
+                detail,
+                ..Item::gone(told, why, folder)
+            });
+            continue;
+        }
         let failed = told.kind == Kind::Failed && told.at >= since;
         let told = late
             .remove(told.run.as_str())
-            .filter(|_| !failed)
+            .filter(|news| !failed && !unopened.started_since(news))
             .unwrap_or(told);
-        let folder = places.get(&told.run);
         let why = match told.kind {
-            Kind::Reviewing if folder.is_some() => match unopened.awaits(&told.run, true) {
-                Awaits::Watcher | Awaits::Worker => continue,
-                Awaits::Engineer => Why::Ready,
-                Awaits::Up => {
-                    items.push(Item {
-                        since: unopened.delivered_at(&told.run).or(Some(told.at)),
-                        detail: Some(NOT_STARTED.to_string()),
-                        ..Item::gone(told, Why::NotReviewed, folder)
-                    });
-                    continue;
-                }
-            },
             Kind::Failed if told.at >= since => Why::Failed,
             Kind::Ready
                 if folder.is_some()

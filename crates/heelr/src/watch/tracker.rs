@@ -1124,11 +1124,16 @@ impl Tracker {
             return None;
         }
         let last = self.recorded.get(&run);
+        let last_news = last.map(|last| last.at);
+        // The log's phase is of the delivery before one that no watcher saw.
+        let unseen = known.is_none()
+            && latest
+                .delivery(&run)
+                .is_some_and(|it| last_news.is_some_and(|last| it.progress.at > last));
         let phase = known.unwrap_or_else(|| last.map(|last| last.phase));
-        if phase.is_some_and(Phase::is_over) {
+        if !unseen && phase.is_some_and(Phase::is_over) {
             return None;
         }
-        let last_news = last.map(|last| last.at);
         if declared_ready(&run, Progressed::Unknown, last_news, &mut *latest) {
             return Some(News {
                 at,

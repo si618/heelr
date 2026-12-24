@@ -731,3 +731,25 @@ fn watch_calls_a_run_ready_when_it_starts_and_the_delivery_gets_no_review_after_
 
     assert_eq!(kinds, [Kind::Reviewing, Kind::Ready]);
 }
+
+#[test]
+fn watch_reviews_a_fix_that_was_delivered_and_whose_terminal_ended_while_none_ran() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let asked = News {
+        at: 4,
+        ..news(Kind::ChangesRequested, None)
+    };
+    space.news().append(&asked).unwrap();
+    let ended = finished_terminal(worker("t2", "fix-anchors", Some("done"), 1), Some(0));
+    let hc = reviewing(vec![
+        Event::Snapshot(vec![drover("t1"), ended]),
+        Event::Heartbeat,
+    ]);
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    assert_eq!(kinds, [Kind::ChangesRequested, Kind::Reviewing]);
+}
