@@ -351,7 +351,7 @@ fn open_runs_no_hook_of_the_clone_or_the_pull_request() {
 }
 
 #[test]
-fn fetch_uses_the_address_as_given_and_asks_no_credential_helper() {
+fn fetch_uses_the_address_as_given_and_takes_no_tag() {
     let site = Site::new();
     let clone = site.clone.path();
     let address = Provider::Fake(site.folder.path().to_path_buf()).address(&site.link);
@@ -399,8 +399,8 @@ fn clones_prefers_this_terminals_space_and_then_the_newest() {
     let clone = site.clone.path().to_string_lossy().into_owned();
     let hc = FakeHc {
         terminals: vec![
-            at("t1", "old", 1),
-            at("t2", "new", 3),
+            at("t1", "a-old", 1),
+            at("t2", "b-new", 3),
             at("t3", "own", 2),
             at("t4", "other", 9),
         ],
@@ -413,7 +413,7 @@ fn clones_prefers_this_terminals_space_and_then_the_newest() {
     let found = clones(&hc, &site.link, Some("own"), other.path()).unwrap();
 
     let spaces: Vec<&str> = found.iter().map(|(space, _)| space.as_str()).collect();
-    assert_eq!(spaces, ["own", "new", "old"]);
+    assert_eq!(spaces, ["own", "b-new", "a-old"]);
 }
 
 #[test]
