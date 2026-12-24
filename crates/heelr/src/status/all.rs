@@ -390,12 +390,17 @@ mod tests {
         let worked = progress(6, false, false);
 
         let approved = told_in_a_new_terminal(&[Kind::Approved], slice::from_ref(&delivery));
-        let went_on = told_in_a_new_terminal(&[Kind::Approved], &[delivery, worked.clone()]);
-        let changes = told_in_a_new_terminal(&asked, &[worked]);
+        let reported = [delivery, worked];
+        let went_on = told_in_a_new_terminal(&[Kind::Approved], &reported);
+        let changes = told_in_a_new_terminal(&asked, &reported);
+        let reviewing = told_in_a_new_terminal(&[Kind::Reviewing], &reported);
+        let sent = told_in_a_new_terminal(&[Kind::WorkSent], &reported);
 
         assert_eq!(approved, Some(Kind::Approved));
         assert_eq!(went_on, None, "the worker made something new");
         assert_eq!(changes, Some(Kind::ChangesRequested));
+        assert_eq!(reviewing, Some(Kind::Reviewing));
+        assert_eq!(sent, Some(Kind::WorkSent));
     }
 
     #[test]

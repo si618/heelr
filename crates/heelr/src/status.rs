@@ -310,11 +310,10 @@ fn review_news<'a>(news: &'a [News], entry: &Entry, started: u64) -> Option<&'a 
         .rev()
         .filter(|told| told.run == run && told.at >= started)
         .peekable();
-    // Heelr might have started the worker again since, in a new terminal.
-    let last = told
-        .peek()
-        .copied()
-        .filter(|told| told.address == entry.address || inbox::outlives(told, entry));
+    // A worker started again in a new terminal keeps an approval only while its delivery stands.
+    let last = told.peek().copied().filter(|told| {
+        told.kind != Kind::Approved || told.address == entry.address || inbox::outlives(told, entry)
+    });
     told.find(|told| !told.kind.is_of_a_turn())
         .filter(|told| told.kind == Kind::ChangesRequested)
         .or(last)
