@@ -14,7 +14,7 @@ use crate::review;
 use crate::reviewers;
 use crate::reviewing;
 use crate::state::Space;
-use crate::text::one_line;
+use crate::text::{for_terminal, one_line};
 use crate::threads::{Group, Thread};
 
 /// Where a group of the list goes.
@@ -24,6 +24,8 @@ use crate::threads::{Group, Thread};
 pub enum Destination {
     /// To whoever wrote the change.
     Author,
+    /// To nobody else: they're the engineer's own notes.
+    You,
     /// Nowhere: it's listed so the engineer sees that.
     NotIncluded,
 }
@@ -177,12 +179,12 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
 /// The list for round `n`, from every thread of the review. `approved` is the submission that
 /// approved the round, when the latest one on it did. `reading` is who still reads it.
 pub(crate) fn list(
+    change: Change,
     threads: &[Thread],
     n: u32,
     approved: Option<&str>,
     reading: &[Reviewer],
 ) -> List {
-    let change = Change::Run;
     let item = |thread: &Thread, what: String, note: Option<String>| Item {
         id: thread.id.clone(),
         what,
@@ -209,20 +211,21 @@ pub(crate) fn list(
         let kind = kind.map(|kind| format!("don't raise this kind again: {kind}"));
         let note: Vec<String> = note.into_iter().chain(kind).collect();
         let note = (!note.is_empty()).then(|| one_line(&note.join("; ")));
-        sends.push(item(thread, action.name().to_string(), note));
+        sends.push(item(thread, change.does(action).to_string(), note));
     }
     let left: Vec<Item> = threads
         .iter()
         .filter_map(|thread| Some(item(thread, left_out(thread)?, None)))
         .collect();
     let nothing_new = sends.is_empty();
+    let (to, title) = change.destination();
     let mut list = List {
         schema: review::SCHEMA,
         round: n,
         groups: vec![
             Batch {
-                to: Destination::Author,
-                title: change.destination().to_string(),
+                to,
+                title: title.to_string(),
                 items: sends,
             },
             Batch {
@@ -232,13 +235,17 @@ pub(crate) fn list(
             },
         ],
         warnings: warnings(threads, reading),
-        button: Some(Button {
+        button: change.button(fixes, n).map(|label| Button {
             approves: fixes == 0,
-            label: change.button(fixes, n),
+            label,
         }),
         outcome: change.outcome(fixes, n),
         stamp: String::new(),
     };
+    if !change.sends() {
+        list.groups
+            .retain(|group| group.to != Destination::NotIncluded || !group.items.is_empty());
+    }
     if let (Some(id), true) = (approved, nothing_new) {
         list.button = None;
         list.outcome = format!("You approved round {n}, in submission {id}");
@@ -295,7 +302,8 @@ pub fn of(space: &Space, folder: &Path) -> anyhow::Result<List> {
     let threads = reviewing::threads_of(space, &worktree, &rounds)?;
     let n = rounds.last().map_or(0, |round| round.n);
     let reading = still_reading(space, &worktree, n)?;
-    Ok(list(&threads, n, approved(&entries, n), &reading))
+    let change = review::change_of(&rounds);
+    Ok(list(change, &threads, n, approved(&entries, n), &reading))
 }
 
 impl List {
@@ -327,7 +335,7 @@ impl List {
                 button.label, self.stamp
             );
         }
-        text
+        for_terminal(&text)
     }
 }
 

@@ -84,6 +84,8 @@ pub enum SendFailure {
 pub(crate) struct FakeHc {
     pub own_address: Option<String>,
     pub terminals: Vec<Detail>,
+    /// The folder each terminal is in, by address. One that isn't here is in `/work`.
+    pub folders: std::collections::BTreeMap<String, String>,
     /// Terminals `hc` knows only once `start` or `run_program` has launched one, as the
     /// terminals a command starts.
     pub launched_terminals: Vec<Detail>,
@@ -216,7 +218,11 @@ impl FakeHc {
                     .status
                     .as_ref()
                     .map(|reported| reported.state.clone()),
-                cwd: Some("/work".to_string()),
+                cwd: Some(
+                    self.folders
+                        .get(&detail.address)
+                        .map_or_else(|| "/work".to_string(), Clone::clone),
+                ),
             })
             .collect()
     }
@@ -297,6 +303,10 @@ impl Hc for FakeHc {
             .into());
         }
         Ok(self.listed(|detail| detail.has_role(role)))
+    }
+
+    fn live_terminals(&self) -> Result<Vec<Listed>, Error> {
+        Ok(self.listed(|_| true))
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {

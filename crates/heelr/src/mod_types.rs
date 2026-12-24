@@ -11,7 +11,7 @@ use ts_rs::{Config, TS};
 
 use crate::doctor::mod_schema;
 use crate::{
-    ask, clean, comments, demo, diff, findings, finish, fixes, hc, inbox, learn, pause, record,
+    ask, clean, comments, demo, diff, findings, finish, fixes, hc, inbox, learn, pause, pr, record,
     review, run, settings, space_state, status, submit, threads, up, waiting, watch,
 };
 
@@ -110,6 +110,7 @@ fn rendered() -> String {
         run::worktree::Worktree,
         // `heelr review diff --json`
         diff::Diff,
+        pr::Pull,
         review::Summary,
         diff::File,
         diff::Status,

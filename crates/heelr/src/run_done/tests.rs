@@ -237,6 +237,9 @@ impl Hc for ReadsNewsAtKill<'_> {
     fn role_terminals(&self, role: &crate::hc::Role) -> anyhow::Result<Vec<crate::hc::Listed>> {
         self.hc.role_terminals(role)
     }
+    fn live_terminals(&self) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.live_terminals()
+    }
     fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
         self.hc.terminal(address)
     }
@@ -553,6 +556,9 @@ impl Hc for Troubled {
     }
     fn role_terminals(&self, role: &crate::hc::Role) -> anyhow::Result<Vec<crate::hc::Listed>> {
         self.hc.role_terminals(role)
+    }
+    fn live_terminals(&self) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.live_terminals()
     }
     fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
         let mut detail = self.hc.terminal(address)?;
