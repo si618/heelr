@@ -305,7 +305,7 @@ fn open(
     'clones: for clone in clones {
         for record in &records {
             let is_same = record.space == clone.0 && link.is_page(&record.pull.url);
-            if is_same && has_rounds(heelr, record, &clone.1)? {
+            if is_same && goes_on(heelr, record, &clone.1)? {
                 known = Some((clone, record.key.clone()));
                 break 'clones;
             }
@@ -366,19 +366,24 @@ fn open(
     })
 }
 
-/// Whether the review of `record` can go on, from its checkout or from `clone` when that's gone.
-/// A new clone might lack the commits of its rounds, and a new review then starts.
-fn has_rounds(heelr: &Path, record: &Record, clone: &Path) -> anyhow::Result<bool> {
+/// Whether the review of `record` goes on, from its checkout or from `clone` when that's gone.
+/// `clone` then keeps each round's commit under a ref, and one that lacks any can't go on.
+fn goes_on(heelr: &Path, record: &Record, clone: &Path) -> anyhow::Result<bool> {
     if record.folder.exists() {
         return Ok(git::common_dir(&record.folder).is_some());
     }
     let space = Space::new(heelr, &record.space)?;
-    for round in review::rounds(&space, &record.key, &record.folder)? {
-        for commit in [&round.base, &round.snapshot] {
-            if git::commit(clone, commit)?.is_none() {
-                return Ok(false);
-            }
+    let rounds = review::rounds(&space, &record.key, &record.folder)?;
+    for commit in rounds
+        .iter()
+        .flat_map(|round| [&round.base, &round.snapshot])
+    {
+        if git::commit(clone, commit)?.is_none() {
+            return Ok(false);
         }
+    }
+    for round in &rounds {
+        git::name(clone, &round.reference, &round.snapshot)?;
     }
     Ok(true)
 }

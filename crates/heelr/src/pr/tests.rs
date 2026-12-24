@@ -210,6 +210,29 @@ fn open_starts_a_new_review_in_a_clone_that_lacks_the_earlier_rounds() {
 }
 
 #[test]
+fn open_goes_on_in_a_new_clone_that_holds_the_rounds_and_keeps_their_commits() {
+    let site = Site::new();
+    let bare = site.bare();
+    // The pull request's branch is in the repository itself, so a clone fetches it.
+    git_run(&bare, &["update-ref", "refs/heads/fix", "refs/pull/1/head"]);
+    let first = site.open();
+    fs::remove_dir_all(&first.record.folder).unwrap();
+    let clone = site.folder.path().join("new-clone");
+    let (from, to) = (bare.to_str().unwrap(), clone.to_str().unwrap());
+    git_run(
+        site.folder.path(),
+        &["clone", "--quiet", "--no-local", from, to],
+    );
+
+    let again = site.open_in(&[("sp1".to_string(), clone.clone())]).unwrap();
+
+    assert_eq!(again.record.key, first.record.key);
+    let round = format!("refs/heelr/sp1/{}/round-1", first.record.key);
+    let head = git::commit(&bare, "refs/pull/1/head").unwrap();
+    assert_eq!(git::commit(&clone, &round).unwrap(), head);
+}
+
+#[test]
 fn a_link_in_another_letter_case_opens_the_same_review() {
     let mut site = Site::new();
     let first = site.open();
