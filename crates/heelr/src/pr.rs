@@ -117,7 +117,7 @@ impl Opened {
             format!("round {} is the latest: nothing changed since", self.round)
         };
         format!(
-            "{}\n  {round}, in space {space}\n  {}",
+            "{}\n  {round}, in space {space}\n  {}\nto read it, run `heelr review diff --space {space}` in that folder",
             pull.to_line(),
             folder.display()
         )

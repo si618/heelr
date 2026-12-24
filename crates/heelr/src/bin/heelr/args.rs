@@ -1232,7 +1232,7 @@ pub(crate) enum PrCommand {
         /// else the newest that does
         #[arg(long)]
         space: Option<String>,
-        /// Print JSON instead of text, and leave the Herdr app as it is
+        /// Print JSON instead of text
         #[arg(long)]
         json: bool,
     },
