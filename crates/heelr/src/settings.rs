@@ -450,7 +450,7 @@ impl Key {
         match self {
             Self::NewsDays => "`heelr status` hides news older than this",
             Self::ReviewRounds => {
-                "Rounds of fixes in a row before a review stops. Repositories can override"
+                "Rounds with findings in a row before a review stops. Repositories can override"
             }
             Self::ReviewCleanRounds => {
                 "Clean rounds in a row before a run is ready. Repositories can override"
@@ -1227,7 +1227,7 @@ mod tests {
                 Setting {
                     key: "review.rounds",
                     label: "Review rounds".to_string(),
-                    about: "Rounds of fixes in a row before a review stops. Repositories can override",
+                    about: "Rounds with findings in a row before a review stops. Repositories can override",
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
                     choices: &[],
@@ -1657,7 +1657,7 @@ mod tests {
             text,
             "your settings are in settings.json\n\
              news.days           14   yours, and 7 without it: `heelr status` hides news older than this\n\
-             review.rounds       3    the default: Rounds of fixes in a row before a review stops. Repositories can override\n\
+             review.rounds       3    the default: Rounds with findings in a row before a review stops. Repositories can override\n\
              review.clean_rounds 1    the default: Clean rounds in a row before a run is ready. Repositories can override\n\
              review.verifiers    1    the default: Agents that check findings. Most must agree. Repositories can override\n\
              clean.auto          off  the default: Removes finished runs and other leftovers once they're older than your days of news\n\
