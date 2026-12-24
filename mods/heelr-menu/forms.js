@@ -956,6 +956,9 @@ function setting(view, t, row, layout, live) {
       .id(`space-${name}-${row.key}`)
       .w(28)
       .h(28)
+      // The outline doesn't clip its corners, so each end fits inside its curve.
+      .when(name === "less", (el) => el.rounded_l(6))
+      .when(name === "more", (el) => el.rounded_r(6))
       .flex()
       .items_center()
       .justify_center()
@@ -1028,7 +1031,6 @@ function setting(view, t, row, layout, live) {
               .border_1()
               .border_color(t.border)
               .bg(t.raised)
-              .overflow_hidden()
               .child(step("less", "−", row.less))
               .child(div().w(54).flex().justify_center().child(row.shown))
               .child(step("more", "+", row.more)),

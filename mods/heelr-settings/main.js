@@ -192,6 +192,9 @@ export default class HeelrSettings extends View {
         .id(`setting-${name}-${row.key}`)
         .w(28)
         .h(28)
+        // The outline doesn't clip its corners, so each end fits inside its curve.
+        .when(name === "less", (el) => el.rounded_l(6))
+        .when(name === "more", (el) => el.rounded_r(6))
         .flex()
         .items_center()
         .justify_center()
@@ -211,7 +214,6 @@ export default class HeelrSettings extends View {
       .border_1()
       .border_color(t.border)
       .bg(t.raised)
-      .overflow_hidden()
       .child(step("less", "−", row.less))
       .child(
         div()
@@ -262,12 +264,14 @@ export default class HeelrSettings extends View {
       .rounded(7)
       .border_1()
       .border_color(t.border)
-      .overflow_hidden()
       .children(
-        row.picks.map((pick) =>
+        row.picks.map((pick, at) =>
           div()
             .id(`setting-pick-${row.key}-${pick.label}`)
             .h(28)
+            // The outline doesn't clip its corners, so each end fits inside its curve.
+            .when(at === 0, (el) => el.rounded_l(6))
+            .when(at === row.picks.length - 1, (el) => el.rounded_r(6))
             .px(12)
             .flex()
             .items_center()

@@ -849,6 +849,9 @@ export default class HeelrDebug extends View {
       .child(
         h_flex()
           .id(`${record.key}-lead`)
+          // The outline doesn't clip its corners, so the lead fits inside its curve.
+          .rounded_t(7)
+          .when(!open, (el) => el.rounded_b(7))
           .px(10)
           .py(5)
           .gap(10)
