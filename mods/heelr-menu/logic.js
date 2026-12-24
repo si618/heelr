@@ -542,6 +542,13 @@ export const modelBoxes = ({ stacked, controls }) => [
 ];
 
 /**
+ * The width of the playbook's box: the model's, or the whole row under its label.
+ * @param {ReturnType<typeof formLayout>} layout
+ */
+export const playbookWidth = (layout) =>
+  layout.stacked ? layout.controls : modelBoxes(layout)[1].width;
+
+/**
  * How New Space and Demo lay out in a dialog of `size`. When a row's label and controls don't fit
  * side by side in the card, the controls go under the label. The list of sections and the
  * padding are then the narrow window's, which leaves the controls more room.

@@ -65,6 +65,7 @@ import {
   parseNewSettings,
   parsePlaybooks,
   playbookChoices,
+  playbookWidth,
   refusal,
   sentForm,
   spaceName,
@@ -657,7 +658,8 @@ const arrow = (t) => div().flex_none().text_color(t.muted).child("▾");
  * @param {Menu} view
  * @param {Theme} t
  * @param {string} id
- * @param {{ value: string | null, label: string, on: boolean, off?: boolean, beside?: string }[]} choices
+ * @param {{ value: string | null, label: string, on: boolean, off?: boolean, beside?: string, tip?: string }[]} choices
+ *   One with a `tip` is cut where it's too long, and its tooltip gives the tip.
  * @param {(value: string | null, cx: Context) => void} pick
  * @param {number} width The box's that it opens from.
  */
@@ -702,6 +704,7 @@ function listed(view, t, id, choices, pick, width) {
           .py(4)
           .rounded(5)
           .when(index === at, (el) => el.bg(t.selected))
+          .when(Boolean(one.tip), (el) => el.truncate().tooltip(one.tip ?? ""))
           .child(one.label);
         if (one.beside)
           row
@@ -832,18 +835,20 @@ function combo(
  * @param {Theme} t
  * @param {string} id
  * @param {number} width
- * @param {{ value: string | null, label: string, on: boolean, off?: boolean }[]} choices
+ * @param {{ value: string | null, label: string, on: boolean, off?: boolean, tip?: string }[]} choices
  * @param {(value: string | null, cx: Context) => void} pick
  */
 function select(view, t, id, width, choices, pick) {
+  const on = choices.find((one) => one.on);
   const box = boxed(t)
     .id(`${id}-open`)
     .cursor_pointer()
+    .when(Boolean(on?.tip), (el) => el.tooltip(on?.tip ?? ""))
     .child(
       div()
         .flex_1()
         .truncate()
-        .child(choices.find((one) => one.on)?.label ?? ""),
+        .child(on?.label ?? ""),
     )
     .child(arrow(t));
   const list = Popover.new(id)
@@ -1075,17 +1080,23 @@ const rowIn =
 /** @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
 function playbookRow(view, t, layout, live) {
   const choices = playbookChoices(view.playbooks, view.form.playbook).map(
-    (one) => ({ ...one, value: one.name }),
+    (one) => ({ ...one, value: one.name, tip: one.label }),
   );
   const playbook = choices.find((one) => one.on);
   const pick = (/** @type {string | null} */ name) => {
     view.form.playbook = name;
   };
+  const width = playbookWidth(layout);
+  const label = playbook?.label ?? " ";
   const box = live
-    ? select(view, t, "form-playbooks", layout.controls, choices, pick)
-    : boxed(t).child(playbook?.label ?? " ");
+    ? select(view, t, "form-playbooks", width, choices, pick)
+    : boxed(t)
+        .id("form-playbook-box")
+        .tooltip(label)
+        .child(div().flex_1().truncate().child(label));
   const about = [playbook?.about ?? ""];
-  return rowIn(t, layout)("form-playbook", "Playbook", about, [box]);
+  const row = rowIn(t, { ...layout, controls: width });
+  return row("form-playbook", "Playbook", about, [box]);
 }
 
 /** @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout */

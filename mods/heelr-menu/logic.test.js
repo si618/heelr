@@ -65,7 +65,9 @@ import {
   parseDemoStatus,
   parseNewSettings,
   parsePlaybooks,
+  modelBoxes,
   playbookChoices,
+  playbookWidth,
   settingSections,
   spaceForm,
   upArgs,
@@ -1484,6 +1486,16 @@ test("changedFrom keeps a picked model, whose row starts at Default", () => {
     changedFrom(SETTINGS, { "models.worker": "opus" }, "models.worker", null),
     {},
   );
+});
+
+test("playbookWidth is the model box's beside a label, and the row's under one", () => {
+  const wide = formLayout({ width: 968, compact: false });
+  const narrow = formLayout({ width: 560, compact: true });
+
+  assert.equal(playbookWidth(wide), 198);
+  assert.equal(playbookWidth(wide), modelBoxes(wide)[1].width);
+  assert.equal(narrow.stacked, true);
+  assert.equal(playbookWidth(narrow), narrow.controls);
 });
 
 test("playbookChoices lists default first, which adds no flag, and marks the one picked", () => {
