@@ -54,6 +54,8 @@ pub struct Summary {
     pub should: u32,
     pub consider: u32,
     pub note: u32,
+    /// Whether every reviewer read the round and none found anything. False while one reads.
+    pub found_nothing: bool,
     /// The threads the engineer started.
     pub comments: u32,
     /// The threads the worker fixed.
@@ -115,8 +117,8 @@ pub(crate) fn earlier(
             let of_round = findings.iter().filter(|thread| thread.round == round.n);
             u32::try_from(of_round.filter(|thread| is(thread)).count()).unwrap_or(u32::MAX)
         };
-        // The news counts as open only what waits for the engineer, and names the declined
-        // ones apart, so this does too.
+        // `still open` is what waits for the engineer's decision, apart from the declined ones.
+        // The news that ends a review counts every finding that isn't settled.
         let declined = count(|it| {
             it.group == Group::Decide && it.finding.as_ref().is_some_and(Judged::declined)
         });
@@ -157,6 +159,11 @@ pub(crate) fn earlier(
 }
 
 impl Summary {
+    /// Whether the round holds a finding, whatever became of it.
+    pub(crate) const fn has_findings(&self) -> bool {
+        self.must + self.should + self.consider + self.note > 0
+    }
+
     fn count(&mut self, thread: &Thread) {
         let severity = thread.finding.as_ref().map(|it| it.finding.severity);
         *match severity {
@@ -411,7 +418,7 @@ mod tests {
             said,
             format!("round 3: {each}; round 4: {each}; round 5: {each}; and 2 more")
         );
-        assert!(". Earlier rounds: ".len() + said.len() < 200, "{said}");
+        assert!(said.len() < 200, "{said}");
     }
 
     #[test]

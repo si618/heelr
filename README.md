@@ -89,7 +89,7 @@ A playbook also names its reviewers. A reviewer reads a round for one thing, and
 
 ### The inbox
 
-`heelr inbox` lists what waits on you, the most urgent first: each blocked agent, each run that failed, ended its turn, or is ready, and each review that holds a comment you haven't submitted. A run under review isn't listed until its review ends, and a run you gave a verdict on leaves the list.
+`heelr inbox` lists what waits on you, the most urgent first: each blocked agent, each run that failed, ended its turn, or is ready, each delivery whose review waits for `heelr up`, and each review that holds a comment you haven't submitted. A run under review isn't listed until its review ends, and a run you gave a verdict on leaves the list. A finding confirmed after you approved a run puts it back.
 
 ### Checks
 

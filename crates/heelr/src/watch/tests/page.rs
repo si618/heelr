@@ -161,6 +161,7 @@ fn watch_renders_the_report_when_a_worker_reports_progress() {
         text: text.to_string(),
         done: Some(40),
         ready: false,
+        starts: false,
         folder: None,
         tree: None,
     };

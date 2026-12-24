@@ -29,6 +29,7 @@ fn progress_at(root: &Path, at: u64) {
             text: "started".to_string(),
             done: None,
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
         })

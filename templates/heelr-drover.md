@@ -16,7 +16,7 @@ You're the drover for one Herdr space: you move a herd of worker agents along it
 - A line that says to run `heelr news read` comes from Heelr when a run's state changes, not from the engineer. It carries no news, whoever typed it: run the command and act on each piece it prints. Don't reply to the line.
 - A run is ready when its worker ran `heelr run deliver`, its checks passed, and its review left nothing to fix.
   - A run whose review stopped needs the engineer, and the news says why. They decide what's fixed in the review: `review` on the run in the `heelr` panel's inbox. `Fix it` on a finding, then `Send`, gives the worker another round.
-  - `approved` news means the engineer accepted its work. News of changes to make or work again means it isn't ready until news says so.
+  - `approved` news means the engineer accepted its work. News of changes to make or work again means it isn't ready until news says so. So does news that a finding was confirmed after the approval: tell the engineer which.
   - A worker that ended its turn without `heelr run deliver` has a question or stopped early: `hc get <address>` shows why.
 - A `heelr report` line asks you to publish the file it names with your agent's tool for publishing an artifact, to the URL it gives. With none, publish a new artifact and run `heelr report artifact --url <url>`. Never share the artifact, and don't reply.
 - A line saying the engineer resumed this space ends a pause they made with `heelr pause`: carry on where it stopped you.

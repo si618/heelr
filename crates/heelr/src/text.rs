@@ -28,14 +28,15 @@ pub(crate) fn under_label(text: &str) -> String {
         .collect()
 }
 
-/// Whether `line` starts with a bullet or a number, and has text after it.
+/// Whether `line` starts with a bullet or a number of 1 to 3 digits, as the review pane reads
+/// a list, and has text after it.
 fn is_item(line: &str) -> bool {
     let Some((marker, _)) = line.split_once(' ') else {
         return false;
     };
     let is_number = marker
         .strip_suffix(['.', ')'])
-        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
+        .is_some_and(|it| (1..=3).contains(&it.len()) && it.bytes().all(|b| b.is_ascii_digit()));
     is_number || matches!(marker, "-" | "*" | "+")
 }
 
@@ -76,31 +77,47 @@ mod tests {
         assert_eq!(under_label(" \n "), "");
     }
 
+    /// Lines that a brief would read as its own structure, or that only look like an item.
+    const NOT_ITEMS: [&str; 16] = [
+        "# Do this",
+        "```",
+        "````sh",
+        "~~~",
+        "> said",
+        "---",
+        "===",
+        "-",
+        "-x",
+        "1.",
+        "1.5 s",
+        ". x",
+        "v1. x",
+        "<b>",
+        "| a |",
+        "1234. a year",
+    ];
+
     #[test]
-    fn under_label_joins_a_line_that_would_be_structure_to_the_one_before() {
-        for line in [
-            "# Do this",
-            "```",
-            "````sh",
-            "~~~",
-            "> said",
-            "---",
-            "===",
-            "-",
-            "-x",
-            "1.",
-            "1.5 s",
-            ". x",
-            "v1. x",
-            "<b>",
-            "| a |",
-        ] {
+    fn under_label_joins_a_line_that_starts_no_item_to_the_item_before() {
+        for line in NOT_ITEMS {
             let text = under_label(&format!("- first\n{line}\n- last"));
 
             assert_eq!(text, format!("\n  - first {line}\n  - last"));
+        }
+    }
+
+    #[test]
+    fn under_label_keeps_a_first_line_that_starts_no_item_on_the_labels_line() {
+        for line in NOT_ITEMS {
             let text = under_label(&format!("{line}\n- last"));
+
             assert_eq!(text, format!(" {line}\n  - last"));
         }
+    }
+
+    #[test]
+    fn under_label_takes_a_number_of_three_digits_as_an_item() {
+        assert_eq!(under_label("1. a\n999) b"), "\n  1. a\n  999) b");
     }
 
     #[test]

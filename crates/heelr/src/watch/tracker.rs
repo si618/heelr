@@ -1,14 +1,14 @@
 //! Turns a space's events into news. It holds what each worker last did, so a status
 //! that repeats makes no news.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::news::{Kind, News};
 use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
 use crate::reach::Reach;
-use crate::reviewing::without_earlier;
+use crate::reviewing::{Late, NOT_STARTED};
 use crate::run::{Delivery, Progress};
 
 /// How far a run has got, as the watcher last saw it.
@@ -47,6 +47,7 @@ impl From<Kind> for Phase {
             | Kind::Reviewing
             | Kind::ReviewStopped
             | Kind::Approved
+            | Kind::ConfirmedLate
             | Kind::ChangesRequested
             | Kind::WorkSent => Self::Ready,
             Kind::TurnEnded => Self::TurnEnded,
@@ -131,12 +132,17 @@ impl Recorded {
             detail: news.detail.clone(),
         }
     }
+
+    /// Whether it says that the run's review couldn't start.
+    fn could_not_start(&self) -> bool {
+        let detail = self.detail.as_deref().unwrap_or_default();
+        self.kind == Kind::ReviewStopped && detail.starts_with(NOT_STARTED)
+    }
 }
 
-/// What the tracker asks about a space's runs. It asks only when a turn ends, or when a
-/// worker on a ready run starts a turn, so the progress log, the news log, and the work are
-/// read then and at no other time. It asks about a pause then too, and at each heartbeat
-/// while a turn the pause ended waits.
+/// What the tracker asks about a space's runs: at a snapshot, when a turn, a terminal, or a
+/// review ends, when a ready run's worker starts a turn, and at a heartbeat while a paused
+/// turn waits. An answer can read whole logs and start git.
 pub trait Runs {
     /// The last delivery of `run`, while it stands, as [`crate::run::last_delivery`] says.
     /// Finding it reads the progress log, and when a status follows the delivery, the news
@@ -174,6 +180,8 @@ pub struct Tracker {
     /// Where the latest work the engineer sent each run found its worker, while the run's
     /// last news says it was sent work.
     reaches: BTreeMap<String, Reach>,
+    /// What each run's news has said was confirmed since its last approval, so it's news once.
+    late: BTreeMap<String, BTreeSet<String>>,
     drover: Option<String>,
     /// The last drover the space had, which stays when that drover ends.
     last_drover: Option<String>,
@@ -314,13 +322,71 @@ impl Tracker {
         tracker
     }
 
-    /// The runs whose last news says their review started, and nothing since says it ended.
+    /// The runs whose last news says their review started, or that it couldn't, and nothing
+    /// since says it ended.
     pub fn reviewing_runs(&self) -> Vec<String> {
         self.recorded
             .iter()
-            .filter(|(_, last)| last.kind == Kind::Reviewing)
+            .filter(|(_, last)| last.kind == Kind::Reviewing || last.could_not_start())
             .map(|(run, _)| run.clone())
             .collect()
+    }
+
+    /// Whether the last news of `run` says that its review couldn't start.
+    pub fn could_not_start(&self, run: &str) -> bool {
+        self.recorded
+            .get(run)
+            .is_some_and(Recorded::could_not_start)
+    }
+
+    /// The news that the review of `run` starts after all, when its last news says that it
+    /// couldn't.
+    pub fn started_after_all(&mut self, run: &str, at: u64) -> Option<News> {
+        if !self.could_not_start(run) {
+            return None;
+        }
+        let news = News {
+            at,
+            kind: Kind::Reviewing,
+            run: run.to_string(),
+            address: self.address_of(run)?,
+            detail: None,
+        };
+        self.record(&news);
+        Some(news)
+    }
+
+    /// The news that `late` was confirmed after the engineer approved its run, once for each
+    /// approval. `None` for a run that's done, as `latest` says, or that made no news, and
+    /// for one delivered again, whose new review says how it ends. `worker` is the terminal of
+    /// its live worker, which might have started since the last event.
+    pub(crate) fn confirmed_late(
+        &mut self,
+        late: Late,
+        worker: Option<String>,
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Option<News> {
+        let Late { run, detail } = late;
+        let known = self.address_of(&run)?;
+        let address = worker.unwrap_or(known);
+        let told = self.late.get(&run).is_some_and(|it| it.contains(&detail));
+        let again = self
+            .recorded
+            .get(&run)
+            .is_some_and(|last| last.kind == Kind::Reviewing);
+        if told || again || self.takes_done(&run, &address, latest) {
+            return None;
+        }
+        let news = News {
+            at,
+            kind: Kind::ConfirmedLate,
+            run,
+            address,
+            detail: Some(detail),
+        };
+        self.record(&news);
+        Some(news)
     }
 
     /// The drover's terminal, while it's live.
@@ -414,6 +480,13 @@ impl Tracker {
                 }
             }
             _ => {
+                if item.kind == Kind::Approved {
+                    self.late.remove(&item.run);
+                }
+                if let (Kind::ConfirmedLate, Some(detail)) = (item.kind, &item.detail) {
+                    let told = self.late.entry(item.run.clone()).or_default();
+                    told.insert(detail.clone());
+                }
                 self.sent_over.remove(&item.run);
                 self.reaches.remove(&item.run);
             }
@@ -452,11 +525,10 @@ impl Tracker {
         let ends_anew = match last.kind {
             Kind::Reviewing => true,
             Kind::ReviewStopped => {
-                kind != Kind::ReviewStopped
-                    || last.detail.as_deref().map(without_earlier) != Some(without_earlier(&detail))
+                kind != Kind::ReviewStopped || last.detail.as_deref() != Some(detail.as_str())
             }
             // The engineer has decided, which the end of the reviewers' review doesn't undo.
-            // A run that's done is over, whatever its review does.
+            // A run that's done is over. A late finding waits for what `settles_late` names.
             Kind::Done
             | Kind::Ready
             | Kind::TurnEnded
@@ -464,6 +536,7 @@ impl Tracker {
             | Kind::Failed
             | Kind::WorkingAgain
             | Kind::Approved
+            | Kind::ConfirmedLate
             | Kind::ChangesRequested
             | Kind::WorkSent
             | Kind::DroverEnded
@@ -521,7 +594,11 @@ impl Tracker {
         };
         if !matches!(
             last.kind,
-            Kind::Ready | Kind::ReviewStopped | Kind::Approved | Kind::WorkSent
+            Kind::Ready
+                | Kind::ReviewStopped
+                | Kind::Approved
+                | Kind::ConfirmedLate
+                | Kind::WorkSent
         ) {
             return Vec::new();
         }
@@ -859,6 +936,7 @@ impl Tracker {
                 &mut *latest,
             ));
         }
+        news.extend(self.unseen_deliveries(&news, &live_runs, at, &mut *latest));
         // A worker with work in hand that reports nothing waits for the heartbeats, as
         // it does when its status goes. One that already waited keeps its count.
         for address in silent {
@@ -873,6 +951,39 @@ impl Tracker {
             }
         }
         news
+    }
+
+    /// The news of each run delivered after its last news, whose worker's terminal ended
+    /// while no watcher followed it. `made` is what the snapshot already says, and `live` the
+    /// runs that a live worker does. `hc` might no longer list the terminal.
+    fn unseen_deliveries(
+        &mut self,
+        made: &[News],
+        live: &[String],
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Vec<News> {
+        let gone: Vec<(String, String, u64)> = self
+            .recorded
+            .iter()
+            .filter(|(run, last)| last.kind != Kind::Done && !live.contains(run))
+            .filter(|(run, _)| !made.iter().any(|news| news.run == **run))
+            .map(|(run, last)| (run.clone(), last.address.clone(), last.at))
+            .collect();
+        gone.into_iter()
+            .filter(|(run, address, last)| {
+                let delivery = latest.delivery(run);
+                delivery.is_some_and(|it| it.progress.at > *last)
+                    && !self.takes_done(run, address, &mut *latest)
+            })
+            .map(|(run, address, _)| News {
+                at,
+                kind: Kind::Ready,
+                run,
+                address,
+                detail: None,
+            })
+            .collect()
     }
 
     /// Whether the news said that the drover in `detail`'s terminal ended, after the
@@ -1218,13 +1329,7 @@ fn report(
     let last_news = last.map(|(_, at)| at);
     // Whether the run's last news says it's ready, so a turn that changes nothing keeps it.
     // Work the engineer sent counts, so its turn waits to end before it makes news.
-    let ready = matches!(
-        last,
-        Some((
-            Kind::Ready | Kind::Reviewing | Kind::ReviewStopped | Kind::Approved | Kind::WorkSent,
-            _
-        ))
-    );
+    let ready = last.is_some_and(|(kind, _)| kind.outlasts_a_quiet_turn());
     // Whether the drover was told the run's worker has work, so it hears how the turn ends.
     let sent = matches!(last, Some((Kind::WorkSent, _)));
     // Whether the work changed since the run was ready, when a quiet turn ends.
@@ -1242,9 +1347,20 @@ fn report(
                 && ready
             {
                 tracked.progressed = Progressed::No;
-                changed = latest
-                    .delivery(&tracked.run)
-                    .and_then(|delivered| unchanged_since(latest, &delivered))
+                let delivered = latest.delivery(&tracked.run);
+                // It delivered again while no watcher ran, which no news says yet.
+                if let (Some(delivered), Some(last)) = (&delivered, last_news)
+                    && delivered.progress.at > last
+                {
+                    return vec![News {
+                        at,
+                        kind: Kind::Ready,
+                        run: tracked.run.clone(),
+                        address: address.to_string(),
+                        detail: None,
+                    }];
+                }
+                changed = delivered.and_then(|delivered| unchanged_since(latest, &delivered))
                     == Some(false);
             }
             // The turn ended once, however often the agent says so. A turn on work the
@@ -1362,6 +1478,7 @@ fn report(
         | Kind::Reviewing
         | Kind::ReviewStopped
         | Kind::Approved
+        | Kind::ConfirmedLate
         | Kind::ChangesRequested
         | Kind::WorkSent
         | Kind::Done

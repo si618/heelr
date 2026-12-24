@@ -168,7 +168,9 @@ pub fn submit(
     let (mut submitted, kept, listed) = space.threads(&worktree).append_then(
         |entries: Vec<Entry>| {
             let threads = threads::all(&entries, &handed);
-            let list = finish::list(&threads, round.n, finish::approved(&entries, round.n));
+            // The stamp leaves the warnings out, so who still reads isn't read here.
+            let approved = finish::approved(&entries, round.n);
+            let list = finish::list(&threads, round.n, approved, &[]);
             if list.stamp != seen {
                 return Err(Error::ListChanged.advise(advice::FINISH_LIST));
             }

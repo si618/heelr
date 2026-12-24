@@ -557,6 +557,7 @@ mod tests {
             text: "a report".to_string(),
             done: None,
             ready,
+            starts: false,
             folder: None,
             tree: None,
         };

@@ -1458,13 +1458,18 @@ export const roundRows = (rounds) =>
             : grew === 0
               ? "same size"
               : `${grew > 0 ? "grew" : "shrank"} ${plural(Math.abs(grew), "line")}`,
-        found: counts([
-          [round.must, "must"],
-          [round.should, "should"],
-          [round.consider, "consider"],
-          [round.note, round.note === 1 ? "note" : "notes"],
-          [round.comments, round.comments === 1 ? "comment" : "comments"],
-        ]),
+        found: [
+          round.found_nothing ? "found nothing" : "",
+          counts([
+            [round.must, "must"],
+            [round.should, "should"],
+            [round.consider, "consider"],
+            [round.note, round.note === 1 ? "note" : "notes"],
+            [round.comments, round.comments === 1 ? "comment" : "comments"],
+          ]),
+        ]
+          .filter(Boolean)
+          .join(", "),
         became: counts([
           [round.fixed, "fixed"],
           [round.no_fix, "no fix"],
@@ -1508,6 +1513,18 @@ export function ranOut(error) {
  * The review a submission was made in: its space, its worktree, and the round.
  * @typedef {{ space: string, worktree: string, round: number }} Submitting
  */
+
+/**
+ * What the pane says of a worktree with no review round yet, or null for any other error.
+ * heelr names the worktree in the error that `heelr review diff` prints for one.
+ * @param {string} error
+ */
+export function notReviewed(error) {
+  const name = /^\s*(?:\d+: )?(\S+) has no review round yet$/m.exec(error)?.[1];
+  return name === undefined
+    ? null
+    : `${name} hasn't been reviewed yet. A review starts when its worker delivers.`;
+}
 
 /**
  * What a submission that succeeded left for the line under the header: the review it was
@@ -3569,9 +3586,9 @@ const LETTER = 6.5;
 const CODE_LETTER = 7.7;
 
 /**
- * A row of text that holds a list or code. `hang` is the pixels before its text, where the
- * item's `mark` is drawn: empty on the rows its text wraps onto.
- * @typedef {{ mark: string, hang: number, runs: { text: string, code: boolean }[] }} SaidRow
+ * A row of text that holds a list or code. `hang` is the pixels before its text, and `indent`
+ * the ones before the item's `mark`, which is empty on the rows its text wraps onto.
+ * @typedef {{ mark: string, indent: number, hang: number, runs: { text: string, code: boolean }[] }} SaidRow
  */
 
 /**
@@ -3634,9 +3651,8 @@ function saidRows(text, room) {
     const plain = inside[index];
     const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);
     const mark = item ? item[2].replace(/^[-*+]$/, "•") : "";
-    const hang = item
-      ? 4 * Math.min(item[1].length, 8) + 6 + 8 * mark.length
-      : 0;
+    const indent = item ? 4 * Math.min(item[1].length, 8) : 0;
+    const hang = item ? indent + 6 + 8 * mark.length : 0;
     const said = item ? line.slice(item[0].length) : line;
     const runs = plain ? [{ text: said, code: false }] : codeSpans(said);
     const wide = runs.flatMap((run) =>
@@ -3646,6 +3662,7 @@ function saidRows(text, room) {
     const rows = wrap(whole, (room - hang) / LETTER, 20, wide);
     return runRows(runs, rows).map((cut, at) => ({
       mark: at === 0 ? mark : "",
+      indent,
       hang,
       runs: cut,
     }));

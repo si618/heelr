@@ -84,6 +84,7 @@ import {
   movedOn,
   nameRoom,
   needsWhole,
+  notReviewed,
   movedFrom,
   nextToDecide,
   nextToView,
@@ -695,6 +696,18 @@ test("movedOn is true only when the pane shows another round than the one opened
   assert.equal(movedOn(1, null), false);
 });
 
+test("notReviewed says what starts a review, for the error of a worktree with none", () => {
+  const plain = "fix-anchors has no review round yet";
+  const advice = `error: heelr failed\n  1: ${plain}\nstart a review with \`heelr review start\``;
+  const said =
+    "fix-anchors hasn't been reviewed yet. A review starts when its worker delivers.";
+
+  assert.equal(notReviewed(plain), said);
+  assert.equal(notReviewed(advice), said);
+  assert.equal(notReviewed("cannot run heelr"), null);
+  assert.equal(notReviewed(`${plain}, it says`), null);
+});
+
 test("ranOut tells a program stopped at its time limit from one that didn't start", () => {
   const local = "heelr took longer than 60 s and was stopped";
   const remote = "heelr took longer than 60 s on windows and was stopped";
@@ -1254,6 +1267,20 @@ test("detailRows starts each row of an item under the item's text", () => {
   ]);
   assert.equal(part.rows.length, 6);
   assert.equal(part.text, text);
+});
+
+test("detailRows starts an item's mark as far in as the item is nested", () => {
+  const { said } = saidIn("- one\n  - two\n    12. three\nafter", 60);
+
+  assert.deepEqual(
+    said.map(({ mark, indent, hang }) => [mark, indent, hang]),
+    [
+      ["•", 0, 14],
+      ["•", 8, 22],
+      ["12.", 16, 46],
+      ["", 0, 0],
+    ],
+  );
 });
 
 test("detailRows indents an item no further than eight spaces take it", () => {
@@ -5248,6 +5275,7 @@ const summary = (n, extra = {}) => ({
   should: 0,
   consider: 0,
   note: 0,
+  found_nothing: false,
   comments: 0,
   fixed: 0,
   no_fix: 0,
@@ -5315,6 +5343,16 @@ test("roundRows leaves out what there's none of", () => {
 
   assert.equal(row.found, "2 notes, 1 comment");
   assert.deepEqual([empty.found, empty.became, empty.open], ["", "", ""]);
+});
+
+test("roundRows says a round found nothing only when heelr does, beside your comments", () => {
+  const found = roundRows([
+    summary(1, { found_nothing: true }),
+    summary(2, { found_nothing: true, comments: 1 }),
+    summary(3),
+  ]).map((row) => row.found);
+
+  assert.deepEqual(found, ["", "found nothing, 1 comment", "found nothing"]);
 });
 
 test("roundRows gives a round's size, and none for one heelr has no number for", () => {

@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use super::Said;
 use super::advance::{advance, said};
 use super::settings::reviews_on;
+use super::{Close, Closed, Said};
 use crate::checks;
 use crate::git;
 use crate::hc::Hc;
@@ -18,11 +18,6 @@ use crate::state::Space;
 /// what the review still owes is tried again later, so a run is never left unreviewed
 /// without a word.
 pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -> Said {
-    let not_started = |why: String| Said {
-        line: format!("no review of run `{run}`: {why:#}"),
-        owed: None,
-        closed: None,
-    };
     match reviewed_in(space, run) {
         Ok(Ok((folder, worktree))) => {
             let mut lines = Vec::new();
@@ -41,8 +36,39 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
             said.line = format!("run `{run}`: {}", said.line);
             said
         }
-        Ok(Err(why)) => not_started(why),
-        Err(error) => not_started(format!("{error:#}")),
+        Ok(Err(why)) => gets_none(run, &why),
+        Err(error) => not_started(run, &error),
+    }
+}
+
+/// What's said of a delivery of `run` that gets no review, for `why`. A run whose last news
+/// says its review starts is then ready, because nothing else would end that review.
+pub(super) fn gets_none(run: &str, why: &str) -> Said {
+    Said {
+        line: format!("no review of run `{run}`: {why}"),
+        closed: Some(Closed {
+            run: run.to_string(),
+            close: Close::Ready,
+            detail: format!("it got no review: {why}"),
+        }),
+        ..Said::default()
+    }
+}
+
+/// What's said of a delivery of `run` whose review `error` kept from starting. Nothing says
+/// which worktree to try again, so the engineer hears of it.
+pub(super) fn not_started(run: &str, error: &anyhow::Error) -> Said {
+    Said {
+        line: format!("no review of run `{run}`: {error:#}"),
+        closed: Some(Closed {
+            run: run.to_string(),
+            close: Close::Stopped,
+            detail: format!(
+                "{}: {error:#}. Its next delivery starts one",
+                super::NOT_STARTED
+            ),
+        }),
+        ..Said::default()
     }
 }
 
@@ -87,7 +113,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::super::fixture::*;
-    use super::super::{Close, Owed, retry, turn_ended};
+    use super::super::{Owed, retry, turn_ended};
     use super::*;
     use crate::error::Error;
     use crate::findings::{self, Proposal, Reviewer};
@@ -787,6 +813,21 @@ mod tests {
     }
 
     #[test]
+    fn of_run_says_a_review_could_not_start_only_while_no_reviewer_has() {
+        let stuck_after = |starts: usize| {
+            let (_state, _repo, space) = delivered();
+            let hc = watcher();
+            hc.start_at_most.set(Some(starts));
+            let said = of_run(&hc, &space, "sp1", "fix-anchors", 5);
+            assert!(said.owed.unwrap().delivered.is_some());
+            said.stuck.map(|stuck| stuck.close)
+        };
+
+        assert_eq!(stuck_after(0), Some(Close::Stopped));
+        assert_eq!(stuck_after(1), None);
+    }
+
+    #[test]
     fn of_run_opens_no_round_while_a_reviewer_reads_and_owes_the_delivery() {
         let (_state, repo, space) = delivered();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
@@ -823,7 +864,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review has nothing left for its worker to fix. Its worker declined F1: `heelr review show` gives why"
+                "round 1 has nothing left for its worker to fix, 1 finding still open"
             )
         );
     }
@@ -879,6 +920,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: None,
         };
@@ -892,7 +934,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 1 of its review was started by hand, and has F1 to fix: `heelr review show` lists them"
+                "round 1 was started by hand, and has 1 finding to fix"
             )
         );
     }

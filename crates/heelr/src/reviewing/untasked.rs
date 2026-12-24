@@ -274,12 +274,12 @@ fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
                 .as_deref()
                 .map_or(String::new(), |reason| format!(": {reason}"));
             Some(format!(
-                "the {} in terminal {} of round {n} of its review hasn't started on its task{reason}",
+                "the {} in terminal {} of round {n} hasn't started on its task{reason}",
                 one.agent, one.address
             ))
         }
         several => Some(format!(
-            "{} agents of round {n} of its review haven't started on their task: {}",
+            "{} agents of round {n} haven't started on their task: {}",
             several.len(),
             named.join("; ")
         )),
@@ -439,7 +439,7 @@ mod tests {
         let expected = Closed {
             run: "fix-anchors".to_string(),
             close: Close::Stopped,
-            detail: "the standards reviewer in terminal t99 of round 1 of its review hasn't started on its task: `hc send t99` failed: blocked".to_string(),
+            detail: "the standards reviewer in terminal t99 of round 1 hasn't started on its task: `hc send t99` failed: blocked".to_string(),
         };
         assert_eq!(first.closed, Some(expected));
         assert!(
@@ -919,13 +919,13 @@ mod tests {
         assert_eq!(
             one.as_deref(),
             Some(
-                "the security reviewer in terminal t7 of round 2 of its review hasn't started on its task: a dialogue is open"
+                "the security reviewer in terminal t7 of round 2 hasn't started on its task: a dialogue is open"
             )
         );
         assert_eq!(
             three,
             Some(format!(
-                "3 agents of round 2 of its review haven't started on their task: the security reviewer in terminal t7: {MIGHT_WAIT}; the standards reviewer in terminal t8: t8 is blocked (permission); the verifier in terminal t9: a dialogue is open"
+                "3 agents of round 2 haven't started on their task: the security reviewer in terminal t7: {MIGHT_WAIT}; the standards reviewer in terminal t8: t8 is blocked (permission); the verifier in terminal t9: a dialogue is open"
             ))
         );
         assert_eq!(detail(2, &[]), None);

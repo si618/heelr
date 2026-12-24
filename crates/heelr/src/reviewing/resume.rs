@@ -4,8 +4,8 @@
 //! delivery. Trying the review again reads them all, so a review whose run still waits on
 //! it is owed, and a delivery that no round holds yet is owed with it.
 
-use super::Owed;
-use super::delivery::reviewed_in;
+use super::delivery::{gets_none, not_started, reviewed_in};
+use super::{Owed, Said};
 #[cfg(doc)]
 use crate::error::Error;
 use crate::review::Round;
@@ -31,6 +31,26 @@ pub fn owed_at_start(space: &Space, run: &str) -> anyhow::Result<Option<Owed>> {
         worktree,
         delivered: (!held).then_some(folder),
     }))
+}
+
+/// What a watcher that starts does about the review of `run`, whose last news says that it
+/// started or couldn't: it's owed, or it has ended when the delivery gets no review now. A
+/// run with no delivery that stands has its findings to fix, so it's left alone.
+pub fn at_start(space: &Space, run: &str) -> Said {
+    let read = || {
+        let owed = owed_at_start(space, run)?;
+        if owed.is_some() || last_delivery(space, run)?.is_none() {
+            return Ok(Said {
+                owed,
+                ..Said::default()
+            });
+        }
+        Ok(match reviewed_in(space, run)? {
+            Err(why) => gets_none(run, &why),
+            Ok(_) => Said::default(),
+        })
+    };
+    read().unwrap_or_else(|error: anyhow::Error| not_started(run, &error))
 }
 
 #[cfg(test)]
@@ -70,6 +90,7 @@ mod tests {
             text: "ready".to_string(),
             done: Some(100),
             ready: true,
+            starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: crate::run::work_tree(&space, repo.path()),
         };
@@ -77,6 +98,7 @@ mod tests {
             at: 4,
             text: "Delivered: checks pass".to_string(),
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
             ..delivery.clone()

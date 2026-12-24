@@ -87,6 +87,12 @@ pub fn root(folder: &Path) -> anyhow::Result<PathBuf> {
     }
 }
 
+/// The top folder of the working tree that `folder` is in, from the `.git` that marks it. It
+/// starts no program, for a caller that asks often. `None` outside a repository.
+pub(crate) fn top_on_disk(folder: &Path) -> Option<&Path> {
+    folder.ancestors().find(|top| top.join(".git").exists())
+}
+
 /// Whether `folder` is in a repository but outside any of its working trees, as the top
 /// folder of a bare clone with its worktrees beside it is. Git says so itself, and exits 0.
 fn outside_work_tree(folder: &Path) -> anyhow::Result<bool> {

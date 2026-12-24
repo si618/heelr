@@ -76,6 +76,7 @@ fn progress_writes_ready_only_on_the_record_run_ready_makes() {
         text: "t".to_string(),
         done: None,
         ready,
+        starts: false,
         folder: None,
         tree: None,
     };
@@ -102,6 +103,7 @@ fn latest_progress_keeps_the_last_record_for_each_run() {
         text: format!("{run} at {at}"),
         done,
         ready: false,
+        starts: false,
         folder: None,
         tree: None,
     };
@@ -134,6 +136,7 @@ fn last_deliveries_gives_each_run_what_last_delivery_gives_it() {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: work.map(Path::to_path_buf),
         tree: work.and_then(|work| work_tree(&space, work)),
     };
@@ -143,6 +146,7 @@ fn last_deliveries_gives_each_run_what_last_delivery_gives_it() {
         text: "Delivered: checks pass".to_string(),
         done: Some(100),
         ready: false,
+        starts: false,
         folder: None,
         tree: None,
     };
@@ -195,6 +199,7 @@ fn last_delivery_compared_says_whether_it_compared_the_work() {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: Some(work.path().to_path_buf()),
         tree: work_tree(&space, work.path()),
     };
@@ -202,6 +207,7 @@ fn last_delivery_compared_says_whether_it_compared_the_work() {
         at: 2,
         text: "Delivered: checks pass".to_string(),
         ready: false,
+        starts: false,
         folder: None,
         tree: None,
         ..delivery("followed")

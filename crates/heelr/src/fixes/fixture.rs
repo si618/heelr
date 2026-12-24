@@ -14,6 +14,7 @@ pub(crate) fn deliver(space: &Space, run: &str, folder: &Path, at: u64) {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: Some(folder.to_path_buf()),
         tree: None,
     };

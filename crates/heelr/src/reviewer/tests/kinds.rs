@@ -28,6 +28,7 @@ fn delivered_with_a_brief(space: &Space, repo: &TempDir) -> PathBuf {
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
+        starts: false,
         folder: Some(repo.path().to_path_buf()),
         tree: None,
     };

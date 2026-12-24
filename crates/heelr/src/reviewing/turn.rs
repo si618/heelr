@@ -6,7 +6,7 @@ use std::path::Path;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::advance::{advance, lacks_reviewer, said, with_earlier};
+use super::advance::{advance, lacks_reviewer, said};
 use super::agents::named;
 use super::stuck::{self, Stopped, Stuck};
 use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
@@ -57,7 +57,7 @@ pub fn turn_ended_among(
             return Said {
                 line: format!("review of {worktree}: {error:#}"),
                 owed: Some(owed_still()),
-                closed: None,
+                ..Said::default()
             };
         }
     };
@@ -72,7 +72,7 @@ pub fn turn_ended_among(
         return Said {
             line: format!("review of {worktree}: {error:#}"),
             owed: delivered.map(|_| owed_still()),
-            closed: None,
+            ..Said::default()
         };
     };
     let heading = heading(worktree, round.n);
@@ -82,7 +82,7 @@ pub fn turn_ended_among(
             return Said {
                 line: format!("{heading}: {error:#}"),
                 owed: Some(owed_still()),
-                closed: None,
+                ..Said::default()
             };
         }
     };
@@ -132,7 +132,6 @@ pub fn turn_ended_among(
                     Stuck::Stopped(stopped) => stopped_news(space, round, &stopped),
                 };
                 lines.push(line);
-                let closed = news.map(|news| with_earlier(space, worktree, news, &mut lines));
                 // A reviewer Heelr couldn't start is tried again once this terminal ends. A
                 // check that fails keeps the review owed too, so the next try says why.
                 let lacks = rounds.last().is_some_and(|last| last.n == round.n)
@@ -140,7 +139,8 @@ pub fn turn_ended_among(
                 return Said {
                     line: lines.join("\n"),
                     owed: (lacks || delivered.is_some()).then(owed_still),
-                    closed,
+                    closed: news,
+                    ..Said::default()
                 };
             };
             if said.iter().any(|done| done.not_reviewed.is_none()) {
@@ -371,10 +371,7 @@ mod tests {
         );
         assert_eq!(
             said.closed,
-            closed(
-                Close::Ready,
-                "round 1 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix"
-            )
+            closed(Close::Ready, "round 1 found nothing to fix")
         );
     }
 
@@ -388,7 +385,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the security reviewer of round 1 of its review ended its turn in terminal t7 without `heelr review done`"
+                "the security reviewer of round 1 ended its turn in terminal t7 without `heelr review done`"
             )
         );
     }
@@ -462,7 +459,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 of its review ended their turns without `heelr review done`"
+                "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 ended their turns without `heelr review done`"
             )
         );
     }
@@ -489,7 +486,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the security reviewer of round 1 of its review ended its turn in terminal t7 without `heelr review done`"
+                "the security reviewer of round 1 ended its turn in terminal t7 without `heelr review done`"
             )
         );
     }
@@ -528,7 +525,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the security reviewer couldn't read round 1 of its review: the diff is empty"
+                "the security reviewer couldn't read round 1: the diff is empty"
             )
         );
     }
@@ -707,7 +704,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the standards reviewer of round 1 of its review ended its turn in terminal t5 without `heelr review done`"
+                "the standards reviewer of round 1 ended its turn in terminal t5 without `heelr review done`"
             )
         );
     }
@@ -966,8 +963,7 @@ mod tests {
         let expected = Closed {
             run: "fix-anchors".to_string(),
             close: Close::Stopped,
-            detail: "its worker didn't take F1 from round 1 of its review: a dialogue is open"
-                .to_string(),
+            detail: "its worker didn't take F1 from round 1: a dialogue is open".to_string(),
         };
         assert_eq!(said.closed, Some(expected));
     }
@@ -1030,10 +1026,7 @@ mod tests {
 
         assert_eq!(
             said.closed,
-            closed(
-                Close::Ready,
-                "round 1 of its review, read by `standards`, found nothing to fix"
-            )
+            closed(Close::Ready, "round 1 found nothing to fix")
         );
     }
 
@@ -1096,10 +1089,7 @@ mod tests {
         assert_eq!(agents_of(&hc.launched.borrow()), Vec::<String>::new());
         assert_eq!(
             said.closed,
-            closed(
-                Close::Ready,
-                "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix. Earlier rounds: round 1: found nothing"
-            )
+            closed(Close::Ready, "round 2 found nothing to fix")
         );
     }
 
@@ -1188,7 +1178,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review, read by `standards`, found nothing to fix, and 2 findings are still open: `heelr review show` lists them"
+                "round 1 found nothing to fix, 2 findings still open"
             )
         );
     }
@@ -1218,7 +1208,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+                "round 1 found nothing to fix, 1 finding still open"
             )
         );
     }
@@ -1239,7 +1229,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+                "round 1 found nothing to fix, 1 finding still open"
             )
         );
     }
@@ -1264,7 +1254,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it. Earlier rounds: round 1: 1 still open"
+                "round 2 found nothing to fix, 1 finding still open"
             )
         );
     }
@@ -1288,10 +1278,7 @@ mod tests {
 
         assert_eq!(
             said.closed,
-            closed(
-                Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix. Earlier rounds: round 1: 1 no fix"
-            )
+            closed(Close::Ready, "round 2 found nothing to fix")
         );
     }
 
@@ -1315,7 +1302,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+                "round 1 found nothing to fix, 1 finding still open"
             )
         );
     }
@@ -1338,7 +1325,7 @@ mod tests {
     }
 
     #[test]
-    fn turn_ended_names_a_finding_declined_in_an_earlier_round_when_the_run_is_ready() {
+    fn turn_ended_counts_a_finding_declined_in_an_earlier_round_as_open_when_the_run_is_ready() {
         let (_state, repo, space, hc) = answered(Proposal::Wontfix);
         next_round(&space, &repo, 11);
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 12).unwrap();
@@ -1349,7 +1336,45 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix. Its worker declined F1: `heelr review show` gives why. Earlier rounds: round 1: 1 declined"
+                "round 2 found nothing to fix, 1 finding still open"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_counts_a_finding_the_worker_never_answered_as_open_when_the_run_is_ready() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        next_round(&space, &repo, 11);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 12).unwrap();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 13);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 found nothing to fix, 1 finding still open"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_counts_a_finding_whose_decision_was_not_sent_as_open_when_the_run_is_ready() {
+        let (_state, repo, space, hc) = answered(Proposal::Wontfix);
+        let leave = Some((crate::decisions::Action::Leave, None, None));
+        crate::decisions::decide(&space, repo.path(), "F1", leave, 11).unwrap();
+        next_round(&space, &repo, 12);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 13).unwrap();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 14);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 found nothing to fix, 1 finding still open"
             )
         );
     }
@@ -1365,7 +1390,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 3 of its review still has F2 to fix, and a review stops after 3 rounds: `heelr review read --round 3` prints them, and choosing `Fix it` on them and sending the review gives its worker another. Earlier rounds: round 1: 1 unanswered; round 2: not read in full"
+                "round 3 still has 1 finding to fix, and a review stops after 3 rounds"
             )
         );
         assert_eq!(
@@ -1380,7 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn turn_ended_without_done_in_a_later_round_says_what_the_earlier_one_came_to() {
+    fn turn_ended_without_done_in_a_later_round_names_that_round_alone() {
         let (_state, repo, space, _) = answered(Proposal::Fixed);
         next_round(&space, &repo, 11);
 
@@ -1390,7 +1415,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the standards reviewer of round 2 of its review ended its turn in terminal t5 without `heelr review done`. Earlier rounds: round 1: 1 fixed"
+                "the standards reviewer of round 2 ended its turn in terminal t5 without `heelr review done`"
             )
         );
     }
@@ -1421,7 +1446,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the standards reviewer couldn't read round 1 of its review: git refused the diff"
+                "the standards reviewer couldn't read round 1: git refused the diff"
             )
         );
     }

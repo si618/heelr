@@ -605,6 +605,7 @@ mod tests {
             text: "x".repeat(90),
             done: None,
             ready: false,
+            starts: false,
             folder: None,
             tree: None,
         };

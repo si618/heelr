@@ -337,3 +337,33 @@ fn of_round_lists_every_round_and_counts_a_settled_thread_the_page_leaves_out() 
     assert_eq!(latest.threads, []);
     assert_eq!(first.rounds, latest.rounds);
 }
+
+#[test]
+fn of_round_says_a_round_found_nothing_once_it_was_read_and_holds_no_finding() {
+    let (_state, repo, space) = reviewed();
+    let done = |at| {
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, at).unwrap();
+    };
+    let found_nothing = || {
+        let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+        diff.rounds
+            .iter()
+            .map(|it| it.found_nothing)
+            .collect::<Vec<_>>()
+    };
+    let note = Report {
+        severity: findings::Severity::Note,
+        ..a_finding()
+    };
+
+    findings::record(&space, repo.path(), None, note, 2).unwrap();
+    done(3);
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+    let unread = found_nothing();
+    done(5);
+    let read = found_nothing();
+
+    assert_eq!(unread, [false, false]);
+    assert_eq!(read, [false, true]);
+}
