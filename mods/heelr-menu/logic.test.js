@@ -67,6 +67,7 @@ import {
   parsePlaybooks,
   modelBoxes,
   playbookChoices,
+  columnWidth,
   playbookWidth,
   aboutRoom,
   shortened,
@@ -1503,6 +1504,16 @@ test("changedFrom keeps a picked model, whose row starts at Default", () => {
     changedFrom(SETTINGS, { "models.worker": "opus" }, "models.worker", null),
     {},
   );
+});
+
+test("columnWidth is the control's own for a count or a switch beside its label", () => {
+  const wide = formLayout({ width: 968, compact: false });
+  const narrow = formLayout({ width: 544, compact: true });
+  const widths = (/** @type {typeof wide} */ layout) =>
+    ["count", "switch", "model"].map((kind) => columnWidth(layout, kind));
+
+  assert.deepEqual(widths(wide), [null, null, 440]);
+  assert.deepEqual(widths(narrow), [332, 332, 332]);
 });
 
 test("playbookWidth is the model box's beside a label, and the row's under one", () => {

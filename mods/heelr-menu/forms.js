@@ -66,6 +66,7 @@ import {
   parseNewSettings,
   parsePlaybooks,
   playbookChoices,
+  columnWidth,
   playbookWidth,
   ABOUT_LINES,
   aboutRoom,
@@ -604,7 +605,7 @@ function steady(t, id, { text, tip, among, most }) {
  * @param {string} label
  * @param {(string | { text: string, colour: string } | Steady)[]} lines What's said under
  *   the label, in the muted colour unless it names one.
- * @param {number} width
+ * @param {number | null} width The column's, or null for as wide as the controls are.
  * @param {any[]} controls
  * @param {any[]} [aside] What sits before the column, such as `Reset`.
  * @param {boolean} [stacked] Whether the controls sit under the label, at its full width.
@@ -664,7 +665,13 @@ function field(
     .py(LOOK.card.y)
     .justify_center()
     .children(stacked ? [words] : [words.flex_1().min_w(0)])
-    .child(stacked ? column.w_full() : column.w(width).justify_end());
+    .child(
+      stacked
+        ? column.w_full()
+        : width === null
+          ? column
+          : column.w(width).justify_end(),
+    );
 }
 
 /** A bordered box as wide as what's left of its row. @param {Theme} t */
@@ -1099,7 +1106,7 @@ function setting(view, t, row, layout, live) {
     `space-setting-${row.key}`,
     row.label,
     [row.note],
-    layout.controls,
+    columnWidth(layout, row.kind),
     control,
     row.changed
       ? [
@@ -1112,7 +1119,7 @@ function setting(view, t, row, layout, live) {
   ).when(row.changed, (el) => el.font_semibold());
 }
 
-/** Draws a section's row, `under` its label or beside it. @param {Theme} t @param {ReturnType<typeof formLayout>} layout */
+/** Draws a section's row, `under` its label or beside it. @param {Theme} t @param {{ stacked: boolean, controls: number | null }} layout */
 const rowIn =
   (t, { controls, stacked }) =>
   (
@@ -1124,6 +1131,10 @@ const rowIn =
     under = stacked,
   ) =>
     field(t, id, label, lines, controls, boxes, [], under, wrong);
+
+/** {@link rowIn} for a row whose control is a switch. @param {Theme} t @param {ReturnType<typeof formLayout>} layout */
+const switchIn = (t, layout) =>
+  rowIn(t, { ...layout, controls: columnWidth(layout, "switch") });
 
 /** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size @param {boolean} live */
 function playbookRow(view, t, size, live) {
@@ -1162,7 +1173,7 @@ function debugRow(view, t, layout) {
     cx.notify();
   });
   const about = ["Start the watcher with --debug"];
-  return rowIn(t, layout)("form-debug", "Debug", about, [turn]);
+  return switchIn(t, layout)("form-debug", "Debug", about, [turn]);
 }
 
 /**
@@ -1384,7 +1395,7 @@ function sectioned(view, t, layout, sections, first) {
                   ? first(live(pane))
                   : pane.id === "pull"
                     ? PULL_REQUEST.map(([label, about, turns]) =>
-                        rowIn(t, layout)(
+                        (turns ? switchIn : rowIn)(t, layout)(
                           `pull-${label}`,
                           label,
                           [about],
@@ -1574,7 +1585,7 @@ function demoRows(view, t, size, live) {
       wrong?.empty === false,
       true,
     ).when(fake, (el) => el.opacity(0.5)),
-    row(
+    switchIn(t, layout)(
       "demo-artifact",
       "Artifact",
       [published],

@@ -545,6 +545,15 @@ export const modelBoxes = ({ stacked, controls }) => [
 ];
 
 /**
+ * The width of a setting's controls, or null for the control's own, which leaves the label
+ * the rest and puts `Reset` right before it. A model's line up with the headings over them.
+ * @param {ReturnType<typeof formLayout>} layout
+ * @param {string} kind
+ */
+export const columnWidth = ({ stacked, controls }, kind) =>
+  !stacked && kind !== "model" ? null : controls;
+
+/**
  * The width of the playbook's box: the model's, or the whole row under its label.
  * @param {ReturnType<typeof formLayout>} layout
  */
