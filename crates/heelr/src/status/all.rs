@@ -145,10 +145,13 @@ fn unread(space: String, space_name: Option<String>, error: &anyhow::Error) -> R
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::*;
     use crate::hc::fake::{FakeHc, reporting, terminal};
     use crate::hc::{ROLE_LABEL, RUN_LABEL};
     use crate::inbox::Why;
+    use crate::run::Progress;
     use crate::watch::{Kind, News};
 
     /// Space `sp1` with a drover and a worker, space `sp2` with a blocked worker and no
@@ -347,6 +350,64 @@ mod tests {
             assert_eq!(told_after(&kinds), Some(Kind::WorkingAgain), "{over:?}");
         }
         assert_eq!(told_after(&[Kind::WorkingAgain]), Some(Kind::WorkingAgain));
+    }
+
+    /// The kind of `review_news` the worker of `fix-anchors` in `t2` has, after `kinds` of news
+    /// at 5 that name the terminal its last worker had, and `reported` as its progress.
+    fn told_in_a_new_terminal(kinds: &[Kind], reported: &[Progress]) -> Option<Kind> {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        for kind in kinds {
+            let mut told = news("fix-anchors", *kind, 5);
+            told.address = "t0".to_string();
+            space.news().append(&told).unwrap();
+        }
+        for progress in reported {
+            space.progress().append(progress).unwrap();
+        }
+        let mut all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+        let told = all.spaces[0].terminals.remove(1).review_news;
+        told.map(|told| told.news.kind)
+    }
+
+    fn progress(at: u64, ready: bool, starts: bool) -> Progress {
+        Progress {
+            run: "fix-anchors".to_string(),
+            at,
+            text: String::new(),
+            done: None,
+            ready,
+            starts,
+            folder: None,
+            tree: None,
+        }
+    }
+
+    #[test]
+    fn all_keeps_how_a_review_stands_for_a_worker_started_again() {
+        let asked = [Kind::ChangesRequested, Kind::Failed];
+        let delivery = progress(3, true, false);
+        let worked = progress(6, false, false);
+
+        let approved = told_in_a_new_terminal(&[Kind::Approved], slice::from_ref(&delivery));
+        let went_on = told_in_a_new_terminal(&[Kind::Approved], &[delivery, worked.clone()]);
+        let changes = told_in_a_new_terminal(&asked, &[worked]);
+
+        assert_eq!(approved, Some(Kind::Approved));
+        assert_eq!(went_on, None, "the worker made something new");
+        assert_eq!(changes, Some(Kind::ChangesRequested));
+    }
+
+    #[test]
+    fn all_gives_a_run_that_reuses_a_name_none_of_the_last_ones_news() {
+        let before = progress(4, false, true);
+        let after = progress(6, false, true);
+
+        let same = told_in_a_new_terminal(&[Kind::ChangesRequested], &[before]);
+        let reused = told_in_a_new_terminal(&[Kind::ChangesRequested], &[after]);
+
+        assert_eq!(same, Some(Kind::ChangesRequested));
+        assert_eq!(reused, None);
     }
 
     #[test]

@@ -247,7 +247,7 @@ fn ended(entry: &Entry) -> Why {
 
 /// Whether `news` of an earlier terminal still says how the run in `entry` stands: Heelr
 /// started its worker again, and nothing it did since changed what it delivered before.
-fn outlives(news: &News, entry: &Entry) -> bool {
+pub(crate) fn outlives(news: &News, entry: &Entry) -> bool {
     let delivery = entry.delivery.as_ref();
     news.kind.outlasts_a_quiet_turn() && delivery.is_some_and(|it| it.at <= news.at)
 }

@@ -123,8 +123,8 @@ pub struct Entry {
     pub run: Option<String>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
-    /// The latest news of the run from this terminal, or `changes-requested` while its worker
-    /// makes those changes. It says how the run's review stands.
+    /// The latest news of the run that still holds for this terminal, or `changes-requested`
+    /// while its worker makes those changes. It says how the run's review stands.
     pub review_news: Option<Told>,
     /// The run's last delivery, while it stands, as [`crate::run::last_delivery`] says. A
     /// worker that ended its turn is ready by it, as the watcher says.
@@ -301,21 +301,23 @@ pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::
     gather_from(hc, root, &space, seen)
 }
 
-/// The news that says how the review of `run` stands, for its worker in `address`. Only
-/// `changes-requested` outlasts the worker's turns, because a turn can end any other state.
-fn review_news<'a>(news: &'a [News], run: &str, address: &str) -> Option<&'a News> {
+/// The news that says how the review of the run in `entry` stands, from the run's start at
+/// `started`. Only `changes-requested` outlasts turns, because one can end any other state.
+fn review_news<'a>(news: &'a [News], entry: &Entry, started: u64) -> Option<&'a News> {
+    let run = entry.run.as_deref()?;
     let mut told = news
         .iter()
         .rev()
-        .filter(|told| told.run == run && told.address == address)
+        .filter(|told| told.run == run && told.at >= started)
         .peekable();
-    let last = *told.peek()?;
-    let standing = told.find(|told| !told.kind.is_of_a_turn());
-    Some(
-        standing
-            .filter(|told| told.kind == Kind::ChangesRequested)
-            .unwrap_or(last),
-    )
+    // Heelr might have started the worker again since, in a new terminal.
+    let last = told
+        .peek()
+        .copied()
+        .filter(|told| told.address == entry.address || inbox::outlives(told, entry));
+    told.find(|told| !told.kind.is_of_a_turn())
+        .filter(|told| told.kind == Kind::ChangesRequested)
+        .or(last)
 }
 
 /// [`gather`] for the space with the id `space`, whose terminals are `seen`.
@@ -342,6 +344,12 @@ fn gather_from(
         .collect();
     let runs = terminals.iter().filter_map(|entry| entry.run.as_deref());
     let mut deliveries = last_deliveries(&folder, runs, &records, &told);
+    // A run that reuses a name starts with none of the last one's news.
+    let started: BTreeMap<String, u64> = records
+        .iter()
+        .filter(|record| record.starts)
+        .map(|record| (record.run.clone(), record.at))
+        .collect();
     let mut progress: BTreeMap<String, Progress> = records
         .into_iter()
         .map(|progress| (progress.run.clone(), progress))
@@ -350,9 +358,8 @@ fn gather_from(
         if let Some(run) = &entry.run {
             entry.delivery = deliveries.remove(run);
             entry.progress = progress.remove(run);
-            entry.review_news = review_news(&news, run, &entry.address)
-                .cloned()
-                .map(Told::from);
+            let started = started.get(run).copied().unwrap_or_default();
+            entry.review_news = review_news(&news, entry, started).cloned().map(Told::from);
         }
     }
 
