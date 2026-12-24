@@ -2125,7 +2125,7 @@ test("stationOf orders the spaces by whose move it is: waiting, blocked, working
 
 test("stationOf puts the longest wait first among equals, by a space's oldest item", () => {
   const station = stationFor(
-    space("untimed", { inbox: [item("needs-you")] }),
+    space("no-time", { inbox: [item("needs-you")] }),
     space("new", { inbox: [item("ready", { since: NOW - 2 * MIN })] }),
     space("old", {
       inbox: [
@@ -2133,12 +2133,12 @@ test("stationOf puts the longest wait first among equals, by a space's oldest it
         item("ready", { since: NOW - 90 * MIN }),
       ],
     }),
-    space("untimed-too", { inbox: [item("needs-you")] }),
+    space("no-time-too", { inbox: [item("needs-you")] }),
   );
 
   assert.deepEqual(
     station.rows.map(({ id }) => id),
-    ["old", "new", "untimed", "untimed-too"],
+    ["old", "new", "no-time", "no-time-too"],
   );
   assert.equal(countsOf(station).longest, "1 h");
 });

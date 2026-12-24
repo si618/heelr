@@ -2006,16 +2006,24 @@ test("stationShown says it's checking until the signal shares something", () => 
 });
 
 test("stationShown keeps what the signal shared, with a capital on each error", () => {
-  const shared = heelr.stationOf(
-    [{ machine: "wsl", ok: false, error: "no core" }],
-    0,
-    [],
-  );
+  const shared = {
+    counts: [{ id: "runs" }],
+    rows: [
+      { id: "sp1", error: "couldn't use the state file" },
+      { id: "sp2", error: null },
+    ],
+    errors: ["couldn't ask heelr on wsl: no core"],
+    said: null,
+  };
 
   const drawn = stationShown(shared);
 
   assert.deepEqual(drawn, {
     ...shared,
+    rows: [
+      { id: "sp1", error: "Couldn't use the state file" },
+      { id: "sp2", error: null },
+    ],
     errors: ["Couldn't ask heelr on wsl: no core"],
   });
 });

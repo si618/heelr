@@ -27,6 +27,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 ```sh
 heelr status     # each terminal: address, agent, status, role, model when Heelr set one, run, last progress
 heelr inbox      # what waits on the engineer, the most urgent first
+heelr status --all  # the same as `heelr status` for every space, and starts no watcher
 heelr doctor     # check the install, with the fix for each fault. Exits with 1 when a check fails
 heelr state      # what the state folder holds, for finding why something went wrong
 ```

@@ -74,22 +74,45 @@ It uses `root`, `findNode`, `stop`, and `t` as the app's `sheet-tabs` mod define
 
 - **The icon's colour says what Heelr needs, in every space.** It takes the theme's colour for the most urgent thing that waits in any space: `blocked` for what's blocked or failed, then `done` for a run that's ready, then `idle` for a turn that ended, a delivery whose review waits for `heelr up`, or a space you paused. With nothing waiting, it's the theme's `working` colour while any Heelr agent works, and muted otherwise. Its label for a screen reader says the same in words, such as `Heelr: 2 waiting on you, 3 agents working`. It has no tooltip, which opened over the popup and said what the popup's rows say: the engineer took it out on 2026-12-19.
 - **A click hides or shows the panel,** as before.
-- **Resting the pointer on it opens a popup under it,** after a quarter of a second, with the popup's right edge under the button's. The signal places it from `heelr-anchor`, and opens nothing until the button has shared it. Until 2026-12-19 the popup opened at the pointer, so one that opened after the pointer had moved, such as onto the panel's foot, opened there. It lists a row for each space with a live drover, herd, or watcher: the space's name, its drover's status or `paused`, and how many things wait there. A click on a row shows the space and focuses its drover, with `space.select` and then `agent.focus`. Under a divider are `New Space`, `Run Demo`, `Doctor`, and `Help`. [New Space and Demo](#new-space-and-demo) says what the first two open. `Doctor` opens a dialog of every check `heelr doctor` makes, with an icon for its outcome, its summary, and its fix, and what to fix first. `Run again` runs the checks again, with a spinner beside it while they run, and the line under the title gives the time the last check ended: [Doctor](doctor.md). `Help` opens a dialog with a link to heelr.dev and two sections: `Commands`, shown first, has the commands you run, and `Keys` has the keys each of Heelr's views takes, under the view's name. Until 2026-12-24 both were on one page. Both run `heelr` on this machine when its `heelr` answered the signal, and otherwise on the first machine whose `heelr` did, so a window on a machine with `hc` alone opens both. A machine whose `heelr` couldn't answer gets one line under the rows, in the theme's `blocked` colour, with the first line of the error alone, such as `Couldn't ask heelr: error: unexpected argument '--all' found` from a `heelr` older than the mods. The popup closes on Esc, on a click beside it, and 0.4 seconds after the pointer leaves both it and the button.
+- **Resting the pointer on it opens a popup under it,** after a quarter of a second, with the popup's right edge under the button's. The signal places it from `heelr-anchor`, and opens nothing until the button has shared it. Until 2026-12-19 the popup opened at the pointer, so one that opened after the pointer had moved, such as onto the panel's foot, opened there. It lists a row for each space with a live drover, herd, or watcher: the space's name, its drover's status or `paused`, and how many things wait there. A click on a row shows the space and focuses its drover, with `space.select` and then `agent.focus`. Under a divider are `Space Station`, `New Space`, `Run Demo`, `Doctor`, and `Help`. [Space Station](#space-station) and [New Space and Demo](#new-space-and-demo) say what the first three open. `Doctor` opens a dialog of every check `heelr doctor` makes, with an icon for its outcome, its summary, and its fix, and what to fix first. `Run again` runs the checks again, with a spinner beside it while they run, and the line under the title gives the time the last check ended: [Doctor](doctor.md). `Help` opens a dialog with a link to heelr.dev and two sections: `Commands`, shown first, has the commands you run, and `Keys` has the keys each of Heelr's views takes, under the view's name. Until 2026-12-24 both were on one page. Both run `heelr` on this machine when its `heelr` answered the signal, and otherwise on the first machine whose `heelr` did, so a window on a machine with `hc` alone opens both. A machine whose `heelr` couldn't answer gets one line under the rows, in the theme's `blocked` colour, with the first line of the error alone, such as `Couldn't ask heelr: error: unexpected argument '--all' found` from a `heelr` older than the mods. The popup closes on Esc, on a click beside it, and 0.4 seconds after the pointer leaves both it and the button.
 
-The button reads one value the app shares between mods, `heelr-signal`, and sets two, `heelr-hover` and `heelr-anchor`. `heelr-anchor` holds the button's bounds in the window, from each move of the pointer over it, and it changes only when the bounds do, so a move redraws nothing. Heelr's mods do the rest: the signal writes the first and opens the popup, and the `heelr-menu` mod draws the popup and each dialog: [New Space and Demo](#new-space-and-demo) says what the first two do.
+The button reads one value the app shares between mods, `heelr-signal`, and sets two, `heelr-hover` and `heelr-anchor`. `heelr-anchor` holds the button's bounds in the window, from each move of the pointer over it, and it changes only when the bounds do, so a move redraws nothing. Heelr's mods do the rest: the signal writes the first and opens the popup, and the `heelr-menu` mod draws the popup and each dialog: [Space Station](#space-station) and [New Space and Demo](#new-space-and-demo) say what three of them do.
 
 ## Letter keys
 
 A button's first letter presses it in every dialog the menus open but New Space and Demo's form, where a letter types into a field. The letter is drawn bolder, and a screen reader's label names it while the button can be pressed.
 
-| Dialog       | Keys                                                                          |
-| ------------ | ----------------------------------------------------------------------------- |
-| `Heelr Down` | `D` for `Down` and `C` for `Cancel`, then `C` for `Close`                     |
-| `Doctor`     | `R` for `Run again`, `C` for `Close`                                          |
-| `Help`       | `O` for `Open heelr.dev`, `C` for `Close`                                     |
-| `Run Demo`   | While a demo runs, `E` for `End the demo` and `C` for `Close`, else no letter |
+| Dialog          | Keys                                                                          |
+| --------------- | ----------------------------------------------------------------------------- |
+| `Heelr Down`    | `D` for `Down` and `C` for `Cancel`, then `C` for `Close`                     |
+| `Doctor`        | `R` for `Run again`, `C` for `Close`                                          |
+| `Space Station` | `C` for `Close`                                                               |
+| `Help`          | `O` for `Open heelr.dev`, `C` for `Close`                                     |
+| `Run Demo`      | While a demo runs, `E` for `End the demo` and `C` for `Close`, else no letter |
 
 A key does nothing on a greyed button, with a modifier held, or while a list is open, and a key that's held down counts once. `letterPress` in `mods/heelr-menu/logic.js` is the rule. The app doesn't say on X11 that a key is held, so a key pressed again within 1 second without a key-up counts as held. X11 repeats a held key after 660 ms by default. The limit is there because a key-up can go to another window, such as the browser that `Open heelr.dev` opens, and the key would otherwise count as held from then on. `Esc` closes every dialog. `Heelr Up`, `Heelr Pause`, and `Heelr Resume` open no dialog, so they have no keys. Built on 2026-12-23.
+
+## Space Station
+
+`Space Station` shows every space's drover in one dialog. While it's open, the signal runs `heelr status --all --json` on each machine: every 5 seconds, and when a terminal changes in any space, as [the panel](#when-the-panel-asks-heelr-again) does. `stationOf` in the `heelr` mod's `logic.js` works out what it shows with the panel's own functions, so the two agree, and `station.js` in `mods/heelr-menu` draws it.
+
+- **`heelr status --all` lists each space with a live drover or herd, or with something in its inbox.** Each has the report `heelr status` gives it, from one listing of `hc`'s terminals and one `hc get` for each. A space that can't be read has why in `error`. It only reads, so it starts no watcher and takes `news.days` from your own settings alone.
+- **The rows are in the order of whose move it is,** and among equals the longest wait is first. A wait that heelr has no time for, such as a drover's question, comes after those with one.
+
+  | A space is | When                                                                                                 |
+  | ---------- | ---------------------------------------------------------------------------------------------------- |
+  | Waiting    | Its inbox holds something                                                                            |
+  | Blocked    | Its inbox is empty, and an agent such as a reviewer is blocked or failed, or the space can't be read |
+  | Working    | An agent works                                                                                       |
+  | Quiet      | None of these                                                                                        |
+
+- **`quiet` doesn't mean that nothing waits on you.** A drover that asks in plain text ends its turn, `hc` reports it `idle`, and the inbox doesn't list it. So the row shows what the drover last said, and the first count is `In your inbox`.
+- **A row has** the space's name, its drover's status and last line, the first three things in its inbox, and its first three runs, with a count of the rest. A run has its progress, and the inbox's word for it or else how its review stands, from `last_news`.
+- **The counts are** what's in your inbox, the agents blocked, the agents working, the runs in hand, and the longest wait. A blocked worker is in both of the first two.
+- **A click on a row opens the space and closes the dialog.** It does nothing else. A space the app has closed takes no click, and its tooltip says so.
+- **When a machine's `heelr` can't answer,** its rows stay, and the dialog's foot says why and how old they are.
+
+Built on 2026-12-25 for [heelr#233](https://github.com/si618/heelr/issues/233). The order by whose move it is and the counts come from cockpit's Home: [cockpit](comparisons.md#cockpit).
 
 ## New Space and Demo
 
@@ -183,6 +206,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 
 ## History
 
+- **2026-12-25:** The popup has `Space Station`: [Space Station](#space-station).
 - **2026-12-20:** The panel's foot shows the first line a label item's command printed, with each line that starts with `warning:`, the indented lines under it, and a count of the rest, and all of them on hover. `heelr up`, `pause`, and `resume` start each line you have to act on with `warning:`, and `up` indents the line under `the task wasn't sent` that says what to do. It showed the last line alone, such as `heelr up`'s `started its watcher in terminal t3`, which doesn't say what "its" is. The command's lines scroll past 40% of the panel's height, and shrink in a panel too short for that. The command's line and the watcher's line lost their 8 px indent, so they start where the rows above them do.
 - **2026-12-20:** A terminal's address never wraps, in the panel or the debug dialog, and its column is 40 pixels wide: [A terminal's address](#a-terminals-address). The column was 32 wide, so an address with wide letters, such as `t3mg`, wrapped its last letter onto a second line.
 - **2026-12-20:** The panel shows the space you switch to at once. It showed the last space's rows, under the app's `This view could not be re-rendered` banner, for up to 5 seconds.

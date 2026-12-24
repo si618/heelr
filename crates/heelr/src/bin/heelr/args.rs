@@ -980,6 +980,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn status_takes_a_space_or_every_space_and_not_both() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["heelr", "status"], args].concat());
+
+        let both = parse(&["--all", "--space", "sp1"]);
+
+        assert_eq!(
+            both.err().unwrap().kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+        assert!(parse(&["--all"]).is_ok());
+        assert!(parse(&["--space", "sp1"]).is_ok());
+    }
+
+    #[test]
     fn up_takes_a_prompt() {
         let cli = Cli::try_parse_from(["heelr", "up", "--prompt", "Add a dark theme."]).unwrap();
 

@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::{Report, SCHEMA, gather_from, report_of};
-use crate::hc::{Hc, Role, SPACE_LABEL, Seen, WATCHED_LABEL, seen_everywhere};
+use crate::hc::{Hc, Role, SPACE_LABEL, Seen, WATCHED_LABEL, seen_everywhere, space_shown};
 use crate::pause::State;
 use crate::state::Space;
 
@@ -33,7 +33,10 @@ impl All {
             .spaces
             .iter()
             .map(|report| match (&report.error, report.inbox.len()) {
-                (Some(error), _) => format!("space {}\ncouldn't be read: {error}", report.space),
+                (Some(error), _) => format!(
+                    "space {}\ncouldn't be read: {error}",
+                    space_shown(&report.space, report.space_name.as_deref())
+                ),
                 (None, 0) => report.to_text(),
                 (None, waiting) => format!(
                     "{}\n{waiting} in the inbox: run `heelr inbox --space {}`",
@@ -61,12 +64,13 @@ pub fn all(hc: &impl Hc, root: &Path, news_days: u32, at: u64) -> anyhow::Result
     let spaces = found
         .into_iter()
         .filter_map(|(space, seen)| {
-            let live = seen.iter().any(|seen| is_of_a_herd(seen));
+            let live = seen.iter().any(is_of_a_herd);
+            let name = seen.iter().find_map(|seen| seen.detail.space_name());
             let read = gather_from(hc, root, &space, seen)
                 .and_then(|gathered| report_of(hc, root, gathered, news_days, at));
             match read {
                 Ok(report) => (live || !report.inbox.is_empty()).then_some(report),
-                Err(error) => Some(unread(space, &error)),
+                Err(error) => Some(unread(space, name, &error)),
             }
         })
         .collect();
@@ -120,11 +124,11 @@ fn with_state(root: &Path) -> anyhow::Result<Vec<String>> {
 }
 
 /// The entry of a space that couldn't be read, because of `error`.
-fn unread(space: String, error: &anyhow::Error) -> Report {
+fn unread(space: String, space_name: Option<String>, error: &anyhow::Error) -> Report {
     Report {
         schema: SCHEMA,
         space,
-        space_name: None,
+        space_name,
         terminals: Vec::new(),
         demo: None,
         inbox: Vec::new(),
@@ -279,10 +283,14 @@ mod tests {
         // A folder where the space's news belongs can't be read as a log.
         let log = Space::new(state.path(), "sp1").unwrap().news();
         fs::create_dir_all(log.path()).unwrap();
+        let mut hc = three_spaces();
+        let shown = ("where".to_string(), "Docs / 1".to_string());
+        hc.terminals[0].labels.extend([shown]);
 
-        let all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), 7, 9).unwrap();
 
         assert_eq!(ids(&all), ["sp1", "sp2"]);
+        assert_eq!(all.spaces[0].space_name.as_deref(), Some("Docs"));
         assert!(all.spaces[0].error.is_some());
         assert_eq!(all.spaces[1].error, None);
         assert_eq!(all.spaces[1].terminals.len(), 1);
@@ -310,8 +318,11 @@ mod tests {
     fn to_text_separates_the_spaces_and_says_what_waits_and_what_failed() {
         let state = tempfile::tempdir().unwrap();
         let mut all = all(&three_spaces(), state.path(), 7, 9).unwrap();
-        all.spaces
-            .push(unread("sp9".to_string(), &anyhow::anyhow!("no access")));
+        all.spaces.push(unread(
+            "sp9".to_string(),
+            Some("Docs".to_string()),
+            &anyhow::anyhow!("no access"),
+        ));
 
         let text = all.to_text();
 
@@ -321,7 +332,7 @@ mod tests {
             blocks[1].ends_with("\n2 in the inbox: run `heelr inbox --space sp2`"),
             "{text}"
         );
-        assert_eq!(blocks[2], "space sp9\ncouldn't be read: no access");
+        assert_eq!(blocks[2], "space Docs (sp9)\ncouldn't be read: no access");
     }
 
     #[test]

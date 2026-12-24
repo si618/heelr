@@ -208,7 +208,11 @@ export function rowDetail(row) {
 export function stationShown(station) {
   if (!station || !Array.isArray(station.rows))
     return { counts: [], rows: [], errors: [], said: "Checking every space" };
-  return { ...station, errors: station.errors.map(capitalised) };
+  const rows = station.rows.map((/** @type {any} */ row) => ({
+    ...row,
+    error: row.error && capitalised(row.error),
+  }));
+  return { ...station, rows, errors: station.errors.map(capitalised) };
 }
 
 /** The version of `heelr doctor --json` this mod reads. */

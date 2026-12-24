@@ -121,6 +121,7 @@
   - **A status that clears isn't news at once,** because `hc` clears it both when an agent leaves for its shell and just before a terminal ends. The watcher waits for the terminal's own next event, and at the second heartbeat without one, 15 to 30 seconds on, calls the run `failed`. A worker whose terminal is removed while it's busy is `failed` too.
   - **Labels:** the watcher follows labels as well as statuses. A label can make a terminal the drover or a worker, and the watcher drops a terminal labelled into another space without news.
   - **One telling:** workers start with `--no-notify`, so the drover hears of a run once, from the watcher. A drover that restarts hears as much as the one that started the worker.
+- **Every space at once:** `heelr status --all` reports on each space with a live drover or herd, or with something in its inbox, and starts no watcher: [Space Station](dock.md#space-station).
 - **Inbox:** `heelr inbox` lists what waits on the engineer in a space, the most urgent first, and `heelr status --json` carries the same list for the panel. There is no hook handshake in the first version.
   - **What's in it,** in this order:
     1. Each live agent that reports `blocked`, the drover included, with the `kind` and message `hc` gives.

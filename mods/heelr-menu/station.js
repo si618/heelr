@@ -170,7 +170,9 @@ function spaceRow(t, row, compact, first, last) {
             .truncate()
             .text_color(t[wait.colour])
             .child(wait.label),
-          cut(`${id}-${wait.key}`, wait.who).flex_shrink(1),
+          ...(wait.who
+            ? [cut(`${id}-${wait.key}`, wait.who).flex_shrink(1)]
+            : []),
           cut(`${id}-${wait.key}-detail`, wait.detail)
             .flex_1()
             .text_color(t.muted),
