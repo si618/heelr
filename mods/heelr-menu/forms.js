@@ -26,12 +26,15 @@ import {
   ROW_WIDTH,
   AGENTS,
   COLUMNS,
+  COUNT,
   DEMO_TASKS,
   MOST_TASKS,
   NOT_BUILT,
   PULL_REQUEST,
+  BOX_GAP,
   answerOf,
   capitalised,
+  changedFrom,
   changedWith,
   demoAgents,
   demoPress,
@@ -55,6 +58,7 @@ import {
   lateSpace,
   madeSpace,
   modelChoices,
+  modelBoxes,
   modelName,
   modelValue,
   newSpaceArgs,
@@ -62,6 +66,11 @@ import {
   parseNewSettings,
   parsePlaybooks,
   playbookChoices,
+  columnWidth,
+  playbookWidth,
+  ABOUT_LINES,
+  aboutRoom,
+  shortened,
   refusal,
   sentForm,
   spaceName,
@@ -86,12 +95,8 @@ const START_MS = 600000;
 const ENDING_MS = 60000;
 // How long the app has to make a space, in steps of 100 ms.
 const MADE_STEPS = 50;
-// The narrowest a model's box is drawn.
-const MODEL_MIN = 96;
 // The narrowest a list is drawn, so a narrow box's names don't wrap.
 const LIST_MIN = 200;
-const AGENT = 130;
-const EFFORT = 96;
 // A five-row text box's height, for the one that only holds its place.
 const PROMPT = 116;
 /** What an empty `Name` says until its folder is chosen. */
@@ -551,15 +556,56 @@ function keyed(t, id, label, keys, main, act, why = null) {
     .on_click((_event, cx) => act(cx));
 }
 
+/** A line under a row's label. @param {Theme} t @param {string} text @param {string} colour */
+const said = (t, text, colour) =>
+  div()
+    .whitespace_normal()
+    .text_size(LOOK.words.about)
+    .line_height(LOOK.words.line)
+    .text_color(t[colour])
+    .child(text);
+
+/**
+ * A text that a pick changes, `among` every text it can be, each of `most` lines or fewer.
+ * @typedef {{ text: string, tip?: string | null, among: string[], most?: number }} Steady
+ */
+
+/**
+ * That text, as tall as the tallest it can be, so a pick moves nothing. They're side by side
+ * with the shown one in view, as the sections are.
+ * @param {Theme} t
+ * @param {string} id
+ * @param {Steady} line
+ */
+function steady(t, id, { text, tip, among, most }) {
+  const tallest = most ? most * parseInt(LOOK.words.line, 10) : null;
+  return h_flex()
+    .id(id)
+    .w_full()
+    .items_start()
+    .overflow_hidden()
+    .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
+    .children(
+      [text, ...among.filter((one) => one !== text)].map((one) =>
+        said(t, one, "muted")
+          .flex_none()
+          .w_full()
+          .when(tallest !== null, (el) =>
+            el.max_h(tallest ?? 0).overflow_hidden(),
+          ),
+      ),
+    );
+}
+
 /**
  * A card's row: what it is on the left, and its controls in a column of one width on the
  * right.
  * @param {Theme} t
  * @param {string} id
  * @param {string} label
- * @param {(string | { text: string, colour: string })[]} lines What's said under the label,
- *   in the muted colour unless it names one.
- * @param {number} width
+ * @param {(string | { text: string, colour: string } | Steady)[]} lines What's said under
+ *   the label, in the muted colour unless it names one.
+ * @param {number | null} width The column's, or null for as wide as the controls are.
  * @param {any[]} controls
  * @param {any[]} [aside] What sits before the column, such as `Reset`.
  * @param {boolean} [stacked] Whether the controls sit under the label, at its full width.
@@ -591,25 +637,21 @@ function field(
             .child(label),
         )
         .children(
-          lines
-            .map((line) =>
-              typeof line === "string" ? { text: line, colour: "muted" } : line,
-            )
-            .map(({ text, colour }) =>
-              div()
-                .whitespace_normal()
-                .text_size(LOOK.words.about)
-                .line_height(LOOK.words.line)
-                .text_color(t[colour])
-                .child(text),
-            ),
+          lines.map((line) =>
+            typeof line === "string"
+              ? said(t, line, "muted")
+              : "among" in line
+                ? steady(t, `${id}-about`, line)
+                : said(t, line.text, line.colour),
+          ),
         ),
     )
     .children(aside);
   const column = h_flex()
     .flex_none()
-    .flex_wrap()
-    .gap(8)
+    // Boxes that fill the column can round up to a pixel over it, so only a stacked row wraps.
+    .when(stacked, (el) => el.flex_wrap())
+    .gap(BOX_GAP)
     .items_center()
     .children(controls);
   const row = stacked
@@ -623,7 +665,13 @@ function field(
     .py(LOOK.card.y)
     .justify_center()
     .children(stacked ? [words] : [words.flex_1().min_w(0)])
-    .child(stacked ? column.w_full() : column.w(width).justify_end());
+    .child(
+      stacked
+        ? column.w_full()
+        : width === null
+          ? column
+          : column.w(width).justify_end(),
+    );
 }
 
 /** A bordered box as wide as what's left of its row. @param {Theme} t */
@@ -657,7 +705,8 @@ const arrow = (t) => div().flex_none().text_color(t.muted).child("▾");
  * @param {Menu} view
  * @param {Theme} t
  * @param {string} id
- * @param {{ value: string | null, label: string, on: boolean, off?: boolean, beside?: string }[]} choices
+ * @param {{ value: string | null, label: string, on: boolean, off?: boolean, beside?: string, tip?: string }[]} choices
+ *   One with a `tip` is cut where it's too long, and its tooltip gives the tip.
  * @param {(value: string | null, cx: Context) => void} pick
  * @param {number} width The box's that it opens from.
  */
@@ -702,6 +751,7 @@ function listed(view, t, id, choices, pick, width) {
           .py(4)
           .rounded(5)
           .when(index === at, (el) => el.bg(t.selected))
+          .when(Boolean(one.tip), (el) => el.truncate().tooltip(one.tip ?? ""))
           .child(one.label);
         if (one.beside)
           row
@@ -810,7 +860,7 @@ function combo(
     return v_flex()
       .flex_none()
       .w(width)
-      .child(typed.flex_none().w(width))
+      .child(typed.flex_none().w_full())
       .child(list);
   return v_flex()
     .flex_1()
@@ -832,18 +882,20 @@ function combo(
  * @param {Theme} t
  * @param {string} id
  * @param {number} width
- * @param {{ value: string | null, label: string, on: boolean, off?: boolean }[]} choices
+ * @param {{ value: string | null, label: string, on: boolean, off?: boolean, tip?: string }[]} choices
  * @param {(value: string | null, cx: Context) => void} pick
  */
 function select(view, t, id, width, choices, pick) {
+  const on = choices.find((one) => one.on);
   const box = boxed(t)
     .id(`${id}-open`)
     .cursor_pointer()
+    .when(Boolean(on?.tip), (el) => el.tooltip(on?.tip ?? ""))
     .child(
       div()
         .flex_1()
         .truncate()
-        .child(choices.find((one) => one.on)?.label ?? ""),
+        .child(on?.label ?? ""),
     )
     .child(arrow(t));
   const list = Popover.new(id)
@@ -924,10 +976,6 @@ function alternate(t, layout) {
     .text_color(t.dim);
 }
 
-/** The model box's width in a column of controls this wide. @param {number} column */
-const modelWidth = (column) =>
-  Math.max(MODEL_MIN, column - AGENT - EFFORT - 16);
-
 /** A box with its name over it, which stays with the box where the row wraps. @param {Theme} t @param {string} name @param {any} box */
 function named(t, name, box) {
   return v_flex()
@@ -943,7 +991,13 @@ function setting(view, t, row, layout, live) {
     /** @type {string | null} */ value,
     /** @type {Context} */ cx,
   ) => {
-    view.form.changed = changedWith(view.form.changed, row.key, value);
+    view.form.changed = changedFrom(
+      view.settings,
+      view.form.changed,
+      row.key,
+      value,
+      view.made !== null,
+    );
     view.models.get(row.key)?.set_value(modelName(value ?? ""));
     cx.notify();
   };
@@ -956,6 +1010,9 @@ function setting(view, t, row, layout, live) {
       .id(`space-${name}-${row.key}`)
       .w(28)
       .h(28)
+      // The outline doesn't clip its corners, so each end fits inside its curve.
+      .when(name === "less", (el) => el.rounded_l(6))
+      .when(name === "more", (el) => el.rounded_r(6))
       .flex()
       .items_center()
       .justify_center()
@@ -971,7 +1028,8 @@ function setting(view, t, row, layout, live) {
   };
   const input = view.models.get(row.key);
   // Explicit, because a popover's trigger is only as wide as what's in it.
-  const wide = modelWidth(layout.controls);
+  const boxes = modelBoxes(layout);
+  const [agent, wide, effort] = boxes.map((one) => one.width);
   const control =
     row.kind === "model"
       ? input
@@ -981,11 +1039,11 @@ function setting(view, t, row, layout, live) {
                   view,
                   t,
                   `space-agent-${row.key}`,
-                  AGENT,
+                  agent,
                   AGENTS,
                   () => {},
                 )
-              : boxed(t).flex_none().w(AGENT).child("Claude Code"),
+              : boxed(t).flex_none().w(agent).child("Claude Code"),
             live
               ? combo(
                   view,
@@ -1007,12 +1065,16 @@ function setting(view, t, row, layout, live) {
               .id(`space-effort-${row.key}`)
               .tooltip(NOT_BUILT)
               .flex_none()
-              .w(EFFORT)
+              .w(effort)
               .text_color(t.dim)
               .child(div().flex_1().child("Default"))
               .child(arrow(t)),
           ].map((box, index) =>
-            layout.stacked ? named(t, COLUMNS[index], box) : box,
+            layout.stacked
+              ? named(t, COLUMNS[index], box)
+              : box.when(boxes[index].gives, (/** @type {any} */ el) =>
+                  el.flex_shrink(1).min_w(0),
+                ),
           )
         : []
       : row.kind === "switch"
@@ -1028,9 +1090,15 @@ function setting(view, t, row, layout, live) {
               .border_1()
               .border_color(t.border)
               .bg(t.raised)
-              .overflow_hidden()
               .child(step("less", "−", row.less))
-              .child(div().w(54).flex().justify_center().child(row.shown))
+              .child(
+                div()
+                  .w(COUNT)
+                  .flex_none()
+                  .flex()
+                  .justify_center()
+                  .child(row.shown),
+              )
               .child(step("more", "+", row.more)),
           ];
   return field(
@@ -1038,7 +1106,7 @@ function setting(view, t, row, layout, live) {
     `space-setting-${row.key}`,
     row.label,
     [row.note],
-    layout.controls,
+    columnWidth(layout, row.kind),
     control,
     row.changed
       ? [
@@ -1051,7 +1119,7 @@ function setting(view, t, row, layout, live) {
   ).when(row.changed, (el) => el.font_semibold());
 }
 
-/** Draws a section's row, `under` its label or beside it. @param {Theme} t @param {ReturnType<typeof formLayout>} layout */
+/** Draws a section's row, `under` its label or beside it. @param {Theme} t @param {{ stacked: boolean, controls: number | null }} layout */
 const rowIn =
   (t, { controls, stacked }) =>
   (
@@ -1064,20 +1132,38 @@ const rowIn =
   ) =>
     field(t, id, label, lines, controls, boxes, [], under, wrong);
 
-/** @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
-function playbookRow(view, t, layout, live) {
+/** {@link rowIn} for a row whose control is a switch. @param {Theme} t @param {ReturnType<typeof formLayout>} layout */
+const switchIn = (t, layout) =>
+  rowIn(t, { ...layout, controls: columnWidth(layout, "switch") });
+
+/** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size @param {boolean} live */
+function playbookRow(view, t, size, live) {
+  const layout = formLayout(size);
   const choices = playbookChoices(view.playbooks, view.form.playbook).map(
-    (one) => ({ ...one, value: one.name }),
+    (one) => ({ ...one, value: one.name, tip: one.label }),
   );
   const playbook = choices.find((one) => one.on);
   const pick = (/** @type {string | null} */ name) => {
     view.form.playbook = name;
   };
+  const width = playbookWidth(layout);
+  const label = playbook?.label ?? " ";
   const box = live
-    ? select(view, t, "form-playbooks", layout.controls, choices, pick)
-    : boxed(t).child(playbook?.label ?? " ");
-  const about = [playbook?.about ?? ""];
-  return rowIn(t, layout)("form-playbook", "Playbook", about, [box]);
+    ? select(view, t, "form-playbooks", width, choices, pick)
+    : boxed(t)
+        .id("form-playbook-box")
+        .tooltip(label)
+        .child(div().flex_1().truncate().child(label));
+  const room = aboutRoom(size);
+  const about = [
+    {
+      ...shortened(playbook?.about ?? "", room),
+      among: choices.map((one) => shortened(one.about, room).text),
+      most: ABOUT_LINES,
+    },
+  ];
+  const row = rowIn(t, { ...layout, controls: width });
+  return row("form-playbook", "Playbook", about, [box]);
 }
 
 /** @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout */
@@ -1087,7 +1173,7 @@ function debugRow(view, t, layout) {
     cx.notify();
   });
   const about = ["Start the watcher with --debug"];
-  return rowIn(t, layout)("form-debug", "Debug", about, [turn]);
+  return switchIn(t, layout)("form-debug", "Debug", about, [turn]);
 }
 
 /**
@@ -1212,7 +1298,7 @@ export function spacePage(view, t, size) {
       ],
       folderIs?.empty === false,
     ).when(fixed, (el) => el.opacity(0.5)),
-    playbookRow(view, t, layout, live),
+    playbookRow(view, t, size, live),
     row(
       "space-prompt",
       "First request",
@@ -1264,10 +1350,14 @@ function sectioned(view, t, layout, sections, first) {
         h_flex()
           .flex_none()
           .w(column)
-          .gap(8)
+          .gap(BOX_GAP)
           .children(
-            [AGENT, modelWidth(column), EFFORT].map((width, index) =>
-              div().flex_none().w(width).child(COLUMNS[index]),
+            modelBoxes(layout).map(({ width, gives }, index) =>
+              div()
+                .flex_none()
+                .w(width)
+                .when(gives, (el) => el.flex_shrink(1).min_w(0))
+                .child(COLUMNS[index]),
             ),
           ),
       );
@@ -1305,7 +1395,7 @@ function sectioned(view, t, layout, sections, first) {
                   ? first(live(pane))
                   : pane.id === "pull"
                     ? PULL_REQUEST.map(([label, about, turns]) =>
-                        rowIn(t, layout)(
+                        (turns ? switchIn : rowIn)(t, layout)(
                           `pull-${label}`,
                           label,
                           [about],
@@ -1440,13 +1530,14 @@ export function demoPage(view, t, size) {
       t,
       layout,
       spaceSections(view.settings, form.changed, problems, demo),
-      (live) => demoRows(view, t, layout, live),
+      (live) => demoRows(view, t, size, live),
     ),
   };
 }
 
-/** The rows of the `Demo` section. @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
-function demoRows(view, t, layout, live) {
+/** The rows of the `Demo` section. @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size @param {boolean} live */
+function demoRows(view, t, size, live) {
+  const layout = formLayout(size);
   const row = rowIn(t, layout);
   const { fake, artifact, tasks } = view.demo;
   const set =
@@ -1472,13 +1563,20 @@ function demoRows(view, t, layout, live) {
     row(
       "demo-agents",
       "Agents",
-      [agentsOf(view).long],
+      [
+        {
+          text: agentsOf(view).long,
+          among: Object.values(view.reviewers).map(
+            (reviewers) => demoAgents(view.demo, reviewers).long,
+          ),
+        },
+      ],
       [
         chip(t, "demo-fake", "Fake", fake, set({ fake: true })),
         chip(t, "demo-real", "Real", !fake, set({ fake: false })),
       ],
     ),
-    playbookRow(view, t, layout, live),
+    playbookRow(view, t, size, live),
     row(
       "demo-tasks",
       "Tasks",
@@ -1487,7 +1585,7 @@ function demoRows(view, t, layout, live) {
       wrong?.empty === false,
       true,
     ).when(fake, (el) => el.opacity(0.5)),
-    row(
+    switchIn(t, layout)(
       "demo-artifact",
       "Artifact",
       [published],

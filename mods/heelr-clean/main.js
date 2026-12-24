@@ -422,13 +422,18 @@ export default class HeelrClean extends View {
    * A file: a row that opens and closes it, then its content while it's open.
    * @param {Theme} t
    * @param {FileRow} file
+   * @param {boolean} first Whether it's at the top of its card.
+   * @param {boolean} last Whether it's at the foot of its card.
    */
-  file(t, file) {
+  file(t, file, first, last) {
     const key = fileKey(file);
     const open = file.open !== this.turned.has(key);
     const row = h_flex()
       .id(`row-${key}`)
       .w_full()
+      // The card doesn't clip its corners, so a row at its edge fits inside its curve.
+      .when(first, (el) => el.rounded_t(10))
+      .when(last && !open, (el) => el.rounded_b(10))
       .gap(8)
       .px(12)
       .py(7)
@@ -516,11 +521,13 @@ export default class HeelrClean extends View {
         files.shown.length > 0
           ? [
               card().children(
-                files.shown.map((file, at) =>
-                  at === 0
-                    ? this.file(t, file)
-                    : this.file(t, file).border_t(1).border_color(t.border),
-                ),
+                files.shown.map((file, at) => {
+                  const last = at === files.shown.length - 1;
+                  const row = this.file(t, file, at === 0, last);
+                  return at === 0
+                    ? row
+                    : row.border_t(1).border_color(t.border);
+                }),
               ),
             ]
           : [],

@@ -118,7 +118,30 @@ export const MOD_KEYS = [
   },
 ];
 
-/** The sections of the help dialog's `Keys`: each mod that handles a key. */
+/**
+ * The help dialog's sections. The first shows as it opens.
+ * @type {{ id: string, title: string, icon: string, mark: null }[]}
+ */
+export const HELP_SECTIONS = [
+  {
+    id: "commands",
+    title: "Commands",
+    icon: "mods/workspace-chrome/terminal.svg",
+    mark: null,
+  },
+  {
+    id: "keys",
+    title: "Keys",
+    icon: "mods/heelr-menu/keyboard.svg",
+    mark: null,
+  },
+];
+
+/** The help dialog's section with this id, or the first. @param {string | undefined} id */
+export const helpSection = (id) =>
+  HELP_SECTIONS.find((one) => one.id === id) ?? HELP_SECTIONS[0];
+
+/** The groups of the help dialog's `Keys`: each mod that handles a key. */
 export function keySections() {
   return MOD_KEYS.filter((section) => section.keys.length > 0);
 }
@@ -428,10 +451,10 @@ export function downLead(name, state) {
   return `Ends ${name}'s watcher until you run heelr up. The herd keeps running.`;
 }
 
-// Each dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
-// these are copies of the names in `heelr-debug`'s `logic.js`, and a test compares the two.
+// Each dialog is sized as Heelr Settings is. A mod can't import another's file, so these are
+// copies of the names in `heelr-settings`'s `logic.js`, and a test compares the two.
 
-/** The dialog's share of the window's width, which `overlay` in the `heelr` mod gives too. */
+/** The dialog's share of the window's width, up to `WIDEST`. */
 export const WIDTH_SHARE = 0.8;
 
 /** The most of the window's height the dialog takes. */
@@ -468,14 +491,74 @@ export const LOOK = {
 /** The widest a card is drawn, as `heelr-settings` draws its own. */
 export const ROW_WIDTH = 720;
 
+/** A dialog's border, both sides together. */
+const BORDER = 2;
+
+/** The widest the dialog is drawn: the list of sections beside the widest card. */
+export const WIDEST = LOOK.nav.wide + 2 * LOOK.page.x + ROW_WIDTH + BORDER;
+
+/**
+ * Whether a click beside `view`'s dialog leaves it open, as `overlay` in the `heelr` mod says.
+ * @param {string} view
+ */
+export const isModal = (view) =>
+  view === "space" || view === "demo" || view === "down";
+
 /** The width of New Space's and Demo's column of controls. */
 export const CONTROLS = 440;
+
+// The widths of a role's boxes, which `Heelr Settings` shares, and a test compares the two.
+
+/** The width of the list of agents. */
+export const AGENT = 130;
+
+/** The width of the effort's box. */
+export const EFFORT = 96;
+
+/** The narrowest a model's box is drawn. */
+export const MODEL_MIN = 96;
+
+/** The width of a count's number between `−` and `+`, for three digits. */
+export const COUNT = 34;
+
+/** The room between two controls of a row. */
+export const BOX_GAP = 8;
 
 /** What each of a role's boxes is called: over the card, or over the box in a narrow dialog. */
 export const COLUMNS = ["Agent", "Model", "Effort"];
 
 // The narrowest a row's label is drawn beside the controls.
 const LABEL_MIN = 200;
+
+/**
+ * A role's agent, model, and effort, each `width` wide, which with their gaps fill the column.
+ * Beside the label, the model's box `gives` up what rounding to the screen's pixels adds.
+ * @param {Pick<ReturnType<typeof formLayout>, "stacked" | "controls">} layout
+ */
+export const modelBoxes = ({ stacked, controls }) => [
+  { width: AGENT, gives: false },
+  {
+    width: Math.max(MODEL_MIN, controls - AGENT - EFFORT - 2 * BOX_GAP),
+    gives: !stacked,
+  },
+  { width: EFFORT, gives: false },
+];
+
+/**
+ * The width of a setting's controls, or null for the control's own, which leaves the label
+ * the rest and puts `Reset` right before it. A model's line up with the headings over them.
+ * @param {ReturnType<typeof formLayout>} layout
+ * @param {string} kind
+ */
+export const columnWidth = ({ stacked, controls }, kind) =>
+  !stacked && kind !== "model" ? null : controls;
+
+/**
+ * The width of the playbook's box: the model's, or the whole row under its label.
+ * @param {ReturnType<typeof formLayout>} layout
+ */
+export const playbookWidth = (layout) =>
+  layout.stacked ? layout.controls : modelBoxes(layout)[1].width;
 
 /**
  * How New Space and Demo lay out in a dialog of `size`. When a row's label and controls don't fit
@@ -493,7 +576,7 @@ export function formLayout({ width, compact }) {
   if (width - list - inside(x) >= CONTROLS + card.gap + LABEL_MIN)
     return { stacked: false, nav: list, x, y, controls: CONTROLS };
   // Less the dialog's own border.
-  const room = width - 2 - nav.compact - inside(page.compactX);
+  const room = width - BORDER - nav.compact - inside(page.compactX);
   return {
     stacked: true,
     nav: nav.compact,
@@ -504,13 +587,77 @@ export function formLayout({ width, compact }) {
 }
 
 /**
+ * The width of a row's words beside the playbook's box, or over it in a stacked row.
+ * @param {{ width: number, compact: boolean }} size The dialog's.
+ */
+export function aboutRoom(size) {
+  const layout = formLayout(size);
+  const card = Math.min(
+    ROW_WIDTH,
+    size.width - BORDER - layout.nav - 2 * layout.x,
+  );
+  // Less the card's border and padding.
+  const inside = card - 2 - 2 * LOOK.card.x;
+  return layout.stacked
+    ? inside
+    : inside - LOOK.card.gap - playbookWidth(layout);
+}
+
+/** The most lines a playbook's description takes. */
+export const ABOUT_LINES = 3;
+
+// The room to allow a character of a description, with what a line loses at its end. The
+// app's own font takes about 5.5 at that size.
+const CHARACTER = 6;
+
+// The most characters of a tooltip's line, because the app draws a longer one past the window.
+const TIP = 80;
+
+/** `text` with a line break wherever a tooltip needs one. @param {string} text */
+const tipLines = (text) =>
+  text
+    .split(" ")
+    .reduce((/** @type {string[]} */ lines, word) => {
+      const line = `${lines.at(-1)} ${word}`;
+      return lines.length > 0 && line.length <= TIP
+        ? [...lines.slice(0, -1), line]
+        : [...lines, word];
+    }, [])
+    .join("\n");
+
+/**
+ * A description cut to about {@link ABOUT_LINES} lines, because the app can't cut one at a
+ * number of lines, with the whole of a cut one for its tooltip.
+ * @param {string} text
+ * @param {number} width
+ * @returns {{ text: string, tip: string | null }}
+ */
+export function shortened(text, width) {
+  const most = ABOUT_LINES * Math.floor(width / CHARACTER);
+  const characters = [...text];
+  if (characters.length <= most) return { text, tip: null };
+  const kept = characters.slice(0, most - 1).join("");
+  const space = kept.lastIndexOf(" ");
+  return {
+    text: `${space > 0 ? kept.slice(0, space) : kept}…`,
+    tip: tipLines(text),
+  };
+}
+
+/**
+ * The room under the last thing on a page, never less than at its sides.
+ * @param {{ x: number, y: number }} pad The room at the page's sides and at its top.
+ */
+export const roomBelow = ({ x, y }) => Math.max(x, y);
+
+/**
  * The dialog's size in a window, in the app's own pixels, and whether it's compact.
  * @param {{ width: number, height: number } | undefined} window The window's size, before
  *   the zoom. `herdr-app check` has none, so it gets a common one.
  * @param {number} zoom
  */
 export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
-  const width = (window.width * WIDTH_SHARE) / zoom;
+  const width = Math.min((window.width * WIDTH_SHARE) / zoom, WIDEST);
   const height = Math.min(
     (window.height * HEIGHT_SHARE) / zoom,
     Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
@@ -759,7 +906,7 @@ export function modelChoices(settings, changed, key) {
 /** The id of the section that has the setting `key`. @param {string} key */
 function sectionOf(key) {
   const part = key.split(".")[0];
-  return SECTIONS.some(([own]) => own === part) ? part : "other";
+  return SECTIONS.some((one) => one.id === part) ? part : SECTIONS[0].id;
 }
 
 /**
@@ -858,16 +1005,10 @@ export function refusal(error, settings, sent, first = "space") {
 const FAKE_READS_NONE =
   "Fake agents use no model, and play a script that needs the default review settings";
 
-// Each section's icon. `Review` and `Models` have the one `Heelr Settings` draws for them.
-/** @type {Record<string, string>} */
-const ICONS = {
-  space: "mods/workspace-chrome/folder.svg",
-  demo: "mods/workspace-chrome/terminal.svg",
-  models: "mods/workspace-chrome/settings.svg",
-  review: "mods/heelr-settings/review.svg",
-  pull: "mods/workspace-chrome/git-branch.svg",
-  other: "mods/workspace-chrome/layers.svg",
-};
+const SPACE_ICON = "mods/workspace-chrome/folder.svg";
+// The mark the tab bar draws for Heelr.
+const DEMO_ICON = "mods/heelr/heelr.svg";
+const PULL_ICON = "mods/heelr-menu/git-pull-request-arrow.svg";
 
 /**
  * A dialog's sections. `mark` is the triangle beside one, red for what's wrong and the
@@ -880,11 +1021,11 @@ const ICONS = {
 export function spaceSections(settings, changed, problems, demo = null) {
   return [
     demo
-      ? { id: "demo", title: "Demo", rows: [] }
-      : { id: "space", title: "Space", rows: [] },
+      ? { id: "demo", title: "Demo", icon: DEMO_ICON, rows: [] }
+      : { id: "space", title: "Space", icon: SPACE_ICON, rows: [] },
     ...settingSections(settings, changed),
-    { id: "pull", title: "Pull request", rows: [] },
-  ].map(({ id, title, rows }) => {
+    { id: "pull", title: "Pull request", icon: PULL_ICON, rows: [] },
+  ].map(({ id, title, icon, rows }) => {
     const unread = demo?.fake && rows.length > 0 ? FAKE_READS_NONE : null;
     const off = id === "pull" ? NOT_BUILT : unread;
     const here = problems.filter((one) => one.section === id);
@@ -894,7 +1035,7 @@ export function spaceSections(settings, changed, problems, demo = null) {
       wrong.length ? "blocked" : "ansi3"
     );
     const mark = why.length ? { colour, why: why.join("\n") } : null;
-    return { id, title, icon: ICONS[id], rows, mark, off };
+    return { id, title, icon, rows, mark, off };
   });
 }
 
@@ -918,13 +1059,19 @@ export function demoPress(doing, running) {
 // The model a second one is designed to take turns with.
 const ALTERNATES = "models.reviewer";
 
-// The dialog's sections of settings, by the part of a key before its first dot. A setting
-// of any other part is under `Other settings`.
-const SECTIONS = /** @type {[string, string][]} */ ([
-  ["models", "Models"],
-  ["review", "Review"],
-  ["other", "Other settings"],
-]);
+/**
+ * The dialog's sections of settings, in order, by the part of a key before its first dot. The
+ * first takes a setting of any other part. They're a copy of `heelr-settings`'s.
+ */
+export const SECTIONS = [
+  {
+    id: "general",
+    title: "General",
+    icon: "mods/workspace-chrome/settings.svg",
+  },
+  { id: "review", title: "Review", icon: "mods/heelr-settings/review.svg" },
+  { id: "models", title: "Models", icon: "mods/heelr-settings/bot.svg" },
+];
 
 /**
  * A row for each setting a space can have of its own, by section. A count has `less` and
@@ -960,10 +1107,9 @@ export function settingSections(settings, changed) {
       alternates: setting.key === ALTERNATES,
     };
   });
-  return SECTIONS.map(([id, title]) => ({
-    id,
-    title,
-    rows: rows.filter((row) => sectionOf(row.key) === id),
+  return SECTIONS.map((section) => ({
+    ...section,
+    rows: rows.filter((row) => sectionOf(row.key) === section.id),
   })).filter((section) => section.rows.length > 0);
 }
 
@@ -979,6 +1125,22 @@ export function changedWith(changed, key, value) {
   if (value === null || value.trim() === "") delete next[key];
   else next[key] = value;
   return next;
+}
+
+/**
+ * {@link changedWith} for a row's control: a count or a switch put back to the value its row
+ * started from is unchanged. A model's row starts at `Default`, which is null.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ * @param {string | null} value
+ * @param {boolean} [made] Whether the space is made. A failed `heelr up` may have written
+ *   another value in it, so the one put back is kept, and sent.
+ */
+export function changedFrom(settings, changed, key, value, made = false) {
+  const start = settings.find((one) => one.key === key)?.value;
+  const back = !made && typeof start !== "string" && String(start) === value;
+  return changedWith(changed, key, back ? null : value);
 }
 
 /**

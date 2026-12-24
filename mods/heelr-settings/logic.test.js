@@ -2,30 +2,33 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  AGENT,
   AGENTS,
+  BOX_GAP,
   COLUMNS,
   listKey,
   CONTROLS,
-  EFFORT,
+  COUNT,
   MODEL_MIN,
   MODEL_NAMES,
   SCHEMA,
+  SECTIONS,
   applied,
   candidates,
   current,
   dialogSize,
   formLayout,
   kept,
+  keptCopy,
   modelName,
-  modelWidth,
+  modelBoxes,
   parseSettings,
+  roomBelow,
   sections,
   settingsArgs,
   unsetNote,
 } from "./logic.js";
 import * as menu from "../heelr-menu/logic.js";
-import { readFileSync as readSource } from "node:fs";
+import { readdirSync, readFileSync as readSource } from "node:fs";
 import { KEYS as declaredKeys } from "./logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
@@ -42,7 +45,7 @@ const setting = (extra = {}) => ({
 const auto = (extra = {}) =>
   setting({
     key: "clean.auto",
-    label: "Clean up on its own",
+    label: "Clean up automatically",
     about: "Whether the watcher cleans up",
     value: false,
     default: false,
@@ -253,29 +256,36 @@ test("an unset model is worded as New Space words it", () => {
 });
 
 test("a model's row lays out as New Space's does", () => {
-  const forms = readSource(
-    new URL("../heelr-menu/forms.js", import.meta.url),
-    "utf8",
-  );
-  const theirs = (name) =>
-    Number(forms.match(new RegExp(`^const ${name} = (\\d+);`, "m"))?.[1]);
-
-  assert.deepEqual(
-    [AGENT, EFFORT, MODEL_MIN],
-    ["AGENT", "EFFORT", "MODEL_MIN"].map(theirs),
-  );
   assert.equal(CONTROLS, menu.CONTROLS);
+  assert.equal(BOX_GAP, menu.BOX_GAP);
   for (let width = 380; width < 1600; width += 20)
-    for (const compact of [true, false])
-      assert.deepEqual(
-        formLayout({ width, compact }),
-        menu.formLayout({ width, compact }),
-      );
+    for (const compact of [true, false]) {
+      const layout = formLayout({ width, compact });
+      assert.deepEqual(layout, menu.formLayout({ width, compact }));
+      assert.deepEqual(modelBoxes(layout), menu.modelBoxes(layout));
+      assert.equal(roomBelow(layout), menu.roomBelow(layout));
+    }
 });
 
 test("a role's boxes have the names New Space gives them", () => {
   assert.deepEqual(COLUMNS, ["Agent", "Model", "Effort"]);
   assert.deepEqual(menu.COLUMNS, COLUMNS);
+});
+
+test("roomBelow is at least the sides' room, in each layout", () => {
+  const layouts = [
+    { width: 968, compact: false },
+    { width: 560, compact: true },
+  ].map(formLayout);
+
+  const rooms = layouts.map((layout) => roomBelow(layout));
+
+  assert.deepEqual(rooms, [28, 16]);
+});
+
+test("a count's number is as wide in both mods, and holds three digits", () => {
+  assert.equal(COUNT, 34);
+  assert.equal(COUNT, menu.COUNT);
 });
 
 test("listKey moves past what can't be picked, and wraps", () => {
@@ -314,9 +324,26 @@ test("listKey does what New Space's does, in every list of up to four lines", ()
     }
 });
 
-test("modelWidth is what the agent and the effort leave, down to a floor", () => {
-  assert.equal(modelWidth(440), 198);
-  assert.equal(modelWidth(300), MODEL_MIN);
+test("modelBoxes fill the column, and the model's gives way beside its label", () => {
+  const boxes = modelBoxes({ stacked: false, controls: CONTROLS });
+
+  assert.deepEqual(boxes, [
+    { width: 130, gives: false },
+    { width: 198, gives: true },
+    { width: 96, gives: false },
+  ]);
+  const widths = boxes.reduce((sum, one) => sum + one.width, 0);
+  assert.equal(widths + 2 * BOX_GAP, CONTROLS);
+});
+
+test("modelBoxes under a label keep their widths, with a floor for the model's", () => {
+  const boxes = modelBoxes({ stacked: true, controls: 300 });
+
+  assert.deepEqual(boxes, [
+    { width: 130, gives: false },
+    { width: MODEL_MIN, gives: false },
+    { width: 96, gives: false },
+  ]);
 });
 
 test("applied sets the changed setting alone, and marks it as set", () => {
@@ -358,13 +385,15 @@ test("applied changes nothing when heelr lists no settings", () => {
   assert.deepEqual(after, { schema: 1, file: "f", settings: [] });
 });
 
-test("sections group settings by the first part of their key, in heelr's order", () => {
+test("sections are General, Review, and Models, whatever order heelr lists settings in", () => {
   const all = sections(
     settings(
-      setting(),
+      setting({ key: "models.drover", value: "", default: "" }),
       setting({ key: "review.rounds", label: "Review rounds" }),
+      setting(),
       auto(),
       setting({ key: "review.clean_rounds", label: "Clean review rounds" }),
+      setting({ key: "reflect.on_down", value: true, default: true }),
     ),
   );
 
@@ -376,29 +405,44 @@ test("sections group settings by the first part of their key, in heelr's order",
       section.rows.map((row) => row.key),
     ]),
     [
-      ["news", "News", "mods/heelr-settings/news.svg", ["news.days"]],
+      [
+        "general",
+        "General",
+        "mods/workspace-chrome/settings.svg",
+        ["news.days", "clean.auto", "reflect.on_down"],
+      ],
       [
         "review",
         "Review",
         "mods/heelr-settings/review.svg",
         ["review.rounds", "review.clean_rounds"],
       ],
-      ["clean", "Cleaning up", "mods/heelr-settings/clean.svg", ["clean.auto"]],
+      ["models", "Models", "mods/heelr-settings/bot.svg", ["models.drover"]],
     ],
+  );
+  assert.equal(current(all, null)?.id, "general");
+});
+
+test("sections put a setting this mod doesn't know in General", () => {
+  const keys = ["route.steps", "constructor.x", "reviewers.x", "plain"];
+
+  const all = sections(settings(...keys.map((key) => setting({ key }))));
+
+  assert.deepEqual(
+    all.map((section) => [section.id, section.rows.map((row) => row.key)]),
+    [["general", keys]],
   );
 });
 
-test("sections name one this mod doesn't know after its key, with the app's icon", () => {
-  const [section] = sections(settings(setting({ key: "route.steps" })));
+test("each section's icon that the mod holds is there, with no other left in its folder", () => {
+  const folder = new URL("./", import.meta.url);
+  const held = SECTIONS.map(({ icon }) => icon)
+    .filter((icon) => icon.startsWith("mods/heelr-settings/"))
+    .map((icon) => icon.split("/").at(-1));
 
-  assert.equal(section.title, "Route");
-  assert.equal(section.icon, "mods/workspace-chrome/settings.svg");
-});
+  const files = readdirSync(folder).filter((name) => name.endsWith(".svg"));
 
-test("sections don't take a name from what every object has", () => {
-  const [section] = sections(settings(setting({ key: "constructor.x" })));
-
-  assert.equal(section.title, "Constructor");
+  assert.deepEqual(files.sort(), held.sort());
 });
 
 test("sections are none when heelr lists no settings", () => {
@@ -457,16 +501,67 @@ test("a switch's row that is on offers to turn it off, and its reset", () => {
 
   assert.equal(row.value, "on");
   assert.equal(row.on, true);
-  assert.deepEqual(row.turn, { key: "clean.auto", value: false });
+  assert.deepEqual(row.turn, { key: "clean.auto", value: null });
   assert.deepEqual(row.reset, { key: "clean.auto", value: null });
 });
 
+test("a count stepped back to its default is removed from the file", () => {
+  const [above] = rowsOf(setting({ value: 8, set: true }));
+  const [below] = rowsOf(setting({ value: 6, set: true }));
+
+  assert.deepEqual(above.less, { key: "news.days", value: null });
+  assert.deepEqual(above.more, { key: "news.days", value: 9 });
+  assert.deepEqual(below.more, { key: "news.days", value: null });
+  assert.deepEqual(below.less, { key: "news.days", value: 5 });
+});
+
+test("a choice picked back to its default is removed from the file", () => {
+  const [row] = rowsOf(
+    setting({
+      key: "review.layout",
+      value: "split",
+      default: "unified",
+      choices: ["unified", "split"],
+      set: true,
+    }),
+  );
+
+  assert.deepEqual(
+    row.picks.map((pick) => pick.change),
+    [
+      { key: "review.layout", value: null },
+      { key: "review.layout", value: "split" },
+    ],
+  );
+  assert.deepEqual(row.reset, { key: "review.layout", value: null });
+});
+
+test("a row has no reset when the file sets the default itself", () => {
+  const rows = rowsOf(
+    setting({ set: true }),
+    auto({ set: true }),
+    setting({
+      key: "review.layout",
+      value: "unified",
+      default: "unified",
+      choices: ["unified", "split"],
+      set: true,
+    }),
+    { ...model("worker"), set: true },
+  );
+
+  assert.deepEqual(
+    rows.map((row) => row.reset),
+    [null, null, null, null],
+  );
+});
+
 test("current is the section the engineer picked", () => {
-  const all = sections(settings(setting(), auto()));
+  const all = sections(settings(setting(), setting({ key: "review.rounds" })));
 
-  const section = current(all, "clean");
+  const section = current(all, "review");
 
-  assert.equal(section.id, "clean");
+  assert.equal(section.id, "review");
 });
 
 test("current is the first section while none is picked, or the picked one is gone", () => {
@@ -475,12 +570,25 @@ test("current is the first section while none is picked, or the picked one is go
   const first = current(all, null);
   const gone = current(all, "review");
 
-  assert.equal(first.id, "news");
-  assert.equal(gone.id, "news");
+  assert.equal(first.id, "general");
+  assert.equal(gone.id, "general");
 });
 
 test("current is null when there are no sections", () => {
   assert.equal(current([], "news"), null);
+});
+
+test("keptCopy copies the file's path alone, and ticks once it's copied", () => {
+  assert.deepEqual(keptCopy(settings(), false), {
+    text: "/home/me/.config/heelr/settings.json",
+    says: "Copy the settings file's path",
+    icon: "mods/heelr-debug/copy.svg",
+  });
+  assert.deepEqual(keptCopy(settings(), true), {
+    text: "/home/me/.config/heelr/settings.json",
+    says: "Copied",
+    icon: "mods/heelr-debug/check.svg",
+  });
 });
 
 test("kept names the file, and the machine when the space is on another", () => {
@@ -491,7 +599,7 @@ test("kept names the file, and the machine when the space is on another", () => 
   assert.equal(there, "Kept in /home/me/.config/heelr/settings.json on wsl.");
 });
 
-test("dialogSize is 80% of the window, no taller than 4:3, with a floor of 480", () => {
+test("dialogSize is 80% of the window up to 968 wide, no taller than 4:3, with a floor of 480", () => {
   const sizes = [
     [{ width: 1920, height: 1080 }, 1],
     [{ width: 1476, height: 2100 }, 1],
@@ -504,8 +612,8 @@ test("dialogSize is 80% of the window, no taller than 4:3, with a floor of 480",
   });
 
   assert.deepEqual(sizes, [
-    [1536, 864, false],
-    [1181, 886, false],
+    [968, 726, false],
+    [968, 726, false],
     [480, 480, true],
     [480, 320, true],
     [768, 432, false],
@@ -544,7 +652,7 @@ test("sections offer each value of a setting that has choices, with the one in e
     {
       label: "Unified",
       on: false,
-      change: { key: "review.layout", value: "unified" },
+      change: { key: "review.layout", value: null },
     },
     {
       label: "Split",
@@ -562,7 +670,7 @@ test("sections offer each value of a setting that has choices, with the one in e
 test("a setting that has choices names its default", () => {
   const [row] = rowsOf(layout());
 
-  assert.equal(row.about, "How a diff is laid out. Default: unified.");
+  assert.equal(row.about, "How a diff is laid out. Default: Unified.");
 });
 
 test("sections offer nothing to pick for a setting with no choices", () => {
@@ -586,7 +694,7 @@ test("sections name each pair of colours in words, and the default", () => {
     {
       label: "Green and red",
       on: false,
-      change: { key: "review.colours", value: "green-red" },
+      change: { key: "review.colours", value: null },
     },
     {
       label: "Blue and orange",

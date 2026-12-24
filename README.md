@@ -142,17 +142,17 @@ The watcher reads the file from the commit the work started from, so a change ca
 
 Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `.heelr.json` overrides, and the ones below. A space can have its own values too, which win over both: `heelr up --set review.rounds=5` or `heelr settings set --space <id> review.rounds 5` sets one.
 
-| Setting           | What it sets                                                                                    | Default           |
-| ----------------- | ----------------------------------------------------------------------------------------------- | ----------------- |
-| `news.days`       | How many days of news `heelr status` and the panel show                                         | 7                 |
-| `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false`           |
-| `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`            |
-| `review.layout`   | How a review's diff opens: `unified`, `split`, or `auto`, which splits a wide pane              | `unified`         |
-| `review.colours`  | The colours of a review's diff: `green-red`, or `blue-orange` for a colour-blind reader         | `green-red`       |
-| `models.drover`   | The model the drover starts on, such as `opus`                                                  | Claude Code's own |
-| `models.worker`   | The model a worker starts on                                                                    | Claude Code's own |
-| `models.reviewer` | The model each reviewer starts on, and `models.reviewers.<name>` the model of one               | `models.worker`   |
-| `models.verifier` | The model each verifier starts on                                                               | `models.reviewer` |
+| Setting           | What it sets                                                                            | Default           |
+| ----------------- | --------------------------------------------------------------------------------------- | ----------------- |
+| `news.days`       | `heelr status` hides news older than this many days                                     | 7                 |
+| `clean.auto`      | Removes finished runs and other leftovers once they're older than `news.days`           | `false`           |
+| `reflect.on_down` | At `heelr down`, an agent reads what the space's agents learned and suggests changes    | `true`            |
+| `review.layout`   | How a review's diff opens: `unified`, `split`, or `auto`, which splits a wide pane      | `unified`         |
+| `review.colours`  | The colours of a review's diff: `green-red`, or `blue-orange` for a colour-blind reader | `green-red`       |
+| `models.drover`   | The model the drover starts on, such as `opus`                                          | Claude Code's own |
+| `models.worker`   | The model a worker starts on                                                            | Claude Code's own |
+| `models.reviewer` | The model each reviewer starts on, and `models.reviewers.<name>` the model of one       | `models.worker`   |
+| `models.verifier` | The model each verifier starts on                                                       | `models.reviewer` |
 
 A repository's `.heelr.json` overrides a model too. An agent that's running keeps the model it started on.
 

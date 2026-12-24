@@ -35,7 +35,6 @@ import {
   unreadableLine,
 } from "./logic.js";
 import { dialogSize as debugSize } from "../heelr-debug/logic.js";
-import { dialogSize as settingsSize } from "../heelr-settings/logic.js";
 import { KEYS as declaredKeys } from "./logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
@@ -1119,7 +1118,7 @@ test("dialogSize is compact in a window under 700 wide in the app's own pixels",
   assert.deepEqual(compact, [true, false, true, false]);
 });
 
-test("Heelr Debug, Heelr Clean up, and Heelr Settings are one size in every window", () => {
+test("Heelr Debug and Heelr Clean up are one size in every window, in the app's frame", () => {
   const windows = [300, 600, 699, 700, 1280, 1476, 1920, 3840].flatMap(
     (width) => [300, 480, 800, 1080, 2100].map((height) => ({ width, height })),
   );
@@ -1135,10 +1134,13 @@ test("Heelr Debug, Heelr Clean up, and Heelr Settings are one size in every wind
   const debug = sizesOf(debugSize);
 
   assert.deepEqual(sizesOf(dialogSize), debug);
-  assert.deepEqual(sizesOf(settingsSize), debug);
-  for (const mod of ["heelr-debug", "heelr-clean", "heelr-settings"]) {
-    const { width, height } = overlayOf(mod);
-    assert.deepEqual([width, height], [WIDTH_SHARE, undefined], mod);
+  for (const mod of ["heelr-debug", "heelr-clean"]) {
+    const { width, height, frame } = overlayOf(mod);
+    assert.deepEqual(
+      [width, height, frame],
+      [WIDTH_SHARE, undefined, undefined],
+      mod,
+    );
   }
 });
 
