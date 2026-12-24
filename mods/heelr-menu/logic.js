@@ -1064,10 +1064,12 @@ export function changedWith(changed, key, value) {
  * @param {Record<string, string>} changed
  * @param {string} key
  * @param {string | null} value
+ * @param {boolean} [made] Whether the space is made. A failed `heelr up` may have written
+ *   another value in it, so the one put back is kept, and sent.
  */
-export function changedFrom(settings, changed, key, value) {
+export function changedFrom(settings, changed, key, value, made = false) {
   const start = settings.find((one) => one.key === key)?.value;
-  const back = typeof start !== "string" && String(start) === value;
+  const back = !made && typeof start !== "string" && String(start) === value;
   return changedWith(changed, key, back ? null : value);
 }
 

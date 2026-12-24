@@ -949,6 +949,7 @@ function setting(view, t, row, layout, live) {
       view.form.changed,
       row.key,
       value,
+      view.made !== null,
     );
     view.models.get(row.key)?.set_value(modelName(value ?? ""));
     cx.notify();

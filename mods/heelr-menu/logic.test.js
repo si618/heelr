@@ -1478,6 +1478,21 @@ test("changedFrom drops a count or a switch put back to where its row started", 
   });
 });
 
+test("changedFrom keeps a value put back once the space is made, so a retry sends it", () => {
+  const failed = { "review.rounds": "9", "clean.auto": "true" };
+
+  const rounds = changedFrom(SETTINGS, failed, "review.rounds", "5", true);
+  const both = changedFrom(SETTINGS, rounds, "clean.auto", "false", true);
+
+  assert.deepEqual(both, { "review.rounds": "5", "clean.auto": "false" });
+  const args = upArgs("sp1", { ...spaceForm(), changed: both }, SETTINGS);
+  assert.ok(args.includes("review.rounds=5"));
+  assert.ok(args.includes("clean.auto=false"));
+  assert.deepEqual(changedFrom(SETTINGS, failed, "review.rounds", null, true), {
+    "clean.auto": "true",
+  });
+});
+
 test("changedFrom keeps a picked model, whose row starts at Default", () => {
   assert.deepEqual(changedFrom(SETTINGS, {}, "models.worker", "sonnet"), {
     "models.worker": "sonnet",
