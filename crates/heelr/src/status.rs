@@ -27,6 +27,8 @@ use crate::up::{self, Revived};
 use crate::waiting::{self, Waiting};
 use crate::watch::{self, Logged, News};
 
+pub mod all;
+
 /// The version of the JSON this command prints. A mod checks it before it reads the rest.
 pub const SCHEMA: u32 = 1;
 
@@ -71,6 +73,9 @@ pub struct Report {
     /// What `heelr down` would do about a reflection. `heelr status` fills it in from the
     /// engineer's settings, and it's `None` where no settings were read.
     pub reflect: Option<Outlook>,
+    /// Why the space couldn't be read, in an entry of `heelr status --all`. The other fields
+    /// are then empty. `None` for a space that was read.
+    pub error: Option<String>,
 }
 
 /// A piece of news, with the words a panel shows for its kind. The CLI owns the wording,
@@ -118,6 +123,8 @@ pub struct Entry {
     pub run: Option<String>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
+    /// The latest news of the run from this terminal, which says how its review stands.
+    pub last_news: Option<Told>,
     /// The run's last delivery, while it stands, as [`crate::run::last_delivery`] says. A
     /// worker that ended its turn is ready by it, as the watcher says.
     #[serde(skip)]
@@ -214,6 +221,7 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                 run: detail.labels.remove(RUN_LABEL),
                 model: detail.labels.remove(MODEL_LABEL),
                 progress: None,
+                last_news: None,
                 delivery: None,
                 own: false,
                 turns: detail.turn,
@@ -324,6 +332,11 @@ fn gather_from(
         if let Some(run) = &entry.run {
             entry.delivery = deliveries.remove(run);
             entry.progress = progress.remove(run);
+            entry.last_news = news
+                .iter()
+                .rfind(|told| told.run == *run && told.address == entry.address)
+                .cloned()
+                .map(Told::from);
         }
     }
 
@@ -461,6 +474,7 @@ fn report_of(
         state,
         paused_since: paused.map(|paused| paused.at),
         reflect: None,
+        error: None,
     })
 }
 

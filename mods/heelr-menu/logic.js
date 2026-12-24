@@ -1,5 +1,5 @@
 // Everything the Heelr menu decides: the popup under the tab bar's Heelr button, and a
-// dialog each for New Space, Demo, Doctor, Help, and Down. This file imports nothing from the app, so `node --test`
+// dialog each for Space Station, New Space, Demo, Doctor, Help, and Down. This file imports nothing from the app, so `node --test`
 // runs it. main.js only turns what these functions return into elements.
 
 /** @typedef {import("../types/heelr").DoctorReport} DoctorReport */
@@ -20,6 +20,12 @@ export const MENU_OPEN_KEY = "heelr-menu-open";
 
 /** The shared value this popup sets to ask the signal for a dialog, `{ view, at }`. */
 export const OPEN_KEY = "heelr-open";
+
+/** The shared value that holds what Space Station shows, which the signal works out. */
+export const STATION_KEY = "heelr-station";
+
+/** The shared value that holds Space Station's overlay id, which the dialog clears as it closes. */
+export const STATION_OPEN_KEY = "heelr-station-open";
 
 /** The height of one of the popup's rows, and of its divider, in px. */
 export const MENU_ROW = 30;
@@ -192,6 +198,17 @@ export function rowDetail(row) {
   const parts = [row.state === "paused" ? "paused" : row.drover];
   if (row.waiting > 0) parts.push(`${row.waiting} waiting`);
   return parts.join(", ");
+}
+
+/**
+ * What Space Station draws: what the signal shared, or that it's still asking.
+ * @param {any} station
+ * @returns {ReturnType<typeof import("../heelr/logic.js").stationOf>}
+ */
+export function stationShown(station) {
+  if (!station || !Array.isArray(station.rows))
+    return { counts: [], rows: [], errors: [], said: "Checking every space" };
+  return { ...station, errors: station.errors.map(capitalised) };
 }
 
 /** The version of `heelr doctor --json` this mod reads. */

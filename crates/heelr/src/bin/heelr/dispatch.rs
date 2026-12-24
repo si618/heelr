@@ -25,7 +25,34 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
 
     let result = match command {
         Command::Status {
+            all: true,
+            news_days,
+            json,
+            ..
+        } => state::root_from_env()
+            .and_then(|root| {
+                let hc = HcCli::from_env().within(CLI_LIMIT);
+                // `settings::levels` records in a space what it saw, and `--all` only reads.
+                let levels = settings::Levels {
+                    user: settings::file_from_env()
+                        .map(|file| settings::Place::user(&file).read())
+                        .transpose()?
+                        .unwrap_or_default(),
+                    ..settings::Levels::default()
+                };
+                let none = settings::Set::default();
+                let days = settings::count(settings::Key::NewsDays, news_days, &none, &levels);
+                status::all::all(&hc, &root, days, run::now())
+            })
+            .map(|all| {
+                (
+                    render(&all, json, status::all::All::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Status {
             space,
+            all: false,
             news_days,
             json,
         } => state::root_from_env()

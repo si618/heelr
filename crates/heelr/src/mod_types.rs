@@ -47,6 +47,8 @@ fn rendered() -> String {
         status::Report,
         status::Entry,
         status::Told,
+        // `heelr status --all --json`
+        status::all::All,
         hc::AgentState,
         hc::Role,
         run::Progress,

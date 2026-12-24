@@ -59,6 +59,13 @@ pub trait Hc {
     /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
     /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
     fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error>;
+    /// Every live terminal, whatever its labels.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
+    fn live_everywhere(&self) -> Result<Vec<Listed>, Error>;
     /// One terminal, with its labels and what its agent reports.
     ///
     /// # Errors
@@ -219,6 +226,24 @@ pub fn seen_in_space(hc: &impl Hc, space: &str) -> Result<Vec<Seen>, Error> {
             Ok(Seen { listed, detail })
         })
         .collect()
+}
+
+/// Each terminal on the machine, from one listing and one `hc get` for each terminal. A
+/// terminal that `hc rm` removed after the listing is left out.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the terminals or describe one of them.
+pub fn seen_everywhere(hc: &impl Hc) -> Result<Vec<Seen>, Error> {
+    let mut seen = Vec::new();
+    for listed in hc.live_everywhere()? {
+        match hc.terminal(&listed.address) {
+            Ok(detail) => seen.push(Seen { listed, detail }),
+            Err(error) if is_not_found(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(seen)
 }
 
 /// The terminals of `seen` whose program hasn't ended, each with its labels.

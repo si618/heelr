@@ -68,8 +68,11 @@ pub(crate) enum Command {
     /// Show the terminals in a space and what each one reports
     Status {
         /// The space to report on. Defaults to the space of the terminal this runs in
-        #[arg(long)]
+        #[arg(long, conflicts_with = "all")]
         space: Option<String>,
+        /// Report on every space on this machine with a live drover or herd, or with something in its inbox. Starts no watcher
+        #[arg(long)]
+        all: bool,
         /// How many days of news to show. Defaults to `news.days` in your settings, else 7
         #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..))]
         news_days: Option<u32>,
