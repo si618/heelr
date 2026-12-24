@@ -51,6 +51,10 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.role_terminals(role))
     }
 
+    fn live_terminals(&self) -> Result<Vec<Listed>, Error> {
+        self.after(self.hc.live_terminals())
+    }
+
     fn own_address(&self) -> Option<&str> {
         self.hc.own_address()
     }

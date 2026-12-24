@@ -223,6 +223,10 @@ pub enum Error {
     SubmitEarly { run: String },
     /// The engineer asked a question about a worktree that no run was delivered in.
     AskNobody { worktree: String },
+    /// No open space works in a clone of a pull request's repository.
+    NoClone { repository: String },
+    /// A pull request has no change that its base branch lacks.
+    PullUnchanged { base: String },
     /// A worker asked for a question the review doesn't hold, or one with no file.
     NoQuestion { id: String, worktree: String },
     /// A worker asked for a submission the review doesn't hold, or one with no file.
@@ -623,6 +627,12 @@ impl Error {
                 f,
                 "the worker of run `{run}` is still starting, so nothing was sent"
             ),
+            Self::NoClone { repository } => {
+                write!(f, "no open space works in a clone of {repository}")
+            }
+            Self::PullUnchanged { base } => {
+                write!(f, "the pull request changes nothing that isn't in `{base}`")
+            }
             Self::AskNobody { worktree } => write!(
                 f,
                 "no run was delivered in {worktree}, so there's nobody to ask"
@@ -1021,6 +1031,8 @@ impl std::error::Error for Error {
             | Self::NotThatFinish { .. }
             | Self::SubmitEarly { .. }
             | Self::AskNobody { .. }
+            | Self::NoClone { .. }
+            | Self::PullUnchanged { .. }
             | Self::NoQuestion { .. }
             | Self::NoSubmission { .. }
             | Self::FindingIncomplete { .. }

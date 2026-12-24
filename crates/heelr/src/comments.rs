@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::change::Change;
 use crate::decisions;
 use crate::error::{Error, advice};
 use crate::findings::{self, Entry};
@@ -136,14 +137,17 @@ pub struct Commented {
     pub schema: u32,
     #[serde(flatten)]
     pub comment: Comment,
+    /// What the review reads, which decides whether anyone is sent the comment.
+    #[serde(skip)]
+    pub(crate) change: Change,
 }
 
 impl Commented {
     /// The result as the engineer sees it in a terminal.
     pub fn to_text(&self) -> String {
         format!(
-            "`{}`, and goes when you finish: {}",
-            self.comment.action.name(),
+            "{}: {}",
+            self.change.kept(self.comment.action),
             self.comment.to_line()
         )
     }
@@ -311,6 +315,7 @@ pub fn add(space: &Space, folder: &Path, said: Said, at: u64) -> anyhow::Result<
             let commented = Commented {
                 schema: review::SCHEMA,
                 comment: comment.clone(),
+                change: draft.round.change(),
             };
             Ok((Some(Entry::Comment(comment)), commented))
         })

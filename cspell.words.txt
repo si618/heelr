@@ -4,6 +4,7 @@
 Addy
 anstyle
 anthropics
+ASKPASS
 atrule
 backslashed
 backticks
@@ -15,6 +16,7 @@ cacheinfo
 Cantarell
 Cascadia
 chatrooms
+CLICOLOR
 clike
 cmdline
 cmux
@@ -30,11 +32,14 @@ dontAsk
 expiries
 extrahead
 fabrikam
+feff
 Fernandes
+fffd
 firstmate
 followable
 Forgejo
 formatters
+fsmonitor
 Gebert
 Geist
 gitdir
@@ -95,6 +100,7 @@ quot
 quotepath
 Reavr
 Redline
+refspec
 resumable
 resvg
 rfind

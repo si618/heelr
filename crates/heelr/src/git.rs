@@ -3,7 +3,7 @@
 //! while its work is read. [`worktree`] makes a run's worktree.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 
 use serde::{Deserialize, Serialize};
 
@@ -35,12 +35,17 @@ pub struct Change {
     pub deleted: Option<u32>,
 }
 
-/// Runs `git <args>` in `folder`. `index` is the index file it works on in place of the
-/// repository's own.
-fn output(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<Output> {
+fn command(folder: &Path, args: &[&str]) -> Command {
     let mut command = in_folder("git", folder);
     // Paths are printed as they are, so a name outside ASCII isn't quoted and escaped.
     command.args(["-c", "core.quotepath=false"]).args(args);
+    command
+}
+
+/// Runs `git <args>` in `folder`. `index` is the index file it works on in place of the
+/// repository's own.
+fn output(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<Output> {
+    let mut command = command(folder, args);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index).envs(IDENTITY);
     }
@@ -61,7 +66,20 @@ fn try_git(folder: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
 
 /// What `git <args>` printed in `folder`. A git that fails is an error that says why.
 fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<String> {
-    let output = output(folder, args, index)?;
+    printed(folder, args, output(folder, args, index)?)
+}
+
+/// [`git`] with `variables` set, and the repository's own index.
+fn run_with(folder: &Path, args: &[&str], variables: &[(&str, &str)]) -> anyhow::Result<String> {
+    let mut command = command(folder, args);
+    let output = command
+        .envs(variables.iter().copied())
+        .output()
+        .map_err(|source| Error::GitNotStarted { source })?;
+    printed(folder, args, output)
+}
+
+fn printed(folder: &Path, args: &[&str], output: Output) -> anyhow::Result<String> {
     if !output.status.success() {
         return Err(Error::Git {
             args: args.iter().map(ToString::to_string).collect(),
@@ -338,16 +356,15 @@ pub fn is_as_in(root: &Path, commit: &str, path: &str) -> anyhow::Result<bool> {
 /// Returns [`Error::Git`] when `git update-ref` fails, and [`Error::GitNotStarted`] when git can't
 /// start.
 pub fn name(root: &Path, reference: &str, commit: &str) -> anyhow::Result<()> {
-    let no_hooks = format!(
-        "core.hooksPath={}",
-        root.join(".git/heelr-no-hooks").display()
-    );
-    git(
-        root,
-        &["-c", &no_hooks, "update-ref", reference, commit],
-        None,
-    )
-    .map(|_| ())
+    let args = ["-c", &no_hooks(root), "update-ref", reference, commit];
+    git(root, &args, None).map(|_| ())
+}
+
+/// The setting that keeps git from running a hook in the repository `root` is in: a folder
+/// for hooks that isn't there.
+fn no_hooks(root: &Path) -> String {
+    let nowhere = root.join(".git").join("heelr-no-hooks");
+    format!("core.hooksPath={}", nowhere.display())
 }
 
 /// Removes `reference`, so `git gc` can drop the commit it kept.
@@ -515,6 +532,7 @@ pub fn parse_changes(printed: &str) -> Vec<Change> {
 #[cfg(test)]
 pub(crate) mod fixture;
 pub mod merges;
+pub mod pull;
 pub mod worktree;
 
 pub use merges::{base_branches, branch, holds_each, merge_bases, merged_in};

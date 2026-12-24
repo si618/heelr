@@ -6,6 +6,13 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// `text` with nothing in it that a terminal acts on, such as the escape that starts a
+/// colour or moves the cursor. Lines and tabs stay.
+pub(crate) fn for_terminal(text: &str) -> String {
+    let acts = |c: char| c.is_control() && !matches!(c, '\n' | '\t');
+    text.replace("\r\n", "\n").replace(acts, "\u{fffd}")
+}
+
 /// `text` after a brief's `- **Label:**`: on one line, or as its list, indented in that item.
 /// Only a list's marker starts a line, so no other line can read as a heading or a fence.
 pub(crate) fn under_label(text: &str) -> String {
@@ -54,6 +61,16 @@ pub(crate) fn fence(code: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn for_terminal_leaves_no_character_a_terminal_acts_on() {
+        let hostile = "a\u{1b}[31mb\u{9b}2J\rc\r\n\td";
+
+        assert_eq!(
+            for_terminal(hostile),
+            "a\u{fffd}[31mb\u{fffd}2J\u{fffd}c\n\td"
+        );
+    }
 
     #[test]
     fn under_label_puts_each_item_on_a_line_of_its_own_under_the_label() {

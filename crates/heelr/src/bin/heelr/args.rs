@@ -36,7 +36,7 @@ pub(crate) struct Cli {
 
 /// Who runs each command, by its name. `heelr --commands` lists the engineer's, and a test
 /// fails when a command has no audience here, or has two.
-pub(crate) const AUDIENCE: [(&str, Audience); 24] = [
+pub(crate) const AUDIENCE: [(&str, Audience); 25] = [
     ("status", Audience::Both),
     ("inbox", Audience::Both),
     ("state", Audience::Both),
@@ -56,6 +56,7 @@ pub(crate) const AUDIENCE: [(&str, Audience); 24] = [
     ("review", Audience::Both),
     ("learn", Audience::Both),
     ("reflect", Audience::Both),
+    ("pr", Audience::Engineer),
     ("settings", Audience::Engineer),
     ("playbook", Audience::Both),
     ("reviewer", Audience::Both),
@@ -290,6 +291,11 @@ pub(crate) enum Command {
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
+    },
+    /// Open a GitHub pull request to read, and list those you opened
+    Pr {
+        #[command(subcommand)]
+        command: PrCommand,
     },
     /// Show your own settings, and change them
     Settings {
@@ -1212,6 +1218,30 @@ mod tests {
 
         assert_eq!((either, two), ([true; 3], [false; 3]));
     }
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum PrCommand {
+    /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
+    ///
+    /// It needs a public repository, and an open space that works in a clone of it.
+    Review {
+        /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
+        url: String,
+        /// The space to open it in, if that space works in a clone. Defaults to this terminal's,
+        /// else the newest that does
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text, and leave the Herdr app as it is
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the pull requests you opened, the latest first
+    List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
