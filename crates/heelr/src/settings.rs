@@ -550,8 +550,12 @@ impl Shown {
                 _ if setting.set => format!("yours, and {} without it", setting.default),
                 _ => "the default".to_string(),
             };
+            let values = match setting.choices {
+                [] => String::new(),
+                choices => format!("one of {}. ", choices.join(", ")),
+            };
             lines.push(format!(
-                "{:<19} {:<4} {from}: {}",
+                "{:<19} {:<4} {from}: {values}{}",
                 setting.key,
                 setting.value.to_string(),
                 setting.about
@@ -1662,12 +1666,33 @@ mod tests {
              review.verifiers    1    the default: Agents that check findings. Most must agree. Repositories can override\n\
              clean.auto          off  the default: Removes finished runs and other leftovers once they're older than your days of news\n\
              reflect.on_down     on   the default: An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read\n\
-             review.layout       unified the default: Auto splits when each side has 80 columns\n\
-             review.colours      green-red the default: Blue and orange for colour blindness\n\
+             review.layout       unified the default: one of unified, split, auto. Auto splits when each side has 80 columns\n\
+             review.colours      green-red the default: one of green-red, blue-orange. Blue and orange for colour blindness\n\
              models.drover       none the default: The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.worker       none the default: The model a worker starts on, such as `sonnet`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
              models.reviewer     none the default: The model each reviewer starts on. A repository's `.heelr.json` wins over it, and with neither it's the workers' model\n\
              models.verifier     none the default: The model each verifier starts on. A repository's `.heelr.json` wins over it, and with neither it's the reviewers' model"
+        );
+    }
+
+    #[test]
+    fn to_text_names_every_value_of_a_setting_that_has_choices() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"layout": "split"}}"#).unwrap();
+        let all = show(Some(&file)).unwrap();
+
+        let text = all.to_text();
+
+        let named: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.split_once("one of ").map(|(_, rest)| rest))
+            .filter_map(|rest| rest.split_once(". ").map(|(values, _)| values))
+            .collect();
+        assert_eq!(named, ["unified, split, auto", "green-red, blue-orange"]);
+        assert!(
+            text.contains("yours, and unified without it: one of unified, "),
+            "{text}"
         );
     }
 
