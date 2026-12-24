@@ -46,7 +46,12 @@ paused_since: number | null,
  * What `heelr down` would do about a reflection. `heelr status` fills it in from the
  * engineer's settings, and it's `None` where no settings were read.
  */
-reflect: ReflectOutlook | null, };
+reflect: ReflectOutlook | null, 
+/**
+ * Why the space couldn't be read, in an entry of `heelr status --all`. `space_name` is
+ * then still given when a terminal has it, and `state` is `down` even for a live space.
+ */
+error: string | null, };
 
 export type Terminal = { address: string, 
 /**
@@ -90,6 +95,11 @@ run: string | null,
  */
 progress: Progress | null, 
 /**
+ * The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
+ * terminal of the run, and an `approved` one then counts only while its delivery stands.
+ */
+review_news: Told | null, 
+/**
  * Whether the command that made this report ran in this terminal. An agent that reads
  * the report then knows which line is its own. Only [`report`] sets it.
  */
@@ -108,6 +118,12 @@ address: string,
  * What a blocked worker waits for, or how a failed worker or the drover ended.
  */
 detail: string | null, };
+
+export type AllStatus = { schema: number, 
+/**
+ * Each space, by id.
+ */
+spaces: Array<StatusReport>, };
 
 export type AgentState = string;
 

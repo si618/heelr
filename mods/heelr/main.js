@@ -34,6 +34,8 @@ import {
   MENU_OPEN_KEY,
   OPEN_KEY,
   SIGNAL_KEY,
+  STATION_KEY,
+  STATION_OPEN_KEY,
   askNow,
   footItems,
   banner,
@@ -57,8 +59,12 @@ import {
   machinesOf,
   menuStep,
   overlay,
+  heldAnswers,
   parseAll,
+  parseStation,
   signalOf,
+  stationKey,
+  stationOf,
   modeOf,
   popupLines,
   popupAt,
@@ -271,9 +277,64 @@ export default class Heelr extends View {
     // The `at` of the last dialog the popup asked for, so each request opens one.
     /** @type {unknown} */
     this.request = /** @type {any} */ (shared(OPEN_KEY))?.at ?? null;
+    // What Space Station holds while it's open, as the fields above do for the signal.
+    this.askingStation = false;
+    /** @type {string | null} */
+    this.sharedStation = null;
+    /** @type {string | null} */
+    this.stationAsked = null;
+    /** @type {import("./logic.js").StationAnswer[]} */
+    this.stationHeld = [];
     this.askAll(cx);
     cx.timer.every(REFRESH_MS, (cx) => {
-      if (shown(window())) this.askAll(cx);
+      if (!shown(window())) return;
+      this.askAll(cx);
+      if (shared(STATION_OPEN_KEY)) this.askStation(cx);
+    });
+  }
+
+  /**
+   * Asks each machine the app shows a space on, because each has its own spaces and heelr.
+   * @template T
+   * @param {string[]} args
+   * @param {(stdout: string) => { ok: true, all: T } | { ok: false, error: string }} parse
+   */
+  async askEach(args, parse) {
+    const answers = [];
+    for (const machine of machinesOf(spaces())) {
+      const ran = await this.heelr({ machine }, args);
+      const parsed =
+        ran.ok === true
+          ? parse(ran.stdout)
+          : { ok: /** @type {const} */ (false), error: ran.error };
+      answers.push(
+        parsed.ok === true
+          ? { machine, ok: true, at: Date.now(), all: parsed.all }
+          : { machine, ok: false, error: parsed.error },
+      );
+    }
+    return answers;
+  }
+
+  /** Asks what Space Station shows, and shares it. @param {Context} cx */
+  askStation(cx) {
+    if (this.askingStation) return;
+    this.askingStation = true;
+    this.stationAsked = stationKey(terminals(), spaces());
+    cx.spawn(async (cx) => {
+      const fresh = await this.askEach(
+        ["status", "--all", "--json"],
+        parseStation,
+      );
+      this.askingStation = false;
+      this.stationHeld = heldAnswers(this.stationHeld, fresh);
+      const open = spaces().map((space) => space.id);
+      const station = stationOf(this.stationHeld, Date.now(), open);
+      const json = JSON.stringify(station);
+      if (json !== this.sharedStation) setShared(STATION_KEY, station);
+      this.sharedStation = json;
+      // A terminal that changed during the call is asked about by the render this brings.
+      cx.notify();
     });
   }
 
@@ -282,21 +343,10 @@ export default class Heelr extends View {
     if (this.asking) return;
     this.asking = true;
     cx.spawn(async () => {
-      const answers = [];
-      // Each machine has its own spaces, and its own heelr to ask about them.
-      for (const machine of machinesOf(spaces())) {
-        const ran = await this.heelr({ machine }, ["inbox", "--all", "--json"]);
-        /** @type {ReturnType<typeof parseAll>} */
-        const parsed =
-          ran.ok === true
-            ? parseAll(ran.stdout)
-            : { ok: false, error: ran.error };
-        answers.push(
-          parsed.ok === true
-            ? { machine, ok: true, all: parsed.all }
-            : { machine, ok: false, error: parsed.error },
-        );
-      }
+      const answers = await this.askEach(
+        ["inbox", "--all", "--json"],
+        parseAll,
+      );
       this.asking = false;
       const signal = signalOf(answers);
       const json = JSON.stringify(signal);
@@ -354,8 +404,23 @@ export default class Heelr extends View {
     const request = /** @type {any} */ (shared(OPEN_KEY));
     if (request && request.at !== this.request) {
       this.request = request.at;
-      openOverlay(overlay(request.view, request.props ?? {}));
+      const id = openOverlay(overlay(request.view, request.props ?? {}));
+      if (request.view === "station") {
+        // What it held when it last closed might be hours old.
+        setShared(STATION_KEY, null);
+        this.sharedStation = null;
+        this.stationHeld = [];
+        this.stationAsked = null;
+        // The dialog clears it when it closes, however it closes.
+        setShared(STATION_OPEN_KEY, id);
+      }
     }
+    if (
+      shared(STATION_OPEN_KEY) &&
+      !this.askingStation &&
+      this.stationAsked !== stationKey(terminals(), spaces())
+    )
+      this.askStation(cx);
     this.stepMenu(cx);
     return div().size_full();
   }

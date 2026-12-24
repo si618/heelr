@@ -3,6 +3,11 @@ import { test } from "node:test";
 
 import {
   ALL_SCHEMA,
+  LONGEST_TEXT,
+  heldAnswers,
+  parseStation,
+  stationKey,
+  stationOf,
   CLEAN,
   CLEANED_KEY,
   CLOSE_AFTER,
@@ -1613,10 +1618,10 @@ test("overlay opens the popup where it's told, tall enough for its lines", () =>
     props: { view: "menu" },
     kind: "popup",
     width: 320,
-    height: 7 * 30 + 12,
+    height: 8 * 30 + 12,
     at: { x: 900, y: 40 },
   });
-  assert.equal(empty.height, 6 * 30 + 12);
+  assert.equal(empty.height, 7 * 30 + 12);
   assert.equal("at" in empty, false);
 });
 
@@ -2038,4 +2043,492 @@ test("ranOf gives the output of a command that exited 0, and else stderr, its la
   assert.deepEqual(said, { ok: false, error: "error: locked" });
   assert.deepEqual(printed, { ok: false, error: "space sp1 is still paused" });
   assert.deepEqual(silent, { ok: false, error: "heelr exited 2" });
+});
+
+// Space Station. A minute in ms, and the time each test calls now.
+const MIN = 60000;
+const NOW = 600 * MIN;
+
+const agent = (role, status, extra = {}) => ({
+  address: "t1",
+  agent: "claude-code",
+  status,
+  message: null,
+  role,
+  reviewer_title: null,
+  run: null,
+  progress: null,
+  review_news: null,
+  ...extra,
+});
+const runner = (run, status, extra = {}) =>
+  agent("worker", status, { run, ...extra });
+const item = (why, extra = {}) => ({
+  why,
+  label: `label of ${why}`,
+  address: "t2",
+  role: null,
+  run: null,
+  since: null,
+  detail: null,
+  ...extra,
+});
+const space = (id, extra = {}) => ({
+  space: id,
+  space_name: `name of ${id}`,
+  state: "up",
+  terminals: [agent("drover", "idle")],
+  inbox: [],
+  error: null,
+  ...extra,
+});
+const stationFor = (...all) =>
+  stationOf(
+    [{ machine: null, ok: true, at: NOW, all: { schema: 1, spaces: all } }],
+    NOW,
+    all.map((one) => one.space),
+  );
+const movesOf = (station) => station.rows.map(({ id, move }) => [id, move]);
+const countsOf = (station) =>
+  Object.fromEntries(station.counts.map(({ id, value }) => [id, value]));
+
+test("parseStation reads every space, and refuses another schema by the command's name", () => {
+  const good = parseStation(JSON.stringify({ schema: 1, spaces: [] }));
+  const other = parseStation('{"schema": 2, "spaces": []}');
+
+  assert.deepEqual(good, { ok: true, all: { schema: 1, spaces: [] } });
+  assert.match(other.error, /status --all schema 1.*schema 2/);
+});
+
+test("stationOf orders the spaces by whose move it is: waiting, blocked, working, quiet", () => {
+  const station = stationFor(
+    space("quiet"),
+    space("working", { terminals: [runner("a", "working")] }),
+    space("unread", { terminals: [], error: "no access" }),
+    space("blocked", {
+      terminals: [agent("reviewer", "blocked"), runner("b", "working")],
+    }),
+    space("waiting", {
+      terminals: [runner("c", "working")],
+      inbox: [item("ready")],
+    }),
+  );
+
+  assert.deepEqual(movesOf(station), [
+    ["waiting", "waiting"],
+    ["unread", "blocked"],
+    ["blocked", "blocked"],
+    ["working", "working"],
+    ["quiet", "quiet"],
+  ]);
+});
+
+test("stationOf puts the longest wait first among equals, by a space's oldest item", () => {
+  const station = stationFor(
+    space("no-time", { inbox: [item("needs-you")] }),
+    space("new", { inbox: [item("ready", { since: NOW - 2 * MIN })] }),
+    space("old", {
+      inbox: [
+        item("needs-you", { since: NOW - MIN }),
+        item("ready", { since: NOW - 90 * MIN }),
+      ],
+    }),
+    space("no-time-too", { inbox: [item("needs-you")] }),
+  );
+
+  assert.deepEqual(
+    station.rows.map(({ id }) => id),
+    ["old", "new", "no-time", "no-time-too"],
+  );
+  assert.equal(countsOf(station).longest, "1 h");
+});
+
+test("stationOf counts what waits, the agents blocked and working, and the runs, across spaces", () => {
+  const station = stationFor(
+    space("sp1", {
+      terminals: [
+        agent("drover", "working"),
+        agent("watch", "working"),
+        agent(null, "working"),
+        runner("a", "blocked"),
+        runner("b", "error"),
+      ],
+      inbox: [item("needs-you", { run: "a" }), item("failed", { run: "gone" })],
+    }),
+    space("sp2", { terminals: [runner("a", "working")] }),
+  );
+
+  assert.deepEqual(countsOf(station), {
+    waiting: "2",
+    blocked: "2",
+    working: "2",
+    runs: "4",
+    longest: "None",
+  });
+  assert.deepEqual(
+    station.counts.map(({ colour }) => colour),
+    ["foreground", "blocked", "working", "foreground", "dim"],
+  );
+});
+
+test("stationOf dims each count of nothing, and says there's no space", () => {
+  const station = stationFor();
+
+  assert.deepEqual(countsOf(station), {
+    waiting: "0",
+    blocked: "0",
+    working: "0",
+    runs: "0",
+    longest: "None",
+  });
+  assert.ok(station.counts.every(({ colour }) => colour === "dim"));
+  assert.match(station.said, /^No space has a drover, a herd, or/);
+  assert.equal(stationFor(space("sp1")).said, null);
+});
+
+test("stationOf shows the drover's status and what it last said", () => {
+  const drover = agent("drover", "blocked", { message: "May I start it?" });
+  const station = stationFor(
+    space("a", { terminals: [drover] }),
+    space("b", { terminals: [agent("drover", null)] }),
+    space("c", { terminals: [drover], state: "paused" }),
+  );
+
+  assert.deepEqual(
+    station.rows.map((row) => row.drover),
+    [
+      { status: "blocked", colour: "blocked", said: "May I start it?" },
+      { status: "paused", colour: "idle", said: "May I start it?" },
+      { status: "no status", colour: "dim", said: "" },
+    ],
+  );
+});
+
+test("stationOf shows a drover's question only as what waits", () => {
+  const drover = agent("drover", "blocked", { message: "CSV or JSON?" });
+  const asks = item("needs-you", { role: "drover", detail: "CSV or JSON?" });
+  const station = stationFor(
+    space("sp1", { terminals: [drover], inbox: [asks] }),
+  );
+
+  const [row] = station.rows;
+  assert.deepEqual(row.drover, {
+    status: "blocked",
+    colour: "blocked",
+    said: "",
+  });
+  assert.equal(row.waits[0].detail, "CSV or JSON?");
+});
+
+// What the drover's row says, for a drover that last said `message` beside `inbox`.
+const saidBeside = (message, inbox, extra = {}) =>
+  stationFor(
+    space("sp1", {
+      terminals: [agent("drover", "idle", { message })],
+      inbox,
+      ...extra,
+    }),
+  ).rows[0].drover.said;
+const waitsOn = (detail) => item("needs-you", { role: "drover", detail });
+
+test("stationOf leaves out what a drover said while an item shows it as a question or permission", () => {
+  const message = "May I run\nthe tests?";
+
+  assert.equal(saidBeside(message, [waitsOn(`question: ${message}`)]), "");
+  assert.equal(saidBeside(message, [waitsOn(`permission: ${message}`)]), "");
+  assert.equal(
+    saidBeside(message, [waitsOn(`question: ${message}; not nudged`)]),
+    "",
+  );
+});
+
+test("stationOf shows what a drover said beside news it wasn't told, a pause, and a run's item", () => {
+  const message = "Shall I run `heelr news read`?";
+  const untold = item("untold", {
+    role: "drover",
+    detail: `ask it: ${message}`,
+  });
+  const same = item("needs-you", { run: "a", role: "worker", detail: message });
+  const others = [item("paused"), same];
+
+  assert.equal(saidBeside(message, [untold]), message);
+  assert.equal(saidBeside(message, others, { state: "paused" }), message);
+  assert.equal(saidBeside(message, []), message);
+});
+
+test("stationOf shows what a drover said when no item in sight holds the same message", () => {
+  const message = "May I start it?";
+  const runs = ["a", "b", "c"].map((run) => item("needs-you", { run }));
+  const asks = waitsOn(`question: ${message}`);
+
+  assert.equal(saidBeside(message, [waitsOn("permission")]), message);
+  assert.equal(saidBeside(message, [...runs, asks]), message);
+  assert.equal(saidBeside(message, [...runs.slice(1), asks]), "");
+});
+
+test("stationOf says nothing for a drover that's gone, beside its item", () => {
+  const herd = { terminals: [runner("a", "working", { message: "Busy" })] };
+
+  assert.equal(saidBeside("Busy", [item("no-drover")], herd), "");
+});
+
+test("stationOf calls an idle drover's space quiet, and keeps what the drover last said", () => {
+  const message = "Shall I start the tests?";
+  const station = stationFor(
+    space("sp1", { terminals: [agent("drover", "idle", { message })] }),
+  );
+
+  const [row] = station.rows;
+  assert.equal(row.move, "quiet");
+  assert.deepEqual(row.drover, {
+    status: "idle",
+    colour: "idle",
+    said: message,
+  });
+});
+
+test("stationOf says a space has no drover, as urgent only while its herd lives", () => {
+  const station = stationFor(
+    space("herd", {
+      terminals: [runner("a", "working")],
+      inbox: [item("no-drover")],
+    }),
+    space("closed", { terminals: [], inbox: [item("failed", { run: "a" })] }),
+  );
+
+  assert.deepEqual(
+    station.rows.map(({ drover }) => [drover.status, drover.colour]),
+    [
+      ["no drover", "blocked"],
+      ["no drover", "dim"],
+    ],
+  );
+});
+
+test("stationOf shows a space that can't be read with why, and the others as they are", () => {
+  const station = stationFor(
+    space("bad", { space_name: null, terminals: [], error: "no\naccess" }),
+    space("good"),
+  );
+
+  const [bad, good] = station.rows;
+  assert.equal(bad.name, "bad");
+  assert.equal(bad.error, "no access");
+  assert.equal(bad.drover.status, "unknown");
+  assert.equal(good.error, null);
+});
+
+test("stationOf shows what waits in the panel's words and colours, with how long", () => {
+  const since = NOW - 5 * MIN;
+  const station = stationFor(
+    space("sp1", {
+      inbox: [item("ready", { run: "a", since, detail: "read\n it" })],
+    }),
+  );
+
+  assert.deepEqual(station.rows[0].waits, [
+    {
+      key: "a-ready",
+      label: "label of ready",
+      colour: "done",
+      who: "a",
+      age: "5 min",
+      detail: "read it",
+      progress: "",
+    },
+  ]);
+});
+
+test("stationOf shows a run in the inbox as one line, with its progress, and counts it once", () => {
+  const progress = { done: 30, text: "Reading\nthe rows" };
+  const station = stationFor(
+    space("sp1", {
+      terminals: [
+        runner("a", "error", { progress, message: "exited with code 1" }),
+        runner("b", "working"),
+      ],
+      inbox: [
+        item("failed", { run: "a", detail: "exited with code 1" }),
+        item("failed", { run: "gone" }),
+      ],
+    }),
+  );
+
+  const [row] = station.rows;
+  assert.deepEqual(
+    row.waits.map(({ who, detail, progress }) => [who, detail, progress]),
+    [
+      ["a", "exited with code 1", "30% Reading the rows"],
+      ["gone", "", ""],
+    ],
+  );
+  assert.deepEqual(
+    row.runs.map(({ name }) => name),
+    ["b"],
+  );
+  assert.equal(countsOf(station).runs, "3");
+});
+
+test("stationOf shows a run's progress, and how its review stands", () => {
+  const news = (kind) => ({
+    review_news: { kind, label: `label of ${kind}` },
+  });
+  const station = stationFor(
+    space("sp1", {
+      terminals: [
+        runner("a", "working", {
+          progress: { done: 40, text: "Moved two" },
+          ...news("changes-requested"),
+        }),
+        runner("b", "idle", { ...news("reviewing"), message: "Waiting" }),
+      ],
+    }),
+  );
+
+  assert.deepEqual(station.rows[0].runs, [
+    {
+      name: "a",
+      done: 40,
+      text: "40% Moved two",
+      state: { label: "label of changes-requested", colour: "working" },
+    },
+    {
+      name: "b",
+      done: null,
+      text: "Waiting",
+      state: { label: "label of reviewing", colour: "working" },
+    },
+  ]);
+});
+
+test("stationOf gives a run no state while its worker has gone on from a ready run", () => {
+  const ready = { review_news: { kind: "ready", label: "ready" } };
+  const station = stationFor(
+    space("sp1", { terminals: [runner("a", "working", ready)] }),
+  );
+
+  assert.equal(station.rows[0].runs[0].state, null);
+});
+
+test("stationOf gives a drover's question no progress from a run named drover", () => {
+  const progress = { done: 30, text: "Reading the rows" };
+  const station = stationFor(
+    space("sp1", {
+      terminals: [
+        agent("drover", "blocked"),
+        runner("drover", "blocked", { progress }),
+      ],
+      inbox: [
+        item("needs-you", { role: "drover" }),
+        item("needs-you", { role: "worker", run: "drover" }),
+      ],
+    }),
+  );
+
+  assert.deepEqual(
+    station.rows[0].waits.map(({ who, progress }) => [who, progress]),
+    [
+      ["drover", ""],
+      ["drover", "30% Reading the rows"],
+    ],
+  );
+});
+
+test("stationOf shows a space's first three runs and waiting things, and counts the rest", () => {
+  const names = (count) =>
+    Array.from({ length: count }, (_, at) => `run-${at}`);
+  const many = (count) =>
+    space(`sp${count}`, {
+      terminals: names(count).map((name) => runner(name, "working")),
+      inbox: names(count).map((name) => item("ready", { run: `my-${name}` })),
+    });
+  const station = stationFor(many(3), many(4), many(9));
+
+  assert.deepEqual(
+    station.rows.map((row) => [
+      row.runs.length,
+      row.moreRuns,
+      row.waits.length,
+      row.moreWaits,
+    ]),
+    [
+      [3, null, 3, null],
+      [3, "1 more run", 3, "1 more thing waits"],
+      [3, "6 more runs", 3, "6 more things wait"],
+    ],
+  );
+  assert.equal(countsOf(station).runs, "32");
+});
+
+test("stationOf keeps an agent's text to one line of the longest a row holds", () => {
+  const message = `<b>one</b>\n\ttwo ${"x".repeat(LONGEST_TEXT)}`;
+  const station = stationFor(
+    space("sp1", {
+      space_name: " my\nspace ",
+      terminals: [agent("drover", "idle", { message })],
+    }),
+  );
+
+  const [row] = station.rows;
+  assert.equal(row.name, "my space");
+  assert.ok(row.drover.said.startsWith("<b>one</b> two xxx"));
+  assert.equal(row.drover.said.length, LONGEST_TEXT);
+  assert.ok(row.drover.said.endsWith("x…"));
+});
+
+test("stationOf opens a space the app has open, by the app's id, and no other", () => {
+  const all = { schema: 1, spaces: [space("sp1"), space("sp2")] };
+
+  const { rows } = stationOf([{ machine: "wsl", ok: true, all }], NOW, [
+    "wsl/sp1",
+    "sp2",
+  ]);
+
+  assert.deepEqual(
+    rows.map(({ command, tooltip }) => [command, tooltip]),
+    [
+      [{ name: "space.select", args: { id: "wsl/sp1" } }, "Open name of sp1"],
+      [null, "name of sp2 isn't open in Herdr"],
+    ],
+  );
+});
+
+test("stationOf keeps a machine's last rows when it can't be asked, and says how old they are", () => {
+  const all = { schema: 1, spaces: [space("sp1")] };
+  const good = { machine: "wsl", ok: true, at: NOW, all };
+  const bad = { machine: "wsl", ok: false, error: "no core" };
+  const never = { machine: null, ok: false, error: "no heelr" };
+
+  const held = heldAnswers([good], [never, bad]);
+  const again = heldAnswers(held, [never, bad]);
+  const soon = stationOf(held, NOW, []);
+  const later = stationOf(again, NOW + 2 * MIN, []);
+  const back = heldAnswers(again, [good]);
+
+  assert.deepEqual(movesOf(later), [["wsl/sp1", "quiet"]]);
+  assert.deepEqual(soon.errors, [
+    "couldn't ask heelr: no heelr",
+    "couldn't ask heelr on wsl: no core. What it shows is under 1 min old",
+  ]);
+  assert.match(later.errors[1], /What it shows is 2 min old$/);
+  assert.deepEqual(back, [good]);
+});
+
+test("stationOf says nothing of there being no space when a machine couldn't be asked", () => {
+  const station = stationOf([{ machine: null, ok: false }], NOW, []);
+
+  assert.equal(station.said, null);
+  assert.deepEqual(station.errors, ["couldn't ask heelr: no answer"]);
+});
+
+test("stationKey changes with a status in any space, and not with a title", () => {
+  const spaces = [sp1, { id: "sp2", machine: null }];
+  const other = { ...worker("t9"), labels: { "herdr.space": "sp2" } };
+
+  const before = stationKey([worker("t2"), other], spaces);
+  const titled = stationKey([worker("t2"), { ...other, title: "x" }], spaces);
+  const moved = stationKey([worker("t2"), { ...other, status: "z" }], spaces);
+
+  assert.equal(titled, before);
+  assert.notEqual(moved, before);
 });

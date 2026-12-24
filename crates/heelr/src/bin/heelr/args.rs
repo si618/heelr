@@ -69,8 +69,11 @@ pub(crate) enum Command {
     /// Show the terminals in a space and what each one reports
     Status {
         /// The space to report on. Defaults to the space of the terminal this runs in
-        #[arg(long)]
+        #[arg(long, conflicts_with = "all")]
         space: Option<String>,
+        /// Report on every space on this machine with a live drover or herd, or with something in its inbox. Starts no watcher
+        #[arg(long)]
+        all: bool,
         /// How many days of news to show. Defaults to `news.days` in your settings, else 7
         #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..))]
         news_days: Option<u32>,
@@ -975,6 +978,20 @@ mod tests {
     use clap::CommandFactory;
 
     use super::*;
+
+    #[test]
+    fn status_takes_a_space_or_every_space_and_not_both() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["heelr", "status"], args].concat());
+
+        let both = parse(&["--all", "--space", "sp1"]);
+
+        assert_eq!(
+            both.err().unwrap().kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+        assert!(parse(&["--all"]).is_ok());
+        assert!(parse(&["--space", "sp1"]).is_ok());
+    }
 
     #[test]
     fn up_takes_a_prompt() {

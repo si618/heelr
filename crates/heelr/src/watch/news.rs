@@ -72,6 +72,15 @@ impl Kind {
         )
     }
 
+    /// Whether it only says that the worker's turn began, stopped, or ended without a delivery.
+    /// Changes the engineer asked for stay asked for through it.
+    pub(crate) const fn is_of_a_turn(self) -> bool {
+        matches!(
+            self,
+            Self::WorkingAgain | Self::NeedsYou | Self::TurnEnded | Self::Failed
+        )
+    }
+
     /// Whether the run's work is delivered, so a turn after this waits to end before it's news.
     /// One that changes nothing makes none, or after `WorkSent`, what the run was before.
     pub(crate) const fn outlasts_a_quiet_turn(self) -> bool {

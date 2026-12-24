@@ -1,5 +1,5 @@
-// The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for New
-// Space, Demo, Doctor, Help, and Down. forms.js draws the first two. The `heelr` mod opens each, with `props: { view }`, from its `overlay`, so they
+// The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for Space
+// Station, New Space, Demo, Doctor, Help, and Down. station.js draws the first, and forms.js the next two. The `heelr` mod opens each, with `props: { view }`, from its `overlay`, so they
 // open alike and from one place. Every decision is in logic.js; this file asks the CLI and
 // builds elements.
 import { View, div, svg } from "gpui-kit";
@@ -22,6 +22,7 @@ import {
   MENU_ROW,
   OPEN_KEY,
   SIGNAL_KEY,
+  STATION_OPEN_KEY,
   CHECKING_FLOOR_MS,
   SITE,
   answerAtLeastAfter,
@@ -58,6 +59,7 @@ import {
 } from "./forms.js";
 import { card, heading, sectionList } from "./card.js";
 import { framed } from "./frame.js";
+import { stationPage } from "./station.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-base").InputState} InputState */
@@ -106,7 +108,7 @@ export default class HeelrMenu extends View {
    * @param {Context} cx
    */
   init(_props, cx) {
-    /** @type {"menu" | "space" | "demo" | "doctor" | "help" | "down"} */
+    /** @type {"menu" | "station" | "space" | "demo" | "doctor" | "help" | "down"} */
     this.view = props()?.view ?? "menu";
     /** @type {any} */
     this.result = null;
@@ -210,6 +212,8 @@ export default class HeelrMenu extends View {
 
   /** The app calls this as the overlay closes, however it was closed. */
   async close() {
+    // The signal asks about every space only while the dialog is open.
+    if (this.view === "station") setShared(STATION_OPEN_KEY, null);
     if (this.view !== "menu") return;
     // The signal reads both to know the popup is gone.
     setShared(MENU_OPEN_KEY, null);
@@ -297,7 +301,9 @@ export default class HeelrMenu extends View {
             ? spacePage(this, t, size)
             : this.view === "demo"
               ? demoPage(this, t, size)
-              : this.down(t, cx);
+              : this.view === "station"
+                ? stationPage(this, t, size.compact)
+                : this.down(t, cx);
     const form = this.view === "space" || this.view === "demo";
     // New Space, Demo's form, and Help have sections.
     const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
@@ -331,6 +337,7 @@ export default class HeelrMenu extends View {
               .child(body.min_w(0))
           : body,
       )
+      .children("foot" in page ? /** @type {any[]} */ (page.foot) : [])
       .track_focus(
         /** @type {ReturnType<Context["focus_handle"]>} */ (this.handle),
       )
@@ -363,7 +370,7 @@ export default class HeelrMenu extends View {
 
   /**
    * The popup: one row for each space, which shows it with its drover focused, a line for
-   * each machine whose heelr couldn't answer, then a divider, `New Space`, `Run Demo`, `Doctor`, and `Help`.
+   * each machine whose heelr couldn't answer, then a divider, `Space Station`, `New Space`, `Run Demo`, `Doctor`, and `Help`.
    * @param {Theme} t
    */
   menu(t) {
@@ -470,6 +477,14 @@ export default class HeelrMenu extends View {
           div()
             .h(MENU_ROW / 2 - 1)
             .flex_none(),
+        )
+        .child(
+          item(
+            "menu-station",
+            div().child("Space Station"),
+            open("station"),
+            "Show every space's drover, and what waits on you",
+          ),
         )
         .child(
           item(

@@ -96,6 +96,9 @@ import {
   parseCommands,
   parseDoctor,
   rowDetail,
+  STATION_KEY,
+  STATION_OPEN_KEY,
+  stationShown,
 } from "./logic.js";
 import * as heelr from "../heelr/logic.js";
 import { KEYS as cleanKeys } from "../heelr-clean/logic.js";
@@ -180,6 +183,8 @@ test("the shared keys and the row's height are copies of the heelr mod's", () =>
   assert.equal(MENU_OPEN_KEY, heelr.MENU_OPEN_KEY);
   assert.equal(OPEN_KEY, heelr.OPEN_KEY);
   assert.equal(MENU_ROW, heelr.MENU_ROW);
+  assert.equal(STATION_KEY, heelr.STATION_KEY);
+  assert.equal(STATION_OPEN_KEY, heelr.STATION_OPEN_KEY);
 });
 
 test("dialogSize is 80% of the window's width, up to the list beside the widest card", () => {
@@ -1988,4 +1993,37 @@ test("shortPath keeps a long path's last parts, and its last whatever its length
     shortPath("/a/a-very-long-folder-name", 10),
     "…/a-very-long-folder-name",
   );
+});
+
+test("stationShown says it's checking until the signal shares something", () => {
+  const waiting = stationShown(null);
+
+  assert.equal(waiting.said, "Checking every space");
+  assert.deepEqual(
+    [waiting.counts, waiting.rows, waiting.errors],
+    [[], [], []],
+  );
+});
+
+test("stationShown keeps what the signal shared, with a capital on each error", () => {
+  const shared = {
+    counts: [{ id: "runs" }],
+    rows: [
+      { id: "sp1", error: "couldn't use the state file" },
+      { id: "sp2", error: null },
+    ],
+    errors: ["couldn't ask heelr on wsl: no core"],
+    said: null,
+  };
+
+  const drawn = stationShown(shared);
+
+  assert.deepEqual(drawn, {
+    ...shared,
+    rows: [
+      { id: "sp1", error: "Couldn't use the state file" },
+      { id: "sp2", error: null },
+    ],
+    errors: ["Couldn't ask heelr on wsl: no core"],
+  });
 });

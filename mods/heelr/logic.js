@@ -7,6 +7,7 @@
 /** @typedef {import("../types/heelr").Terminal} Terminal */
 /** @typedef {import("../types/heelr").InboxItem} InboxItem */
 /** @typedef {import("../types/heelr").AllSpaces} AllSpaces */
+/** @typedef {import("../types/heelr").AllStatus} AllStatus */
 /** @typedef {import("../types/heelr").SpaceSummary} SpaceSummary */
 /** @typedef {{ name: string, icon: string | null, tint: boolean }} AppProgram */
 
@@ -58,7 +59,7 @@ export function rows(report) {
       const role = [terminal.reviewer_title ?? terminal.role, terminal.run]
         .filter(Boolean)
         .join(" ");
-      const message = progressLine(terminal.progress) ?? terminal.message ?? "";
+      const message = messageOf(terminal);
       return {
         address: terminal.address,
         agent: terminal.agent ?? "",
@@ -89,6 +90,10 @@ function progressLine(progress) {
   const line = `${figure ? `${progress.done}% ` : ""}${progress.text ?? ""}`;
   return line.trim() || null;
 }
+
+/** What a terminal last said: its run's progress, or the line its agent gives. */
+const messageOf = (/** @type {Terminal} */ terminal) =>
+  progressLine(terminal.progress) ?? terminal.message ?? "";
 
 /**
  * How long ago `since` was, as the panel shows it: "now", "5 min", "3 h", or "2 d". Empty
@@ -704,17 +709,35 @@ export const CLOSE_AFTER = 400;
  * @param {string} stdout
  * @returns {{ ok: true, all: AllSpaces } | { ok: false, error: string }}
  */
-export function parseAll(stdout) {
+export const parseAll = (stdout) =>
+  parseSpaces(stdout, "inbox --all", ALL_SCHEMA);
+
+/**
+ * Reads the output of `heelr status --all --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, all: AllStatus } | { ok: false, error: string }}
+ */
+export const parseStation = (stdout) =>
+  parseSpaces(stdout, "status --all", SCHEMA);
+
+/**
+ * Reads a list of spaces of one schema, from the command `what`.
+ * @param {string} stdout
+ * @param {string} what
+ * @param {number} schema
+ * @returns {{ ok: true, all: any } | { ok: false, error: string }}
+ */
+function parseSpaces(stdout, what, schema) {
   let all;
   try {
     all = JSON.parse(stdout);
   } catch {
     return { ok: false, error: "heelr printed something that isn't JSON" };
   }
-  if (all?.schema !== ALL_SCHEMA || !Array.isArray(all.spaces)) {
+  if (all?.schema !== schema || !Array.isArray(all.spaces)) {
     return {
       ok: false,
-      error: `this mod reads inbox --all schema ${ALL_SCHEMA}, and heelr printed schema ${all?.schema}`,
+      error: `this mod reads ${what} schema ${schema}, and heelr printed schema ${all?.schema}`,
     };
   }
   return { ok: true, all };
@@ -940,6 +963,283 @@ function spaceRow(machine, space) {
   };
 }
 
+// Space Station: the dialog of every space's drover. The signal asks while it's open, works
+// out here what it shows, and shares that. The `heelr-menu` mod draws it, as it does the popup.
+
+/** The shared value that holds what Space Station shows, from `stationOf`. */
+export const STATION_KEY = "heelr-station";
+
+/** The shared value that holds the open dialog's overlay id. The `heelr-menu` mod clears it when it closes. */
+export const STATION_OPEN_KEY = "heelr-station-open";
+
+/** How many waiting things, and how many runs, a space's row shows before it counts the rest. */
+export const SHOWN_IN_ROW = 3;
+
+/** The longest text a row holds, in characters. The row cuts it to fit, and a hover shows this much. */
+export const LONGEST_TEXT = 300;
+
+// Whose move a space is, in the order the rows take.
+const MOVES = ["waiting", "blocked", "working", "quiet"];
+
+// The colour of a run's review when nothing in it waits on the engineer, by `review_news`.
+// Any other kind says nothing more than the inbox does.
+/** @type {Record<string, string>} */
+const REVIEWS = {
+  reviewing: "working",
+  approved: "done",
+  "changes-requested": "working",
+  "work-sent": "working",
+};
+
+/** What someone wrote, as one line of `LONGEST_TEXT` at most. @param {string} text */
+function oneLine(text) {
+  const line = [...text.replace(/\s+/g, " ").trim()];
+  return line.length > LONGEST_TEXT
+    ? `${line.slice(0, LONGEST_TEXT - 1).join("")}…`
+    : line.join("");
+}
+
+const isStuck = (/** @type {Terminal} */ { status }) =>
+  status === "blocked" || status === "error";
+
+/**
+ * What the station holds for each machine: its newest answer, or for one whose heelr couldn't
+ * answer, the error with the last answer it gave.
+ * @param {StationAnswer[]} held
+ * @param {StationAnswer[]} fresh
+ * @returns {StationAnswer[]}
+ *
+ * @typedef {{ machine: string | null, ok: boolean, at?: number, all?: AllStatus, error?: string }} StationAnswer
+ *   `at` is when `all` was given.
+ */
+export function heldAnswers(held, fresh) {
+  return fresh.map((answer) => {
+    if (answer.ok) return answer;
+    const last = held.find(({ machine }) => machine === answer.machine);
+    return { ...answer, all: last?.all, at: last?.at };
+  });
+}
+
+/**
+ * What the app's `terminals()` can tell has changed in any space, as `terminalsKey` gives it
+ * for one, so Space Station asks again when the panel does.
+ * @param {Record<string, any>[]} terminals
+ * @param {{ id: string, machine: string | null }[]} spaces
+ */
+export const stationKey = (terminals, spaces) =>
+  spaces.map((space) => terminalsKey(terminals, space)).join();
+
+/**
+ * Everything Space Station shows, from what each machine's `heelr status --all --json` gave:
+ * the counts, a row for each space in the order of whose move it is, and a line for each
+ * machine whose heelr couldn't answer. `said` is the line it shows with no space to show.
+ * @param {StationAnswer[]} answers
+ * @param {number} now
+ * @param {string[]} open The ids of the spaces the app has open, as it names them.
+ */
+export function stationOf(answers, now, open) {
+  const rows = answers.flatMap(({ machine, all }) =>
+    (all?.spaces ?? []).map((report) => stationRow(machine, report, now, open)),
+  );
+  // `sort` is stable, so spaces that tie keep heelr's order from one refresh to the next.
+  rows.sort(
+    (a, b) =>
+      MOVES.indexOf(a.move) - MOVES.indexOf(b.move) ||
+      (a.since ?? Infinity) - (b.since ?? Infinity) ||
+      0,
+  );
+  const errors = answers
+    .filter((answer) => !answer.ok)
+    .map(({ machine, error, at }) => {
+      const failed = failureLine(machine, error);
+      if (at === undefined) return failed;
+      const old = age(at, now);
+      return `${failed}. What it shows is ${old === "now" ? "under 1 min" : old} old`;
+    });
+  const sum = (/** @type {(row: typeof rows[number]) => number} */ of) =>
+    rows.reduce((all, row) => all + of(row), 0);
+  const oldest = Math.min(...rows.map((row) => row.since ?? Infinity));
+  /** @type {(id: string, label: string, count: number, colour: string) => { id: string, label: string, value: string, colour: string }} */
+  const count = (id, label, count, colour) => ({
+    id,
+    label,
+    value: String(count),
+    colour: count > 0 ? colour : "dim",
+  });
+  return {
+    counts: [
+      count(
+        "waiting",
+        "In your inbox",
+        sum((row) => row.waiting),
+        "foreground",
+      ),
+      count(
+        "blocked",
+        "Agents blocked",
+        sum((row) => row.blocked),
+        "blocked",
+      ),
+      count(
+        "working",
+        "Agents working",
+        sum((row) => row.working),
+        "working",
+      ),
+      count(
+        "runs",
+        "Runs in hand",
+        sum((row) => row.runCount),
+        "foreground",
+      ),
+      {
+        id: "longest",
+        label: "Longest wait",
+        value: oldest === Infinity ? "None" : age(oldest, now),
+        colour: oldest === Infinity ? "dim" : "foreground",
+      },
+    ],
+    rows,
+    errors,
+    said:
+      rows.length === 0 && errors.length === 0
+        ? "No space has a drover, a herd, or anything in its inbox"
+        : null,
+  };
+}
+
+/**
+ * One space's row. `since` is when the oldest thing in its inbox started to wait, or null when
+ * no item says. docs/dock.md says whose move each space is, under Space Station.
+ * @param {string | null} machine
+ * @param {StatusReport} report
+ * @param {number} now
+ * @param {string[]} open
+ */
+function stationRow(machine, report, now, open) {
+  const id = onMachine(machine, report.space);
+  const name = oneLine(report.space_name ?? "") || report.space;
+  const agents = report.terminals.filter(
+    ({ role }) => role !== null && role !== "watch",
+  );
+  const blocked = agents.filter(isStuck).length;
+  const working = agents.filter(({ status }) => status === "working").length;
+  const waits = inboxRows(report, now, report.space);
+  const { count, runs } = runsOf(report);
+  const times = report.inbox.flatMap(({ since }) => since ?? []);
+  const isOpen = open.includes(id);
+  return {
+    id,
+    name,
+    machine,
+    move:
+      waits.length > 0
+        ? "waiting"
+        : blocked > 0 || report.error
+          ? "blocked"
+          : working > 0
+            ? "working"
+            : "quiet",
+    since: times.length > 0 ? Math.min(...times) : null,
+    error: report.error ? oneLine(report.error) : null,
+    drover: droverOf(report),
+    waiting: waits.length,
+    blocked,
+    working,
+    waits: waits
+      .slice(0, SHOWN_IN_ROW)
+      .map(({ key, label, colour, who, age, detail }, at) => ({
+        key,
+        label,
+        colour,
+        who,
+        age,
+        detail: oneLine(detail),
+        // By the item's own run, because `who` is a role for an item with none.
+        progress: progressOf(report, report.inbox[at].run),
+      })),
+    moreWaits: moreOf(waits.length, "thing waits", "things wait"),
+    runCount: count,
+    runs: runs.slice(0, SHOWN_IN_ROW),
+    moreRuns: moreOf(runs.length, "run", "runs"),
+    // The app can't show a space it has closed, so its row takes no click.
+    command: isOpen ? { name: "space.select", args: { id } } : null,
+    tooltip: isOpen ? `Open ${name}` : `${name} isn't open in Herdr`,
+  };
+}
+
+/**
+ * The line that counts what a row leaves out, or null when it shows everything.
+ * @param {number} count
+ * @param {string} one
+ * @param {string} many
+ */
+function moreOf(count, one, many) {
+  const more = count - SHOWN_IN_ROW;
+  return more > 0 ? `${more} more ${more === 1 ? one : many}` : null;
+}
+
+/** What the worker of `run` last reported, or empty. @param {StatusReport} report @param {string | null} run */
+function progressOf(report, run) {
+  if (run === null) return "";
+  const seat = report.terminals.find((terminal) => terminal.run === run);
+  return oneLine(progressLine(seat?.progress ?? null) ?? "");
+}
+
+/**
+ * A space's drover: its status, as the popup says it, and what it last said, unless an item
+ * the row shows has the same message, which is what the drover waits on.
+ * @param {StatusReport} report
+ */
+function droverOf(report) {
+  const drover = report.terminals.find(({ role }) => role === "drover");
+  const message = drover ? messageOf(drover) : "";
+  const shown = report.inbox
+    .slice(0, SHOWN_IN_ROW)
+    .some(
+      ({ why, role, detail }) =>
+        why === "needs-you" && role === "drover" && detail?.includes(message),
+    );
+  const said = shown ? "" : oneLine(message);
+  if (report.error) return { status: "unknown", colour: "dim", said };
+  if (report.state === "paused")
+    return { status: "paused", colour: "idle", said };
+  if (!drover) {
+    const herd = report.inbox.some(({ why }) => why === "no-drover");
+    return { status: "no drover", colour: herd ? "blocked" : "dim", said };
+  }
+  const status = drover.status ?? "no status";
+  return { status, colour: statusColour(status), said };
+}
+
+/**
+ * A space's runs: how many are in hand, which is each with a live worker or in the inbox, and
+ * those the inbox doesn't show, with how the review of each stands.
+ * @param {StatusReport} report
+ */
+function runsOf(report) {
+  const waiting = new Set(report.inbox.flatMap(({ run }) => run ?? []));
+  const seats = new Map(
+    report.terminals.flatMap((seat) => (seat.run ? [[seat.run, seat]] : [])),
+  );
+  const runs = [...seats]
+    .filter(([name]) => !waiting.has(name))
+    .map(([name, seat]) => {
+      const news = seat.review_news;
+      const review = REVIEWS[news?.kind ?? ""];
+      return {
+        name,
+        done: seat.progress?.done ?? null,
+        text: oneLine(messageOf(seat)),
+        state:
+          news && review
+            ? { label: labelOf(news, news.kind), colour: review }
+            : null,
+      };
+    });
+  return { count: waiting.size + runs.length, runs };
+}
+
 /**
  * What the signal does about the popup, from where the pointer is: `open` once it has
  * rested on the button for `OPEN_AFTER`, `close` once it has been off both the button and
@@ -1001,7 +1301,7 @@ export function popupAt(anchor) {
  * draws the dialog's box in it, because the app has no maximum width. The Down dialog is
  * modal, as `Heelr Clean up` is, because it ends something, and New Space and Demo are
  * because a click beside one would lose what was typed or picked.
- * @param {"menu" | "space" | "demo" | "doctor" | "help" | "down"} view
+ * @param {"menu" | "station" | "space" | "demo" | "doctor" | "help" | "down"} view
  * @param {Record<string, unknown>} [props] What the view reads beside its name.
  * @param {number} [rows] For the popup, how many lines it lists above its divider.
  * @param {{ x: number, y: number } | null} [at] For the popup, where it opens.
@@ -1010,9 +1310,9 @@ export function popupAt(anchor) {
 export function overlay(view, props = {}, rows = 0, at = null) {
   const spec = { mod: "heelr-menu", props: { view, ...props } };
   if (view === "menu") {
-    // A row for each space, or one that says there's none, then the divider, New Space, Run Demo,
-    // Doctor, and Help.
-    const height = (Math.max(rows, 1) + 5) * MENU_ROW + 12;
+    // A row for each space, or one that says there's none, then the divider, Space Station,
+    // New Space, Run Demo, Doctor, and Help.
+    const height = (Math.max(rows, 1) + 6) * MENU_ROW + 12;
     const popup = { ...spec, kind: /** @type {const} */ ("popup") };
     return { ...popup, width: POPUP_WIDTH, height, ...(at ? { at } : {}) };
   }
