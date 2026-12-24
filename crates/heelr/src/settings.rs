@@ -448,21 +448,21 @@ impl Key {
     /// What the setting decides, in one line.
     const fn about(self) -> &'static str {
         match self {
-            Self::NewsDays => "How many days of news `heelr status` and the panel show",
+            Self::NewsDays => "The panel and `heelr status` show news from this many days",
             Self::ReviewRounds => {
-                "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it"
+                "A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it"
             }
             Self::ReviewCleanRounds => {
-                "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it"
+                "A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it"
             }
             Self::ReviewVerifiers => {
-                "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it"
+                "This many verifiers vote on each finding, and more than half decide it. A repository's `.heelr.json` wins over it"
             }
             Self::CleanAuto => {
-                "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows"
+                "Removes finished runs and other leftovers once they're older than your days of news"
             }
             Self::ReflectOnDown => {
-                "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
+                "An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read"
             }
             Self::ReviewLayout => {
                 "How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns"
@@ -1221,7 +1221,7 @@ mod tests {
                 Setting {
                     key: "news.days",
                     label: "Days of news".to_string(),
-                    about: "How many days of news `heelr status` and the panel show",
+                    about: "The panel and `heelr status` show news from this many days",
                     value: Value::Count(days.0),
                     default: Value::Count(7),
                     choices: &[],
@@ -1231,7 +1231,7 @@ mod tests {
                 Setting {
                     key: "review.rounds",
                     label: "Review rounds".to_string(),
-                    about: "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it",
+                    about: "A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it",
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
                     choices: &[],
@@ -1241,7 +1241,7 @@ mod tests {
                 Setting {
                     key: "review.clean_rounds",
                     label: "Clean review rounds".to_string(),
-                    about: "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it",
+                    about: "A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     choices: &[],
@@ -1251,7 +1251,7 @@ mod tests {
                 Setting {
                     key: "review.verifiers",
                     label: "Verifiers".to_string(),
-                    about: "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it",
+                    about: "This many verifiers vote on each finding, and more than half decide it. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     choices: &[],
@@ -1261,7 +1261,7 @@ mod tests {
                 Setting {
                     key: "clean.auto",
                     label: "Clean up automatically".to_string(),
-                    about: "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows",
+                    about: "Removes finished runs and other leftovers once they're older than your days of news",
                     value: Value::Switch(auto.0),
                     default: Value::Switch(false),
                     choices: &[],
@@ -1271,7 +1271,7 @@ mod tests {
                 Setting {
                     key: "reflect.on_down",
                     label: "Reflect when a space goes down".to_string(),
-                    about: "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read",
+                    about: "An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read",
                     value: Value::Switch(true),
                     default: Value::Switch(true),
                     choices: &[],
@@ -1660,12 +1660,12 @@ mod tests {
         assert_eq!(
             text,
             "your settings are in settings.json\n\
-             news.days           14   yours, and 7 without it: How many days of news `heelr status` and the panel show\n\
-             review.rounds       3    the default: How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it\n\
-             review.clean_rounds 1    the default: How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it\n\
-             review.verifiers    1    the default: How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it\n\
-             clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows\n\
-             reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read\n\
+             news.days           14   yours, and 7 without it: The panel and `heelr status` show news from this many days\n\
+             review.rounds       3    the default: A review stops after this many rounds in a row with something to fix. A repository's `.heelr.json` wins over it\n\
+             review.clean_rounds 1    the default: A review is ready after this many rounds in a row with nothing to fix. A repository's `.heelr.json` wins over it\n\
+             review.verifiers    1    the default: This many verifiers vote on each finding, and more than half decide it. A repository's `.heelr.json` wins over it\n\
+             clean.auto          off  the default: Removes finished runs and other leftovers once they're older than your days of news\n\
+             reflect.on_down     on   the default: An agent reads what the space's agents learned and suggests changes. Skipped when there's nothing to read\n\
              review.layout       unified the default: How a review's diff is laid out when its pane opens: `unified`, `split` with the old lines beside the new ones, or `auto`, which splits when each side holds 80 columns\n\
              review.colours      green-red the default: The colours of the lines a review's diff adds and removes: `green-red`, or `blue-orange`, which a colour-blind reader can tell apart\n\
              models.drover       none the default: The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
