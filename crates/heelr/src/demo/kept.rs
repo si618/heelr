@@ -1,7 +1,7 @@
 //! What `heelr demo end` keeps of a demo: its whole state folder, moved to
 //! `demos/<started>/`, so its learnings and what a reflector makes of them outlive it.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -12,8 +12,8 @@ use crate::reflect::Reflection;
 use crate::reflect::reflector::something_to_read;
 use crate::run::latest_progress;
 use crate::state::{
-    DEMO, Demo, EndedDemo, Log, Space, demo_folder, kept_demos_folder, lock_file, move_folder,
-    names, read_record, reflector_lock, write_whole,
+    DEMO, Demo, EndedDemo, Log, ReflectorLock, Space, demo_folder, kept_demos_folder,
+    lock_reflectors, move_folder, names, read_record, write_whole,
 };
 use crate::watch::{Kind, News};
 
@@ -77,15 +77,15 @@ fn is_settled(state: &Space, news: &[News], run: &str) -> bool {
     })
 }
 
-/// What's kept of a demo, and the [`reflector_lock`], which keeps `heelr clean` off it until
+/// What's kept of a demo, and the [`ReflectorLock`], which keeps `heelr clean` off it until
 /// this is dropped.
 pub(super) struct Kept {
     pub(super) space: Space,
-    pub(super) held: File,
+    pub(super) held: ReflectorLock,
 }
 
 /// Moves the state of the demo that `ended` to a folder of its own, in one rename under the
-/// [`reflector_lock`], or finds it where an earlier end did. `None` when it learned nothing.
+/// [`ReflectorLock`], or finds it where an earlier end did. `None` when it learned nothing.
 pub(super) fn keep(root: &Path, ended: &EndedDemo) -> anyhow::Result<Option<Kept>> {
     let at = ended.demo.at;
     let state = Space::of_demo(root);
@@ -93,7 +93,7 @@ pub(super) fn keep(root: &Path, ended: &EndedDemo) -> anyhow::Result<Option<Kept
     if !to.is_dir() && !is_worth_keeping(&state) {
         return Ok(None);
     }
-    let held = lock_file(&reflector_lock(root))?;
+    let held = lock_reflectors(root)?;
     if !to.is_dir() && is_worth_keeping(&state) {
         write_whole(&state.dir().join(DEMO), &as_json(ended))?;
         let failed = |source: io::Error| Error::State {

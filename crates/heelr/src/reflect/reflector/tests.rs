@@ -16,6 +16,7 @@ use crate::reflect::fixture::{
     AT, finished, for_reflector, in_terminal, learned, ready, sp1, state,
 };
 use crate::reflect::{READS_FOR, READS_FOR_FILE, reflect};
+use crate::state::{lock_file, reflector_lock};
 
 /// Runs `heelr reflect --read` as the drover of `sp1`.
 fn started(root: &Path) -> (FakeHc, Read) {

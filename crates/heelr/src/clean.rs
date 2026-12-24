@@ -50,7 +50,7 @@ use crate::reflect;
 use crate::reflect::reflector::{reading, show_kept_command};
 use crate::report::utc;
 use crate::review::{self, Round};
-use crate::state::{Space, lock_file, names, reflector_lock, try_lock_file};
+use crate::state::{Space, lock_reflectors, names, try_lock_reflectors};
 use crate::status::{self, Entry, Gathered};
 use crate::waiting::Waiting;
 use crate::watch::{self, Kind, Logged, News};
@@ -842,12 +842,11 @@ fn sweep(
         .collect();
     // Held from before it looks for a live reflector until the removal ends, so none that's
     // being started loses what it's to read. The watcher doesn't wait: it looks again later.
-    let reflectors = reflector_lock(root);
     let (_held, is_starting) = match removal {
         Removal::Nothing => (None, false),
-        Removal::All | Removal::Listed(_) => (Some(lock_file(&reflectors)?), false),
+        Removal::All | Removal::Listed(_) => (Some(lock_reflectors(root)?), false),
         Removal::Hidden { .. } => {
-            let held = try_lock_file(&reflectors)?;
+            let held = try_lock_reflectors(root)?;
             let is_starting = held.is_none();
             (held, is_starting)
         }

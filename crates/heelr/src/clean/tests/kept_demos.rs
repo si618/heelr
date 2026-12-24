@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::demo::fixture::{as_kept_reflector, kept as kept_demo};
+use crate::state::{lock_file, reflector_lock};
 
 /// A kept demo with the unread learning `L1`.
 fn unread(state: &TempDir, at: u64) -> Space {

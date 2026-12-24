@@ -170,6 +170,26 @@ pub fn reflector_lock(root: &Path) -> PathBuf {
     root.join("reflector.lock")
 }
 
+/// Proof that this process holds the [`reflector_lock`], until it's dropped. Only
+/// [`lock_reflectors`] and [`try_lock_reflectors`] make one, so no other file passes for it.
+pub(crate) struct ReflectorLock {
+    _file: File,
+}
+
+/// Locks the [`reflector_lock`], and waits while another command holds it.
+pub(crate) fn lock_reflectors(root: &Path) -> Result<ReflectorLock, Error> {
+    Ok(ReflectorLock {
+        _file: lock_file(&reflector_lock(root))?,
+    })
+}
+
+/// [`lock_reflectors`] without the wait: `None` when another command still holds the lock after
+/// [`LOCK_TRIED`].
+pub(crate) fn try_lock_reflectors(root: &Path) -> Result<Option<ReflectorLock>, Error> {
+    let file = try_lock_file(&reflector_lock(root))?;
+    Ok(file.map(|file| ReflectorLock { _file: file }))
+}
+
 /// One space's folder in the state folder, or the folder a demo that ended was kept in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Space {

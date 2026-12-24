@@ -5,7 +5,6 @@
 //! It needs no watcher and no drover, because `heelr down` starts one as it ends them: what
 //! it finds goes through `heelr reflect suggest`, and the engineer reads it later.
 
-use std::fs::File;
 use std::path::Path;
 
 use serde::Serialize;
@@ -21,7 +20,7 @@ use crate::hc::{
 use crate::profile::Runs;
 use crate::reviewer::{demo_label, is_fake};
 use crate::roles::{self, Command};
-use crate::state::{Demo, Space, lock_file, reflector_lock};
+use crate::state::{Demo, ReflectorLock, Space, lock_reflectors};
 use crate::watch::{Kind, News};
 
 /// The reflector Heelr started.
@@ -100,7 +99,7 @@ pub fn read(
     at: u64,
 ) -> Result<Read, Error> {
     let (space, id) = checked_space(hc, root, named, Command::Reflect)?;
-    let held = lock_file(&reflector_lock(root))?;
+    let held = lock_reflectors(root)?;
     // `heelr clean` can have removed a closed space while this waited.
     if !space.dir().is_dir() {
         return Err(Error::NoSpaceState { space: id });
@@ -108,7 +107,7 @@ pub fn read(
     start(hc, &space, &id, installed, at, &held)
 }
 
-/// [`read`] for `kept`, which `heelr demo end` kept of `demo`, under the [`reflector_lock`]
+/// [`read`] for `kept`, which `heelr demo end` kept of `demo`, under the [`ReflectorLock`]
 /// that it has `held` since before anything could find `kept`.
 ///
 /// # Errors
@@ -120,13 +119,13 @@ pub(crate) fn read_kept(
     demo: &Demo,
     installed: &Installed,
     at: u64,
-    held: &File,
+    held: &ReflectorLock,
 ) -> Result<Read, Error> {
     roles::check(hc, Command::Reflect, None)?;
     start(hc, kept, &demo.space, installed, at, held)
 }
 
-/// [`read`] for `space`, whose id is `id`, under the [`reflector_lock`] the caller has `_held`.
+/// [`read`] for `space`, whose id is `id`, under the [`ReflectorLock`] the caller has `_held`.
 /// A reflection whose reflector `hc` can't start stays, with its learnings unread.
 fn start(
     hc: &impl Hc,
@@ -134,7 +133,7 @@ fn start(
     id: &str,
     installed: &Installed,
     at: u64,
-    _held: &File,
+    _held: &ReflectorLock,
 ) -> Result<Read, Error> {
     let template = reflector_template(is_fake(space));
     require_template(hc, template)?;
