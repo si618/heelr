@@ -63,6 +63,9 @@ export default class HeelrSettings extends View {
     // Whether the file's path was just copied, so its icon is a tick.
     /** @type {boolean} */
     this.copied = false;
+    // What takes the tick away again.
+    /** @type {import("gpui-kit").Task | null} */
+    this.copyTimer = null;
     // The section the engineer picked, or none while the first one shows.
     /** @type {string | null} */
     this.section = null;
@@ -536,7 +539,9 @@ export default class HeelrSettings extends View {
       .on_click((_event, cx) => {
         cx.write_to_clipboard(copy.text);
         this.copied = true;
-        cx.timer.after(1500, (cx) => {
+        // A second press starts the tick's time again.
+        this.copyTimer?.cancel();
+        this.copyTimer = cx.timer.after(1500, (cx) => {
           this.copied = false;
           cx.notify();
         });

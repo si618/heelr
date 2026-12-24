@@ -230,6 +230,11 @@ export default class HeelrDebug extends View {
     // The same for the state folder's path in the header, which has a tick of its own.
     /** @type {boolean} */
     this.copiedRoot = false;
+    // What takes each tick away again.
+    /** @type {import("gpui-kit").Task | null} */
+    this.copyTimer = null;
+    /** @type {import("gpui-kit").Task | null} */
+    this.rootTimer = null;
     // Whether a file's long lines wrap, which the control beside the copy button changes
     // and the app's storage keeps, as it keeps the list's width.
     /** @type {boolean} */
@@ -589,7 +594,9 @@ export default class HeelrDebug extends View {
                     : this.openedText,
                 );
                 this.copied = true;
-                cx.timer.after(1500, (cx) => {
+                // A second press starts the tick's time again.
+                this.copyTimer?.cancel();
+                this.copyTimer = cx.timer.after(1500, (cx) => {
                   this.copied = false;
                   cx.notify();
                 });
@@ -1458,7 +1465,8 @@ export default class HeelrDebug extends View {
                     .on_click((_event, cx) => {
                       cx.write_to_clipboard(path.text);
                       this.copiedRoot = true;
-                      cx.timer.after(1500, (cx) => {
+                      this.rootTimer?.cancel();
+                      this.rootTimer = cx.timer.after(1500, (cx) => {
                         this.copiedRoot = false;
                         cx.notify();
                       });
