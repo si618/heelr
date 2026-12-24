@@ -768,6 +768,7 @@ While a step's run isn't done, its marker comes from the run's last news, which 
 | `ready`                                                                                   | `[READY]`                                                                                   |
 | `needs-you`, `failed`, or `review-stopped`                                                | `[BLOCKED]`, or `[DONE]` after `approved` for `needs-you` and `failed`                      |
 | `approved`                                                                                | `[DONE]`                                                                                    |
+| `confirmed-late`, a finding confirmed after `approved`                                    | `[BLOCKED]`                                                                                 |
 | `done`, from `heelr run done --accepted`                                                  | `[DONE]`                                                                                    |
 | `done`, from `heelr run done --dropped`                                                   | None                                                                                        |
 | `pr-open`, `pr-comments`, or `pr-closed`                                                  | The marker the run's last news before them gave                                             |
