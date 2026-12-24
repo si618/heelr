@@ -212,6 +212,7 @@ mod tests {
     use crate::hc::{Detail, ROLE_LABEL, RUN_LABEL, SPACE_LABEL};
     use crate::publish_artifact::Setting;
     use crate::reflect::fixture::learned;
+    use crate::run::Progress;
     use crate::state::write_whole;
     use crate::watch::{Kind, News};
 
@@ -539,6 +540,80 @@ mod tests {
 
         let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
         assert_eq!(kept.stopped_runs(), Vec::<String>::new());
+    }
+
+    /// The runs a demo's end records as stopped, when `alpha` was delivered at each of
+    /// `deliveries` and its news was `kinds`, one at each time from 2.
+    fn stopped_after(deliveries: &[u64], kinds: &[Kind]) -> Vec<String> {
+        let root = tempfile::tempdir().unwrap();
+        let hc = a_demo_that_learned(root.path());
+        let space = Space::new(root.path(), "heelr-demo").unwrap();
+        for &at in deliveries {
+            let delivered = Progress {
+                run: "alpha".to_string(),
+                at,
+                text: "ready".to_string(),
+                done: None,
+                ready: true,
+                folder: None,
+                tree: None,
+            };
+            space.progress().append(&delivered).unwrap();
+        }
+        for (at, &kind) in (2..).zip(kinds) {
+            let told = News {
+                at,
+                kind,
+                run: "alpha".to_string(),
+                address: "t8".to_string(),
+                detail: None,
+            };
+            space.news().append(&told).unwrap();
+        }
+
+        end_in(&hc, root.path()).unwrap();
+
+        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
+        kept.stopped_runs().to_vec()
+    }
+
+    #[test]
+    fn end_counts_an_approved_run_as_over_whatever_its_worker_did_with_what_it_was_sent() {
+        let since = [
+            &[Kind::WorkSent][..],
+            &[Kind::WorkSent, Kind::WorkingAgain],
+            &[Kind::WorkSent, Kind::WorkingAgain, Kind::TurnEnded],
+            &[Kind::WorkSent, Kind::Ready],
+        ];
+
+        for later in since {
+            let kinds = [&[Kind::Approved], later].concat();
+            assert_eq!(
+                stopped_after(&[1], &kinds),
+                Vec::<String>::new(),
+                "{kinds:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn end_counts_a_run_as_open_once_its_approval_no_longer_holds() {
+        let delivered_again = stopped_after(&[1, 3], &[Kind::Approved, Kind::WorkingAgain]);
+        let sent_back = stopped_after(
+            &[1],
+            &[Kind::Approved, Kind::ChangesRequested, Kind::WorkingAgain],
+        );
+        let blocked = stopped_after(&[1], &[Kind::Approved, Kind::NeedsYou]);
+        let failed = stopped_after(&[1], &[Kind::Approved, Kind::Failed]);
+        let never_approved = stopped_after(&[1], &[Kind::Ready, Kind::WorkSent]);
+        let undelivered = stopped_after(&[], &[Kind::Approved, Kind::WorkingAgain]);
+
+        assert_eq!(delivered_again, ["alpha"]);
+        assert_eq!(sent_back, ["alpha"]);
+        assert_eq!(blocked, ["alpha"]);
+        assert_eq!(failed, ["alpha"]);
+        assert_eq!(never_approved, ["alpha"]);
+        assert_eq!(undelivered, ["alpha"]);
     }
 
     #[test]

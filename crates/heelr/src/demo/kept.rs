@@ -10,6 +10,7 @@ use crate::error::Error;
 use crate::hc::{DEMO_LABEL, Hc, RUN_LABEL, Role, live_terminals};
 use crate::reflect::Reflection;
 use crate::reflect::reflector::something_to_read;
+use crate::run::last_delivery;
 use crate::state::{
     DEMO, Demo, EndedDemo, Log, Space, demo_folder, kept_demos_folder, names, read_record,
     write_whole,
@@ -33,18 +34,14 @@ pub(super) fn mark(
         });
         stopped.extend(workers.filter_map(|worker| worker.labels.get(RUN_LABEL).cloned()));
     }
+    let state = Space::of_demo(root);
     // News that can't be read settles no run.
-    let news = Space::of_demo(root)
+    let news = state
         .news()
         .read::<News>()
         .map(|read| read.records)
         .unwrap_or_default();
-    let is_settled = |run: &String| {
-        news.iter()
-            .rfind(|told| told.run == *run)
-            .is_some_and(|told| matches!(told.kind, Kind::Approved | Kind::Done))
-    };
-    stopped.retain(|run| !is_settled(run));
+    stopped.retain(|run| !is_settled(&state, &news, run));
     stopped.sort();
     stopped.dedup();
     let ended = EndedDemo { demo, stopped };
@@ -52,6 +49,26 @@ pub(super) fn mark(
         write_whole(&path, &as_json(&ended))?;
     }
     Ok(ended)
+}
+
+/// Whether `run` waits on nobody: it's done, or the engineer approved it and that approval
+/// still holds. As in the inbox, it holds while the delivery they approved stands.
+fn is_settled(state: &Space, news: &[News], run: &str) -> bool {
+    let told = || news.iter().rev().filter(|told| told.run == run);
+    match told().next().map(|last| last.kind) {
+        Some(Kind::Approved | Kind::Done) => return true,
+        None | Some(Kind::NeedsYou | Kind::Failed) => return false,
+        Some(_) => {}
+    }
+    let verdict = told().find(|told| matches!(told.kind, Kind::Approved | Kind::ChangesRequested));
+    let Some(approved) = verdict.filter(|verdict| verdict.kind == Kind::Approved) else {
+        return false;
+    };
+    // A delivery that can't be read settles no run either.
+    last_delivery(state, run)
+        .ok()
+        .flatten()
+        .is_some_and(|delivered| delivered.at <= approved.at)
 }
 
 /// Moves the state of the demo that `ended` to a folder of its own, and returns it. The move
