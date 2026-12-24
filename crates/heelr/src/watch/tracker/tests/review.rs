@@ -318,9 +318,9 @@ fn reviewed_after_a_late_confirmation_is_news_only_once_the_run_is_delivered_aga
             .map(|news| news.kind)
     };
     let late = news(Kind::ConfirmedLate, None);
-    let delivered = [late.clone(), news(Kind::Reviewing, None)];
+    let delivered = [late, news(Kind::Reviewing, None)];
 
-    let same_review = [Kind::ReviewStopped, Kind::Ready].map(|kind| end(&[late.clone()], kind));
+    let same_review = [Kind::ReviewStopped, Kind::Ready].map(|kind| end(&delivered[..1], kind));
     let next_review = [Kind::ReviewStopped, Kind::Ready].map(|kind| end(&delivered, kind));
 
     assert_eq!(same_review, [None, None]);
