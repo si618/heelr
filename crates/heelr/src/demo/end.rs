@@ -533,32 +533,90 @@ mod tests {
         let hc = a_demo_that_learned(root.path());
         let space = Space::new(root.path(), "heelr-demo").unwrap();
         for &(at, ready) in reported {
-            let progress = Progress {
-                run: "alpha".to_string(),
-                at,
-                text: "a report".to_string(),
-                done: None,
-                ready,
-                folder: None,
-                tree: None,
-            };
-            space.progress().append(&progress).unwrap();
+            report(&space, "alpha", at, ready);
         }
         for (at, &kind) in (2..).zip(kinds) {
-            let told = News {
-                at,
-                kind,
-                run: "alpha".to_string(),
-                address: "t8".to_string(),
-                detail: None,
-            };
-            space.news().append(&told).unwrap();
+            tell(&space, "alpha", at, kind);
         }
 
-        end_in(&hc, root.path()).unwrap();
+        stopped_by_ending(&hc, root.path())
+    }
 
-        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
+    /// Records that the worker of `run` reported at `at`, as a delivery when it's `ready`.
+    fn report(space: &Space, run: &str, at: u64, ready: bool) {
+        let progress = Progress {
+            run: run.to_string(),
+            at,
+            text: "a report".to_string(),
+            done: None,
+            ready,
+            folder: None,
+            tree: None,
+        };
+        space.progress().append(&progress).unwrap();
+    }
+
+    /// Records news of `run` at `at`.
+    fn tell(space: &Space, run: &str, at: u64, kind: Kind) {
+        let told = News {
+            at,
+            kind,
+            run: run.to_string(),
+            address: "t8".to_string(),
+            detail: None,
+        };
+        space.news().append(&told).unwrap();
+    }
+
+    /// Ends the demo, and gives the runs its record says the end stopped.
+    fn stopped_by_ending(hc: &FakeHc, root: &Path) -> Vec<String> {
+        end_in(hc, root).unwrap();
+
+        let kept = Space::of_kept_demo(root, 60_000).unwrap().unwrap();
         kept.stopped_runs().to_vec()
+    }
+
+    /// [`a_demo_that_learned`] with a live worker of `beta` too, each run delivered at 1.
+    fn a_demo_of_two_runs(root: &Path) -> (FakeHc, Space) {
+        let mut hc = a_demo_that_learned(root);
+        hc.terminals.push(terminal(
+            "t9",
+            &[
+                (SPACE_LABEL, "heelr-demo"),
+                (ROLE_LABEL, "worker"),
+                (RUN_LABEL, "beta"),
+                (DEMO_LABEL, "60000"),
+            ],
+        ));
+        let space = Space::new(root, "heelr-demo").unwrap();
+        report(&space, "alpha", 1, true);
+        report(&space, "beta", 1, true);
+        (hc, space)
+    }
+
+    #[test]
+    fn end_counts_a_run_as_open_when_only_another_run_was_approved() {
+        let root = tempfile::tempdir().unwrap();
+        let (hc, space) = a_demo_of_two_runs(root.path());
+        tell(&space, "alpha", 2, Kind::Ready);
+        tell(&space, "beta", 3, Kind::Approved);
+
+        let stopped = stopped_by_ending(&hc, root.path());
+
+        assert_eq!(stopped, ["alpha"]);
+    }
+
+    #[test]
+    fn end_counts_an_approved_run_as_over_whatever_another_run_did_since() {
+        let root = tempfile::tempdir().unwrap();
+        let (hc, space) = a_demo_of_two_runs(root.path());
+        tell(&space, "alpha", 2, Kind::Approved);
+        report(&space, "beta", 3, false);
+        tell(&space, "beta", 4, Kind::NeedsYou);
+
+        let stopped = stopped_by_ending(&hc, root.path());
+
+        assert_eq!(stopped, ["beta"]);
     }
 
     #[test]
