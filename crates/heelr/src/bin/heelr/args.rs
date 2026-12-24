@@ -467,6 +467,9 @@ pub(crate) enum ReviewCommand {
         /// Another place with the same defect, as `file:line`. Repeat it for each
         #[arg(long = "instance")]
         instances: Vec<String>,
+        /// An earlier finding heelr matched this one to, when yours is a different defect: say in `--evidence` how they differ. Repeat it for each
+        #[arg(long, value_name = "FINDING")]
+        not_same: Vec<String>,
         /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
         reviewer: Option<String>,

@@ -227,7 +227,8 @@ pub struct Finding {
     /// What makes it the same finding in a later round: the file, and the code with its
     /// white space collapsed.
     pub key: String,
-    /// Whether the engineer had decided the thread on its line, so it starts one of its own.
+    /// Whether it starts a thread of its own: the engineer had decided the one on its line, or
+    /// its reviewer said it isn't the earlier finding it matched.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(skip))]
     pub apart: bool,
@@ -469,6 +470,8 @@ pub struct Report {
     pub failure_scenario: String,
     pub evidence: Option<String>,
     pub instances: Vec<String>,
+    /// The earlier findings with the same key that this one isn't, by id.
+    pub not_same: Vec<String>,
 }
 
 /// What `heelr review finding` did.
@@ -481,6 +484,8 @@ pub struct Recorded {
     /// The earlier finding with the same key, and its verdict, when one settled it or
     /// noted it. A note's verdict is `Unverified`, because no verifier judges one.
     pub known: Option<(String, Verdict)>,
+    /// Every earlier finding that keeps this one out until its reviewer says it isn't that one.
+    pub matched: Vec<String>,
 }
 
 impl Recorded {
@@ -491,13 +496,21 @@ impl Recorded {
                 "recorded {} against round {}: {}:{}",
                 finding.id, finding.round, finding.file, finding.line
             ),
-            (None, Some((id, Verdict::Unverified))) => format!(
-                "not recorded: {id} is the same note from an earlier round, and it's kept for the engineer"
-            ),
-            (None, Some((id, verdict))) => format!(
-                "not recorded: {id} is the same finding from an earlier round, and it was {}",
-                verdict.words()
-            ),
+            (None, Some((id, verdict))) => {
+                let why = match verdict {
+                    Verdict::Unverified => {
+                        "note from an earlier round, and it's kept for the engineer".to_string()
+                    }
+                    verdict => format!(
+                        "finding from an earlier round, and it was {}",
+                        verdict.words()
+                    ),
+                };
+                format!(
+                    "not recorded: {id} is the same {why}. If yours is a different defect in the same code, record it again with `--not-same {}`, and say in the evidence how the two differ",
+                    self.matched.join(" --not-same ")
+                )
+            }
             (None, None) => "not recorded".to_string(),
         }
     }
@@ -773,13 +786,14 @@ pub fn tree_path(path: &str) -> String {
 /// Records a finding against a round of the review of the worktree `folder` is in: the
 /// round `assigned` names, or the latest. The place must be in the round's snapshot, and
 /// Heelr reads the code there itself. A finding that an earlier round settled isn't
-/// recorded again.
+/// recorded again, unless `report` says it isn't that one.
 ///
 /// # Errors
 ///
 /// Returns the errors [`round_of`] does when there's no review to record against. Returns
-/// [`Error::FindingIncomplete`] for an empty summary or failure scenario, and
-/// [`Error::NoteFromBase`] for a note on a file the base branch changed. Returns
+/// [`Error::FindingIncomplete`] for an empty summary or failure scenario, or for no evidence
+/// with `not_same`, and [`Error::NotMatched`] when `not_same` names a finding this one didn't
+/// match. Returns [`Error::NoteFromBase`] for a note on a file the base branch changed, and
 /// [`Error::FindingPlace`] when the round's snapshot doesn't hold those lines, and [`Error::State`]
 /// when the threads can't be read or written.
 pub fn record(
@@ -804,6 +818,11 @@ pub fn record(
                 Error::FindingIncomplete { what }.advise("say what goes wrong, and for whom")
             );
         }
+    }
+    let evidence = report.evidence.filter(|text| !text.trim().is_empty());
+    if evidence.is_none() && !report.not_same.is_empty() {
+        return Err(Error::FindingIncomplete { what: "evidence" }
+            .advise("say how it differs from the finding `--not-same` names"));
     }
     // A note says what nobody on the run can settle, and the run didn't make a file's
     // change when the round holds it as the base branch had it.
@@ -847,7 +866,7 @@ pub fn record(
     space
         .threads(&worktree)
         .append_after(|entries: Vec<Entry>| {
-            let earlier = findings_of(&entries)
+            let earlier: Vec<(String, Verdict)> = findings_of(&entries)
                 .into_iter()
                 .filter(|finding| finding.round < round.n && finding.key == key)
                 .map(|finding| {
@@ -861,17 +880,27 @@ pub fn record(
                         finding.severity == Severity::Note && report.severity == Severity::Note;
                     (finding.id.clone(), verdict, noted)
                 })
-                .find(|(_, verdict, noted)| verdict.settles() || *noted)
-                .map(|(id, verdict, _)| (id, verdict));
-            if let Some(known) = earlier {
+                .filter(|(_, verdict, noted)| verdict.settles() || *noted)
+                .map(|(id, verdict, _)| (id, verdict))
+                .collect();
+            let matched: Vec<String> = earlier.iter().map(|(id, _)| id.clone()).collect();
+            if let Some(id) = report.not_same.iter().find(|id| !matched.contains(id)) {
+                let id = id.clone();
+                return Err(Error::NotMatched { id, matched }.advise(advice::NOT_SAME));
+            }
+            let known = earlier
+                .into_iter()
+                .find(|(id, _)| !report.not_same.contains(id));
+            if known.is_some() {
                 let recorded = Recorded {
                     schema: review::SCHEMA,
                     finding: None,
-                    known: Some(known),
+                    known,
+                    matched,
                 };
                 return Ok((None, recorded));
             }
-            let apart = threads_in(&entries, round.n)
+            let decided = threads_in(&entries, round.n)
                 .iter()
                 .rfind(|thread| thread.on_line(&report.file, report.line))
                 .is_some_and(|thread| {
@@ -891,16 +920,17 @@ pub fn record(
                 severity: report.severity,
                 summary: report.summary,
                 failure_scenario: report.failure_scenario,
-                evidence: report.evidence.filter(|text| !text.trim().is_empty()),
+                evidence,
                 instances: report.instances,
                 code,
                 key,
-                apart,
+                apart: decided || !report.not_same.is_empty(),
             };
             let recorded = Recorded {
                 schema: review::SCHEMA,
                 finding: Some(finding.clone()),
                 known: None,
+                matched: Vec::new(),
             };
             Ok((Some(Entry::Finding(finding)), recorded))
         })

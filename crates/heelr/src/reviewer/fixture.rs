@@ -85,6 +85,7 @@ pub(crate) fn a_finding() -> Report {
         failure_scenario: "a caller that passes beta gets alpha".to_string(),
         evidence: None,
         instances: Vec::new(),
+        not_same: Vec::new(),
     }
 }
 

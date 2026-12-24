@@ -109,6 +109,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             scenario,
             evidence,
             instances,
+            not_same,
             reviewer,
             ..
         } => {
@@ -128,6 +129,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 failure_scenario: scenario,
                 evidence,
                 instances,
+                not_same,
             };
             let recorded =
                 findings::record(&space, &folder, assigned.as_ref(), report, run::now())?;

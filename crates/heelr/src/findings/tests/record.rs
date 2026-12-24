@@ -192,7 +192,106 @@ fn record_leaves_out_a_note_that_an_earlier_round_noted() {
     assert_eq!(again.known, Some(("F1".to_string(), Verdict::Unverified)));
     assert_eq!(
         again.to_text(),
-        "not recorded: F1 is the same note from an earlier round, and it's kept for the engineer"
+        "not recorded: F1 is the same note from an earlier round, and it's kept for the engineer. If yours is a different defect in the same code, record it again with `--not-same F1`, and say in the evidence how the two differ"
+    );
+}
+
+/// Round 2 of a review whose F1 of round 1 was confirmed, with F2 beside it on the line F1's
+/// code is on in round 2.
+fn settled_with_another_on_its_line() -> (TempDir, TempDir, Space) {
+    let (state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(2), 5).unwrap();
+    vote(&space, repo.path(), "F1", true, "traced it", false, 6).unwrap();
+    next_round(&repo, &space);
+    let wider = Report {
+        end_line: Some(4),
+        ..report(3)
+    };
+    record(&space, repo.path(), None, wider, 7).unwrap();
+    (state, repo, space)
+}
+
+/// The finding on line 3 that says it's none of `ids`.
+fn not_same(ids: &[&str]) -> Report {
+    Report {
+        not_same: ids.iter().map(ToString::to_string).collect(),
+        ..report(3)
+    }
+}
+
+#[test]
+fn record_gives_a_finding_that_is_not_the_one_it_matched_a_thread_to_be_judged() {
+    let (_state, repo, space) = settled_with_another_on_its_line();
+    let name = review_of(&space, repo.path()).unwrap().0;
+    let settled = threads(&space, &name, 1).unwrap();
+
+    record(&space, repo.path(), None, not_same(&["F1"]), 8).unwrap();
+
+    let (shown, _) = threads(&space, &name, 2).unwrap();
+    let shown: Vec<_> = shown
+        .iter()
+        .map(|it| (it.finding.id.as_str(), it.merged.len(), it.awaits_verdict()))
+        .collect();
+    assert_eq!(shown, [("F2", 0, true), ("F3", 0, true)]);
+    assert_eq!(threads(&space, &name, 1).unwrap(), settled);
+}
+
+#[test]
+fn record_leaves_out_a_finding_until_it_names_every_one_it_matched() {
+    let (_state, repo, space) = settled_with_another_on_its_line();
+    record(&space, repo.path(), None, not_same(&["F1"]), 8).unwrap();
+    vote(&space, repo.path(), "F3", false, "it's guarded", false, 9).unwrap();
+    fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 10).unwrap();
+
+    let with_one = record(&space, repo.path(), None, not_same(&["F1"]), 11).unwrap();
+    let with_both = record(&space, repo.path(), None, not_same(&["F1", "F3"]), 12).unwrap();
+
+    assert_eq!(
+        with_one.to_text(),
+        "not recorded: F3 is the same finding from an earlier round, and it was rejected. If yours is a different defect in the same code, record it again with `--not-same F1 --not-same F3`, and say in the evidence how the two differ"
+    );
+    assert_eq!(with_one.finding, None);
+    assert_eq!(with_both.finding.unwrap().id, "F4");
+}
+
+#[test]
+fn record_refuses_to_set_a_finding_apart_from_one_it_did_not_match() {
+    let (_state, repo, space) = settled_with_another_on_its_line();
+    let said = |report| {
+        let error = record(&space, repo.path(), None, report, 8).unwrap_err();
+        error.root_cause().to_string()
+    };
+
+    let matched_another = said(not_same(&["F1", "F2"]));
+    let matched_none = said(Report {
+        line: 1,
+        ..not_same(&["F1"])
+    });
+
+    assert_eq!(
+        matched_another,
+        "this finding wasn't matched to F2: it matched F1"
+    );
+    assert_eq!(
+        matched_none,
+        "this finding matched no earlier one, so it wasn't matched to F1"
+    );
+}
+
+#[test]
+fn record_asks_how_a_finding_differs_from_the_one_it_matched() {
+    let (_state, repo, space) = settled_with_another_on_its_line();
+    let silent = Report {
+        evidence: Some(" ".to_string()),
+        ..not_same(&["F1"])
+    };
+
+    let result = record(&space, repo.path(), None, silent, 8);
+
+    assert_matches!(
+        error_of(&result),
+        Some(Error::FindingIncomplete { what: "evidence" })
     );
 }
 

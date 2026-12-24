@@ -39,6 +39,7 @@ fn report(line: u32) -> Report {
         failure_scenario: "a caller that passes beta gets gamma".to_string(),
         evidence: Some("read every caller".to_string()),
         instances: vec!["kept.txt:1".to_string()],
+        not_same: Vec::new(),
     }
 }
 

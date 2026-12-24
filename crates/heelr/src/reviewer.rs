@@ -682,7 +682,7 @@ fn brief(slice: &Slice) -> String {
         text.push_str(
             "\n## Kinds of finding to leave out\n\n\
              The engineer said not to raise these in this run. Record nothing of the kind each \
-             one describes, on any file.\n\n",
+             one describes, on any file, with `--not-same` or without it.\n\n",
         );
         for kind in kinds {
             let _ = writeln!(text, "- {}", one_line(kind));

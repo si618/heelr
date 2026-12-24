@@ -738,6 +738,7 @@ mod tests {
             failure_scenario: "a caller gets one".to_string(),
             evidence: None,
             instances: Vec::new(),
+            not_same: Vec::new(),
         };
         findings::record(&space, repo.path(), None, finding, 2).unwrap();
         add(&space, repo.path(), on_line(1), 3).unwrap();

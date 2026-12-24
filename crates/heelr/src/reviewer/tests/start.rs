@@ -4,6 +4,7 @@ use std::assert_matches;
 
 use super::*;
 use crate::error::error_of;
+use crate::record::Action;
 
 #[test]
 fn start_launches_the_reviewer_template_in_the_worktree() {
@@ -370,6 +371,28 @@ fn start_tells_a_later_round_not_to_record_a_note_again() {
     assert!(settled.is_some(), "{brief}");
     assert!(
         brief.contains("\n- F1 note (not verified) work.txt:2 beta is never read\n"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn start_says_a_kind_the_engineer_left_out_stays_out_with_not_same() {
+    let (_state, repo, space) = reviewed();
+    findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+    let leave = Some((Action::Leave, None, Some("naming".to_string())));
+    crate::decisions::decide(&space, repo.path(), "F1", leave, 3).unwrap();
+    crate::submit::fixture::approve(&shell(), &space, repo.path(), 4).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 5).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let (_, kinds) = brief
+        .split_once("## Kinds of finding to leave out")
+        .unwrap();
+    assert!(
+        kinds.contains("on any file, with `--not-same` or without it.\n\n- naming\n"),
         "{brief}"
     );
 }
