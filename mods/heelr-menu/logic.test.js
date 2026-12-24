@@ -83,6 +83,8 @@ import {
   downOutcome,
   downStart,
   isModal,
+  HELP_SECTIONS,
+  helpSection,
   keySections,
   menuRows,
   parseCommands,
@@ -131,6 +133,23 @@ test("MOD_KEYS names every mod in the repository", () => {
   const named = MOD_KEYS.map(({ mod }) => mod);
 
   assert.deepEqual([...named].sort(), [...mods].sort());
+});
+
+test("the help dialog has Commands, then Keys, each with an icon", () => {
+  assert.deepEqual(
+    HELP_SECTIONS.map(({ id, title, icon }) => [id, title, icon]),
+    [
+      ["commands", "Commands", "mods/workspace-chrome/terminal.svg"],
+      ["keys", "Keys", "mods/heelr-menu/keyboard.svg"],
+    ],
+  );
+  assert.ok(existsSync(new URL("./keyboard.svg", import.meta.url)));
+});
+
+test("helpSection is the picked one, and Commands before any is picked", () => {
+  assert.equal(helpSection("keys").title, "Keys");
+  assert.equal(helpSection("commands").title, "Commands");
+  assert.equal(helpSection("space").title, "Commands");
 });
 
 test("keySections lists only the mods that handle a key, each with a title", () => {

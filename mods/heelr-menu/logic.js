@@ -118,7 +118,30 @@ export const MOD_KEYS = [
   },
 ];
 
-/** The sections of the help dialog's `Keys`: each mod that handles a key. */
+/**
+ * The help dialog's sections. The first shows as it opens.
+ * @type {{ id: string, title: string, icon: string, mark: null }[]}
+ */
+export const HELP_SECTIONS = [
+  {
+    id: "commands",
+    title: "Commands",
+    icon: "mods/workspace-chrome/terminal.svg",
+    mark: null,
+  },
+  {
+    id: "keys",
+    title: "Keys",
+    icon: "mods/heelr-menu/keyboard.svg",
+    mark: null,
+  },
+];
+
+/** The help dialog's section with this id, or the first. @param {string | undefined} id */
+export const helpSection = (id) =>
+  HELP_SECTIONS.find((one) => one.id === id) ?? HELP_SECTIONS[0];
+
+/** The groups of the help dialog's `Keys`: each mod that handles a key. */
 export function keySections() {
   return MOD_KEYS.filter((section) => section.keys.length > 0);
 }
