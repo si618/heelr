@@ -733,23 +733,27 @@ fn watch_calls_a_run_ready_when_it_starts_and_the_delivery_gets_no_review_after_
 }
 
 #[test]
-fn watch_reviews_a_fix_that_was_delivered_and_whose_terminal_ended_while_none_ran() {
-    let folder = tempfile::tempdir().unwrap();
-    let repo = work();
-    say_delivered(folder.path(), repo.path());
-    let space = Space::new(folder.path(), "sp1").unwrap();
-    let asked = News {
-        at: 4,
-        ..news(Kind::ChangesRequested, None)
-    };
-    space.news().append(&asked).unwrap();
-    let ended = finished_terminal(worker("t2", "fix-anchors", Some("done"), 1), Some(0));
-    let hc = reviewing(vec![
-        Event::Snapshot(vec![drover("t1"), ended]),
-        Event::Heartbeat,
-    ]);
+fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_lists() {
+    let kinds = [0, 1, 2].map(|listed| {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = work();
+        say_delivered(folder.path(), repo.path());
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        let stopped = News {
+            at: 4,
+            ..news(Kind::ReviewStopped, None)
+        };
+        space.news().append(&stopped).unwrap();
+        let ended = ["t2", "t5"].map(|address| {
+            finished_terminal(worker(address, "fix-anchors", Some("done"), 1), Some(0))
+        });
+        let terminals = std::iter::once(drover("t1")).chain(ended.into_iter().take(listed));
+        let hc = reviewing(vec![Event::Snapshot(terminals.collect()), Event::Heartbeat]);
+        kinds_recorded(folder.path(), &hc)
+    });
 
-    let kinds = kinds_recorded(folder.path(), &hc);
-
-    assert_eq!(kinds, [Kind::ChangesRequested, Kind::Reviewing]);
+    assert_eq!(
+        kinds,
+        [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+    );
 }

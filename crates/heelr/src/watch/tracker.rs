@@ -939,6 +939,7 @@ impl Tracker {
                 &mut *latest,
             ));
         }
+        news.extend(self.unseen_deliveries(&news, &live_runs, at, &mut *latest));
         // A worker with work in hand that reports nothing waits for the heartbeats, as
         // it does when its status goes. One that already waited keeps its count.
         for address in silent {
@@ -953,6 +954,39 @@ impl Tracker {
             }
         }
         news
+    }
+
+    /// The news of each run delivered after its last news, whose worker's terminal ended
+    /// while no watcher followed it. `made` is what the snapshot already says, and `live` the
+    /// runs that a live worker does. `hc` might no longer list the terminal.
+    fn unseen_deliveries(
+        &mut self,
+        made: &[News],
+        live: &[String],
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Vec<News> {
+        let gone: Vec<(String, String, u64)> = self
+            .recorded
+            .iter()
+            .filter(|(run, last)| last.kind != Kind::Done && !live.contains(run))
+            .filter(|(run, _)| !made.iter().any(|news| news.run == **run))
+            .map(|(run, last)| (run.clone(), last.address.clone(), last.at))
+            .collect();
+        gone.into_iter()
+            .filter(|(run, address, last)| {
+                let delivery = latest.delivery(run);
+                delivery.is_some_and(|it| it.progress.at > *last)
+                    && !self.takes_done(run, address, &mut *latest)
+            })
+            .map(|(run, address, _)| News {
+                at,
+                kind: Kind::Ready,
+                run,
+                address,
+                detail: None,
+            })
+            .collect()
     }
 
     /// Whether the news said that the drover in `detail`'s terminal ended, after the
@@ -1124,16 +1158,11 @@ impl Tracker {
             return None;
         }
         let last = self.recorded.get(&run);
-        let last_news = last.map(|last| last.at);
-        // The log's phase is of the delivery before one that no watcher saw.
-        let unseen = known.is_none()
-            && latest
-                .delivery(&run)
-                .is_some_and(|it| last_news.is_some_and(|last| it.progress.at > last));
         let phase = known.unwrap_or_else(|| last.map(|last| last.phase));
-        if !unseen && phase.is_some_and(Phase::is_over) {
+        if phase.is_some_and(Phase::is_over) {
             return None;
         }
+        let last_news = last.map(|last| last.at);
         if declared_ready(&run, Progressed::Unknown, last_news, &mut *latest) {
             return Some(News {
                 at,

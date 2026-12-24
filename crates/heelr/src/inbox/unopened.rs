@@ -479,10 +479,17 @@ mod tests {
         let (state, work) = (TempDir::new().unwrap(), work());
         let space = deliver(state.path(), "a", work.path());
         tell(&space, 6, Kind::ConfirmedLate, "a", "t2");
-        report(&space, 7, STARTED);
-        tell(&space, 8, Kind::TurnEnded, "a", "t3");
+        let hc = space_with(Vec::new());
 
-        assert_eq!(items(&space_with(Vec::new()), state.path()), []);
+        let before = items(&hc, state.path()).len();
+        report(&space, 7, STARTED);
+        let untold = items(&hc, state.path());
+        tell(&space, 8, Kind::TurnEnded, "a", "t3");
+        let told = items(&hc, state.path());
+
+        assert_eq!(before, 1);
+        assert_eq!(untold, []);
+        assert_eq!(told, []);
     }
 
     #[test]

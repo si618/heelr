@@ -453,10 +453,15 @@ pub(crate) fn items(
             continue;
         }
         let failed = told.kind == Kind::Failed && told.at >= since;
-        let told = late
+        let late = late
             .remove(told.run.as_str())
-            .filter(|news| !failed && !unopened.started_since(news))
-            .unwrap_or(told);
+            .filter(|news| !unopened.started_since(news));
+        let told = match late {
+            Some(late) if !failed => late,
+            // It's of an earlier run that had this name, or `late` would hold it.
+            None if told.kind == Kind::ConfirmedLate => continue,
+            _ => told,
+        };
         let why = match told.kind {
             Kind::Failed if told.at >= since => Why::Failed,
             Kind::Ready
