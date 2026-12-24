@@ -72,8 +72,8 @@ impl Kind {
         )
     }
 
-    /// Whether a turn that leaves the delivered work as it was makes no news after this, so
-    /// this stays true of the run, whatever terminal its worker has.
+    /// Whether the run's work is delivered, so a turn after this waits to end before it's news.
+    /// One that changes nothing makes none, or after `WorkSent`, what the run was before.
     pub(crate) const fn outlasts_a_quiet_turn(self) -> bool {
         matches!(
             self,

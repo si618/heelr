@@ -252,6 +252,12 @@ fn outlives(news: &News, entry: &Entry) -> bool {
     news.kind.outlasts_a_quiet_turn() && delivery.is_some_and(|it| it.at <= news.at)
 }
 
+/// Whether the run in `entry` was delivered after `news`, and that delivery stands.
+fn delivered_since(entry: &Entry, news: &News) -> bool {
+    let delivery = entry.delivery.as_ref();
+    delivery.is_some_and(|it| it.at > news.at)
+}
+
 /// What waits on the engineer at `at`, from the terminals in `live`, the space's `news`, and
 /// `places`, the folder of each run's work. docs/drover.md gives the rules, under Inbox.
 pub(crate) fn items(
@@ -266,14 +272,10 @@ pub(crate) fn items(
     let mut reviewed: BTreeSet<(&str, &str)> = BTreeSet::new();
     // When the engineer last approved each run.
     let mut approved: BTreeMap<&str, u64> = BTreeMap::new();
+    // The finding confirmed after each run's approval, until it's settled.
+    let mut late: BTreeMap<&str, &News> = BTreeMap::new();
     for item in news {
-        // The worker that fixes a finding confirmed after an approval works again, and the
-        // engineer still has to know what they approved.
-        let late = last.get(item.run.as_str());
-        let stays = late.is_some_and(|last| last.kind == Kind::ConfirmedLate);
-        if !(stays && item.kind == Kind::WorkingAgain) {
-            last.insert(&item.run, item);
-        }
+        last.insert(&item.run, item);
         if item.kind == Kind::Reviewing {
             reviewed.insert((&item.run, &item.address));
         }
@@ -284,8 +286,21 @@ pub(crate) fn items(
             // The engineer approved without it, so the approval doesn't keep the run out.
             Kind::ConfirmedLate => {
                 approved.remove(item.run.as_str());
+                late.insert(&item.run, item);
             }
             _ => {}
+        }
+        // A delivery or a verdict settles a late finding. What its worker does before doesn't.
+        if matches!(
+            item.kind,
+            Kind::Ready
+                | Kind::Reviewing
+                | Kind::ReviewStopped
+                | Kind::Approved
+                | Kind::ChangesRequested
+                | Kind::Done
+        ) {
+            late.remove(item.run.as_str());
         }
     }
 
@@ -295,7 +310,16 @@ pub(crate) fn items(
             .run
             .as_deref()
             .and_then(|run| last.remove(run))
-            .filter(|news| news.address == entry.address || outlives(news, entry));
+            .filter(|news| news.address == entry.address || outlives(news, entry))
+            // News from before the delivery doesn't say how the delivery's review went.
+            .filter(|news| !delivered_since(entry, news));
+        // Whatever terminal its worker has now, unless another run took the name since.
+        let late = entry
+            .run
+            .as_deref()
+            .and_then(|run| late.remove(run))
+            .filter(|news| !delivered_since(entry, news))
+            .filter(|news| news.address == entry.address || !unopened.started_since(news));
         let is_ours = entry.run.is_some() || entry.role == Some(Role::Drover);
         if !is_ours {
             continue;
@@ -310,10 +334,12 @@ pub(crate) fn items(
         }
         // An agent that works waits on nobody, whatever the news last said. The exception is
         // a finding confirmed after an approval, which stays until its fix is delivered.
-        let late = told.is_some_and(|news| news.kind == Kind::ConfirmedLate);
-        if entry.run.is_none() || (status == Some(&AgentState::Working) && !late) {
+        let working = status == Some(&AgentState::Working);
+        if entry.run.is_none() || (working && late.is_none()) {
             continue;
         }
+        let failed = told.filter(|news| news.kind == Kind::Failed && !working);
+        let told = failed.or(late).or(told);
         // The engineer approved what the run last delivered, and that delivery still stands,
         // so its worker has reported nothing since that changed it. The approval names the terminal the worker had then, and a
         // worker that Heelr started again to answer a question has another, so the
@@ -405,6 +431,11 @@ pub(crate) fn items(
     // What's left is the news of runs with no live terminal.
     let since = at.saturating_sub(FAILED_KEPT_MS);
     for told in last.into_values() {
+        let failed = told.kind == Kind::Failed && told.at >= since;
+        let told = late
+            .remove(told.run.as_str())
+            .filter(|_| !failed)
+            .unwrap_or(told);
         let folder = places.get(&told.run);
         let why = match told.kind {
             Kind::Reviewing if folder.is_some() => match unopened.awaits(&told.run, true) {

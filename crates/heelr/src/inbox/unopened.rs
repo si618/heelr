@@ -4,9 +4,10 @@
 
 use crate::hc::Role;
 use crate::reviewing;
-use crate::run::last_delivery;
+use crate::run::{Progress, STARTED, last_delivery};
 use crate::state::Space;
 use crate::status::Entry;
+use crate::watch::News;
 
 /// What the item of a delivery whose review hasn't started says to do.
 pub(super) const NOT_STARTED: &str = "its review hasn't started: run `heelr up`";
@@ -61,6 +62,17 @@ impl<'a> Unopened<'a> {
         }
     }
 
+    /// Whether `heelr run start` started a run by the name of `news`'s after it, so the news
+    /// is of an earlier run. A log that can't be read says it didn't.
+    pub(super) fn started_since(&self, news: &News) -> bool {
+        let reported = self.space.progress().read::<Progress>();
+        reported.is_ok_and(|log| {
+            log.records
+                .iter()
+                .any(|it| it.run == news.run && it.at > news.at && it.text == STARTED)
+        })
+    }
+
     /// When `run` was last delivered, while that delivery stands.
     pub(super) fn delivered_at(&self, run: &str) -> Option<u64> {
         let delivery = last_delivery(self.space, run).ok().flatten();
@@ -81,8 +93,7 @@ mod tests {
     use crate::hc::{Detail, ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL};
     use crate::inbox::{Item, Why, inbox};
     use crate::review;
-    use crate::run::Progress;
-    use crate::watch::{Kind, News};
+    use crate::watch::Kind;
 
     /// Space `sp1`, whose drover works in `t1`, with a terminal for each of `others`.
     fn space_with(others: Vec<Detail>) -> FakeHc {
@@ -141,6 +152,27 @@ mod tests {
         };
         space.progress().append(&delivery).unwrap();
         space
+    }
+
+    /// Records that the worker of run `a` reported `text` at `at`.
+    fn report(space: &Space, at: u64, text: &str) {
+        let status = Progress {
+            run: "a".to_string(),
+            at,
+            text: text.to_string(),
+            done: None,
+            ready: false,
+            folder: None,
+            tree: None,
+        };
+        space.progress().append(&status).unwrap();
+    }
+
+    /// The worker of `run`, which works in `address`.
+    fn working(address: &str, run: &str) -> Detail {
+        let mut worker = done(address, run);
+        worker.status = Some(reported("working"));
+        worker
     }
 
     fn tell(space: &Space, at: u64, kind: Kind, run: &str, address: &str) {
@@ -281,16 +313,7 @@ mod tests {
         let (state, work) = (TempDir::new().unwrap(), work());
         let space = deliver(state.path(), "a", work.path());
         tell(&space, 6, Kind::Reviewing, "a", "t2");
-        let status = Progress {
-            run: "a".to_string(),
-            at: 7,
-            text: "fixing F1".to_string(),
-            done: Some(50),
-            ready: false,
-            folder: None,
-            tree: None,
-        };
-        space.progress().append(&status).unwrap();
+        report(&space, 7, "fixing F1");
 
         assert_eq!(items(&space_with(Vec::new()), state.path()), []);
     }
@@ -309,6 +332,90 @@ mod tests {
 
         let whys = [Why::Ready, Why::NeedsYou, Why::NeedsYou];
         assert_eq!(listed, whys.map(|why| (1, why, "t5".to_string())));
+    }
+
+    #[test]
+    fn inbox_keeps_a_late_finding_while_a_worker_in_a_new_terminal_reports_on_its_fix() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let space = deliver(state.path(), "a", work.path());
+        tell(&space, 6, Kind::Approved, "a", "t2");
+        tell(&space, 7, Kind::ConfirmedLate, "a", "t2");
+        report(&space, 8, "fixing F2");
+        let hc = space_with(vec![watcher(), working("t7", "a")]);
+
+        let fixing = items(&hc, state.path());
+        report(&space, 9, STARTED);
+        let reused = items(&hc, state.path());
+
+        assert_eq!(shown(&fixing), [("a", Why::NeedsYou, Some(7), None)]);
+        assert_eq!(reused, [], "another run has the name");
+    }
+
+    #[test]
+    fn inbox_keeps_a_late_finding_through_what_its_worker_does_until_it_is_settled() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let space = deliver(state.path(), "a", work.path());
+        tell(&space, 6, Kind::ConfirmedLate, "a", "t2");
+        report(&space, 7, "fixing F2");
+        let hc = space_with(vec![watcher(), working("t2", "a")]);
+        let mut at = 7;
+        let mut listed = |kind: Kind| {
+            at += 1;
+            tell(&space, at, kind, "a", "t2");
+            items(&hc, state.path()).len()
+        };
+
+        let stays = [
+            Kind::NeedsYou,
+            Kind::WorkingAgain,
+            Kind::TurnEnded,
+            Kind::Failed,
+            Kind::WorkingAgain,
+        ]
+        .map(&mut listed);
+        let settled = listed(Kind::ChangesRequested);
+
+        assert_eq!(stays, [1; 5]);
+        assert_eq!(settled, 0);
+    }
+
+    #[test]
+    fn inbox_shows_a_failed_worker_over_a_late_finding_and_the_finding_once_a_gone_one_did_less() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let space = deliver(state.path(), "a", work.path());
+        let live = space_with(vec![done("t2", "a")]);
+        let gone = space_with(Vec::new());
+        tell(&space, 6, Kind::ConfirmedLate, "a", "t2");
+        tell(&space, 7, Kind::NeedsYou, "a", "t2");
+
+        let left = items(&gone, state.path());
+        tell(&space, 8, Kind::Failed, "a", "t2");
+        let failed = [&live, &gone].map(|hc| items(hc, state.path())[0].why);
+
+        assert_eq!(shown(&left), [("a", Why::NeedsYou, Some(6), None)]);
+        assert_eq!(failed, [Why::Failed; 2]);
+    }
+
+    #[test]
+    fn inbox_says_a_later_delivery_is_not_reviewed_whatever_the_news_before_it_said() {
+        let (state, work) = (TempDir::new().unwrap(), work());
+        let hc = space_with(vec![done("t2", "a")]);
+        let kinds = [
+            Kind::Ready,
+            Kind::ReviewStopped,
+            Kind::Approved,
+            Kind::ConfirmedLate,
+            Kind::ChangesRequested,
+        ];
+
+        let listed = kinds.map(|kind| {
+            // The delivery at 5 is the fix, so the news of the round before it is older.
+            let space = deliver(state.path(), "a", work.path());
+            tell(&space, 4, kind, "a", "t2");
+            items(&hc, state.path())[0].why
+        });
+
+        assert_eq!(listed, [Why::NotReviewed; 5]);
     }
 
     #[test]
