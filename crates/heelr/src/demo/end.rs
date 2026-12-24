@@ -591,14 +591,12 @@ mod tests {
         let blocked = stopped_after(&[1], &[Kind::Approved, Kind::NeedsYou]);
         let failed = stopped_after(&[1], &[Kind::Approved, Kind::Failed]);
         let never_approved = stopped_after(&[1], &[Kind::Ready, Kind::WorkSent]);
-        let undelivered = stopped_after(&[], &[Kind::Approved, Kind::WorkingAgain]);
 
         assert_eq!(delivered_again, ["alpha"]);
         assert_eq!(sent_back, ["alpha"]);
         assert_eq!(blocked, ["alpha"]);
         assert_eq!(failed, ["alpha"]);
         assert_eq!(never_approved, ["alpha"]);
-        assert_eq!(undelivered, ["alpha"]);
     }
 
     #[test]
@@ -608,6 +606,15 @@ mod tests {
 
         assert_eq!(delivered, ["alpha"]);
         assert_eq!(reported, ["alpha"]);
+    }
+
+    #[test]
+    fn end_counts_an_approved_run_as_over_when_its_worker_reported_before_the_approval() {
+        let kinds = [Kind::Ready, Kind::WorkSent, Kind::Ready, Kind::Approved];
+
+        let stopped = stopped_after_reports(&[(1, true), (4, false)], &kinds);
+
+        assert_eq!(stopped, Vec::<String>::new());
     }
 
     #[test]

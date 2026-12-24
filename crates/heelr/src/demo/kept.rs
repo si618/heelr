@@ -10,7 +10,7 @@ use crate::error::Error;
 use crate::hc::{DEMO_LABEL, Hc, RUN_LABEL, Role, live_terminals};
 use crate::reflect::Reflection;
 use crate::reflect::reflector::something_to_read;
-use crate::run::{done_at, last_delivery};
+use crate::run::latest_progress;
 use crate::state::{
     DEMO, Demo, EndedDemo, Log, Space, demo_folder, kept_demos_folder, names, read_record,
     write_whole,
@@ -51,23 +51,30 @@ pub(super) fn mark(
     Ok(ended)
 }
 
-/// Whether `run` waits on nobody: it's done, with no progress reported since, or the engineer
-/// approved it and the delivery they approved stands. What can't be read settles no run.
+/// Whether `run` waits on nobody: it's done, or the engineer approved it, and it has reported
+/// nothing since. What can't be read settles no run.
 fn is_settled(state: &Space, news: &[News], run: &str) -> bool {
     let told = || news.iter().rev().filter(|told| told.run == run);
-    match told().next().map(|last| last.kind) {
-        Some(Kind::Done) => return matches!(done_at(state, run), Ok(Some(_))),
-        None | Some(Kind::NeedsYou | Kind::Failed) => return false,
-        Some(_) => {}
+    if told()
+        .next()
+        .is_none_or(|last| matches!(last.kind, Kind::NeedsYou | Kind::Failed))
+    {
+        return false;
     }
-    let verdict = told().find(|told| matches!(told.kind, Kind::Approved | Kind::ChangesRequested));
-    let Some(approved) = verdict.filter(|verdict| verdict.kind == Kind::Approved) else {
+    let decided = told().find(|told| {
+        matches!(
+            told.kind,
+            Kind::Approved | Kind::Done | Kind::ChangesRequested
+        )
+    });
+    let Some(settled) = decided.filter(|told| told.kind != Kind::ChangesRequested) else {
         return false;
     };
-    last_delivery(state, run)
-        .ok()
-        .flatten()
-        .is_some_and(|delivered| delivered.at <= approved.at)
+    latest_progress(state).is_ok_and(|reported| {
+        reported
+            .get(run)
+            .is_none_or(|progress| progress.at <= settled.at)
+    })
 }
 
 /// Moves the state of the demo that `ended` to a folder of its own, and returns it. The move
