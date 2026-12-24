@@ -72,10 +72,7 @@ pub(crate) fn change_of(rounds: &[Round]) -> Kind {
 impl Round {
     /// What the round froze.
     pub(crate) fn change(&self) -> Kind {
-        match self.base_from {
-            BaseFrom::PullRequest => Kind::Pull,
-            BaseFrom::Given | BaseFrom::BranchPoint | BaseFrom::Head | BaseFrom::Empty => Kind::Run,
-        }
+        Kind::of(self.base_from)
     }
 
     /// The base branch the round holds the file at `path` as, when it holds it as one had it.
@@ -353,7 +350,7 @@ pub(crate) fn all(space: &Space) -> Result<Vec<(String, Vec<Round>)>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
-/// tree. Returns [`Error::ReviewHasBase`] when `base` is given after the first round, and
+/// tree. Returns [`Error::PullRound`] when it's a pull request's, [`Error::ReviewHasBase`] when `base` is given after the first round, and
 /// [`Error::NoCommit`] when it names no commit. Returns [`Error::State`] when the review's state
 /// can't be read or written, and [`Error::Git`] when git fails to freeze or compare the worktree.
 pub fn start(
@@ -367,6 +364,11 @@ pub fn start(
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
     let last = rounds.last();
+    if !change_of(&rounds).is_in_its_worktree() {
+        return Err(Error::PullRound { worktree }.advise(
+            "after a push to it, run `heelr pr review <url>` again, which opens the round",
+        ));
+    }
     // Each git call costs a process, which is slow on Windows, so `HEAD` is read once.
     let head = git::head(&root)?;
 
@@ -516,10 +518,10 @@ fn open(
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
 ) -> anyhow::Result<(Round, Vec<Change>)> {
-    // A pull request's base moves past what it merged in, so it has no such work.
-    let merges = match base_from {
-        BaseFrom::PullRequest => Vec::new(),
-        _ => merged::of(space, root, &base, head.as_deref(), &snapshot)?,
+    let merges = if Kind::of(base_from).sorts_merges() {
+        merged::of(space, root, &base, head.as_deref(), &snapshot)?
+    } else {
+        Vec::new()
     };
     let own_from = merged::own_from(root, &base, &merges)?;
     let left_out = match own_from {

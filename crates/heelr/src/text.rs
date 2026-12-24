@@ -6,10 +6,20 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether `c` has no shape of its own, or turns the order of the text around it, so a line
+/// reads as something it isn't.
+const fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}' | '\u{feff}'
+    )
+}
+
 /// `text` with nothing in it that a terminal acts on, such as the escape that starts a
-/// colour or moves the cursor. Lines and tabs stay.
+/// colour or moves the cursor, and nothing unseen. Lines and tabs stay.
 pub(crate) fn for_terminal(text: &str) -> String {
-    let acts = |c: char| c.is_control() && !matches!(c, '\n' | '\t');
+    let acts = |c: char| is_unseen(c) || (c.is_control() && !matches!(c, '\n' | '\t'));
     text.replace("\r\n", "\n").replace(acts, "\u{fffd}")
 }
 
@@ -70,6 +80,16 @@ mod tests {
             for_terminal(hostile),
             "a\u{fffd}[31mb\u{fffd}2J\u{fffd}c\n\td"
         );
+    }
+
+    #[test]
+    fn for_terminal_shows_each_character_that_hides_or_turns_text() {
+        for unseen in
+            "\u{61c}\u{200b}\u{200e}\u{200f}\u{202a}\u{202e}\u{2060}\u{2066}\u{2069}\u{feff}"
+                .chars()
+        {
+            assert_eq!(for_terminal(&format!("a{unseen}é")), "a\u{fffd}é");
+        }
     }
 
     #[test]

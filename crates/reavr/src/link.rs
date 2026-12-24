@@ -12,11 +12,11 @@ pub struct Link {
     number: u32,
 }
 
-/// Whether GitHub allows `name` for an owner or a repository. Neither can be an option, a
-/// path of more than one part, or a folder's parent.
+/// Whether GitHub allows `name` for a repository, such as `.github`. It can't be an option, a
+/// path of more than one part, a folder, or its parent.
 fn is_name(name: &str) -> bool {
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
-    !name.is_empty() && !name.starts_with(['-', '.']) && name.chars().all(allowed)
+    !matches!(name, "" | "." | "..") && !name.starts_with('-') && name.chars().all(allowed)
 }
 
 impl FromStr for Link {
@@ -33,14 +33,13 @@ impl FromStr for Link {
             return Err(Error::Link);
         };
         let digits = number.bytes().all(|byte| byte.is_ascii_digit());
+        let is_owner = is_name(owner) && !owner.starts_with('.');
         match number.parse() {
-            Ok(number) if digits && number > 0 && is_name(owner) && is_name(repository) => {
-                Ok(Self {
-                    owner: owner.to_string(),
-                    repository: repository.to_string(),
-                    number,
-                })
-            }
+            Ok(number) if digits && number > 0 && is_owner && is_name(repository) => Ok(Self {
+                owner: owner.to_string(),
+                repository: repository.to_string(),
+                number,
+            }),
             _ => Err(Error::Link),
         }
     }
@@ -117,11 +116,23 @@ mod tests {
             "https://github.com/contoso/site/pull/0",
             "https://github.com/contoso/site/pull/+1",
             "https://github.com/../site/pull/1",
+            "https://github.com/.contoso/site/pull/1",
+            "https://github.com/contoso/./pull/1",
+            "https://github.com/contoso/../pull/1",
+            "https://github.com/contoso/-site/pull/1",
             "https://github.com/--upload-pack=x/site/pull/1",
             "https://github.com/contoso/si;te/pull/1",
         ] {
             assert!(text.parse::<Link>().is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn link_reads_a_repository_whose_name_starts_with_a_dot() {
+        let link: Link = "https://github.com/contoso/.github/pull/1".parse().unwrap();
+
+        assert_eq!(link.repository(), "contoso/.github");
+        assert!(link.is_at("git@github.com:contoso/.github.git"));
     }
 
     #[test]

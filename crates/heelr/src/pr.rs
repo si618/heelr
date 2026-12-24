@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::git::{self, pull};
-use crate::hc::{Hc, SPACE_LABEL, is_not_found, space_of};
+use crate::hc::{Hc, SPACE_LABEL, is_not_found, space_id, space_of};
 use crate::review;
 use crate::state::{self, Platform, Space};
 
@@ -188,13 +188,13 @@ fn records(root: &Path) -> anyhow::Result<Vec<Record>> {
     Ok(records)
 }
 
-/// Opens the pull request `link` names, or fetches what was pushed to it, in an open space that
-/// works in a clone of its repository: `space`, else this terminal's, else the newest.
+/// Opens the pull request `link` names, or fetches what was pushed to it, in the open space
+/// `space`. Without one, `docs/pull-requests.md`, "Opening one", says which space it takes.
 ///
 /// # Errors
 ///
 /// Returns an error of [`reavr::Error`] when `link` names no public pull request, or GitHub can't
-/// be asked. Returns [`Error::NoClone`] when no open space works in a clone, and
+/// be asked. Returns [`Error::NoClone`] when no open space, or not `space`, works in a clone, and
 /// [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures of git, `hc`,
 /// and the state folders.
 pub fn review(
@@ -206,19 +206,21 @@ pub fn review(
     now: u64,
 ) -> anyhow::Result<Opened> {
     let var = |name: &str| env::var_os(name);
-    let own = space_of(hc, space).ok();
+    let own = space_of(hc, None).ok();
+    let named = space.map(space_id);
     let reavr = root(Platform::current(), var)?;
     let link: Link = link.parse()?;
     let provider = Provider::from_env(var);
-    let clones = clones(hc, &link, own.as_deref(), folder)?;
-    open(heelr, &reavr, &provider, &link, &clones, now)
+    let clones = clones(hc, &link, named, own.as_deref(), folder)?;
+    open(heelr, &reavr, &provider, &link, named, &clones, now)
 }
 
 /// Each open space that works in a clone of `link`'s repository, with the clone: `own` first,
-/// which `folder` is in, then the newest.
+/// which `folder` is in, then the newest. With `named`, that space alone.
 fn clones(
     hc: &impl Hc,
     link: &Link,
+    named: Option<&str>,
     own: Option<&str>,
     folder: &Path,
 ) -> anyhow::Result<Vec<(String, PathBuf)>> {
@@ -229,8 +231,10 @@ fn clones(
                 .iter()
                 .any(|remote| link.is_at(remote)))
     };
+    let is_wanted = |space: &str| named.is_none_or(|named| named == space);
     let mut found = Vec::new();
     if let Some(own) = own
+        && is_wanted(own)
         && is_clone(folder)?
     {
         found.push((
@@ -251,7 +255,9 @@ fn clones(
             Err(error) if is_not_found(&error) => continue,
             read => read?,
         };
-        if let Some(space) = detail.labels.get(SPACE_LABEL) {
+        if let Some(space) = detail.labels.get(SPACE_LABEL)
+            && is_wanted(space)
+        {
             let started = detail.created_ms.unwrap_or_default();
             let is_own = own == Some(space.as_str());
             found.push((Reverse(is_own), Reverse(started), space.clone(), cwd));
@@ -269,6 +275,7 @@ fn open(
     reavr: &Path,
     provider: &Provider,
     link: &Link,
+    named: Option<&str>,
     clones: &[(String, PathBuf)],
     now: u64,
 ) -> anyhow::Result<Opened> {
@@ -281,6 +288,7 @@ fn open(
         );
         return Err(Error::NoClone {
             repository: link.repository(),
+            space: named.map(str::to_string),
         }
         .advise(clone));
     };

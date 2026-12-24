@@ -82,7 +82,7 @@ impl Site {
     fn open_in(&self, clones: &[(String, PathBuf)]) -> anyhow::Result<Opened> {
         let provider = Provider::Fake(self.folder.path().to_path_buf());
         let (heelr, reavr) = (self.folder.path().join("heelr"), self.reavr());
-        open(&heelr, &reavr, &provider, &self.link, clones, 7)
+        open(&heelr, &reavr, &provider, &self.link, None, clones, 7)
     }
 
     fn open(&self) -> Opened {
@@ -410,10 +410,57 @@ fn clones_prefers_this_terminals_space_and_then_the_newest() {
         ..FakeHc::default()
     };
 
-    let found = clones(&hc, &site.link, Some("own"), other.path()).unwrap();
+    let spaces = |named: Option<&str>, folder: &Path| -> Vec<String> {
+        let found = clones(&hc, &site.link, named, Some("own"), folder).unwrap();
+        found.into_iter().map(|(space, _)| space).collect()
+    };
 
-    let spaces: Vec<&str> = found.iter().map(|(space, _)| space.as_str()).collect();
-    assert_eq!(spaces, ["own", "b-new", "a-old"]);
+    assert_eq!(spaces(None, other.path()), ["own", "b-new", "a-old"]);
+    // The space that's named is the only one, wherever this runs, and has to work in a clone.
+    assert_eq!(spaces(Some("a-old"), site.clone.path()), ["a-old"]);
+    assert_eq!(spaces(Some("typo"), site.clone.path()), [""; 0]);
+    assert_eq!(spaces(Some("other"), site.clone.path()), [""; 0]);
+}
+
+#[test]
+fn review_opens_in_the_space_it_names_and_refuses_one_that_works_elsewhere() {
+    let site = Site::new();
+    let clone = |space: &str| (space.to_string(), site.clone.path().to_path_buf());
+    let first = site.open_in(&[clone("a")]).unwrap();
+    let provider = Provider::Fake(site.folder.path().to_path_buf());
+    let heelr = site.folder.path().join("heelr");
+    let open_named = |space: &str, clones: &[(String, PathBuf)]| {
+        open(
+            &heelr,
+            &site.reavr(),
+            &provider,
+            &site.link,
+            Some(space),
+            clones,
+            8,
+        )
+    };
+
+    let unnamed = site.open_in(&[clone("b"), clone("a")]).unwrap();
+    let named = open_named("b", &[clone("b")]).unwrap();
+    let refused = format!("{:#}", open_named("typo", &[]).unwrap_err());
+
+    assert_eq!(unnamed.record.key, first.record.key);
+    assert_eq!((named.record.space.as_str(), named.round), ("b", 1));
+    assert!(refused.contains("space `typo` isn't open"), "{refused}");
+}
+
+#[test]
+fn a_round_of_the_checkout_is_refused_because_it_holds_the_base() {
+    let site = Site::new();
+    let opened = site.open();
+    let folder = &opened.record.folder;
+
+    let refused = review::start(&site.space(), "sp1", folder, None, 9).unwrap_err();
+
+    let refused = format!("{refused:#}");
+    assert!(refused.contains("heelr pr review <url>"), "{refused}");
+    assert_eq!(site.diff(&opened).round, 1);
 }
 
 #[test]

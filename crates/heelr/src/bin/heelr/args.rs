@@ -1228,8 +1228,8 @@ pub(crate) enum PrCommand {
     Review {
         /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
         url: String,
-        /// The space to open it in, if that space works in a clone. Defaults to this terminal's,
-        /// else the newest that does
+        /// The space to open it in, which has to work in a clone. Defaults to the one that holds
+        /// its review, else this terminal's, else the newest that does
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text

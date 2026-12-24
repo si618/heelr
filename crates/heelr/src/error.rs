@@ -223,8 +223,13 @@ pub enum Error {
     SubmitEarly { run: String },
     /// The engineer asked a question about a worktree that no run was delivered in.
     AskNobody { worktree: String },
-    /// No open space works in a clone of a pull request's repository.
-    NoClone { repository: String },
+    /// A round was asked for of a pull request's checkout, which holds its base branch.
+    PullRound { worktree: String },
+    /// No open space works in a clone of a pull request's repository, or the one named doesn't.
+    NoClone {
+        repository: String,
+        space: Option<String>,
+    },
     /// A pull request has no change that its base branch lacks.
     PullUnchanged { base: String },
     /// A worker asked for a question the review doesn't hold, or one with no file.
@@ -627,9 +632,21 @@ impl Error {
                 f,
                 "the worker of run `{run}` is still starting, so nothing was sent"
             ),
-            Self::NoClone { repository } => {
-                write!(f, "no open space works in a clone of {repository}")
-            }
+            Self::PullRound { worktree } => write!(
+                f,
+                "{worktree} is a pull request's checkout, which holds its base branch and not its change"
+            ),
+            Self::NoClone {
+                repository,
+                space: None,
+            } => write!(f, "no open space works in a clone of {repository}"),
+            Self::NoClone {
+                repository,
+                space: Some(space),
+            } => write!(
+                f,
+                "space `{space}` isn't open, or works in no clone of {repository}"
+            ),
             Self::PullUnchanged { base } => {
                 write!(f, "the pull request changes nothing that isn't in `{base}`")
             }
@@ -1031,6 +1048,7 @@ impl std::error::Error for Error {
             | Self::NotThatFinish { .. }
             | Self::SubmitEarly { .. }
             | Self::AskNobody { .. }
+            | Self::PullRound { .. }
             | Self::NoClone { .. }
             | Self::PullUnchanged { .. }
             | Self::NoQuestion { .. }

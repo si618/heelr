@@ -1,11 +1,13 @@
 //! The kind of change a review reads. It says who can change the code, who answers a
-//! question, and what finishing the review does. Nothing else asks which kind it is.
+//! question, what a round holds, and what finishing the review does. Nothing else asks which
+//! kind it is.
 
 use std::path::Path;
 
 use crate::finish::Destination;
 use crate::pr::{self, Pull};
 use crate::record::Action;
+use crate::review::BaseFrom;
 use crate::threads::{Group, Thread};
 
 /// A change under review.
@@ -18,6 +20,26 @@ pub(crate) enum Change {
 }
 
 impl Change {
+    /// The kind whose rounds compare with a base from `from`.
+    pub(crate) const fn of(from: BaseFrom) -> Self {
+        match from {
+            BaseFrom::PullRequest => Self::Pull,
+            BaseFrom::Given | BaseFrom::BranchPoint | BaseFrom::Head | BaseFrom::Empty => Self::Run,
+        }
+    }
+
+    /// Whether a round freezes the files of its worktree. A pull request's holds its base
+    /// branch, and git gives the change.
+    pub(crate) const fn is_in_its_worktree(self) -> bool {
+        matches!(self, Self::Run)
+    }
+
+    /// Whether a round tells apart what its branch merged in. A pull request's base moves past
+    /// that.
+    pub(crate) const fn sorts_merges(self) -> bool {
+        matches!(self, Self::Run)
+    }
+
     /// Where what the engineer said goes when they finish, and the heading over it.
     pub(crate) const fn destination(self) -> (Destination, &'static str) {
         match self {
