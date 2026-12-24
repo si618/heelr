@@ -620,7 +620,7 @@ export default class HeelrSettings extends View {
   }
 
   /**
-   * `Reset`, once the file sets the setting.
+   * `Reset`, where the setting differs from its default.
    * @param {Theme} t
    * @param {Row} row
    */
@@ -646,8 +646,8 @@ export default class HeelrSettings extends View {
   }
 
   /**
-   * One setting: what it is on the left, then `Reset` once the file sets it, then its
-   * control.
+   * One setting: what it is on the left, then `Reset` where it differs from its
+   * default, then its control.
    * @param {Theme} t
    * @param {Row} row
    */

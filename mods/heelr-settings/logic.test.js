@@ -495,8 +495,59 @@ test("a switch's row that is on offers to turn it off, and its reset", () => {
 
   assert.equal(row.value, "on");
   assert.equal(row.on, true);
-  assert.deepEqual(row.turn, { key: "clean.auto", value: false });
+  assert.deepEqual(row.turn, { key: "clean.auto", value: null });
   assert.deepEqual(row.reset, { key: "clean.auto", value: null });
+});
+
+test("a count stepped back to its default is removed from the file", () => {
+  const [above] = rowsOf(setting({ value: 8, set: true }));
+  const [below] = rowsOf(setting({ value: 6, set: true }));
+
+  assert.deepEqual(above.less, { key: "news.days", value: null });
+  assert.deepEqual(above.more, { key: "news.days", value: 9 });
+  assert.deepEqual(below.more, { key: "news.days", value: null });
+  assert.deepEqual(below.less, { key: "news.days", value: 5 });
+});
+
+test("a choice picked back to its default is removed from the file", () => {
+  const [row] = rowsOf(
+    setting({
+      key: "review.layout",
+      value: "split",
+      default: "unified",
+      choices: ["unified", "split"],
+      set: true,
+    }),
+  );
+
+  assert.deepEqual(
+    row.picks.map((pick) => pick.change),
+    [
+      { key: "review.layout", value: null },
+      { key: "review.layout", value: "split" },
+    ],
+  );
+  assert.deepEqual(row.reset, { key: "review.layout", value: null });
+});
+
+test("a row has no reset when the file sets the default itself", () => {
+  const rows = rowsOf(
+    setting({ set: true }),
+    auto({ set: true }),
+    setting({
+      key: "review.layout",
+      value: "unified",
+      default: "unified",
+      choices: ["unified", "split"],
+      set: true,
+    }),
+    { ...model("worker"), set: true },
+  );
+
+  assert.deepEqual(
+    rows.map((row) => row.reset),
+    [null, null, null, null],
+  );
 });
 
 test("current is the section the engineer picked", () => {
@@ -595,7 +646,7 @@ test("sections offer each value of a setting that has choices, with the one in e
     {
       label: "Unified",
       on: false,
-      change: { key: "review.layout", value: "unified" },
+      change: { key: "review.layout", value: null },
     },
     {
       label: "Split",
@@ -637,7 +688,7 @@ test("sections name each pair of colours in words, and the default", () => {
     {
       label: "Green and red",
       on: false,
-      change: { key: "review.colours", value: "green-red" },
+      change: { key: "review.colours", value: null },
     },
     {
       label: "Blue and orange",

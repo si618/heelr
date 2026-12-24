@@ -33,6 +33,7 @@ import {
   BOX_GAP,
   answerOf,
   capitalised,
+  changedFrom,
   changedWith,
   demoAgents,
   demoPress,
@@ -938,7 +939,12 @@ function setting(view, t, row, layout, live) {
     /** @type {string | null} */ value,
     /** @type {Context} */ cx,
   ) => {
-    view.form.changed = changedWith(view.form.changed, row.key, value);
+    view.form.changed = changedFrom(
+      view.settings,
+      view.form.changed,
+      row.key,
+      value,
+    );
     view.models.get(row.key)?.set_value(modelName(value ?? ""));
     cx.notify();
   };

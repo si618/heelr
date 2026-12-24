@@ -1051,6 +1051,20 @@ export function changedWith(changed, key, value) {
 }
 
 /**
+ * {@link changedWith} for a row's control: a count or a switch put back to the value its row
+ * started from is unchanged. A model's row starts at `Default`, which is null.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ * @param {string | null} value
+ */
+export function changedFrom(settings, changed, key, value) {
+  const start = settings.find((one) => one.key === key)?.value;
+  const back = typeof start !== "string" && String(start) === value;
+  return changedWith(changed, key, back ? null : value);
+}
+
+/**
  * The arguments of the app's `space.new` for the form. The app names a space with no name
  * after its folder.
  * @param {SpaceForm} form

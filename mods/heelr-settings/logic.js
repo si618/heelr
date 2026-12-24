@@ -245,9 +245,10 @@ function modelChoices({ key, value }) {
  */
 function settingRow(setting, all) {
   const { key, value } = setting;
+  // Going back to the default removes the setting, as `Reset` does.
   const to = (/** @type {number | boolean | string} */ next) => ({
     key,
-    value: next,
+    value: next === setting.default ? null : next,
   });
   const choices = setting.choices ?? [];
   const count = typeof value === "number" ? value : null;
@@ -273,7 +274,7 @@ function settingRow(setting, all) {
     models: model ? modelChoices(setting) : [],
     // The row under it is a second reviewer's, which isn't built.
     alternates: key === "models.reviewer",
-    reset: setting.set ? { key, value: null } : null,
+    reset: value === setting.default ? null : { key, value: null },
   };
 }
 

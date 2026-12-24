@@ -41,6 +41,7 @@ import {
   startBlock,
   startProblems,
   titleOn,
+  changedFrom,
   changedWith,
   demoAgents,
   demoArgs,
@@ -1456,6 +1457,33 @@ test("changedWith sets a value, and drops it for a blank or a reset", () => {
   assert.deepEqual(changedWith(changed, "a", null), {});
   assert.deepEqual(changedWith(changed, "a", " "), {});
   assert.deepEqual(changed, { a: "1" });
+});
+
+test("changedFrom drops a count or a switch put back to where its row started", () => {
+  const at = (/** @type {string} */ key, /** @type {string | null} */ value) =>
+    changedFrom(SETTINGS, { [key]: "9", other: "1" }, key, value);
+
+  assert.deepEqual(at("review.rounds", "5"), { other: "1" });
+  assert.deepEqual(at("review.rounds", "4"), {
+    "review.rounds": "4",
+    other: "1",
+  });
+  assert.deepEqual(at("review.rounds", null), { other: "1" });
+  assert.deepEqual(at("clean.auto", "false"), { other: "1" });
+  assert.deepEqual(at("clean.auto", "true"), {
+    "clean.auto": "true",
+    other: "1",
+  });
+});
+
+test("changedFrom keeps a picked model, whose row starts at Default", () => {
+  assert.deepEqual(changedFrom(SETTINGS, {}, "models.worker", "sonnet"), {
+    "models.worker": "sonnet",
+  });
+  assert.deepEqual(
+    changedFrom(SETTINGS, { "models.worker": "opus" }, "models.worker", null),
+    {},
+  );
 });
 
 test("playbookChoices lists default first, which adds no flag, and marks the one picked", () => {
