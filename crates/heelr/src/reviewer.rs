@@ -26,7 +26,7 @@ use crate::review::{self, Review, Round};
 use crate::reviewers;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
-use crate::text::one_line;
+use crate::text::{QUOTING, one_line};
 use crate::threads::{self, Thread};
 
 mod declared;
@@ -699,13 +699,14 @@ fn brief(slice: &Slice) -> String {
         text,
         "\n## Recording\n\n\
          Run both commands in the folder you started in. A line number counts from 1 in \
-         the file as the round froze it.\n\n\
+         the file as the round froze it. {QUOTING} Name code without backticks, which can get \
+         the command refused.\n\n\
          - **Each finding:** `heelr review finding{named} --file <path> --line <n> --severity \
-         <must|should|consider|note> --summary \"<one sentence>\" --scenario \"<the steps to \
-         what goes wrong, and for whom>\" --evidence \"<what you read to try to disprove it>\"`\n\
+         <must|should|consider|note> --summary '<one sentence>' --scenario '<the steps to \
+         what goes wrong, and for whom>' --evidence '<what you read to try to disprove it>'`\n\
          - **When you've read every file:** `heelr review done{named}`\n\
          - **When you can't read the change:** `heelr review done{named} --not-reviewed \
-         \"<why>\"`\n"
+         '<why>'`\n"
     );
     text
 }

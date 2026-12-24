@@ -116,6 +116,25 @@ fn review_commands_take_text_that_starts_with_a_bullet() {
     assert_eq!(replied, [list]);
 }
 
+/// A shell runs a backtick inside double quotes, so no command shows its text in them.
+#[test]
+fn prompts_show_the_text_of_a_command_in_single_quotes() {
+    let prompts = [
+        include_str!("../../../../../templates/heelr-reviewer.md"),
+        include_str!("../../../../../templates/heelr-verifier.md"),
+        include_str!("../../../../../templates/heelr-reflector.md"),
+        include_str!("skill.md"),
+    ];
+
+    let double: Vec<&str> = prompts
+        .iter()
+        .flat_map(|prompt| prompt.lines())
+        .filter(|line| line.contains("\"<"))
+        .collect();
+
+    assert_eq!(double, Vec::<&str>::new());
+}
+
 #[test]
 fn heelr_still_runs_the_command_of_a_template_installed_before_heelr_start_and_hides_it() {
     let command = Cli::command();

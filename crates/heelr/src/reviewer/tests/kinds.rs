@@ -488,6 +488,24 @@ fn raised_in_round_2(settings: &str, kept: Option<&str>, readers: &[Reviewer]) -
 }
 
 #[test]
+fn read_shows_text_in_single_quotes_and_how_to_write_an_apostrophe_in_them() {
+    let (_state, repo, space) = reviewed();
+
+    let reading = read_as_security(&shell(), &space, &repo).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let (_, recording) = brief.split_once("## Recording").unwrap();
+    assert!(!recording.contains('"'), "{recording}");
+    for shown in [
+        "write an apostrophe as `'\\''`. Name code without backticks",
+        "--summary '<one sentence>' --scenario '<the steps to what goes wrong, and for whom>' --evidence '<",
+        "--not-reviewed '<why>'`",
+    ] {
+        assert!(recording.contains(shown), "{shown}: {recording}");
+    }
+}
+
+#[test]
 fn read_gives_each_finding_no_verifier_judged_to_one_reviewer_of_the_round() {
     let three = [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards];
     let kept = Some("security\nadversary\nstandards\n");

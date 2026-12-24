@@ -19,7 +19,7 @@ use crate::review::{self, Round};
 use crate::reviewer;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
-use crate::text::{fence, one_line, under_label};
+use crate::text::{QUOTING, fence, one_line, under_label};
 
 /// What `heelr review verify` did: the verifiers Heelr started, and what they judge.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -263,15 +263,17 @@ fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
         text.push('\n');
         text.push_str(&section(&thread.finding, round));
     }
-    text.push_str(
+    let _ = write!(
+        text,
         "\n## Recording\n\n\
-         Run the command in the folder you started in, once for each finding.\n\n\
+         Run the command in the folder you started in, once for each finding. {QUOTING} Name \
+         code without backticks, which can get the command refused.\n\n\
          - **The failure can happen, and the work brought it in:** `heelr review vote <id> \
-         --real --reason \"<the path through the code that fails>\"`\n\
+         --real --reason '<the path through the code that fails>'`\n\
          - **It can happen, and it could before the work began:** `heelr review vote <id> \
-         --real --pre-existing --reason \"<the path, and where the base holds it>\"`\n\
-         - **It can't happen:** `heelr review vote <id> --not-real --reason \"<what in the \
-         code rules it out>\"`\n",
+         --real --pre-existing --reason '<the path, and where the base holds it>'`\n\
+         - **It can't happen:** `heelr review vote <id> --not-real --reason '<what in the \
+         code rules it out>'`\n",
     );
     text
 }
@@ -690,15 +692,19 @@ mod tests {
 
         let brief = brief_of(&verifying);
         assert!(
-            brief.contains("`heelr review vote <id> --real --reason"),
+            brief.contains("`heelr review vote <id> --real --reason '<"),
             "{brief}"
         );
         assert!(
-            brief.contains("`heelr review vote <id> --real --pre-existing --reason"),
+            brief.contains("`heelr review vote <id> --real --pre-existing --reason '<"),
             "{brief}"
         );
         assert!(
-            brief.contains("`heelr review vote <id> --not-real --reason"),
+            brief.contains("`heelr review vote <id> --not-real --reason '<"),
+            "{brief}"
+        );
+        assert!(
+            brief.contains("write an apostrophe as `'\\''`. Name code without backticks"),
             "{brief}"
         );
     }

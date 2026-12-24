@@ -169,17 +169,18 @@ fn text_gives_each_finding_its_place_claim_reason_and_fenced_code() {
          ```\nbeta\n```\n";
     assert!(written.contains(section), "{written}");
     assert!(
-        written.contains("run `heelr run deliver \"<one line on what you fixed>\"` again"),
+        written.contains("run `heelr run deliver '<one line on what you fixed>'` again"),
         "{written}"
     );
     assert!(
-        written.contains("`heelr review reply <id> --fixed --note \"<what you changed>\"`"),
+        written.contains("`heelr review reply <id> --fixed --note '<what you changed>'`"),
         "{written}"
     );
     assert!(
-        written.contains("`heelr review reply <id> --wontfix --note \"<why>\"`"),
+        written.contains("`heelr review reply <id> --wontfix --note '<why>'`"),
         "{written}"
     );
+    assert!(written.contains(crate::text::QUOTING), "{written}");
 }
 
 #[test]

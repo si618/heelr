@@ -76,7 +76,7 @@ fn start_writes_a_route_that_gives_each_run_a_worktree_and_starts_its_worker_the
         "{route}"
     );
     assert!(
-        route.contains("report it with `heelr run status \"<what you did>\" --done <N times 30>`."),
+        route.contains("report it with `heelr run status '<what you did>' --done <N times 30>`."),
         "{route}"
     );
 }
