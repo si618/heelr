@@ -162,8 +162,9 @@ function spaceRow(t, row, compact, first, last) {
       row.error ? [cut(`${id}-error`, row.error).text_color(t.blocked)] : [],
     )
     .children(
-      row.waits.map((wait) =>
-        line([
+      row.waits.map((wait) => {
+        const reason = cut(`${id}-${wait.key}-detail`, wait.detail);
+        return line([
           div()
             .w(about)
             .flex_none()
@@ -173,12 +174,22 @@ function spaceRow(t, row, compact, first, last) {
           ...(wait.who
             ? [cut(`${id}-${wait.key}`, wait.who).flex_shrink(1)]
             : []),
-          cut(`${id}-${wait.key}-detail`, wait.detail)
-            .flex_1()
-            .text_color(t.muted),
+          // Beside progress, a long reason gives way before the name does. The least widths
+          // keep some of the reason, and the progress's figure, in sight.
+          ...(wait.progress
+            ? [
+                ...(wait.detail
+                  ? [reason.flex_shrink(1000).min_w(56).text_color(t.muted)]
+                  : []),
+                cut(`${id}-${wait.key}-progress`, wait.progress)
+                  .flex_1()
+                  .min_w(56)
+                  .text_color(t.dim),
+              ]
+            : [reason.flex_1().text_color(t.muted)]),
           div().flex_none().text_color(t.dim).child(wait.age),
-        ]),
-      ),
+        ]);
+      }),
     )
     .children(more(row.moreWaits))
     .children(

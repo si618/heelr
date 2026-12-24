@@ -123,8 +123,8 @@ pub struct Entry {
     pub run: Option<String>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
-    /// The latest news of the run that still holds for this terminal, or `changes-requested`
-    /// while its worker makes those changes. It says how the run's review stands.
+    /// The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
+    /// terminal of the run, and an `approved` one then counts only while its delivery stands.
     pub review_news: Option<Told>,
     /// The run's last delivery, while it stands, as [`crate::run::last_delivery`] says. A
     /// worker that ended its turn is ready by it, as the watcher says.

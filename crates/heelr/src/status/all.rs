@@ -152,6 +152,7 @@ mod tests {
     use crate::hc::{ROLE_LABEL, RUN_LABEL};
     use crate::inbox::Why;
     use crate::run::Progress;
+    use crate::state::{Demo, write_whole};
     use crate::watch::{Kind, News};
 
     /// Space `sp1` with a drover and a worker, space `sp2` with a blocked worker and no
@@ -265,6 +266,39 @@ mod tests {
         let all = all(&hc, state.path(), 7, 9).unwrap();
 
         assert!(all.spaces.is_empty(), "{all:?}");
+    }
+
+    #[test]
+    fn all_leaves_out_a_space_that_points_at_a_demo() {
+        let state = tempfile::tempdir().unwrap();
+        let demo = Demo {
+            space: "sp1".to_string(),
+            folder: state.path().join("demo"),
+            at: 1,
+            fake: true,
+        };
+        let pointer = Space::own(state.path(), "sp1").unwrap().demo_pointer();
+        write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+        // The pointer sends this to the demo's state.
+        fail_a_run(state.path(), "sp1");
+
+        let all = all(&FakeHc::default(), state.path(), 7, 9).unwrap();
+
+        assert_eq!(ids(&all), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn all_gives_a_watcher_to_the_space_it_watches() {
+        let state = tempfile::tempdir().unwrap();
+        let mut hc = three_spaces();
+        let labels = [(WATCHED_LABEL, "sp2"), (ROLE_LABEL, "watch")];
+        hc.terminals.push(terminal("t5", &labels));
+
+        let all = all(&hc, state.path(), 7, 9).unwrap();
+
+        assert_eq!(ids(&all), ["sp1", "sp2"]);
+        assert_eq!(all.spaces[1].state, State::Up, "a watcher keeps it up");
+        assert_eq!(all.spaces[1].terminals[1].address, "t5");
     }
 
     #[test]

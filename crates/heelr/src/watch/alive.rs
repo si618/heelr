@@ -39,10 +39,6 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.app_terminals(space))
     }
 
-    fn live_everywhere(&self) -> Result<Vec<Listed>, Error> {
-        self.after(self.hc.live_everywhere())
-    }
-
     fn terminal(&self, address: &str) -> Result<Detail, Error> {
         self.after(self.hc.terminal(address))
     }

@@ -106,13 +106,14 @@ A key does nothing on a greyed button, with a modifier held, or while a list is 
   | Working    | An agent works                                                                                       |
   | Quiet      | None of these                                                                                        |
 
-- **`quiet` doesn't mean that nothing waits on you.** A drover that asks in plain text ends its turn, `hc` reports it `idle`, and the inbox doesn't list it. So the row shows what the drover last said, and the first count is `In your inbox`.
-- **A row has** the space's name, its drover's status and last line, the first three things in its inbox, and its first three runs, with a count of the rest. A run has its progress, and the inbox's word for it or else how its review stands, from `review_news`. That's the run's latest news, except that a run keeps `changes requested` while its worker makes them. New work ends `approved` and `in review`, so neither stays once the worker's turn makes news. A worker that Heelr starts again in a new terminal keeps its run's state, but keeps `approved` only while the delivery stands.
+- **`quiet` doesn't mean that nothing waits on you.** A drover that asks in plain text ends its turn, `hc` reports it `idle`, and the inbox doesn't list it. So its row shows what the drover last said, and the first count is `In your inbox`.
+- **A row says each thing once.** It has the space's name, its drover's status and last line, the first three things in its inbox, and the first three runs that aren't in the inbox, with a count of the rest. A drover's question shows only as what waits. A run in the inbox has one line: why it waits, its worker's progress while the worker is live, and how long it has waited.
+- **Any other run has** its progress and how its review stands, from `review_news`. That's the run's latest news, except that a run keeps `changes requested` while its worker makes them. New work ends `approved` and `in review`, so neither stays once the worker's turn makes news. A worker that Heelr starts again in a new terminal keeps its run's state, but keeps `approved` only while the delivery stands.
 - **The counts are** what's in your inbox, the agents blocked, the agents working, the runs in hand, and the longest wait. A blocked worker is in both of the first two.
 - **A click on a row opens the space and closes the dialog.** It does nothing else. A space the app has closed takes no click, and its tooltip says so.
 - **When a machine's `heelr` can't answer,** its rows stay, and the dialog's foot says why and how old they are.
 
-Built on 2026-12-25 for [heelr#233](https://github.com/si618/heelr/issues/233). The order by whose move it is and the counts come from cockpit's Home: [cockpit](comparisons.md#cockpit).
+Built on 2026-12-24 for [heelr#233](https://github.com/si618/heelr/issues/233). The order by whose move it is and the counts come from cockpit's Home: [cockpit](comparisons.md#cockpit).
 
 ## New Space and Demo
 
@@ -206,7 +207,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 
 ## History
 
-- **2026-12-25:** The popup has `Space Station`: [Space Station](#space-station).
+- **2026-12-24:** The popup has `Space Station`: [Space Station](#space-station).
 - **2026-12-20:** The panel's foot shows the first line a label item's command printed, with each line that starts with `warning:`, the indented lines under it, and a count of the rest, and all of them on hover. `heelr up`, `pause`, and `resume` start each line you have to act on with `warning:`, and `up` indents the line under `the task wasn't sent` that says what to do. It showed the last line alone, such as `heelr up`'s `started its watcher in terminal t3`, which doesn't say what "its" is. The command's lines scroll past 40% of the panel's height, and shrink in a panel too short for that. The command's line and the watcher's line lost their 8 px indent, so they start where the rows above them do.
 - **2026-12-20:** A terminal's address never wraps, in the panel or the debug dialog, and its column is 40 pixels wide: [A terminal's address](#a-terminals-address). The column was 32 wide, so an address with wide letters, such as `t3mg`, wrapped its last letter onto a second line.
 - **2026-12-20:** The panel shows the space you switch to at once. It showed the last space's rows, under the app's `This view could not be re-rendered` banner, for up to 5 seconds.

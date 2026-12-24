@@ -1125,7 +1125,7 @@ function stationRow(machine, report, now, open) {
   const blocked = agents.filter(isStuck).length;
   const working = agents.filter(({ status }) => status === "working").length;
   const waits = inboxRows(report, now, report.space);
-  const runs = runsOf(report);
+  const { count, runs } = runsOf(report);
   const times = report.inbox.flatMap(({ since }) => since ?? []);
   const isOpen = open.includes(id);
   return {
@@ -1148,11 +1148,17 @@ function stationRow(machine, report, now, open) {
     working,
     waits: waits
       .slice(0, SHOWN_IN_ROW)
-      .map(({ key, label, colour, who, age, detail }) => {
-        return { key, label, colour, who, age, detail: oneLine(detail) };
-      }),
+      .map(({ key, label, colour, who, age, detail }) => ({
+        key,
+        label,
+        colour,
+        who,
+        age,
+        detail: oneLine(detail),
+        progress: progressOf(report, who),
+      })),
     moreWaits: moreOf(waits.length, "thing waits", "things wait"),
-    runCount: runs.length,
+    runCount: count,
     runs: runs.slice(0, SHOWN_IN_ROW),
     moreRuns: moreOf(runs.length, "run", "runs"),
     // The app can't show a space it has closed, so its row takes no click.
@@ -1172,13 +1178,21 @@ function moreOf(count, one, many) {
   return more > 0 ? `${more} more ${more === 1 ? one : many}` : null;
 }
 
+/** What the worker of `run` last reported, or empty. @param {StatusReport} report @param {string} run */
+function progressOf(report, run) {
+  const seat = report.terminals.find((terminal) => terminal.run === run);
+  return oneLine(progressLine(seat?.progress ?? null) ?? "");
+}
+
 /**
- * A space's drover: its status, as the popup says it, and what it last said.
+ * A space's drover: its status, as the popup says it, and what it last said, unless that's
+ * what waits in the inbox.
  * @param {StatusReport} report
  */
 function droverOf(report) {
   const drover = report.terminals.find(({ role }) => role === "drover");
-  const said = drover ? oneLine(messageOf(drover)) : "";
+  const asks = report.inbox.some(({ role }) => role === "drover");
+  const said = drover && !asks ? oneLine(messageOf(drover)) : "";
   if (report.error) return { status: "unknown", colour: "dim", said };
   if (report.state === "paused")
     return { status: "paused", colour: "idle", said };
@@ -1191,32 +1205,31 @@ function droverOf(report) {
 }
 
 /**
- * A space's runs in hand: each run with a live worker, and each the inbox names whose worker
- * is gone. What waits on the engineer comes first. `state` is the inbox's word for the run,
- * or else how its review stands.
+ * A space's runs: how many are in hand, which is each with a live worker or in the inbox, and
+ * those the inbox doesn't show, with how the review of each stands.
  * @param {StatusReport} report
  */
 function runsOf(report) {
-  const seats = report.terminals.filter(({ run }) => run !== null);
-  const names = new Set(
-    [...report.inbox, ...seats].flatMap(({ run }) => run ?? []),
+  const waiting = new Set(report.inbox.flatMap(({ run }) => run ?? []));
+  const seats = new Map(
+    report.terminals.flatMap((seat) => (seat.run ? [[seat.run, seat]] : [])),
   );
-  return [...names].map((name) => {
-    const seat = seats.find(({ run }) => run === name);
-    const item = report.inbox.find(({ run }) => run === name);
-    const news = seat?.review_news;
-    const review = REVIEWS[news?.kind ?? ""];
-    return {
-      name,
-      done: seat?.progress?.done ?? null,
-      text: seat ? oneLine(messageOf(seat)) : "",
-      state: item
-        ? { label: labelOf(item, item.why), colour: colourOf(item.why) }
-        : news && review
-          ? { label: labelOf(news, news.kind), colour: review }
-          : null,
-    };
-  });
+  const runs = [...seats]
+    .filter(([name]) => !waiting.has(name))
+    .map(([name, seat]) => {
+      const news = seat.review_news;
+      const review = REVIEWS[news?.kind ?? ""];
+      return {
+        name,
+        done: seat.progress?.done ?? null,
+        text: oneLine(messageOf(seat)),
+        state:
+          news && review
+            ? { label: labelOf(news, news.kind), colour: review }
+            : null,
+      };
+    });
+  return { count: waiting.size + runs.length, runs };
 }
 
 /**

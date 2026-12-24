@@ -910,10 +910,6 @@ mod tests {
             self.hc.app_terminals(space)
         }
 
-        fn live_everywhere(&self) -> Result<Vec<crate::hc::Listed>, Error> {
-            self.hc.live_everywhere()
-        }
-
         fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<crate::hc::Listed>> {
             self.hc.run_terminals(run)
         }

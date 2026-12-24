@@ -546,15 +546,6 @@ impl Hc for HcCli {
         self.labelled(SPACE_LABEL, space)
     }
 
-    fn live_everywhere(&self) -> Result<Vec<Listed>, Error> {
-        let args = ["ls", "--json"];
-        let json = self.run(&args)?;
-        parse_listing(&json).map_err(|source| Error::HcOutput {
-            args: args.iter().map(ToString::to_string).collect(),
-            source,
-        })
-    }
-
     fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<Listed>> {
         self.labelled_all(RUN_LABEL, run)
     }

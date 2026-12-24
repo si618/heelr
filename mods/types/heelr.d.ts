@@ -95,8 +95,8 @@ run: string | null,
  */
 progress: Progress | null, 
 /**
- * The latest news of the run that still holds for this terminal, or `changes-requested`
- * while its worker makes those changes. It says how the run's review stands.
+ * The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
+ * terminal of the run, and an `approved` one then counts only while its delivery stands.
  */
 review_news: Told | null, 
 /**

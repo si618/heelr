@@ -91,7 +91,7 @@ pub(crate) struct FakeHc {
     pub launched_terminals: Vec<Detail>,
     /// Whether a terminal that `kill` ended is listed no more, as the core does it.
     pub forgets_killed: bool,
-    /// How many times `terminals_in_space` or `live_everywhere` listed terminals.
+    /// How many times `terminals_in_space` or `live_terminals` listed terminals.
     pub listings: Cell<u32>,
     pub templates: Vec<String>,
     /// Every launch `start` was asked for, in order.
@@ -285,11 +285,6 @@ impl Hc for FakeHc {
         Ok(self.listed(|detail| detail.has_label(SPACE_LABEL, space)))
     }
 
-    fn live_everywhere(&self) -> Result<Vec<Listed>, Error> {
-        self.listings.set(self.listings.get() + 1);
-        Ok(self.listed(|_| true))
-    }
-
     fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<Listed>> {
         Ok(self.listed(|detail| detail.has_label(RUN_LABEL, run)))
     }
@@ -306,6 +301,7 @@ impl Hc for FakeHc {
     }
 
     fn live_terminals(&self) -> Result<Vec<Listed>, Error> {
+        self.listings.set(self.listings.get() + 1);
         Ok(self.listed(|_| true))
     }
 
