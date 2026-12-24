@@ -1624,23 +1624,31 @@ test("popupAt waits while the button hasn't shared whole bounds", () => {
   assert.equal(popupAt({ x: 10, y: 6, width: 80, height: "26" }), null);
 });
 
-test("overlay centres each dialog at the width of the panel's other dialog, and keeps what a click would lose", () => {
+test("overlay gives each dialog the whole window with no frame, and keeps what a click would lose", () => {
   const doctor = overlay("doctor");
-  const down = overlay("down", { space: "sp1" });
-  assert.equal(overlay("space").modal, true);
-  assert.equal(overlay("demo").modal, true);
-  assert.equal(overlay("space").frame, "none");
-  assert.equal(overlay("demo").frame, "none");
+  const help = overlay("help");
+  const kept = [
+    overlay("space"),
+    overlay("demo"),
+    overlay("down", { space: "sp1" }),
+  ];
 
   assert.deepEqual(doctor, {
     mod: "heelr-menu",
     props: { view: "doctor" },
     kind: "dialog",
-    width: 0.8,
+    width: 1,
+    height: 1,
     modal: false,
+    frame: "none",
   });
-  assert.equal(down.modal, true);
-  assert.deepEqual(down.props, { view: "down", space: "sp1" });
+  assert.deepEqual({ ...help, props: doctor.props }, doctor);
+  for (const dialog of kept)
+    assert.deepEqual(
+      { ...dialog, props: doctor.props },
+      { ...doctor, modal: true },
+    );
+  assert.deepEqual(kept[2].props, { view: "down", space: "sp1" });
 });
 
 test("errorLine keeps the first line that isn't blank, and says no answer when there's none", () => {

@@ -36,6 +36,7 @@ import {
   downLead,
   downOutcome,
   downStart,
+  isModal,
   keySections,
   letterPress,
   menuRows,
@@ -52,6 +53,7 @@ import {
   openSpace,
   spacePage,
 } from "./forms.js";
+import { framed } from "./frame.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-base").InputState} InputState */
@@ -331,33 +333,12 @@ export default class HeelrMenu extends View {
         this.pressed = null;
       })
       .on_key_down((event, cx) => this.key(event, cx));
-    if (!form)
-      return (
-        panel
-          .id(`heelr-${this.view}`)
-          // The app sizes the width. The height is the mod's, less the dialog's border, a
-          // window pixel at the top and the bottom.
-          .h(size.height - 2 / zoom)
-      );
-    // New Space and Demo are as tall as what's in them, up to the other dialogs' height.
-    // The app draws no frame, and centres this box, so their top edge is the others'.
-    return div()
-      .id(`heelr-${this.view}`)
-      .w_full()
-      .h(size.height)
-      .child(
-        panel
-          .id(`heelr-${this.view}-panel`)
-          .max_h(size.height)
-          .overflow_hidden()
-          // As the app draws its own frame.
-          .bg(t.popover)
-          .border_1()
-          .border_color(t.border)
-          .rounded(8)
-          .shadow_lg()
-          .children(foot(this, t)),
-      );
+    // New Space and Demo are as tall as what's in them, up to the other dialogs' height, and
+    // keep the others' top edge.
+    const box = form
+      ? panel.max_h(size.height).children(foot(this, t))
+      : panel.h(size.height);
+    return framed(t, box.id(`heelr-${this.view}`), size, isModal(this.view));
   }
 
   /**

@@ -25,6 +25,7 @@ import {
   sections,
   settingsArgs,
 } from "./logic.js";
+import { framed } from "./frame.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-kit").Color} Color */
@@ -726,55 +727,51 @@ export default class HeelrSettings extends View {
               : [div().text_size(13).text_color(t.dim).child("Asking heelr")],
           );
 
-    return (
-      h_flex()
-        .id("heelr-settings")
-        .track_focus(this.handle)
-        // The app sizes the width, from `mod.json`. The height is the mod's, less the
-        // dialog's border, a window pixel at the top and the bottom.
-        .w_full()
-        .h(size.height - 2 / zoom)
-        .min_h(0)
-        .items_start()
-        .on_key_down((event, cx) => {
-          if (event.key !== "escape") return;
-          cx.stop_propagation();
-          closeOverlay(props()?.overlay);
-        })
-        .child(
-          div()
-            .id("heelr-settings-nav")
-            .flex_none()
-            .w(layout.nav)
-            .h_full()
-            .min_h(0)
-            .border_r(1)
-            .border_color(t.border)
-            .overflow_y_scroll()
-            .child(nav),
-        )
-        .child(
-          // A bar that always shows, as the app's Settings has, so a page taller than the
-          // dialog is seen to scroll.
-          div()
-            .relative()
-            .flex_1()
-            .min_w(0)
-            .h_full()
-            .child(
-              div()
-                .id("heelr-settings-body")
-                .size_full()
-                .overflow_y_scroll()
-                .child(div().px(layout.x).py(layout.y).child(content)),
-            )
-            .child(
-              Scrollbar.vertical("heelr-settings-body")
-                .mode("always")
-                .absolute()
-                .inset_0(),
-            ),
-        )
-    );
+    const box = h_flex()
+      .id("heelr-settings")
+      .track_focus(this.handle)
+      .h(size.height)
+      .min_h(0)
+      .items_start()
+      .on_key_down((event, cx) => {
+        if (event.key !== "escape") return;
+        cx.stop_propagation();
+        closeOverlay(props()?.overlay);
+      })
+      .child(
+        div()
+          .id("heelr-settings-nav")
+          .flex_none()
+          .w(layout.nav)
+          .h_full()
+          .min_h(0)
+          .border_r(1)
+          .border_color(t.border)
+          .overflow_y_scroll()
+          .child(nav),
+      )
+      .child(
+        // A bar that always shows, as the app's Settings has, so a page taller than the
+        // dialog is seen to scroll.
+        div()
+          .relative()
+          .flex_1()
+          .min_w(0)
+          .h_full()
+          .child(
+            div()
+              .id("heelr-settings-body")
+              .size_full()
+              .overflow_y_scroll()
+              .child(div().px(layout.x).py(layout.y).child(content)),
+          )
+          .child(
+            Scrollbar.vertical("heelr-settings-body")
+              .mode("always")
+              .absolute()
+              .inset_0(),
+          ),
+      );
+    return framed(t, box, size, false);
   }
 }

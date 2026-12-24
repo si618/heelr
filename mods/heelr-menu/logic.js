@@ -428,10 +428,10 @@ export function downLead(name, state) {
   return `Ends ${name}'s watcher until you run heelr up. The herd keeps running.`;
 }
 
-// Each dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
-// these are copies of the names in `heelr-debug`'s `logic.js`, and a test compares the two.
+// Each dialog is sized as Heelr Settings is. A mod can't import another's file, so these are
+// copies of the names in `heelr-settings`'s `logic.js`, and a test compares the two.
 
-/** The dialog's share of the window's width, which `overlay` in the `heelr` mod gives too. */
+/** The dialog's share of the window's width, up to `WIDEST`. */
 export const WIDTH_SHARE = 0.8;
 
 /** The most of the window's height the dialog takes. */
@@ -468,6 +468,19 @@ export const LOOK = {
 /** The widest a card is drawn, as `heelr-settings` draws its own. */
 export const ROW_WIDTH = 720;
 
+/** A dialog's border, both sides together. */
+const BORDER = 2;
+
+/** The widest the dialog is drawn: the list of sections beside the widest card. */
+export const WIDEST = LOOK.nav.wide + 2 * LOOK.page.x + ROW_WIDTH + BORDER;
+
+/**
+ * Whether a click beside `view`'s dialog leaves it open, as `overlay` in the `heelr` mod says.
+ * @param {string} view
+ */
+export const isModal = (view) =>
+  view === "space" || view === "demo" || view === "down";
+
 /** The width of New Space's and Demo's column of controls. */
 export const CONTROLS = 440;
 
@@ -493,7 +506,7 @@ export function formLayout({ width, compact }) {
   if (width - list - inside(x) >= CONTROLS + card.gap + LABEL_MIN)
     return { stacked: false, nav: list, x, y, controls: CONTROLS };
   // Less the dialog's own border.
-  const room = width - 2 - nav.compact - inside(page.compactX);
+  const room = width - BORDER - nav.compact - inside(page.compactX);
   return {
     stacked: true,
     nav: nav.compact,
@@ -510,7 +523,7 @@ export function formLayout({ width, compact }) {
  * @param {number} zoom
  */
 export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
-  const width = (window.width * WIDTH_SHARE) / zoom;
+  const width = Math.min((window.width * WIDTH_SHARE) / zoom, WIDEST);
   const height = Math.min(
     (window.height * HEIGHT_SHARE) / zoom,
     Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),

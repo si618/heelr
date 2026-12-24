@@ -16,7 +16,6 @@ import {
   SETTINGS_SCHEMA,
   SIGNAL_KEY,
   SITE,
-  WIDTH_SHARE,
   LOOK,
   ROW_WIDTH,
   AGENTS,
@@ -81,6 +80,7 @@ import {
   downLead,
   downOutcome,
   downStart,
+  isModal,
   keySections,
   menuRows,
   parseCommands,
@@ -98,6 +98,7 @@ import {
   KEYS as settingsKeys,
   LOOK as settingsLook,
   ROW_WIDTH as settingsRowWidth,
+  dialogSize as settingsSize,
   sections as settingsSections,
 } from "../heelr-settings/logic.js";
 import { undeclared } from "../handled-keys.mjs";
@@ -154,20 +155,87 @@ test("the shared keys and the row's height are copies of the heelr mod's", () =>
   assert.equal(MENU_ROW, heelr.MENU_ROW);
 });
 
-test("each dialog is sized as the panel's other dialog is, at the width the heelr mod opens it", () => {
-  const sizes = (size) =>
-    [
-      [{ width: 1280, height: 800 }, 1],
-      [{ width: 2560, height: 1440 }, 2],
-      [{ width: 600, height: 1000 }, 1],
-    ].map(([window, zoom]) => size(window, zoom));
+test("dialogSize is 80% of the window's width, up to the list beside the widest card", () => {
+  const widths = [
+    [680, 1],
+    [1200, 1],
+    [1210, 1],
+    [1211, 1],
+    [1920, 1],
+    [3840, 1],
+    [1920, 1.25],
+    [1920, 2],
+  ].map(([width, zoom]) => dialogSize({ width, height: 1080 }, zoom).width);
 
-  assert.deepEqual(sizes(dialogSize), sizes(debugSize));
-  assert.equal(heelr.overlay("help").width, WIDTH_SHARE);
+  assert.deepEqual(widths, [544, 960, 968, 968, 968, 968, 968, 768]);
+});
+
+test("dialogSize works out the height from the capped width, with the panel's dialogs' rules", () => {
+  const heights = [
+    [1920, 1080],
+    [1920, 800],
+    [1000, 2000],
+    [600, 2000],
+    [600, 400],
+  ].map(([width, height]) => dialogSize({ width, height }, 1).height);
+
+  assert.deepEqual(heights, [726, 640, 600, HEIGHT_FLOOR, 320]);
   assert.equal(dialogSize(undefined, 1).height, 640);
-  assert.equal(
-    dialogSize({ width: 600, height: 2000 }, 1).height,
-    HEIGHT_FLOOR,
+});
+
+test("dialogSize is Heelr Settings's in every window, and Heelr Debug's until it's capped", () => {
+  const windows = [300, 600, 699, 700, 1210, 1280, 1920, 3840].flatMap(
+    (width) => [300, 480, 800, 1080, 2100].map((height) => ({ width, height })),
+  );
+  const sizesOf = (size) =>
+    [undefined, ...windows].flatMap((window) =>
+      [0.5, 1, 1.5, 2].map((zoom) => size(window, zoom)),
+    );
+  const capped = sizesOf(debugSize).map(({ width }) => width > 968);
+
+  const sizes = sizesOf(dialogSize);
+
+  assert.deepEqual(sizes, sizesOf(settingsSize));
+  assert.deepEqual(
+    sizes.filter((_, at) => !capped[at]),
+    sizesOf(debugSize).filter((_, at) => !capped[at]),
+  );
+  assert.ok(sizes.every(({ width }, at) => !capped[at] || width === 968));
+});
+
+test("Heelr Settings opens as each of the heelr mod's dialogs does", () => {
+  const { overlay } = JSON.parse(
+    readFileSync(
+      new URL("../heelr-settings/mod.json", import.meta.url),
+      "utf8",
+    ),
+  );
+
+  const {
+    mod: _mod,
+    props: _props,
+    modal,
+    ...doctor
+  } = heelr.overlay("doctor");
+
+  assert.deepEqual(overlay, doctor);
+  assert.equal(modal, false);
+});
+
+test("frame.js is a copy of heelr-settings's, so all six dialogs have one frame", () => {
+  const [menu, settings] = ["heelr-menu", "heelr-settings"].map((mod) =>
+    readFileSync(new URL(`../${mod}/frame.js`, import.meta.url), "utf8"),
+  );
+
+  assert.equal(menu, settings);
+});
+
+test("isModal says of each dialog what the overlay that opens it does", () => {
+  const views = ["space", "demo", "doctor", "help", "down"];
+
+  assert.deepEqual(
+    views.map(isModal),
+    views.map((view) => heelr.overlay(view).modal),
   );
 });
 

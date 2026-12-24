@@ -996,8 +996,8 @@ export function popupAt(anchor) {
 
 /**
  * The overlay Heelr opens for `view`, as the app's `openOverlay` takes it. The popup opens
- * at `at`, which `popupAt` gives. Each dialog is centred, at the width the
- * panel's other dialog takes, and sizes its own height as they do. The Down dialog is
+ * at `at`, which `popupAt` gives. Each dialog's overlay is the whole window, and the mod
+ * draws the dialog's box in it, because the app has no maximum width. The Down dialog is
  * modal, as `Heelr Clean up` is, because it ends something, and New Space and Demo are
  * because a click beside one would lose what was typed or picked.
  * @param {"menu" | "space" | "demo" | "doctor" | "help" | "down"} view
@@ -1016,12 +1016,7 @@ export function overlay(view, props = {}, rows = 0, at = null) {
     return { ...popup, width: POPUP_WIDTH, height, ...(at ? { at } : {}) };
   }
   const modal = view === "down" || view === "space" || view === "demo";
-  // New Space and Demo draw their own frame, as tall as what's in them.
-  const frame =
-    view === "space" || view === "demo"
-      ? { frame: /** @type {const} */ ("none") }
-      : {};
-  return { ...spec, kind: "dialog", width: 0.8, modal, ...frame };
+  return { ...spec, kind: "dialog", width: 1, height: 1, modal, frame: "none" };
 }
 
 /**

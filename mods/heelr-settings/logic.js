@@ -342,6 +342,12 @@ export const LOOK = {
   },
 };
 
+/** A dialog's border, both sides together. */
+const BORDER = 2;
+
+/** The widest the dialog is drawn: the list of sections beside the widest card. */
+export const WIDEST = LOOK.nav.wide + 2 * LOOK.page.x + ROW_WIDTH + BORDER;
+
 // The widths and the layout of a model's row are New Space's, in `heelr-menu`, and a test
 // compares the two.
 
@@ -382,7 +388,7 @@ export function formLayout({ width, compact }) {
   if (width - list - inside(x) >= CONTROLS + card.gap + LABEL_MIN)
     return { stacked: false, nav: list, x, y, controls: CONTROLS };
   // Less the dialog's own border.
-  const room = width - 2 - nav.compact - inside(page.compactX);
+  const room = width - BORDER - nav.compact - inside(page.compactX);
   return {
     stacked: true,
     nav: nav.compact,
@@ -392,13 +398,10 @@ export function formLayout({ width, compact }) {
   };
 }
 
-// The dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
-// these are copies of the names in `heelr-debug`'s `logic.js`, and a test compares the two.
+// The dialog has the size of `heelr-menu`'s dialogs. A mod can't import another's file, so
+// each has these names, and a test compares the two.
 
-/**
- * The dialog's share of the window's width. The app sizes the width itself, from `width` in
- * `mod.json`, which a test compares with this too.
- */
+/** The dialog's share of the window's width, up to `WIDEST`. */
 export const WIDTH_SHARE = 0.8;
 
 /** The most of the window's height the dialog takes. */
@@ -421,7 +424,7 @@ export const COMPACT_UNDER = 700;
  * @param {number} zoom
  */
 export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
-  const width = (window.width * WIDTH_SHARE) / zoom;
+  const width = Math.min((window.width * WIDTH_SHARE) / zoom, WIDEST);
   const height = Math.min(
     (window.height * HEIGHT_SHARE) / zoom,
     Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),

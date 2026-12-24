@@ -491,7 +491,7 @@ test("kept names the file, and the machine when the space is on another", () => 
   assert.equal(there, "Kept in /home/me/.config/heelr/settings.json on wsl.");
 });
 
-test("dialogSize is 80% of the window, no taller than 4:3, with a floor of 480", () => {
+test("dialogSize is 80% of the window up to 968 wide, no taller than 4:3, with a floor of 480", () => {
   const sizes = [
     [{ width: 1920, height: 1080 }, 1],
     [{ width: 1476, height: 2100 }, 1],
@@ -504,8 +504,8 @@ test("dialogSize is 80% of the window, no taller than 4:3, with a floor of 480",
   });
 
   assert.deepEqual(sizes, [
-    [1536, 864, false],
-    [1181, 886, false],
+    [968, 726, false],
+    [968, 726, false],
     [480, 480, true],
     [480, 320, true],
     [768, 432, false],
