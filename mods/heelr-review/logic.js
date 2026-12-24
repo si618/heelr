@@ -3591,10 +3591,34 @@ function codeSpans(line) {
   return runs.filter((run) => run.text !== "");
 }
 
-// What opens a fenced block, on an item's line too, and what can close one. A line with a
-// backtick after its first run holds code, and opens no block.
-const OPENS = /^\s*(?:(?:[-*+]|\d{1,3}[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})/;
+// What opens a fenced block, after an item's mark or none, and what can close one. A line
+// with a backtick after its first run holds code, and opens no block.
+const OPENS = /^(\s*(?:[-*+]|\d{1,3}[.)])\s+)?\s*(`{3,}(?=[^`]*$)|~{3,})/;
 const CLOSES = /^\s*(`{3,}|~{3,})\s*$/;
+
+/**
+ * Whether each line is in a fenced block, its fences included. A block that opens on an
+ * item's line ends with the item, and a fence that nothing closes is text.
+ * @param {string[]} lines
+ */
+function inBlocks(lines) {
+  const inside = lines.map(() => false);
+  for (let at = 0; at < lines.length; at++) {
+    const [, mark = "", run] = OPENS.exec(lines[at]) ?? [];
+    if (!run) continue;
+    const leaves = (/** @type {string} */ line) =>
+      line.trim() !== "" && line.search(/\S/) < mark.length;
+    const closes = (/** @type {string} */ line) =>
+      CLOSES.exec(line)?.[1].startsWith(run) ?? false;
+    const end = lines.findIndex(
+      (line, next) => next > at && (leaves(line) || closes(line)),
+    );
+    if (end < 0 || leaves(lines[end])) continue;
+    inside.fill(true, at, end + 1);
+    at = end;
+  }
+  return inside;
+}
 
 /**
  * A part's text as the rows it's drawn on, `room` pixels wide. An item's rows all start under
@@ -3604,13 +3628,10 @@ const CLOSES = /^\s*(`{3,}|~{3,})\s*$/;
  * @returns {SaidRow[]}
  */
 function saidRows(text, room) {
-  // The run that opened the block a line is in, or nothing outside one.
-  let open = "";
-  return text.split("\n").flatMap((line) => {
-    const fence = (open ? CLOSES : OPENS).exec(line)?.[1] ?? "";
-    const plain = open !== "" || fence !== "";
-    if (!open) open = fence;
-    else if (fence.startsWith(open)) open = "";
+  const lines = text.split("\n");
+  const inside = inBlocks(lines);
+  return lines.flatMap((line, index) => {
+    const plain = inside[index];
     const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);
     const mark = item ? item[2].replace(/^[-*+]$/, "•") : "";
     const hang = item

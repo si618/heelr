@@ -1295,11 +1295,15 @@ test("detailRows tells the code between backticks from the words around it", () 
 });
 
 test("detailRows draws the list after a line that starts with a span of backticks", () => {
-  const part = saidIn("```` ``` ```` is never escaped.\n- `a` reads it.", 60);
+  const part = saidIn(
+    "```` ``` ```` is never escaped.\n- `a` reads it.\n````",
+    60,
+  );
 
   assert.deepEqual(itemRows(part), [
     ["", 0, "<```> is never escaped."],
     ["•", 14, "<a> reads it."],
+    ["", 0, "````"],
   ]);
 });
 
@@ -1310,6 +1314,8 @@ test("detailRows keeps a fenced block as it's written, and draws the list after 
     "2. ```rust\n   1. a\n   ```",
     "````\n```\n- a `b`\n```\n````",
     "~~~\n```\n- a\n~~~  ",
+    "```\n- a\n````",
+    "- ```\n\n  - a\n  ```",
     "```\n- ```\n- a\n```",
     "```\n```js\n- a\n```",
   ]) {
@@ -1322,6 +1328,22 @@ test("detailRows keeps a fenced block as it's written, and draws the list after 
       ["•", 14, "<c> last"],
     ]);
   }
+});
+
+test("detailRows draws the items after a fence that its own item doesn't close", () => {
+  const marks = (/** @type {string} */ text) =>
+    itemRows(saidIn(text, 60)).map(([mark]) => mark);
+
+  assert.deepEqual(
+    marks("1. ~~~ opens a block.\n2. `next` is code.\n3. Lost."),
+    [...["1.", "2.", "3."]],
+  );
+  assert.deepEqual(marks("- ```js\n- b\n  ```\n- c"), ["•", "•", "", "•"]);
+  assert.deepEqual(marks("- ```js\nlet a;\n```\n- c"), ["•", "", "", "•"]);
+  assert.deepEqual(marks("```\n- a"), ["", "•"]);
+  assert.deepEqual(marks("```\n- a\n```\n- b\n```\n- c\n```"), [
+    ...["", "", "", "•", "", "", ""],
+  ]);
 });
 
 test("detailRows cuts a row sooner when it holds code, which is wider", () => {
