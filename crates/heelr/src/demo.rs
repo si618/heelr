@@ -362,9 +362,11 @@ pub fn start(
     if made.is_err() {
         // Half a demo would hide the space's own state for nothing, and a terminal of
         // it that outlived the state could only be stopped by hand.
-        let _ = halt(&Space::of_demo(root), at, || {
-            stop(hc, &demo.space, Some(&demo.label()))
-        });
+        let stop = || stop(hc, &demo.space, Some(&demo.label()));
+        // A full disk can refuse the hold, and the terminals must still go before their state.
+        if halt(&Space::of_demo(root), at, stop).is_err() {
+            let _ = stop();
+        }
         let _ = remove(root, std::slice::from_ref(&own));
     }
     made
