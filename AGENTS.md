@@ -72,6 +72,7 @@ To run `just links` locally, install lychee first with `just install-lychee`. `j
 
 ## Conventions
 
+- **Correct what a change makes false.** When you change a behaviour, a message, or a field, search `docs/`, `PLAN.md`, `mods/types/`, and the comments for the old words and the field's name before you deliver, and correct each statement that's no longer true.
 - **Run `just format` and `just check` before you open a pull request.** Never run a tool through `npx` or `uvx`.
 - **Pin every tool and action.** `.node-version` pins Node, `package.json` the Node tools, `website/pyproject.toml` the Python tools, `website/.python-version` Python, and each workflow its actions by commit digest and uv by exact version. A new release then arrives as a reviewed Renovate pull request. `required-version` in `website/pyproject.toml` is a floor at CI's version, which Renovate bumps with it, so a local uv may be newer.
 - **Pin Rust too.** `rust-toolchain.toml` pins the toolchain, and `Cargo.lock` the crates.
@@ -143,6 +144,10 @@ Both rules come from [awesome-humans/dotnet: Testing: Seeing tests fail](https:/
   | `ci`       | Workflow plumbing                                  |
   | `chore`    | Dependencies and housekeeping, as Renovate's       |
 
+- **Write a pull request's title for its reader.** Say what they'll notice, in plain words, without an internal name such as `turn-ended`.
+- **Bring each open branch up to date after a pull request merges.** Merge `main` into it in its own worktree, and run `just verify` there before you call it ready, because two branches that merge without a conflict might not compile together.
+- **Never run `gh pr update-branch`.** It makes a merge commit under the engineer's account, and the squash can then put their private email in a trailer on `main`. Before you merge a pull request, read the trailers of its squash message.
+
 ### Pull request descriptions
 
 A pull request squash-merges with its description as the commit body. GitHub renders the description as Markdown, but `git log` shows it as plain text, so write it to read well both ways.
@@ -167,7 +172,8 @@ The agent reviewer, Greptile, reviews every pull request here except Renovate's 
 
 herdr-app and herdr-core are still in development, and a change in either can break Heelr. Keep a local clone of each, [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core). When the plan or the code depends on how Herdr behaves, read from the clone.
 
-- **Keep each clone on its default branch, clean, and up to date.** Before you read from one, run `git status` and `git pull --ff-only` in it. Don't commit or leave edits there.
+- **Keep each clone on its default branch, `master` in both, clean, and up to date.** Before you read from one, run `git status` and `git pull --ff-only` in it. Don't commit or leave edits there.
+- **Leave a clone that's on another branch or has edits as it is.** Run `git fetch` in it, then read with `git show origin/master:<path>` or `git grep <pattern> origin/master`, and name the commit you read.
 - **When a pull brings a change that Heelr depends on,** say so, and check what it breaks before you continue: `just verify`, and `heelr doctor` against the new build.
 - **When you record a finding in the plan, name the commit you read from,** as [docs/findings.md: Phase 0 findings](docs/findings.md#phase-0-findings) does.
 
