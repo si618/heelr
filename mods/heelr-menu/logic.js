@@ -545,6 +545,12 @@ export function formLayout({ width, compact }) {
 }
 
 /**
+ * The room under the last thing on a page, never less than at its sides.
+ * @param {{ x: number, y: number }} pad The room at the page's sides and at its top.
+ */
+export const roomBelow = ({ x, y }) => Math.max(x, y);
+
+/**
  * The dialog's size in a window, in the app's own pixels, and whether it's compact.
  * @param {{ width: number, height: number } | undefined} window The window's size, before
  *   the zoom. `herdr-app check` has none, so it gets a common one.

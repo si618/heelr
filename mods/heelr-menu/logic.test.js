@@ -35,6 +35,7 @@ import {
   NOT_BUILT,
   modelChoices,
   refusal,
+  roomBelow,
   sentForm,
   spaceSections,
   startBlock,
@@ -1042,6 +1043,11 @@ test("formLayout stacks each row once the controls don't fit beside it in the ca
     { ...under, controls: 440 },
     { ...under, controls: 348 },
   ]);
+});
+
+test("roomBelow is the sides' room, unless the top's is more", () => {
+  assert.equal(roomBelow({ x: 24, y: 18 }), 24);
+  assert.equal(roomBelow({ x: 14, y: 16 }), 16);
 });
 
 test("a dialog of settings has the sizes Heelr Settings draws with", () => {

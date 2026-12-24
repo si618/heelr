@@ -21,6 +21,7 @@ import {
   listKey,
   modelBoxes,
   parseSettings,
+  roomBelow,
   sections,
   settingsArgs,
 } from "./logic.js";
@@ -776,7 +777,13 @@ export default class HeelrSettings extends View {
               .id("heelr-settings-body")
               .size_full()
               .overflow_y_scroll()
-              .child(div().px(layout.x).py(layout.y).child(content)),
+              .child(
+                div()
+                  .px(layout.x)
+                  .pt(layout.y)
+                  .pb(roomBelow(layout))
+                  .child(content),
+              ),
           )
           .child(
             Scrollbar.vertical("heelr-settings-body")

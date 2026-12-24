@@ -20,6 +20,7 @@ import {
   modelName,
   modelBoxes,
   parseSettings,
+  roomBelow,
   sections,
   settingsArgs,
   unsetNote,
@@ -260,12 +261,24 @@ test("a model's row lays out as New Space's does", () => {
       const layout = formLayout({ width, compact });
       assert.deepEqual(layout, menu.formLayout({ width, compact }));
       assert.deepEqual(modelBoxes(layout), menu.modelBoxes(layout));
+      assert.equal(roomBelow(layout), menu.roomBelow(layout));
     }
 });
 
 test("a role's boxes have the names New Space gives them", () => {
   assert.deepEqual(COLUMNS, ["Agent", "Model", "Effort"]);
   assert.deepEqual(menu.COLUMNS, COLUMNS);
+});
+
+test("roomBelow is at least the sides' room, in each layout", () => {
+  const layouts = [
+    { width: 968, compact: false },
+    { width: 560, compact: true },
+  ].map(formLayout);
+
+  const rooms = layouts.map((layout) => roomBelow(layout));
+
+  assert.deepEqual(rooms, [28, 16]);
 });
 
 test("listKey moves past what can't be picked, and wraps", () => {

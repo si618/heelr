@@ -30,6 +30,7 @@ import {
   demoForm,
   dialogMachine,
   dialogSize,
+  roomBelow,
   doctorLine,
   doctorRows,
   downArgs,
@@ -540,6 +541,7 @@ export default class HeelrMenu extends View {
    *   space themselves.
    */
   body(t, content, compact, name, fit = false, pad = undefined) {
+    const room = pad ?? (compact ? { x: 14, y: 14 } : { x: 24, y: 18 });
     return v_flex()
       .relative()
       .when(!fit, (el) => el.flex_1())
@@ -556,8 +558,9 @@ export default class HeelrMenu extends View {
           .child(
             v_flex()
               .w_full()
-              .px(pad?.x ?? (compact ? 14 : 24))
-              .py(pad?.y ?? (compact ? 14 : 18))
+              .px(room.x)
+              .pt(room.y)
+              .pb(roomBelow(room))
               .when(!pad, (el) => el.gap(6))
               .text_size(13)
               .children(content),
