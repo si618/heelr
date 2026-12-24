@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  AGENT,
   AGENTS,
+  BOX_GAP,
   COLUMNS,
   listKey,
   CONTROLS,
-  EFFORT,
   MODEL_MIN,
   MODEL_NAMES,
   SCHEMA,
@@ -19,7 +18,7 @@ import {
   formLayout,
   kept,
   modelName,
-  modelWidth,
+  modelBoxes,
   parseSettings,
   sections,
   settingsArgs,
@@ -254,24 +253,14 @@ test("an unset model is worded as New Space words it", () => {
 });
 
 test("a model's row lays out as New Space's does", () => {
-  const forms = readSource(
-    new URL("../heelr-menu/forms.js", import.meta.url),
-    "utf8",
-  );
-  const theirs = (name) =>
-    Number(forms.match(new RegExp(`^const ${name} = (\\d+);`, "m"))?.[1]);
-
-  assert.deepEqual(
-    [AGENT, EFFORT, MODEL_MIN],
-    ["AGENT", "EFFORT", "MODEL_MIN"].map(theirs),
-  );
   assert.equal(CONTROLS, menu.CONTROLS);
+  assert.equal(BOX_GAP, menu.BOX_GAP);
   for (let width = 380; width < 1600; width += 20)
-    for (const compact of [true, false])
-      assert.deepEqual(
-        formLayout({ width, compact }),
-        menu.formLayout({ width, compact }),
-      );
+    for (const compact of [true, false]) {
+      const layout = formLayout({ width, compact });
+      assert.deepEqual(layout, menu.formLayout({ width, compact }));
+      assert.deepEqual(modelBoxes(layout), menu.modelBoxes(layout));
+    }
 });
 
 test("a role's boxes have the names New Space gives them", () => {
@@ -315,9 +304,26 @@ test("listKey does what New Space's does, in every list of up to four lines", ()
     }
 });
 
-test("modelWidth is what the agent and the effort leave, down to a floor", () => {
-  assert.equal(modelWidth(440), 198);
-  assert.equal(modelWidth(300), MODEL_MIN);
+test("modelBoxes fill the column, and the model's gives way beside its label", () => {
+  const boxes = modelBoxes({ stacked: false, controls: CONTROLS });
+
+  assert.deepEqual(boxes, [
+    { width: 130, gives: false },
+    { width: 198, gives: true },
+    { width: 96, gives: false },
+  ]);
+  const widths = boxes.reduce((sum, one) => sum + one.width, 0);
+  assert.equal(widths + 2 * BOX_GAP, CONTROLS);
+});
+
+test("modelBoxes under a label keep their widths, with a floor for the model's", () => {
+  const boxes = modelBoxes({ stacked: true, controls: 300 });
+
+  assert.deepEqual(boxes, [
+    { width: 130, gives: false },
+    { width: MODEL_MIN, gives: false },
+    { width: 96, gives: false },
+  ]);
 });
 
 test("applied sets the changed setting alone, and marks it as set", () => {

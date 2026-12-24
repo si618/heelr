@@ -7,10 +7,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Scrollbar } from "gpui-base";
 import { closeOverlay, exec, props, settings, spaces, theme } from "herdr";
 import {
-  AGENT,
   AGENTS,
+  BOX_GAP,
   COLUMNS,
-  EFFORT,
   LOOK,
   ROW_WIDTH,
   applied,
@@ -20,7 +19,7 @@ import {
   formLayout,
   kept,
   listKey,
-  modelWidth,
+  modelBoxes,
   parseSettings,
   sections,
   settingsArgs,
@@ -382,7 +381,11 @@ export default class HeelrSettings extends View {
               this.showList(open ? id : null, cx),
           )
           .track_focus(this.list)
-          .trigger(this.box(t, `${id}-open`, width, picked).cursor_pointer())
+          .trigger(
+            this.box(t, `${id}-open`, width, picked)
+              .max_w_full()
+              .cursor_pointer(),
+          )
           .content(list),
       );
   }
@@ -412,9 +415,10 @@ export default class HeelrSettings extends View {
     const left = h_flex().gap(LOOK.card.gap).items_center().children(words);
     const right = h_flex()
       .flex_none()
-      .flex_wrap()
+      // Boxes that fill the column can round up to a pixel over it, so only a stacked row wraps.
+      .when(layout.stacked, (el) => el.flex_wrap())
       .w(layout.controls)
-      .gap(8)
+      .gap(BOX_GAP)
       .children(controls);
     const row = layout.stacked
       ? v_flex().gap(8).child(left)
@@ -439,23 +443,24 @@ export default class HeelrSettings extends View {
    */
   modelRow(t, row, layout) {
     const { key } = row;
+    const boxes = modelBoxes(layout);
+    const [agent, model, effort] = boxes.map((one) => one.width);
     return this.columnRow(
       `setting-${key}`,
       layout,
       [this.words(t, row), ...this.resets(t, row)],
       [
-        this.select(t, `setting-agent-${key}`, AGENT, AGENTS),
-        this.select(
-          t,
-          `setting-model-${key}`,
-          modelWidth(layout.controls),
-          row.models,
-        ),
-        this.box(t, `setting-effort-${key}`, EFFORT, "Default")
+        this.select(t, `setting-agent-${key}`, agent, AGENTS),
+        this.select(t, `setting-model-${key}`, model, row.models),
+        this.box(t, `setting-effort-${key}`, effort, "Default")
           .text_color(t.dim)
           .tooltip(NOT_BUILT),
       ].map((box, index) =>
-        layout.stacked ? this.named(t, COLUMNS[index], box) : box,
+        layout.stacked
+          ? this.named(t, COLUMNS[index], box)
+          : box.when(boxes[index].gives, (/** @type {any} */ el) =>
+              el.flex_shrink(1).min_w(0),
+            ),
       ),
     );
   }
@@ -516,10 +521,14 @@ export default class HeelrSettings extends View {
     const names = h_flex()
       .flex_none()
       .w(layout.controls)
-      .gap(8)
+      .gap(BOX_GAP)
       .children(
-        [AGENT, modelWidth(layout.controls), EFFORT].map((width, index) =>
-          div().flex_none().w(width).child(COLUMNS[index]),
+        modelBoxes(layout).map(({ width, gives }, index) =>
+          div()
+            .flex_none()
+            .w(width)
+            .when(gives, (el) => el.flex_shrink(1).min_w(0))
+            .child(COLUMNS[index]),
         ),
       );
     return h_flex()

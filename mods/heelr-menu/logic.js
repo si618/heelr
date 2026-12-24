@@ -484,11 +484,39 @@ export const isModal = (view) =>
 /** The width of New Space's and Demo's column of controls. */
 export const CONTROLS = 440;
 
+// The widths of a role's boxes, which `Heelr Settings` shares, and a test compares the two.
+
+/** The width of the list of agents. */
+export const AGENT = 130;
+
+/** The width of the effort's box. */
+export const EFFORT = 96;
+
+/** The narrowest a model's box is drawn. */
+export const MODEL_MIN = 96;
+
+/** The room between two controls of a row. */
+export const BOX_GAP = 8;
+
 /** What each of a role's boxes is called: over the card, or over the box in a narrow dialog. */
 export const COLUMNS = ["Agent", "Model", "Effort"];
 
 // The narrowest a row's label is drawn beside the controls.
 const LABEL_MIN = 200;
+
+/**
+ * A role's agent, model, and effort, each `width` wide, which with their gaps fill the column.
+ * Beside the label, the model's box `gives` up what rounding to the screen's pixels adds.
+ * @param {Pick<ReturnType<typeof formLayout>, "stacked" | "controls">} layout
+ */
+export const modelBoxes = ({ stacked, controls }) => [
+  { width: AGENT, gives: false },
+  {
+    width: Math.max(MODEL_MIN, controls - AGENT - EFFORT - 2 * BOX_GAP),
+    gives: !stacked,
+  },
+  { width: EFFORT, gives: false },
+];
 
 /**
  * How New Space and Demo lay out in a dialog of `size`. When a row's label and controls don't fit

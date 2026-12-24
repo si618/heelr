@@ -30,6 +30,7 @@ import {
   MOST_TASKS,
   NOT_BUILT,
   PULL_REQUEST,
+  BOX_GAP,
   answerOf,
   capitalised,
   changedWith,
@@ -55,6 +56,7 @@ import {
   lateSpace,
   madeSpace,
   modelChoices,
+  modelBoxes,
   modelName,
   modelValue,
   newSpaceArgs,
@@ -86,12 +88,8 @@ const START_MS = 600000;
 const ENDING_MS = 60000;
 // How long the app has to make a space, in steps of 100 ms.
 const MADE_STEPS = 50;
-// The narrowest a model's box is drawn.
-const MODEL_MIN = 96;
 // The narrowest a list is drawn, so a narrow box's names don't wrap.
 const LIST_MIN = 200;
-const AGENT = 130;
-const EFFORT = 96;
 // A five-row text box's height, for the one that only holds its place.
 const PROMPT = 116;
 /** What an empty `Name` says until its folder is chosen. */
@@ -608,8 +606,9 @@ function field(
     .children(aside);
   const column = h_flex()
     .flex_none()
-    .flex_wrap()
-    .gap(8)
+    // Boxes that fill the column can round up to a pixel over it, so only a stacked row wraps.
+    .when(stacked, (el) => el.flex_wrap())
+    .gap(BOX_GAP)
     .items_center()
     .children(controls);
   const row = stacked
@@ -810,7 +809,7 @@ function combo(
     return v_flex()
       .flex_none()
       .w(width)
-      .child(typed.flex_none().w(width))
+      .child(typed.flex_none().w_full())
       .child(list);
   return v_flex()
     .flex_1()
@@ -924,10 +923,6 @@ function alternate(t, layout) {
     .text_color(t.dim);
 }
 
-/** The model box's width in a column of controls this wide. @param {number} column */
-const modelWidth = (column) =>
-  Math.max(MODEL_MIN, column - AGENT - EFFORT - 16);
-
 /** A box with its name over it, which stays with the box where the row wraps. @param {Theme} t @param {string} name @param {any} box */
 function named(t, name, box) {
   return v_flex()
@@ -974,7 +969,8 @@ function setting(view, t, row, layout, live) {
   };
   const input = view.models.get(row.key);
   // Explicit, because a popover's trigger is only as wide as what's in it.
-  const wide = modelWidth(layout.controls);
+  const boxes = modelBoxes(layout);
+  const [agent, wide, effort] = boxes.map((one) => one.width);
   const control =
     row.kind === "model"
       ? input
@@ -984,11 +980,11 @@ function setting(view, t, row, layout, live) {
                   view,
                   t,
                   `space-agent-${row.key}`,
-                  AGENT,
+                  agent,
                   AGENTS,
                   () => {},
                 )
-              : boxed(t).flex_none().w(AGENT).child("Claude Code"),
+              : boxed(t).flex_none().w(agent).child("Claude Code"),
             live
               ? combo(
                   view,
@@ -1010,12 +1006,16 @@ function setting(view, t, row, layout, live) {
               .id(`space-effort-${row.key}`)
               .tooltip(NOT_BUILT)
               .flex_none()
-              .w(EFFORT)
+              .w(effort)
               .text_color(t.dim)
               .child(div().flex_1().child("Default"))
               .child(arrow(t)),
           ].map((box, index) =>
-            layout.stacked ? named(t, COLUMNS[index], box) : box,
+            layout.stacked
+              ? named(t, COLUMNS[index], box)
+              : box.when(boxes[index].gives, (/** @type {any} */ el) =>
+                  el.flex_shrink(1).min_w(0),
+                ),
           )
         : []
       : row.kind === "switch"
@@ -1266,10 +1266,14 @@ function sectioned(view, t, layout, sections, first) {
         h_flex()
           .flex_none()
           .w(column)
-          .gap(8)
+          .gap(BOX_GAP)
           .children(
-            [AGENT, modelWidth(column), EFFORT].map((width, index) =>
-              div().flex_none().w(width).child(COLUMNS[index]),
+            modelBoxes(layout).map(({ width, gives }, index) =>
+              div()
+                .flex_none()
+                .w(width)
+                .when(gives, (el) => el.flex_shrink(1).min_w(0))
+                .child(COLUMNS[index]),
             ),
           ),
       );
