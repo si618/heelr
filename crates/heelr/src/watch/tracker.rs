@@ -527,10 +527,8 @@ impl Tracker {
             Kind::ReviewStopped => {
                 kind != Kind::ReviewStopped || last.detail.as_deref() != Some(detail.as_str())
             }
-            // It already waits on the engineer, so only a review with nothing left to fix is news.
-            Kind::ConfirmedLate => kind == Kind::Ready,
             // The engineer has decided, which the end of the reviewers' review doesn't undo.
-            // A run that's done is over, whatever its review does.
+            // A run that's done is over. A late finding waits for what `settles_late` names.
             Kind::Done
             | Kind::Ready
             | Kind::TurnEnded
@@ -538,6 +536,7 @@ impl Tracker {
             | Kind::Failed
             | Kind::WorkingAgain
             | Kind::Approved
+            | Kind::ConfirmedLate
             | Kind::ChangesRequested
             | Kind::WorkSent
             | Kind::DroverEnded
@@ -1348,9 +1347,20 @@ fn report(
                 && ready
             {
                 tracked.progressed = Progressed::No;
-                changed = latest
-                    .delivery(&tracked.run)
-                    .and_then(|delivered| unchanged_since(latest, &delivered))
+                let delivered = latest.delivery(&tracked.run);
+                // It delivered again while no watcher ran, which no news says yet.
+                if let (Some(delivered), Some(last)) = (&delivered, last_news)
+                    && delivered.progress.at > last
+                {
+                    return vec![News {
+                        at,
+                        kind: Kind::Ready,
+                        run: tracked.run.clone(),
+                        address: address.to_string(),
+                        detail: None,
+                    }];
+                }
+                changed = delivered.and_then(|delivered| unchanged_since(latest, &delivered))
                     == Some(false);
             }
             // The turn ended once, however often the agent says so. A turn on work the

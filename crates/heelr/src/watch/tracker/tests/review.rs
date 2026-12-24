@@ -310,15 +310,21 @@ fn confirmed_late_is_no_news_of_a_run_that_is_done_delivered_again_or_unheard_of
 }
 
 #[test]
-fn reviewed_after_a_late_confirmation_is_news_only_when_the_run_is_ready() {
-    let told = [Kind::ReviewStopped, Kind::Ready].map(|kind| {
-        let mut tracker = Tracker::new(&[news(Kind::ConfirmedLate, None)]);
+fn reviewed_after_a_late_confirmation_is_news_only_once_the_run_is_delivered_again() {
+    let end = |log: &[News], kind| {
+        let mut tracker = Tracker::new(log);
         tracker
             .reviewed("fix-anchors", kind, "S".to_string(), 9, &mut nothing_done())
             .map(|news| news.kind)
-    });
+    };
+    let late = news(Kind::ConfirmedLate, None);
+    let delivered = [late.clone(), news(Kind::Reviewing, None)];
 
-    assert_eq!(told, [None, Some(Kind::Ready)]);
+    let same_review = [Kind::ReviewStopped, Kind::Ready].map(|kind| end(&[late.clone()], kind));
+    let next_review = [Kind::ReviewStopped, Kind::Ready].map(|kind| end(&delivered, kind));
+
+    assert_eq!(same_review, [None, None]);
+    assert_eq!(next_review, [Some(Kind::ReviewStopped), Some(Kind::Ready)]);
 }
 
 #[test]

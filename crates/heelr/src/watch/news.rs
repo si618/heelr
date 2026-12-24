@@ -131,6 +131,16 @@ impl News {
         self.kind == Kind::Ready && self.detail.is_none()
     }
 
+    /// Whether it settles a finding confirmed after its run's approval: a delivery, a verdict, or
+    /// the run's end. A review that ends doesn't, because it might be the approved round's.
+    pub(crate) fn settles_late(&self) -> bool {
+        self.is_delivery()
+            || matches!(
+                self.kind,
+                Kind::Reviewing | Kind::Approved | Kind::ChangesRequested | Kind::Done
+            )
+    }
+
     /// Whether it's a run's news. The drover's end is the one piece that isn't.
     pub fn is_of_run(&self) -> bool {
         !matches!(self.kind, Kind::DroverEnded | Kind::Setting)
@@ -440,6 +450,27 @@ mod tests {
             without_ids(&sent.to_message()),
             "heelr news: run `fix-anchors` has work again in terminal t2: the engineer left F3"
         );
+    }
+
+    #[test]
+    fn settles_late_is_so_for_a_delivery_a_verdict_and_the_runs_end_alone() {
+        let settles = [
+            news(Kind::Ready, None),
+            news(Kind::Reviewing, None),
+            news(Kind::Approved, None),
+            news(Kind::ChangesRequested, None),
+            news(Kind::Done, None),
+        ];
+        let leaves = [
+            news(Kind::Ready, Some("round 1 found nothing to fix")),
+            news(Kind::ReviewStopped, None),
+            news(Kind::WorkSent, None),
+            news(Kind::WorkingAgain, None),
+            news(Kind::TurnEnded, None),
+        ];
+
+        assert_eq!(settles.map(|item| item.settles_late()), [true; 5]);
+        assert_eq!(leaves.map(|item| item.settles_late()), [false; 5]);
     }
 
     #[test]

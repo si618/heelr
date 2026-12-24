@@ -1,0 +1,323 @@
+//! A finding confirmed after an approval, from the watcher's news to the inbox. It stays until
+//! a delivery, a verdict, or the run's end settles it, and the end of its own round doesn't.
+
+use tempfile::TempDir;
+
+use super::*;
+use crate::findings::{self, Reviewer, Severity};
+use crate::fixes::fixture::{deliver, with_worker, worker};
+use crate::hc::{REVIEW_LABEL, ROUND_LABEL};
+use crate::inbox::{Why, inbox};
+use crate::reviewer::fixture::name_of;
+use crate::submit::fixture::approve;
+use crate::threads::fixture::found;
+
+/// What happens in the space just before the watcher handles an event.
+type Step<'a> = (Event, &'a dyn Fn());
+
+/// A space where the engineer approved round 1 of the run `fix-anchors` at 4, while nobody
+/// had judged its one finding, which is for the engineer and not its worker.
+fn approved_not_judged() -> (TempDir, TempDir, Space) {
+    let (state, repo, space) = found(Severity::Consider);
+    crate::state::write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+    let ready = News {
+        at: 3,
+        address: "t3".to_string(),
+        ..news(Kind::Ready, None)
+    };
+    space.news().append(&ready).unwrap();
+    approve(&with_worker(), &space, repo.path(), 4).unwrap();
+    (state, repo, space)
+}
+
+/// A verifier of round 1 of the review of `repo`, which works in `address`.
+fn verifier(repo: &TempDir, address: &str) -> Detail {
+    let labels = [
+        (SPACE_LABEL, "sp1"),
+        (ROLE_LABEL, "verifier"),
+        (REVIEW_LABEL, &name_of(repo)),
+        (ROUND_LABEL, "1"),
+    ];
+    terminal(address, &labels, Some("working"), 0)
+}
+
+/// Runs a watcher over `steps`, one event at each time from `from`, while `live` lives.
+fn follow(state: &TempDir, live: Vec<Detail>, from: u64, steps: &[Step<'_>]) {
+    let hc = FakeHc {
+        events: steps.iter().map(|(event, _)| event.clone()).collect(),
+        terminals: live,
+        forgets_killed: true,
+        templates: vec![
+            crate::hc::REVIEWER_TEMPLATE.to_string(),
+            crate::hc::VERIFIER_TEMPLATE.to_string(),
+        ],
+        ..FakeHc::default()
+    };
+    // The clock is read once at the start, and then as each event is handled.
+    let asked = std::cell::Cell::new(0);
+    let now = || {
+        let n: usize = asked.replace(asked.get() + 1);
+        if let Some((_, before)) = n.checked_sub(1).and_then(|n| steps.get(n)) {
+            before();
+        }
+        from + n as u64
+    };
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        now,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+}
+
+fn vote(space: &Space, repo: &TempDir, at: u64) {
+    findings::vote(space, repo.path(), "F1", true, "traced it", false, at).unwrap();
+}
+
+fn kinds(space: &Space) -> Vec<Kind> {
+    let read = space.news().read::<News>().unwrap();
+    read.records.iter().map(|news| news.kind).collect()
+}
+
+/// Why the inbox lists `fix-anchors` while its worker sits idle, and what it says.
+fn listed(state: &TempDir) -> Vec<(Why, String)> {
+    let hc = FakeHc {
+        terminals: vec![drover("t1"), worker("t3", "fix-anchors")],
+        ..FakeHc::default()
+    };
+    let items = inbox(&hc, state.path(), Some("sp1"), 90).unwrap().items;
+    items
+        .into_iter()
+        .filter(|item| item.run.is_some())
+        .map(|item| (item.why, item.detail.unwrap_or_default()))
+        .collect()
+}
+
+fn says_late(listed: &[(Why, String)]) -> bool {
+    matches!(listed, [(Why::NeedsYou, detail)] if detail.starts_with("F1 was confirmed after"))
+}
+
+const NOTHING: &dyn Fn() = &|| {};
+
+#[test]
+fn a_late_finding_stays_when_the_one_verifier_that_confirmed_it_ends_its_round() {
+    let (state, repo, space) = approved_not_judged();
+    let live = || {
+        vec![
+            drover("t1"),
+            worker("t3", "fix-anchors"),
+            verifier(&repo, "t6"),
+        ]
+    };
+    let voted = || vote(&space, &repo, 11);
+
+    // A watcher that starts while the verifier still works finds what it confirmed.
+    follow(
+        &state,
+        live(),
+        10,
+        &[
+            (Event::Snapshot(live()), NOTHING),
+            (Event::Heartbeat, &voted),
+        ],
+    );
+    follow(
+        &state,
+        live(),
+        20,
+        &[
+            (Event::Snapshot(live()), NOTHING),
+            (status("t6", "done"), NOTHING),
+            (Event::Heartbeat, NOTHING),
+        ],
+    );
+
+    assert_eq!(
+        kinds(&space),
+        [Kind::Ready, Kind::Approved, Kind::ConfirmedLate]
+    );
+    let listed = listed(&state);
+    assert!(says_late(&listed), "{listed:?}");
+}
+
+#[test]
+fn a_late_finding_stays_when_the_last_of_several_verifiers_ends_its_round() {
+    let (state, repo, space) = approved_not_judged();
+    let live = vec![
+        drover("t1"),
+        worker("t3", "fix-anchors"),
+        verifier(&repo, "t6"),
+        verifier(&repo, "t7"),
+        verifier(&repo, "t8"),
+    ];
+    let voted = || vote(&space, &repo, 11);
+
+    follow(
+        &state,
+        live.clone(),
+        10,
+        &[
+            (Event::Snapshot(live), NOTHING),
+            (status("t6", "done"), &voted),
+            (status("t7", "done"), NOTHING),
+            (status("t8", "done"), NOTHING),
+        ],
+    );
+
+    assert_eq!(
+        kinds(&space),
+        [Kind::Ready, Kind::Approved, Kind::ConfirmedLate]
+    );
+    let listed = listed(&state);
+    assert!(says_late(&listed), "{listed:?}");
+}
+
+/// [`approved_not_judged`] at 10, once F1 was confirmed and the news said so.
+fn confirmed_late() -> (TempDir, TempDir, Space) {
+    let (state, repo, space) = approved_not_judged();
+    vote(&space, &repo, 5);
+    let live = vec![drover("t1"), worker("t3", "fix-anchors")];
+    follow(
+        &state,
+        live.clone(),
+        10,
+        &[(Event::Snapshot(live), NOTHING)],
+    );
+    (state, repo, space)
+}
+
+/// The worker fixes F1 and delivers at `at`, and round 2 reads the fix and finds nothing.
+fn fix_and_deliver(space: &Space, repo: &TempDir, at: u64) {
+    std::fs::write(repo.path().join("more.txt"), "the fix\n").unwrap();
+    deliver(space, "fix-anchors", repo.path(), at);
+    crate::review::start(space, "sp1", repo.path(), None, at).unwrap();
+    findings::done(space, repo.path(), None, Reviewer::Standards, None, at).unwrap();
+}
+
+fn says_ready(listed: &[(Why, String)]) -> bool {
+    matches!(listed, [(Why::Ready, detail)] if detail.starts_with("round 2 found nothing to fix"))
+}
+
+#[test]
+fn a_late_finding_is_settled_when_its_fix_is_delivered_and_the_next_round_ends() {
+    let (state, repo, space) = confirmed_late();
+    let live = vec![drover("t1"), worker("t3", "fix-anchors")];
+    let fixed = || fix_and_deliver(&space, &repo, 23);
+
+    follow(
+        &state,
+        live.clone(),
+        20,
+        &[
+            (Event::Snapshot(live), NOTHING),
+            (status("t3", "working"), NOTHING),
+            (
+                relabelled("t3", "fix-anchors", &[(PROGRESS_LABEL, "23")]),
+                &fixed,
+            ),
+            (status("t3", "done"), NOTHING),
+        ],
+    );
+
+    assert_eq!(
+        kinds(&space)[3..],
+        [Kind::WorkingAgain, Kind::Reviewing, Kind::Ready]
+    );
+    let listed = listed(&state);
+    assert!(says_ready(&listed), "{listed:?}");
+}
+
+#[test]
+fn a_late_finding_is_settled_when_its_fix_was_delivered_while_no_watcher_ran() {
+    let ended = [true, false].map(|live| {
+        let (state, repo, space) = confirmed_late();
+        fix_and_deliver(&space, &repo, 15);
+        let mut terminals = vec![drover("t1")];
+        terminals.extend(live.then(|| worker("t3", "fix-anchors")));
+
+        follow(
+            &state,
+            terminals.clone(),
+            20,
+            &[
+                (Event::Snapshot(terminals), NOTHING),
+                (Event::Heartbeat, NOTHING),
+            ],
+        );
+
+        (kinds(&space)[3..].to_vec(), listed(&state))
+    });
+
+    for (kinds, listed) in ended {
+        assert_eq!(kinds, [Kind::Reviewing, Kind::Ready]);
+        assert!(says_ready(&listed), "{listed:?}");
+    }
+}
+
+#[test]
+fn a_late_finding_is_settled_when_the_watcher_restarts_between_its_fix_and_the_rounds_end() {
+    let (state, repo, space) = confirmed_late();
+    fix_and_deliver(&space, &repo, 15);
+    let starts = News {
+        at: 16,
+        address: "t3".to_string(),
+        ..news(Kind::Reviewing, None)
+    };
+    space.news().append(&starts).unwrap();
+    let live = vec![drover("t1"), worker("t3", "fix-anchors")];
+
+    follow(
+        &state,
+        live.clone(),
+        20,
+        &[
+            (Event::Snapshot(live), NOTHING),
+            (Event::Heartbeat, NOTHING),
+        ],
+    );
+
+    assert_eq!(kinds(&space)[4..], [Kind::Ready]);
+    let listed = listed(&state);
+    assert!(says_ready(&listed), "{listed:?}");
+}
+
+#[test]
+fn a_late_finding_is_settled_when_the_fix_the_engineer_sent_was_delivered_while_no_watcher_ran() {
+    let (state, repo, space) = confirmed_late();
+    let sent = News {
+        at: 13,
+        address: "t3".to_string(),
+        ..news(Kind::WorkSent, Some("the engineer sent F1"))
+    };
+    space.news().append(&sent).unwrap();
+    crate::reach::reached(
+        &space,
+        "fix-anchors",
+        &crate::reach::Reach {
+            address: "t3".to_string(),
+            turn: 0,
+        },
+    )
+    .unwrap();
+    fix_and_deliver(&space, &repo, 15);
+    let live = vec![drover("t1"), worker("t3", "fix-anchors")];
+
+    follow(
+        &state,
+        live.clone(),
+        20,
+        &[
+            (Event::Snapshot(live), NOTHING),
+            (Event::Heartbeat, NOTHING),
+        ],
+    );
+
+    assert_eq!(kinds(&space)[4..], [Kind::Reviewing, Kind::Ready]);
+    let listed = listed(&state);
+    assert!(says_ready(&listed), "{listed:?}");
+}

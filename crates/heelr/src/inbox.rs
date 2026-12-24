@@ -290,16 +290,7 @@ pub(crate) fn items(
             }
             _ => {}
         }
-        // A delivery or a verdict settles a late finding. What its worker does before doesn't.
-        if matches!(
-            item.kind,
-            Kind::Ready
-                | Kind::Reviewing
-                | Kind::ReviewStopped
-                | Kind::Approved
-                | Kind::ChangesRequested
-                | Kind::Done
-        ) {
+        if item.settles_late() {
             late.remove(item.run.as_str());
         }
     }
@@ -340,11 +331,8 @@ pub(crate) fn items(
         }
         let failed = told.filter(|news| news.kind == Kind::Failed && !working);
         let told = failed.or(late).or(told);
-        // The engineer approved what the run last delivered, and that delivery still stands,
-        // so its worker has reported nothing since that changed it. The approval names the terminal the worker had then, and a
-        // worker that Heelr started again to answer a question has another, so the
-        // delivery says it's the same run: a run that reuses a name starts with a record
-        // that it started. A turn the worker ends after that is no new work to look at.
+        // The approval counts while the delivery it's of stands, whatever terminal the worker
+        // has now. docs/drover.md says why, under Inbox.
         let approved = entry
             .run
             .as_deref()
@@ -1943,11 +1931,13 @@ mod tests {
             &places,
             9,
         );
+        log[2] = news(5, Kind::Ready, "fix-anchors", "t2", Some("round 1 ended"));
+        let ended = items(&[delivered("t2", "fix-anchors")], &log[..3], &places, 9);
         log[2] = news(5, Kind::Ready, "fix-anchors", "t2", None);
         let ready = items(&[delivered("t2", "fix-anchors")], &log[..3], &places, 9);
 
         assert_eq!(whys(&ready), [(Why::Ready, "t2")]);
-        for items in [working, gone, fixing] {
+        for items in [working, gone, fixing, ended] {
             assert_eq!(whys(&items), [(Why::NeedsYou, "t2")]);
             assert_eq!(items[0].detail.as_deref(), late);
         }

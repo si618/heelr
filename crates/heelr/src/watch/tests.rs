@@ -14,6 +14,7 @@ mod demo;
 mod done;
 mod held;
 mod kept_lines;
+mod late;
 mod news_records;
 mod page;
 mod paused;
