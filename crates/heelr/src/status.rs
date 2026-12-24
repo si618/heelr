@@ -301,9 +301,8 @@ pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::
     gather_from(hc, root, &space, seen)
 }
 
-/// The news in `news` that says how the review of `run` stands, for its worker in `address`.
-/// Only `changes-requested` stands through the worker's turns: new work ends an approval, and a
-/// review can end during a turn without news.
+/// The news that says how the review of `run` stands, for its worker in `address`. Only
+/// `changes-requested` outlasts the worker's turns, because a turn can end any other state.
 fn review_news<'a>(news: &'a [News], run: &str, address: &str) -> Option<&'a News> {
     let mut told = news
         .iter()
