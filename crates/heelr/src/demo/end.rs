@@ -520,45 +520,29 @@ mod tests {
         );
     }
 
-    #[test]
-    fn end_counts_an_approved_run_as_over() {
-        let root = tempfile::tempdir().unwrap();
-        let hc = a_demo_that_learned(root.path());
-        Space::new(root.path(), "heelr-demo")
-            .unwrap()
-            .news()
-            .append(&News {
-                at: 1,
-                kind: Kind::Approved,
-                run: "alpha".to_string(),
-                address: "t8".to_string(),
-                detail: None,
-            })
-            .unwrap();
-
-        end_in(&hc, root.path()).unwrap();
-
-        let kept = Space::of_kept_demo(root.path(), 60_000).unwrap().unwrap();
-        assert_eq!(kept.stopped_runs(), Vec::<String>::new());
-    }
-
     /// The runs a demo's end records as stopped, when `alpha` was delivered at each of
     /// `deliveries` and its news was `kinds`, one at each time from 2.
     fn stopped_after(deliveries: &[u64], kinds: &[Kind]) -> Vec<String> {
+        let reported: Vec<_> = deliveries.iter().map(|&at| (at, true)).collect();
+        stopped_after_reports(&reported, kinds)
+    }
+
+    /// As [`stopped_after`], with each report's time and whether it was a delivery.
+    fn stopped_after_reports(reported: &[(u64, bool)], kinds: &[Kind]) -> Vec<String> {
         let root = tempfile::tempdir().unwrap();
         let hc = a_demo_that_learned(root.path());
         let space = Space::new(root.path(), "heelr-demo").unwrap();
-        for &at in deliveries {
-            let delivered = Progress {
+        for &(at, ready) in reported {
+            let progress = Progress {
                 run: "alpha".to_string(),
                 at,
-                text: "ready".to_string(),
+                text: "a report".to_string(),
                 done: None,
-                ready: true,
+                ready,
                 folder: None,
                 tree: None,
             };
-            space.progress().append(&delivered).unwrap();
+            space.progress().append(&progress).unwrap();
         }
         for (at, &kind) in (2..).zip(kinds) {
             let told = News {
@@ -580,7 +564,8 @@ mod tests {
     #[test]
     fn end_counts_an_approved_run_as_over_whatever_its_worker_did_with_what_it_was_sent() {
         let since = [
-            &[Kind::WorkSent][..],
+            &[][..],
+            &[Kind::WorkSent],
             &[Kind::WorkSent, Kind::WorkingAgain],
             &[Kind::WorkSent, Kind::WorkingAgain, Kind::TurnEnded],
             &[Kind::WorkSent, Kind::Ready],
@@ -614,6 +599,24 @@ mod tests {
         assert_eq!(failed, ["alpha"]);
         assert_eq!(never_approved, ["alpha"]);
         assert_eq!(undelivered, ["alpha"]);
+    }
+
+    #[test]
+    fn end_counts_an_approved_run_as_open_when_newer_work_made_no_news_yet() {
+        let delivered = stopped_after(&[1, 3], &[Kind::Approved]);
+        let reported = stopped_after_reports(&[(1, true), (3, false)], &[Kind::Approved]);
+
+        assert_eq!(delivered, ["alpha"]);
+        assert_eq!(reported, ["alpha"]);
+    }
+
+    #[test]
+    fn end_counts_a_done_run_as_over_until_one_starts_under_its_name() {
+        let done = stopped_after(&[1], &[Kind::Done]);
+        let started_again = stopped_after_reports(&[(1, true), (3, false)], &[Kind::Done]);
+
+        assert_eq!(done, Vec::<String>::new());
+        assert_eq!(started_again, ["alpha"]);
     }
 
     #[test]
