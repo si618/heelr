@@ -95,8 +95,8 @@ run: string | null,
  */
 progress: Progress | null, 
 /**
- * The latest news of the run from this terminal that isn't of a turn its worker took. It
- * says how the run's review stands, while the worker makes changes too.
+ * The latest news of the run from this terminal, or `changes-requested` while its worker
+ * makes those changes. It says how the run's review stands.
  */
 review_news: Told | null, 
 /**

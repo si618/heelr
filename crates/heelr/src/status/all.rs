@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn all_keeps_how_a_review_stands_through_its_workers_turns() {
+    fn all_keeps_changes_requested_through_its_workers_turns_and_nothing_else() {
         let told_after = |kinds: &[Kind]| {
             let state = tempfile::tempdir().unwrap();
             let log = Space::new(state.path(), "sp1").unwrap().news();
@@ -340,7 +340,13 @@ mod tests {
             let kinds = [asked, Kind::WorkingAgain, next];
             assert_eq!(told_after(&kinds), Some(next));
         }
-        assert_eq!(told_after(&[Kind::WorkingAgain]), None);
+        // New work ends an approval, and a review that ends during a turn makes no news.
+        let turns = [Kind::WorkingAgain, Kind::NeedsYou, Kind::WorkingAgain];
+        for over in [Kind::Approved, Kind::Reviewing, Kind::WorkSent] {
+            let kinds = [&[asked, over][..], &turns].concat();
+            assert_eq!(told_after(&kinds), Some(Kind::WorkingAgain), "{over:?}");
+        }
+        assert_eq!(told_after(&[Kind::WorkingAgain]), Some(Kind::WorkingAgain));
     }
 
     #[test]

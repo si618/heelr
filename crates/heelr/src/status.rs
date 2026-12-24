@@ -25,7 +25,7 @@ use crate::state::Space;
 use crate::unsent::{self, Unsent};
 use crate::up::{self, Revived};
 use crate::waiting::{self, Waiting};
-use crate::watch::{self, Logged, News};
+use crate::watch::{self, Kind, Logged, News};
 
 pub mod all;
 
@@ -123,8 +123,8 @@ pub struct Entry {
     pub run: Option<String>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
-    /// The latest news of the run from this terminal that isn't of a turn its worker took. It
-    /// says how the run's review stands, while the worker makes changes too.
+    /// The latest news of the run from this terminal, or `changes-requested` while its worker
+    /// makes those changes. It says how the run's review stands.
     pub review_news: Option<Told>,
     /// The run's last delivery, while it stands, as [`crate::run::last_delivery`] says. A
     /// worker that ended its turn is ready by it, as the watcher says.
@@ -301,6 +301,24 @@ pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::
     gather_from(hc, root, &space, seen)
 }
 
+/// The news in `news` that says how the review of `run` stands, for its worker in `address`.
+/// Only `changes-requested` stands through the worker's turns: new work ends an approval, and a
+/// review can end during a turn without news.
+fn review_news<'a>(news: &'a [News], run: &str, address: &str) -> Option<&'a News> {
+    let mut told = news
+        .iter()
+        .rev()
+        .filter(|told| told.run == run && told.address == address)
+        .peekable();
+    let last = *told.peek()?;
+    let standing = told.find(|told| !told.kind.is_of_a_turn());
+    Some(
+        standing
+            .filter(|told| told.kind == Kind::ChangesRequested)
+            .unwrap_or(last),
+    )
+}
+
 /// [`gather`] for the space with the id `space`, whose terminals are `seen`.
 fn gather_from(
     hc: &impl Hc,
@@ -333,11 +351,7 @@ fn gather_from(
         if let Some(run) = &entry.run {
             entry.delivery = deliveries.remove(run);
             entry.progress = progress.remove(run);
-            entry.review_news = news
-                .iter()
-                .rfind(|told| {
-                    told.run == *run && told.address == entry.address && !told.kind.is_of_a_turn()
-                })
+            entry.review_news = review_news(&news, run, &entry.address)
                 .cloned()
                 .map(Told::from);
         }

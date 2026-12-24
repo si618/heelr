@@ -72,8 +72,8 @@ impl Kind {
         )
     }
 
-    /// Whether it only says that the worker's turn began, stopped, or ended without a delivery,
-    /// which leaves the run's review as it was.
+    /// Whether it only says that the worker's turn began, stopped, or ended without a delivery.
+    /// Changes the engineer asked for stay asked for through it.
     pub(crate) const fn is_of_a_turn(self) -> bool {
         matches!(
             self,
