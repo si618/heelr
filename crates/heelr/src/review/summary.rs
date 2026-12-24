@@ -117,8 +117,8 @@ pub(crate) fn earlier(
             let of_round = findings.iter().filter(|thread| thread.round == round.n);
             u32::try_from(of_round.filter(|thread| is(thread)).count()).unwrap_or(u32::MAX)
         };
-        // Only what nobody has answered or decided is `still open` here. The news that ends a
-        // review counts every finding that isn't settled.
+        // `still open` is what waits for the engineer's decision, apart from the declined ones.
+        // The news that ends a review counts every finding that isn't settled.
         let declined = count(|it| {
             it.group == Group::Decide && it.finding.as_ref().is_some_and(Judged::declined)
         });
