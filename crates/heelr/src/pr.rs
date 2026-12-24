@@ -6,6 +6,7 @@
 //! the pull request is written outside git's own store.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -229,12 +230,19 @@ fn clones(
     own: Option<&str>,
     folder: &Path,
 ) -> anyhow::Result<Vec<(String, PathBuf)>> {
-    let is_clone = |folder: &Path| -> anyhow::Result<bool> {
+    // Many terminals share a folder, and each look at one starts git.
+    let mut looked = HashMap::new();
+    let mut is_clone = |folder: &Path| -> anyhow::Result<bool> {
+        if let Some(known) = looked.get(folder) {
+            return Ok(*known);
+        }
         // A terminal on another machine is in a folder that isn't on this one.
-        Ok(folder.is_dir()
+        let is_clone = folder.is_dir()
             && pull::remotes(folder)?
                 .iter()
-                .any(|remote| link.is_at(remote)))
+                .any(|remote| link.is_at(remote));
+        looked.insert(folder.to_path_buf(), is_clone);
+        Ok(is_clone)
     };
     let is_wanted = |space: &str| named.is_none_or(|named| named == space);
     let mut found = Vec::new();

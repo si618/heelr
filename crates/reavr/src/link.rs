@@ -3,6 +3,7 @@
 use std::str::FromStr;
 
 use crate::Error;
+use crate::error::Repr;
 
 /// The pull request a link names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,12 +26,12 @@ impl FromStr for Link {
     /// Reads a pull request's page, or a page under it such as `/files`.
     fn from_str(text: &str) -> Result<Self, Error> {
         let path = text.trim().strip_prefix("https://github.com/");
-        let path = path.ok_or(Error::Link)?;
+        let path = path.ok_or(Repr::Link)?;
         let mut parts = path.split(['?', '#']).next().unwrap_or_default().split('/');
         let (Some(owner), Some(repository), Some("pull"), Some(number)) =
             (parts.next(), parts.next(), parts.next(), parts.next())
         else {
-            return Err(Error::Link);
+            return Err(Repr::Link.into());
         };
         let digits = number.bytes().all(|byte| byte.is_ascii_digit());
         let is_owner = is_name(owner) && !owner.starts_with('.');
@@ -40,7 +41,7 @@ impl FromStr for Link {
                 repository: repository.to_string(),
                 number,
             }),
-            _ => Err(Error::Link),
+            _ => Err(Repr::Link.into()),
         }
     }
 }

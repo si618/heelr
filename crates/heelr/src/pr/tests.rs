@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -7,6 +9,7 @@ use crate::diff::{self, Diff};
 use crate::finish;
 use crate::git::fixture::{commit_file, repository, run as git_run};
 use crate::hc::fake::{FakeHc, terminal};
+use crate::text::is_unseen;
 
 /// GitHub's stand-in, a folder the `fake` provider reads, with a clone whose remote names
 /// GitHub, a folder where the pull request's author works, and both state folders.
@@ -653,6 +656,30 @@ fn root_is_beside_heelr_unless_the_variable_names_another() {
         root(Platform::Linux, named).unwrap(),
         Path::new("/elsewhere")
     );
+}
+
+#[test]
+fn reavr_and_heelr_agree_on_which_characters_are_unseen() {
+    let site = Site::new();
+    let provider = Provider::Fake(site.folder.path().to_path_buf());
+    let (spaces, others): (Vec<char>, Vec<char>) = ('\0'..=char::MAX)
+        .filter(|c| !c.is_control() && *c != ' ')
+        .partition(|c| c.is_whitespace());
+
+    // A title loses each unseen character. It loses any space too, so a branch's name tells
+    // those apart, which is refused for an unseen one.
+    site.says(|it| it["title"] = json!(others.iter().collect::<String>()));
+    let title = provider.pull_request(&site.link).unwrap().title;
+    let kept: HashSet<char> = title.chars().collect();
+    let refused = |c: char| {
+        site.says(|it| it["base"]["ref"] = json!(format!("a{c}b")));
+        provider.pull_request(&site.link).is_err()
+    };
+    let mut differ = others;
+    differ.retain(|c| kept.contains(c) == is_unseen(*c));
+    differ.extend(spaces.into_iter().filter(|c| refused(*c) != is_unseen(*c)));
+
+    assert_eq!(differ, []);
 }
 
 /// Each Rust file under `folder`.

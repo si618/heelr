@@ -8,7 +8,7 @@ pub(crate) fn one_line(text: &str) -> String {
 
 /// Whether `c` hides or turns the text around it: what Unicode says to draw nothing for, and
 /// its line separators.
-const fn is_unseen(c: char) -> bool {
+pub(crate) const fn is_unseen(c: char) -> bool {
     matches!(
         c,
         '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'

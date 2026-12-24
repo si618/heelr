@@ -8,6 +8,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 
+use crate::error::Repr;
 use crate::{Error, Link};
 
 /// The variable that names the `fake` provider's folder, and uses it in place of `gh`.
@@ -145,9 +146,9 @@ impl Provider {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::NotStarted`] when `gh` can't start, and [`Error::Refused`] when GitHub gives
-    /// no pull request. Returns [`Error::Private`] for a repository that isn't public, and
-    /// [`Error::Answer`] or [`Error::Branch`] for an answer that can't be used.
+    /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Refused` when
+    /// GitHub gives no pull request, and `Private` for a repository that isn't public. It's
+    /// `Answer` or `Branch` for an answer that can't be used.
     pub fn pull_request(&self, link: &Link) -> Result<PullRequest, Error> {
         read(link, &self.answer(link)?)
     }
@@ -157,7 +158,7 @@ impl Provider {
         if let Self::Fake(folder) = self {
             let (owner, name) = link.parts();
             let file = folder.join(owner).join(name).join(format!("{number}.json"));
-            return fs::read(file).map_err(|source| Error::NotStarted { source });
+            return Ok(fs::read(file).map_err(|source| Repr::NotStarted { source })?);
         }
         let output = Command::new("gh")
             .args(["api", "--method", "GET", "--hostname", "github.com"])
@@ -166,10 +167,10 @@ impl Provider {
             .env_remove("CLICOLOR_FORCE")
             .env_remove("GH_FORCE_TTY")
             .output()
-            .map_err(|source| Error::NotStarted { source })?;
+            .map_err(|source| Repr::NotStarted { source })?;
         if !output.status.success() {
             let why = plain(&String::from_utf8_lossy(&output.stderr));
-            return Err(Error::Refused { why });
+            return Err(Repr::Refused { why }.into());
         }
         Ok(output.stdout)
     }
@@ -182,17 +183,18 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
         user,
         base,
         head,
-    } = serde_json::from_slice(answer).map_err(|source| Error::Answer { source })?;
+    } = serde_json::from_slice(answer).map_err(|source| Repr::Answer { source })?;
     let public = base.repo.as_ref().is_some_and(|repo| {
         !repo.private && repo.visibility.as_deref().is_none_or(|it| it == "public")
     });
     if !public {
-        return Err(Error::Private {
+        return Err(Repr::Private {
             repository: link.repository(),
-        });
+        }
+        .into());
     }
     if !is_branch(&base.branch) || !is_commit(&base.sha) {
-        return Err(Error::Branch);
+        return Err(Repr::Branch.into());
     }
     let name = |side: &Side| side.repo.as_ref().map(|repo| repo.full_name.clone());
     Ok(PullRequest {
@@ -208,14 +210,17 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::assert_matches;
-
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::ErrorKind;
 
     fn link() -> Link {
         "https://github.com/contoso/site/pull/1".parse().unwrap()
+    }
+
+    fn kind(read: &Result<PullRequest, Error>) -> ErrorKind {
+        read.as_ref().unwrap_err().kind()
     }
 
     /// GitHub's answer for a pull request from a branch of the repository itself.
@@ -258,8 +263,8 @@ mod tests {
         let private = read_changed(|it| it["base"]["repo"]["private"] = json!(true));
         let internal = read_changed(|it| it["base"]["repo"]["visibility"] = json!("internal"));
 
-        assert_matches!(&private, Err(Error::Private { .. }));
-        assert_matches!(internal, Err(Error::Private { .. }));
+        assert_eq!(kind(&private), ErrorKind::Private);
+        assert_eq!(kind(&internal), ErrorKind::Private);
         assert_eq!(
             private.unwrap_err().to_string(),
             "contoso/site is private, and Heelr reviews pull requests of public repositories only"
@@ -318,7 +323,7 @@ mod tests {
         ] {
             let pull = read_changed(|it| it["base"]["ref"] = json!(name));
 
-            assert_matches!(pull, Err(Error::Branch), "{name}");
+            assert_eq!(kind(&pull), ErrorKind::Branch, "{name}");
         }
     }
 
@@ -327,6 +332,19 @@ mod tests {
         let pull = read_changed(|it| it["base"]["ref"] = json!("release./fix"));
 
         assert_eq!(pull.unwrap().base, "release./fix");
+    }
+
+    #[test]
+    fn read_keeps_the_reason_an_answer_cant_be_read_as_its_source() {
+        let pull = read(&link(), b"{");
+
+        let error = pull.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Answer);
+        assert_eq!(
+            error.to_string(),
+            "can't read what GitHub said of the pull request"
+        );
+        assert!(std::error::Error::source(&error).is_some_and(|it| it.is::<serde_json::Error>()));
     }
 
     #[test]

@@ -8,6 +8,6 @@ mod error;
 mod link;
 mod provider;
 
-pub use error::Error;
+pub use error::{Error, ErrorKind};
 pub use link::Link;
 pub use provider::{FAKE_VARIABLE, Provider, PullRequest};
