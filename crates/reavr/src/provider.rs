@@ -26,6 +26,8 @@ pub enum Provider {
 /// What a provider says of a pull request. Each text is one plain line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequest {
+    /// The link, with the repository's name in the letter case GitHub gives it.
+    pub link: Link,
     pub title: String,
     pub author: String,
     /// The branch it merges into, which is a name git allows.
@@ -89,8 +91,12 @@ const fn is_unseen(c: char) -> bool {
 fn plain(text: &str) -> String {
     let shown: String = text
         .chars()
+        .map(|c| match c {
+            '\u{2028}' | '\u{2029}' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
         .filter(|c| !is_unseen(*c))
-        .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -192,6 +198,7 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
     }
     let name = |side: &Side| side.repo.as_ref().map(|repo| repo.full_name.clone());
     Ok(PullRequest {
+        link: name(&base).map_or_else(|| link.clone(), |name| link.written_as(&name)),
         title: plain(&title),
         author: plain(&user.map_or_else(|| "ghost".to_string(), |user| user.login)),
         fork: name(&head) != name(&base),
@@ -259,6 +266,24 @@ mod tests {
             private.unwrap_err().to_string(),
             "contoso/site is private, and Heelr reviews pull requests of public repositories only"
         );
+    }
+
+    #[test]
+    fn read_names_the_repository_as_github_writes_it_unless_it_was_renamed() {
+        let named = |name: &str| read_changed(|it| it["base"]["repo"]["full_name"] = json!(name));
+
+        let written = named("Contoso/Site").unwrap().link;
+        let renamed = named("contoso/shop").unwrap().link;
+
+        assert_eq!(written.url(), "https://github.com/Contoso/Site/pull/1");
+        assert_eq!(renamed, link());
+    }
+
+    #[test]
+    fn read_leaves_a_space_for_each_line_separator() {
+        let pull = read_changed(|it| it["title"] = json!("Fix\u{2028}the\u{2029}header"));
+
+        assert_eq!(pull.unwrap().title, "Fix the header");
     }
 
     #[test]

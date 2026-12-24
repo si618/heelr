@@ -80,11 +80,11 @@ pub struct Listed {
 }
 
 impl Pull {
-    fn of(link: &Link, said: &PullRequest) -> Self {
+    fn of(said: &PullRequest) -> Self {
         Self {
-            repository: link.repository(),
-            number: link.number(),
-            url: link.url(),
+            repository: said.link.repository(),
+            number: said.link.number(),
+            url: said.link.url(),
             title: said.title.clone(),
             author: said.author.clone(),
             base: said.base.clone(),
@@ -302,7 +302,7 @@ fn open(
     let _lock = state::lock_file(&reavr.join("prs.lock"))?;
     let known = records(reavr)?;
     let known = clones.iter().find_map(|clone| {
-        let same = |record: &&Record| record.space == clone.0 && record.pull.url == link.url();
+        let same = |record: &&Record| record.space == clone.0 && link.is_page(&record.pull.url);
         let record = known.iter().filter(same).find(|record| {
             // A checkout whose clone is gone has lost its rounds, so the review starts again.
             !record.folder.exists() || git::common_dir(&record.folder).is_some()
@@ -350,7 +350,7 @@ fn open(
         space: space.clone(),
         folder: folder.clone(),
         at: now,
-        pull: Pull::of(link, &said),
+        pull: Pull::of(&said),
     };
     let text = serde_json::to_string(&record).expect("a record should serialise as JSON");
     state::write_whole(&prs.join(&key).join("pr.json"), &text)?;

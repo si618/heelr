@@ -6,7 +6,7 @@ What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Re
 
 ## Opening one
 
-1. **`heelr` reads the link itself.** It takes `https://github.com/<owner>/<repository>/pull/<number>`, with or without a page of the pull request after it, and refuses any other.
+1. **`heelr` reads the link itself.** It takes `https://github.com/<owner>/<repository>/pull/<number>`, with or without a page of the pull request after it, and refuses any other. Letter case makes no difference to which pull request it is.
 2. **`gh api` gives what git can't:** the title, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
 3. **An open space gives the clone.** One of the space's terminals has to be in a clone with a remote on that repository. With several, `heelr` takes the one that holds the pull request's review, then the terminal's own, and then the newest. `--space` names one instead, which then has a review of its own, and is refused when it works in no clone. With no clone, `heelr` says so and names `git clone`. A clone on the disk that no open space works in isn't found.
 4. **Git fetches the change** into `refs/heelr/<space>/<key>/`, and the clone's branches, tags, and working files stay as they are.
@@ -28,7 +28,7 @@ The rounds, the notes, and the viewed marks are in the space's folder with the r
 
 - **Sign in as you:** the fetch turns off git's credential helpers, its prompts, and any `http.extraHeader`, and allows no protocol but HTTPS. Git can still read `~/.netrc`, and uses it only when the server asks for a sign-in, which GitHub doesn't for a public repository.
 - **Run anything:** the fetch and the checkout run with hooks off, and take no submodules.
-- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in a diff's text. A base branch with one in its name is refused. The set includes the joiner inside some emoji, because the same character can hide in a name.
+- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in a diff's text. A base branch with one in its name is refused. In a diff, an emoji keeps the two characters that draw it, U+FE0F after a symbol and the joiner between two.
 
 ## Not built yet
 

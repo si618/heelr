@@ -68,6 +68,19 @@ impl Link {
         )
     }
 
+    /// Whether `url` is this pull request's page, in any letter case, as GitHub reads one.
+    #[must_use]
+    pub fn is_page(&self, url: &str) -> bool {
+        self.url().eq_ignore_ascii_case(url)
+    }
+
+    /// This link with `repository` as GitHub writes it, when it differs in letter case alone.
+    pub(crate) fn written_as(&self, repository: &str) -> Self {
+        let written = format!("https://github.com/{repository}/pull/{}", self.number);
+        let written = written.parse().ok().filter(|_| self.is_page(&written));
+        written.unwrap_or_else(|| self.clone())
+    }
+
     /// Whether `remote`, a git remote's address, is this repository on GitHub, whose names
     /// ignore case.
     #[must_use]

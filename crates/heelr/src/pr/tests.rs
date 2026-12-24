@@ -170,6 +170,34 @@ fn open_makes_no_round_when_nothing_was_pushed() {
 }
 
 #[test]
+fn a_link_in_another_letter_case_opens_the_same_review() {
+    let mut site = Site::new();
+    let first = site.open();
+    let typed = "https://github.com/Contoso/Site/pull/1";
+    // The record as it was kept before GitHub's own spelling was, and the link as typed.
+    let kept = site
+        .reavr()
+        .join("prs")
+        .join(&first.record.key)
+        .join("pr.json");
+    let text = fs::read_to_string(&kept).unwrap();
+    fs::write(&kept, text.replace(&site.link.url(), typed)).unwrap();
+
+    let again = site.open();
+    site.link = "https://github.com/CONTOSO/site/pull/1".parse().unwrap();
+    fs::rename(
+        site.folder.path().join("contoso"),
+        site.folder.path().join("CONTOSO"),
+    )
+    .unwrap();
+    let shouted = site.open();
+
+    assert_eq!(again.record.key, first.record.key);
+    assert_eq!(shouted.record.key, first.record.key);
+    assert_eq!(shouted.record.pull.repository, "contoso/site");
+}
+
+#[test]
 fn a_push_is_a_round_that_keeps_notes_and_viewed_marks() {
     let site = Site::new();
     let first = site.open();
