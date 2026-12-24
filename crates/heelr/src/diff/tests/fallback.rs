@@ -128,3 +128,22 @@ fn of_round_fails_when_a_reviews_file_cannot_be_read_beside_refused_settings() {
 
     assert_matches!(error_of(&diff), Some(Error::State { path, .. }) if *path == fixes);
 }
+
+#[test]
+fn of_round_says_no_round_found_nothing_when_heelr_cannot_read_who_reads_it() {
+    let (_state, repo, space) = three_rounds("{,}", "{}");
+    fs::write(repo.path().join("more.txt"), "round 4\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+    // The security reviewer never started, and the refused file might turn it off.
+    write_whole(
+        &space.reviewers(&name_of(&repo), 4),
+        "security\nstandards\n",
+    )
+    .unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
+
+    let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+    let found: Vec<_> = diff.rounds.iter().map(|it| it.found_nothing).collect();
+    assert_eq!(found, [false; 4]);
+}

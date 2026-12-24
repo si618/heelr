@@ -113,10 +113,13 @@ pub(crate) fn earlier(
     rounds: &[Round],
     threads: &[Thread],
 ) -> anyhow::Result<Option<String>> {
-    summary::earlier(rounds, threads, |round| {
-        // A reviewer that never started, such as one whose model Heelr refuses, read nothing.
-        Ok(is_clean(space, worktree, round.n)? && !lacks_reviewer(space, worktree, round)?)
-    })
+    summary::earlier(rounds, threads, |round| read_clean(space, worktree, round))
+}
+
+/// Whether each reviewer of `round` read it, with nothing for a worker to fix. One that never
+/// started, such as one whose model Heelr refuses, read nothing.
+pub(crate) fn read_clean(space: &Space, worktree: &str, round: &Round) -> anyhow::Result<bool> {
+    Ok(is_clean(space, worktree, round.n)? && !lacks_reviewer(space, worktree, round)?)
 }
 
 /// How far [`advance`] got.
@@ -864,9 +867,60 @@ mod tests {
     use super::super::fixture::*;
     use super::*;
 
-    use crate::reviewer::fixture::{name_of, reviewed};
+    use tempfile::TempDir;
 
+    use super::super::of_run;
+    use crate::git::fixture::repository;
+    use crate::reviewer::fixture::{name_of, reviewed};
     use crate::state::write_whole;
+
+    #[test]
+    fn read_clean_is_false_while_a_reviewer_reads_and_true_once_each_has_finished() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(repo.path()));
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        let round = rounds_of(&space, &repo).remove(0);
+        let clean = || read_clean(&space, &name_of(&repo), &round).unwrap();
+
+        let read = [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards].map(|reviewer| {
+            let before = clean();
+            findings::done(&space, repo.path(), None, reviewer, None, 6).unwrap();
+            before
+        });
+
+        assert_eq!(read, [false; 3]);
+        assert!(clean());
+    }
+
+    #[test]
+    fn read_clean_is_false_when_a_reviewer_could_not_read_the_round_or_never_started() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let user = state.path().join("user.json");
+        let space = Space::own(state.path(), "sp1")
+            .unwrap()
+            .with_settings(Some(user));
+        let refused = r#"{"models": {"reviewers": {"security": "contoso/large"}}}"#;
+        commit_settings(&repo, refused);
+        std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(repo.path()));
+        let hc = watcher();
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+        let round = rounds_of(&space, &repo).remove(0);
+        let done = |reviewer, why| {
+            findings::done(&space, repo.path(), None, reviewer, why, 6).unwrap();
+            read_clean(&space, &name_of(&repo), &round).unwrap()
+        };
+
+        done(Reviewer::Adversary, None);
+        let never_started = done(Reviewer::Standards, None);
+        let could_not_read = done(Reviewer::Security, Some("the diff is too long"));
+
+        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
+        assert!(!never_started);
+        assert!(!could_not_read);
+    }
 
     #[test]
     fn handed_back_gives_what_went_to_the_worker_and_nothing_kept_for_the_engineer() {

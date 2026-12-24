@@ -54,6 +54,8 @@ pub struct Summary {
     pub should: u32,
     pub consider: u32,
     pub note: u32,
+    /// Whether every reviewer read the round and none found anything. False while one reads.
+    pub found_nothing: bool,
     /// The threads the engineer started.
     pub comments: u32,
     /// The threads the worker fixed.
@@ -157,6 +159,11 @@ pub(crate) fn earlier(
 }
 
 impl Summary {
+    /// Whether the round holds a finding, whatever became of it.
+    pub(crate) const fn has_findings(&self) -> bool {
+        self.must + self.should + self.consider + self.note > 0
+    }
+
     fn count(&mut self, thread: &Thread) {
         let severity = thread.finding.as_ref().map(|it| it.finding.severity);
         *match severity {

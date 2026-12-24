@@ -971,6 +971,10 @@ grew: number | null,
  */
 must: number, should: number, consider: number, note: number, 
 /**
+ * Whether every reviewer read the round and none found anything. False while one reads.
+ */
+found_nothing: boolean, 
+/**
  * The threads the engineer started.
  */
 comments: number, 

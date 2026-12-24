@@ -1458,13 +1458,18 @@ export const roundRows = (rounds) =>
             : grew === 0
               ? "same size"
               : `${grew > 0 ? "grew" : "shrank"} ${plural(Math.abs(grew), "line")}`,
-        found: counts([
-          [round.must, "must"],
-          [round.should, "should"],
-          [round.consider, "consider"],
-          [round.note, round.note === 1 ? "note" : "notes"],
-          [round.comments, round.comments === 1 ? "comment" : "comments"],
-        ]),
+        found: [
+          round.found_nothing ? "found nothing" : "",
+          counts([
+            [round.must, "must"],
+            [round.should, "should"],
+            [round.consider, "consider"],
+            [round.note, round.note === 1 ? "note" : "notes"],
+            [round.comments, round.comments === 1 ? "comment" : "comments"],
+          ]),
+        ]
+          .filter(Boolean)
+          .join(", "),
         became: counts([
           [round.fixed, "fixed"],
           [round.no_fix, "no fix"],

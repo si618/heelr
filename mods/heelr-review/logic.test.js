@@ -5261,6 +5261,7 @@ const summary = (n, extra = {}) => ({
   should: 0,
   consider: 0,
   note: 0,
+  found_nothing: false,
   comments: 0,
   fixed: 0,
   no_fix: 0,
@@ -5328,6 +5329,16 @@ test("roundRows leaves out what there's none of", () => {
 
   assert.equal(row.found, "2 notes, 1 comment");
   assert.deepEqual([empty.found, empty.became, empty.open], ["", "", ""]);
+});
+
+test("roundRows says a round found nothing only when heelr does, beside your comments", () => {
+  const found = roundRows([
+    summary(1, { found_nothing: true }),
+    summary(2, { found_nothing: true, comments: 1 }),
+    summary(3),
+  ]).map((row) => row.found);
+
+  assert.deepEqual(found, ["", "found nothing, 1 comment", "found nothing"]);
 });
 
 test("roundRows gives a round's size, and none for one heelr has no number for", () => {
