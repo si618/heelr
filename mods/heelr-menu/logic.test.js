@@ -1073,10 +1073,7 @@ test("the first and last sections of New Space and Demo have icons that fit them
 
   const pull = "mods/heelr-menu/git-pull-request-arrow.svg";
   assert.deepEqual(icons(null), ["mods/workspace-chrome/folder.svg", pull]);
-  assert.deepEqual(icons({ fake: true }), [
-    "mods/workspace-chrome/terminal.svg",
-    pull,
-  ]);
+  assert.deepEqual(icons({ fake: true }), ["mods/heelr/heelr.svg", pull]);
   assert.ok(existsSync(new URL(`../../${pull}`, import.meta.url)));
 });
 

@@ -906,7 +906,8 @@ const FAKE_READS_NONE =
   "Fake agents use no model, and play a script that needs the default review settings";
 
 const SPACE_ICON = "mods/workspace-chrome/folder.svg";
-const DEMO_ICON = "mods/workspace-chrome/terminal.svg";
+// The mark the tab bar draws for Heelr.
+const DEMO_ICON = "mods/heelr/heelr.svg";
 const PULL_ICON = "mods/heelr-menu/git-pull-request-arrow.svg";
 
 /**
