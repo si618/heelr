@@ -316,6 +316,19 @@ export function kept(shown, machine) {
 }
 
 /**
+ * The copy icon beside that line: the file's path alone, and what the icon says.
+ * @param {SettingsShown} shown
+ * @param {boolean} copied Whether it was just pressed.
+ */
+export function keptCopy(shown, copied) {
+  return {
+    text: shown.file,
+    says: copied ? "Copied" : "Copy the settings file's path",
+    icon: copied ? "mods/heelr-debug/check.svg" : "mods/heelr-debug/copy.svg",
+  };
+}
+
+/**
  * The widest a setting's row is drawn, in the app's own pixels. In a wide dialog a control
  * at the far edge is hard to match with its label.
  */

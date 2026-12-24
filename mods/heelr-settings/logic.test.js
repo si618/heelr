@@ -17,6 +17,7 @@ import {
   dialogSize,
   formLayout,
   kept,
+  keptCopy,
   modelName,
   modelBoxes,
   parseSettings,
@@ -518,6 +519,19 @@ test("current is the first section while none is picked, or the picked one is go
 
 test("current is null when there are no sections", () => {
   assert.equal(current([], "news"), null);
+});
+
+test("keptCopy copies the file's path alone, and ticks once it's copied", () => {
+  assert.deepEqual(keptCopy(settings(), false), {
+    text: "/home/me/.config/heelr/settings.json",
+    says: "Copy the settings file's path",
+    icon: "mods/heelr-debug/copy.svg",
+  });
+  assert.deepEqual(keptCopy(settings(), true), {
+    text: "/home/me/.config/heelr/settings.json",
+    says: "Copied",
+    icon: "mods/heelr-debug/check.svg",
+  });
 });
 
 test("kept names the file, and the machine when the space is on another", () => {

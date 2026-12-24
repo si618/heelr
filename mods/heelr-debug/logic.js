@@ -1191,6 +1191,22 @@ export function plainMarkdown(text) {
 }
 
 /**
+ * The copy icon beside the header's path: the state folder's full path, and what the icon
+ * says. Null where the header shows no path.
+ * @param {boolean} raw Whether the shown section is `State`, with no search.
+ * @param {{ root: string } | null} tree
+ * @param {boolean} copied Whether it was just pressed.
+ */
+export function rootCopy(raw, tree, copied) {
+  if (!raw || !tree) return null;
+  return {
+    text: tree.root,
+    says: copied ? "Copied" : "Copy the state folder's path",
+    icon: copied ? "mods/heelr-debug/check.svg" : "mods/heelr-debug/copy.svg",
+  };
+}
+
+/**
  * The keys this mod handles, as the help dialog lists them: each key, and what it does.
  * Ctrl+F, or Cmd+F on macOS, puts the keyboard in the search box. Esc clears the search,
  * and a second Esc closes the dialog. `heelr-menu`'s `logic.js` holds a copy, and a test compares

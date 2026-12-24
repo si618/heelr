@@ -18,6 +18,7 @@ import {
   dialogSize,
   formLayout,
   kept,
+  keptCopy,
   listKey,
   modelBoxes,
   parseSettings,
@@ -59,6 +60,9 @@ export default class HeelrSettings extends View {
     this.shown = null;
     /** @type {string | null} */
     this.error = null;
+    // Whether the file's path was just copied, so its icon is a tick.
+    /** @type {boolean} */
+    this.copied = false;
     // The section the engineer picked, or none while the first one shows.
     /** @type {string | null} */
     this.section = null;
@@ -514,6 +518,34 @@ export default class HeelrSettings extends View {
   }
 
   /**
+   * The copy icon beside the settings file's path.
+   * @param {Theme} t
+   * @param {ReturnType<typeof keptCopy>} copy
+   */
+  copyIcon(t, copy) {
+    return h_flex()
+      .id("kept-copy")
+      .flex_none()
+      .p(2)
+      .rounded(4)
+      .cursor_pointer()
+      .text_color(this.copied ? t.accent : t.muted)
+      .hover((el) => el.bg(t.hover).text_color(t.foreground))
+      .tooltip(copy.says)
+      .accessibility_label(copy.says)
+      .on_click((_event, cx) => {
+        cx.write_to_clipboard(copy.text);
+        this.copied = true;
+        cx.timer.after(1500, (cx) => {
+          this.copied = false;
+          cx.notify();
+        });
+        cx.notify();
+      })
+      .child(svg(copy.icon).size(13));
+  }
+
+  /**
    * What each column of a model's row holds, over the card: inside its padding and border.
    * @param {Theme} t
    * @param {Layout} layout
@@ -727,13 +759,22 @@ export default class HeelrSettings extends View {
                 .children(this.rows(t, section.rows, layout)),
             )
             .child(
-              div()
+              h_flex()
+                .w_full()
                 .px(2)
                 .pt(8)
+                .gap(4)
+                .items_start()
                 .text_size(12)
                 .line_height("17px")
                 .text_color(t.muted)
-                .child(kept(this.shown, this.machine)),
+                .child(
+                  div()
+                    .min_w(0)
+                    .whitespace_normal()
+                    .child(kept(this.shown, this.machine)),
+                )
+                .child(this.copyIcon(t, keptCopy(this.shown, this.copied))),
             )
         : body.children(
             this.error

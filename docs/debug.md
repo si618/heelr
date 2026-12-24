@@ -68,6 +68,7 @@
 ## The State section
 
 - **A click on `State` opens the state folder's tree in the list, under it,** and a second click closes it. The tree is folders first, then files, each by name, as `heelr state --files` gives them. A folder opens and closes on a click. A link is listed and never followed. The tree is asked for again every 5 seconds while it's open.
+- **The header shows the state folder's path,** and from 2026-12-24 an icon after it copies the path.
 - **A click on a file shows it on the right,** by its kind:
   - **`.md`:** its front matter in a block above it, then the rest rendered as Markdown, with the app's `TextView.markdown`, as the review pane renders a document.
   - **`.jsonl`:** a row for each record, the newest first, led by its time in UTC and its kind. The kind is the record's `kind`, `why`, or `role`, with a reviewer's name in place of the role `reviewer`, else `round <n>`, else its `run`, else `record`. A click on a row shows each field under it. A line that isn't a JSON object shows as text, marked `Not a JSON record`.

@@ -40,6 +40,7 @@ import {
   wrapLines,
   wrapPieces,
   wrapStored,
+  rootCopy,
   JSON_PIECES,
   WIDTH_SHARE,
   WRAP_KEY,
@@ -1577,4 +1578,24 @@ test("the mod handles no key its KEYS leaves out", () => {
   const left = undeclared(sources, declaredKeys);
 
   assert.deepEqual(left, []);
+});
+
+test("rootCopy copies the state folder's path, and ticks once it's copied", () => {
+  const tree = { root: "/home/me/.local/state/heelr/spaces/sp1" };
+
+  assert.deepEqual(rootCopy(true, tree, false), {
+    text: "/home/me/.local/state/heelr/spaces/sp1",
+    says: "Copy the state folder's path",
+    icon: "mods/heelr-debug/copy.svg",
+  });
+  assert.deepEqual(rootCopy(true, tree, true), {
+    text: "/home/me/.local/state/heelr/spaces/sp1",
+    says: "Copied",
+    icon: "mods/heelr-debug/check.svg",
+  });
+});
+
+test("rootCopy is null where the header shows no path", () => {
+  assert.equal(rootCopy(false, { root: "/state" }, false), null);
+  assert.equal(rootCopy(true, null, false), null);
 });

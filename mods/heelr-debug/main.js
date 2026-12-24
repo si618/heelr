@@ -48,6 +48,7 @@ import {
   parseState,
   plainMarkdown,
   rawArgs,
+  rootCopy,
   searchArgs,
   searchDue,
   searchGroups,
@@ -226,6 +227,9 @@ export default class HeelrDebug extends View {
     this.openedText = "";
     /** @type {boolean} */
     this.copied = false;
+    // The same for the state folder's path in the header, which has a tick of its own.
+    /** @type {boolean} */
+    this.copiedRoot = false;
     // Whether a file's long lines wrap, which the control beside the copy button changes
     // and the app's storage keeps, as it keeps the list's width.
     /** @type {boolean} */
@@ -1407,6 +1411,7 @@ export default class HeelrDebug extends View {
               .child(`Back to the matches for "${query}"`),
           ]
         : [];
+    const path = rootCopy(raw, this.tree, this.copiedRoot);
     const head = v_flex()
       .px(2)
       .gap(2)
@@ -1425,10 +1430,44 @@ export default class HeelrDebug extends View {
           ),
       )
       .child(
-        div()
+        h_flex()
+          .w_full()
+          .gap(4)
+          .items_start()
           .text_size(12)
           .text_color(t.muted)
-          .child(raw && this.tree ? this.tree.root : where),
+          .child(
+            div()
+              .min_w(0)
+              .whitespace_normal()
+              .child(path?.text ?? where),
+          )
+          .children(
+            path
+              ? [
+                  h_flex()
+                    .id("root-copy")
+                    .flex_none()
+                    .p(2)
+                    .rounded(4)
+                    .cursor_pointer()
+                    .text_color(this.copiedRoot ? t.accent : t.muted)
+                    .hover((el) => el.bg(t.hover).text_color(t.foreground))
+                    .tooltip(path.says)
+                    .accessibility_label(path.says)
+                    .on_click((_event, cx) => {
+                      cx.write_to_clipboard(path.text);
+                      this.copiedRoot = true;
+                      cx.timer.after(1500, (cx) => {
+                        this.copiedRoot = false;
+                        cx.notify();
+                      });
+                      cx.notify();
+                    })
+                    .child(svg(path.icon).size(13)),
+                ]
+              : [],
+          ),
       );
     // What the section draws is each a child of the scrolled area, so a match can scroll
     // to one. What comes before it counts.
