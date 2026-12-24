@@ -336,12 +336,7 @@ pub fn named(reviewers: &[Reviewer]) -> String {
         .iter()
         .map(|reviewer| format!("`{}`", reviewer.name()))
         .collect();
-    match names.as_slice() {
-        [] => String::new(),
-        [one] => one.clone(),
-        [one, other] => format!("{one} and {other}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
+    joined(&names)
 }
 
 /// How many verifiers Heelr asked to judge a round's findings, recorded when it starts
