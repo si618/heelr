@@ -772,7 +772,7 @@ export function modelChoices(settings, changed, key) {
 /** The id of the section that has the setting `key`. @param {string} key */
 function sectionOf(key) {
   const part = key.split(".")[0];
-  return SECTIONS.some(([own]) => own === part) ? part : "other";
+  return SECTIONS.some((one) => one.id === part) ? part : SECTIONS[0].id;
 }
 
 /**
@@ -871,16 +871,9 @@ export function refusal(error, settings, sent, first = "space") {
 const FAKE_READS_NONE =
   "Fake agents use no model, and play a script that needs the default review settings";
 
-// Each section's icon. `Review` and `Models` have the one `Heelr Settings` draws for them.
-/** @type {Record<string, string>} */
-const ICONS = {
-  space: "mods/workspace-chrome/folder.svg",
-  demo: "mods/workspace-chrome/terminal.svg",
-  models: "mods/workspace-chrome/settings.svg",
-  review: "mods/heelr-settings/review.svg",
-  pull: "mods/workspace-chrome/git-branch.svg",
-  other: "mods/workspace-chrome/layers.svg",
-};
+const SPACE_ICON = "mods/workspace-chrome/folder.svg";
+const DEMO_ICON = "mods/workspace-chrome/terminal.svg";
+const PULL_ICON = "mods/workspace-chrome/git-branch.svg";
 
 /**
  * A dialog's sections. `mark` is the triangle beside one, red for what's wrong and the
@@ -893,11 +886,11 @@ const ICONS = {
 export function spaceSections(settings, changed, problems, demo = null) {
   return [
     demo
-      ? { id: "demo", title: "Demo", rows: [] }
-      : { id: "space", title: "Space", rows: [] },
+      ? { id: "demo", title: "Demo", icon: DEMO_ICON, rows: [] }
+      : { id: "space", title: "Space", icon: SPACE_ICON, rows: [] },
     ...settingSections(settings, changed),
-    { id: "pull", title: "Pull request", rows: [] },
-  ].map(({ id, title, rows }) => {
+    { id: "pull", title: "Pull request", icon: PULL_ICON, rows: [] },
+  ].map(({ id, title, icon, rows }) => {
     const unread = demo?.fake && rows.length > 0 ? FAKE_READS_NONE : null;
     const off = id === "pull" ? NOT_BUILT : unread;
     const here = problems.filter((one) => one.section === id);
@@ -907,7 +900,7 @@ export function spaceSections(settings, changed, problems, demo = null) {
       wrong.length ? "blocked" : "ansi3"
     );
     const mark = why.length ? { colour, why: why.join("\n") } : null;
-    return { id, title, icon: ICONS[id], rows, mark, off };
+    return { id, title, icon, rows, mark, off };
   });
 }
 
@@ -931,13 +924,19 @@ export function demoPress(doing, running) {
 // The model a second one is designed to take turns with.
 const ALTERNATES = "models.reviewer";
 
-// The dialog's sections of settings, by the part of a key before its first dot. A setting
-// of any other part is under `Other settings`.
-const SECTIONS = /** @type {[string, string][]} */ ([
-  ["models", "Models"],
-  ["review", "Review"],
-  ["other", "Other settings"],
-]);
+/**
+ * The dialog's sections of settings, in order, by the part of a key before its first dot. The
+ * first takes a setting of any other part. They're a copy of `heelr-settings`'s.
+ */
+export const SECTIONS = [
+  {
+    id: "general",
+    title: "General",
+    icon: "mods/workspace-chrome/settings.svg",
+  },
+  { id: "review", title: "Review", icon: "mods/heelr-settings/review.svg" },
+  { id: "models", title: "Models", icon: "mods/heelr-settings/bot.svg" },
+];
 
 /**
  * A row for each setting a space can have of its own, by section. A count has `less` and
@@ -973,10 +972,9 @@ export function settingSections(settings, changed) {
       alternates: setting.key === ALTERNATES,
     };
   });
-  return SECTIONS.map(([id, title]) => ({
-    id,
-    title,
-    rows: rows.filter((row) => sectionOf(row.key) === id),
+  return SECTIONS.map((section) => ({
+    ...section,
+    rows: rows.filter((row) => sectionOf(row.key) === section.id),
   })).filter((section) => section.rows.length > 0);
 }
 

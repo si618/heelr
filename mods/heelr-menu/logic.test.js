@@ -13,6 +13,7 @@ import {
   MENU_ROW,
   MOD_KEYS,
   OPEN_KEY,
+  SECTIONS,
   SETTINGS_SCHEMA,
   SIGNAL_KEY,
   SITE,
@@ -99,7 +100,7 @@ import {
   LOOK as settingsLook,
   ROW_WIDTH as settingsRowWidth,
   dialogSize as settingsSize,
-  sections as settingsSections,
+  SECTIONS as settingsOwnSections,
 } from "../heelr-settings/logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
@@ -1048,34 +1049,28 @@ test("a dialog of settings has the sizes Heelr Settings draws with", () => {
   assert.equal(ROW_WIDTH, settingsRowWidth);
 });
 
-test("each section has an icon, and Review has the one Heelr Settings draws", () => {
-  const sections = spaceSections(SETTINGS, {}, []);
+test("the sections of settings are Heelr Settings's, with its names, icons, and order", () => {
+  const shown = spaceSections(SETTINGS, {}, []).slice(1, -1);
 
+  assert.deepEqual(SECTIONS, settingsOwnSections);
   assert.deepEqual(
-    sections.map((one) => one.icon),
-    [
-      "mods/workspace-chrome/folder.svg",
-      "mods/workspace-chrome/settings.svg",
-      "mods/heelr-settings/review.svg",
-      "mods/workspace-chrome/layers.svg",
-      "mods/workspace-chrome/git-branch.svg",
-    ].slice(0, sections.length),
+    shown.map(({ id, title, icon }) => ({ id, title, icon })),
+    settingsOwnSections,
   );
-  const [review] = settingsSections({
-    schema: 1,
-    file: "settings.json",
-    settings: [
-      {
-        key: "review.rounds",
-        label: "",
-        about: "",
-        value: 3,
-        default: 3,
-        set: false,
-      },
-    ],
-  });
-  assert.equal(sections.find((one) => one.id === "review")?.icon, review.icon);
+});
+
+test("the first and last sections of New Space and Demo have icons of the app's", () => {
+  const icons = (demo) => {
+    const all = spaceSections(SETTINGS, {}, [], demo);
+    return [all[0].icon, all.at(-1)?.icon];
+  };
+
+  const branch = "mods/workspace-chrome/git-branch.svg";
+  assert.deepEqual(icons(null), ["mods/workspace-chrome/folder.svg", branch]);
+  assert.deepEqual(icons({ fake: true }), [
+    "mods/workspace-chrome/terminal.svg",
+    branch,
+  ]);
 });
 
 test("a model row is named for its role, and says what it takes in few words", () => {
@@ -1139,9 +1134,9 @@ test("spaceSections lists Space first, with no row of its own", () => {
     sections.map((one) => [one.id, one.title]),
     [
       ["space", "Space"],
-      ["models", "Models"],
+      ["general", "General"],
       ["review", "Review"],
-      ["other", "Other settings"],
+      ["models", "Models"],
       ["pull", "Pull request"],
     ],
   );
@@ -1222,9 +1217,9 @@ test("spaceSections marks a section red for something wrong, and warns for an em
     ...[null, null, null, null],
   ]);
   assert.deepEqual(marks(wrong), [
-    null,
-    { colour: "blocked", why: REFUSED.reason },
     ...[null, null, null],
+    { colour: "blocked", why: REFUSED.reason },
+    null,
   ]);
   assert.deepEqual(marks(both)[0], { colour: "blocked", why: "bad" });
 });
@@ -1255,7 +1250,7 @@ test("refusal finds the field heelr names, and the value it was sent", () => {
     "0",
   ]);
   assert.equal(of("`models.reviewers.sceptic` can't be `x`")?.[0], "models");
-  assert.equal(of("`news.days` is too big")?.[0], "other");
+  assert.equal(of("`news.days` is too big")?.[0], "general");
   assert.deepEqual(of("no playbook `x` in /p: it's empty"), [
     "space",
     "playbook",
@@ -1370,12 +1365,14 @@ test("only the reviewers' row has the Alternate reviews switch", () => {
   );
 });
 
-test("settingSections puts models first, then review, then the rest", () => {
+test("settingSections puts General first, then Review, then Models", () => {
   const sections = settingSections(SETTINGS, {});
 
   assert.deepEqual(
     sections.map(({ title, rows }) => [title, rows.map((row) => row.key)]),
     [
+      ["General", ["clean.auto"]],
+      ["Review", ["review.rounds"]],
       [
         "Models",
         [
@@ -1386,8 +1383,6 @@ test("settingSections puts models first, then review, then the rest", () => {
           "models.reviewers.sceptic",
         ],
       ],
-      ["Review", ["review.rounds"]],
-      ["Other settings", ["clean.auto"]],
     ],
   );
   assert.deepEqual(settingSections([], {}), []);
@@ -1662,17 +1657,18 @@ test("demoSettings has the engineer's models, and Heelr's own review settings", 
   );
 });
 
-test("the Demo dialog greys Models and Review with fake agents, and Pull request always", () => {
+test("the Demo dialog greys its settings with fake agents, and Pull request always", () => {
   const off = (/** @type {boolean} */ fake) =>
     spaceSections(SETTINGS.slice(0, -1), {}, [], { fake }).map((one) => [
       one.id,
       one.off?.split(" ")[0] ?? null,
     ]);
 
-  assert.deepEqual(off(true).slice(0, 3), [
+  assert.deepEqual(off(true).slice(0, -1), [
     ["demo", null],
-    ["models", "Fake"],
+    ["general", "Fake"],
     ["review", "Fake"],
+    ["models", "Fake"],
   ]);
   assert.ok(
     off(false)

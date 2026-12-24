@@ -11,6 +11,7 @@ import {
   MODEL_MIN,
   MODEL_NAMES,
   SCHEMA,
+  SECTIONS,
   applied,
   candidates,
   current,
@@ -25,7 +26,7 @@ import {
   unsetNote,
 } from "./logic.js";
 import * as menu from "../heelr-menu/logic.js";
-import { readFileSync as readSource } from "node:fs";
+import { readdirSync, readFileSync as readSource } from "node:fs";
 import { KEYS as declaredKeys } from "./logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
@@ -42,7 +43,7 @@ const setting = (extra = {}) => ({
 const auto = (extra = {}) =>
   setting({
     key: "clean.auto",
-    label: "Clean up on its own",
+    label: "Clean up automatically",
     about: "Whether the watcher cleans up",
     value: false,
     default: false,
@@ -358,13 +359,15 @@ test("applied changes nothing when heelr lists no settings", () => {
   assert.deepEqual(after, { schema: 1, file: "f", settings: [] });
 });
 
-test("sections group settings by the first part of their key, in heelr's order", () => {
+test("sections are General, Review, and Models, whatever order heelr lists settings in", () => {
   const all = sections(
     settings(
-      setting(),
+      setting({ key: "models.drover", value: "", default: "" }),
       setting({ key: "review.rounds", label: "Review rounds" }),
+      setting(),
       auto(),
       setting({ key: "review.clean_rounds", label: "Clean review rounds" }),
+      setting({ key: "reflect.on_down", value: true, default: true }),
     ),
   );
 
@@ -376,29 +379,44 @@ test("sections group settings by the first part of their key, in heelr's order",
       section.rows.map((row) => row.key),
     ]),
     [
-      ["news", "News", "mods/heelr-settings/news.svg", ["news.days"]],
+      [
+        "general",
+        "General",
+        "mods/workspace-chrome/settings.svg",
+        ["news.days", "clean.auto", "reflect.on_down"],
+      ],
       [
         "review",
         "Review",
         "mods/heelr-settings/review.svg",
         ["review.rounds", "review.clean_rounds"],
       ],
-      ["clean", "Cleaning up", "mods/heelr-settings/clean.svg", ["clean.auto"]],
+      ["models", "Models", "mods/heelr-settings/bot.svg", ["models.drover"]],
     ],
+  );
+  assert.equal(current(all, null)?.id, "general");
+});
+
+test("sections put a setting this mod doesn't know in General", () => {
+  const keys = ["route.steps", "constructor.x", "reviewers.x", "plain"];
+
+  const all = sections(settings(...keys.map((key) => setting({ key }))));
+
+  assert.deepEqual(
+    all.map((section) => [section.id, section.rows.map((row) => row.key)]),
+    [["general", keys]],
   );
 });
 
-test("sections name one this mod doesn't know after its key, with the app's icon", () => {
-  const [section] = sections(settings(setting({ key: "route.steps" })));
+test("each section's icon that the mod holds is there, with no other left in its folder", () => {
+  const folder = new URL("./", import.meta.url);
+  const held = SECTIONS.map(({ icon }) => icon)
+    .filter((icon) => icon.startsWith("mods/heelr-settings/"))
+    .map((icon) => icon.split("/").at(-1));
 
-  assert.equal(section.title, "Route");
-  assert.equal(section.icon, "mods/workspace-chrome/settings.svg");
-});
+  const files = readdirSync(folder).filter((name) => name.endsWith(".svg"));
 
-test("sections don't take a name from what every object has", () => {
-  const [section] = sections(settings(setting({ key: "constructor.x" })));
-
-  assert.equal(section.title, "Constructor");
+  assert.deepEqual(files.sort(), held.sort());
 });
 
 test("sections are none when heelr lists no settings", () => {
@@ -462,11 +480,11 @@ test("a switch's row that is on offers to turn it off, and its reset", () => {
 });
 
 test("current is the section the engineer picked", () => {
-  const all = sections(settings(setting(), auto()));
+  const all = sections(settings(setting(), setting({ key: "review.rounds" })));
 
-  const section = current(all, "clean");
+  const section = current(all, "review");
 
-  assert.equal(section.id, "clean");
+  assert.equal(section.id, "review");
 });
 
 test("current is the first section while none is picked, or the picked one is gone", () => {
@@ -475,8 +493,8 @@ test("current is the first section while none is picked, or the picked one is go
   const first = current(all, null);
   const gone = current(all, "review");
 
-  assert.equal(first.id, "news");
-  assert.equal(gone.id, "news");
+  assert.equal(first.id, "general");
+  assert.equal(gone.id, "general");
 });
 
 test("current is null when there are no sections", () => {

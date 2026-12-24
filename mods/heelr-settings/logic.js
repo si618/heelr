@@ -10,10 +10,19 @@
 /** The version of `heelr settings show --json` this mod reads. */
 export const SCHEMA = 1;
 
-// What the dialog calls each section, by the part of a setting's key before its first dot.
-// Each of these has an icon of its own in the mod's folder.
-/** @type {Record<string, string>} */
-const TITLES = { news: "News", review: "Review", clean: "Cleaning up" };
+/**
+ * The dialog's sections, in order, by the part of a setting's key before its first dot. The
+ * first takes a setting of any other part. `heelr-menu` has a copy, and a test compares them.
+ */
+export const SECTIONS = [
+  {
+    id: "general",
+    title: "General",
+    icon: "mods/workspace-chrome/settings.svg",
+  },
+  { id: "review", title: "Review", icon: "mods/heelr-settings/review.svg" },
+  { id: "models", title: "Models", icon: "mods/heelr-settings/bot.svg" },
+];
 
 // What the dialog calls a value of a setting that has choices, where it isn't the value's
 // own word with a capital.
@@ -22,9 +31,6 @@ const CHOICES = {
   "green-red": "Green and red",
   "blue-orange": "Blue and orange",
 };
-
-// The icon of a section this mod doesn't know: the app's own for settings.
-const OTHER_ICON = "mods/workspace-chrome/settings.svg";
 
 /**
  * The programs to try for the CLI, in order. herdr-core runs a program with the PATH the
@@ -268,33 +274,25 @@ function settingRow(setting, all) {
   };
 }
 
+/** The id of the section that has the setting `key`. @param {string} key */
+function sectionOf(key) {
+  const part = key.split(".")[0];
+  return SECTIONS.some((one) => one.id === part) ? part : SECTIONS[0].id;
+}
+
 /**
- * The dialog's sections, in the order heelr first lists a setting of each, with a row for
- * each of its settings. A setting belongs to the section its key names before the first
- * dot: `review.rounds` is under `review`. A section this mod has no name for takes its
- * key's, and the app's icon for settings.
+ * The dialog's sections, each with a row for each of its settings, in heelr's order. One
+ * with no setting is left out.
  * @param {SettingsShown} shown
  */
 export function sections(shown) {
-  /** @type {{ id: string, title: string, icon: string, rows: ReturnType<typeof settingRow>[] }[]} */
-  const all = [];
   const settings = shown.settings ?? [];
-  for (const setting of settings) {
-    const id = setting.key.split(".")[0];
-    let section = all.find((one) => one.id === id);
-    if (!section) {
-      const known = Object.hasOwn(TITLES, id);
-      section = {
-        id,
-        title: known ? TITLES[id] : id.charAt(0).toUpperCase() + id.slice(1),
-        icon: known ? `mods/heelr-settings/${id}.svg` : OTHER_ICON,
-        rows: [],
-      };
-      all.push(section);
-    }
-    section.rows.push(settingRow(setting, settings));
-  }
-  return all;
+  return SECTIONS.map((section) => ({
+    ...section,
+    rows: settings
+      .filter(({ key }) => sectionOf(key) === section.id)
+      .map((setting) => settingRow(setting, settings)),
+  })).filter((section) => section.rows.length > 0);
 }
 
 /**

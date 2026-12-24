@@ -432,8 +432,8 @@ impl Key {
             Self::ReviewRounds => "Review rounds",
             Self::ReviewCleanRounds => "Clean review rounds",
             Self::ReviewVerifiers => "Verifiers",
-            Self::CleanAuto => "Clean up on its own",
-            Self::ReflectOnDown => "Reflect at the end",
+            Self::CleanAuto => "Clean up automatically",
+            Self::ReflectOnDown => "Reflect when a space goes down",
             Self::ReviewLayout => "Diff layout",
             Self::ReviewColours => "Diff colours",
             Self::ModelsDrover => "Drover's model",
@@ -1260,7 +1260,7 @@ mod tests {
                 },
                 Setting {
                     key: "clean.auto",
-                    label: "Clean up on its own".to_string(),
+                    label: "Clean up automatically".to_string(),
                     about: "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows",
                     value: Value::Switch(auto.0),
                     default: Value::Switch(false),
@@ -1270,7 +1270,7 @@ mod tests {
                 },
                 Setting {
                     key: "reflect.on_down",
-                    label: "Reflect at the end".to_string(),
+                    label: "Reflect when a space goes down".to_string(),
                     about: "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read",
                     value: Value::Switch(true),
                     default: Value::Switch(true),
