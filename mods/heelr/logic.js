@@ -1185,14 +1185,20 @@ function progressOf(report, run) {
 }
 
 /**
- * A space's drover: its status, as the popup says it, and what it last said, unless that's
- * what waits in the inbox.
+ * A space's drover: its status, as the popup says it, and what it last said, unless an item
+ * the row shows has the same message, which is what the drover waits on.
  * @param {StatusReport} report
  */
 function droverOf(report) {
   const drover = report.terminals.find(({ role }) => role === "drover");
-  const asks = report.inbox.some(({ role }) => role === "drover");
-  const said = drover && !asks ? oneLine(messageOf(drover)) : "";
+  const message = drover ? messageOf(drover) : "";
+  const shown = report.inbox
+    .slice(0, SHOWN_IN_ROW)
+    .some(
+      ({ why, role, detail }) =>
+        why === "needs-you" && role === "drover" && detail?.includes(message),
+    );
+  const said = shown ? "" : oneLine(message);
   if (report.error) return { status: "unknown", colour: "dim", said };
   if (report.state === "paused")
     return { status: "paused", colour: "idle", said };

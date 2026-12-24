@@ -2220,6 +2220,58 @@ test("stationOf shows a drover's question only as what waits", () => {
   assert.equal(row.waits[0].detail, "CSV or JSON?");
 });
 
+// What the drover's row says, for a drover that last said `message` beside `inbox`.
+const saidBeside = (message, inbox, extra = {}) =>
+  stationFor(
+    space("sp1", {
+      terminals: [agent("drover", "idle", { message })],
+      inbox,
+      ...extra,
+    }),
+  ).rows[0].drover.said;
+const waitsOn = (detail) => item("needs-you", { role: "drover", detail });
+
+test("stationOf leaves out what a drover said while an item shows it as a question or permission", () => {
+  const message = "May I run\nthe tests?";
+
+  assert.equal(saidBeside(message, [waitsOn(`question: ${message}`)]), "");
+  assert.equal(saidBeside(message, [waitsOn(`permission: ${message}`)]), "");
+  assert.equal(
+    saidBeside(message, [waitsOn(`question: ${message}; not nudged`)]),
+    "",
+  );
+});
+
+test("stationOf shows what a drover said beside news it wasn't told, a pause, and a run's item", () => {
+  const message = "Shall I run `heelr news read`?";
+  const untold = item("untold", {
+    role: "drover",
+    detail: `ask it: ${message}`,
+  });
+  const same = item("needs-you", { run: "a", role: "worker", detail: message });
+  const others = [item("paused"), same];
+
+  assert.equal(saidBeside(message, [untold]), message);
+  assert.equal(saidBeside(message, others, { state: "paused" }), message);
+  assert.equal(saidBeside(message, []), message);
+});
+
+test("stationOf shows what a drover said when no item in sight holds the same message", () => {
+  const message = "May I start it?";
+  const runs = ["a", "b", "c"].map((run) => item("needs-you", { run }));
+  const asks = waitsOn(`question: ${message}`);
+
+  assert.equal(saidBeside(message, [waitsOn("permission")]), message);
+  assert.equal(saidBeside(message, [...runs, asks]), message);
+  assert.equal(saidBeside(message, [...runs.slice(1), asks]), "");
+});
+
+test("stationOf says nothing for a drover that's gone, beside its item", () => {
+  const herd = { terminals: [runner("a", "working", { message: "Busy" })] };
+
+  assert.equal(saidBeside("Busy", [item("no-drover")], herd), "");
+});
+
 test("stationOf calls an idle drover's space quiet, and keeps what the drover last said", () => {
   const message = "Shall I start the tests?";
   const station = stationFor(
