@@ -67,6 +67,9 @@ import {
   parsePlaybooks,
   playbookChoices,
   playbookWidth,
+  ABOUT_LINES,
+  aboutRoom,
+  shortened,
   refusal,
   sentForm,
   spaceName,
@@ -552,14 +555,55 @@ function keyed(t, id, label, keys, main, act, why = null) {
     .on_click((_event, cx) => act(cx));
 }
 
+/** A line under a row's label. @param {Theme} t @param {string} text @param {string} colour */
+const said = (t, text, colour) =>
+  div()
+    .whitespace_normal()
+    .text_size(LOOK.words.about)
+    .line_height(LOOK.words.line)
+    .text_color(t[colour])
+    .child(text);
+
+/**
+ * A text that a pick changes, `among` every text it can be, each of `most` lines or fewer.
+ * @typedef {{ text: string, tip?: string | null, among: string[], most?: number }} Steady
+ */
+
+/**
+ * That text, as tall as the tallest it can be, so a pick moves nothing. They're side by side
+ * with the shown one in view, as the sections are.
+ * @param {Theme} t
+ * @param {string} id
+ * @param {Steady} line
+ */
+function steady(t, id, { text, tip, among, most }) {
+  const tallest = most ? most * parseInt(LOOK.words.line, 10) : null;
+  return h_flex()
+    .id(id)
+    .w_full()
+    .items_start()
+    .overflow_hidden()
+    .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
+    .children(
+      [text, ...among.filter((one) => one !== text)].map((one) =>
+        said(t, one, "muted")
+          .flex_none()
+          .w_full()
+          .when(tallest !== null, (el) =>
+            el.max_h(tallest ?? 0).overflow_hidden(),
+          ),
+      ),
+    );
+}
+
 /**
  * A card's row: what it is on the left, and its controls in a column of one width on the
  * right.
  * @param {Theme} t
  * @param {string} id
  * @param {string} label
- * @param {(string | { text: string, colour: string })[]} lines What's said under the label,
- *   in the muted colour unless it names one.
+ * @param {(string | { text: string, colour: string } | Steady)[]} lines What's said under
+ *   the label, in the muted colour unless it names one.
  * @param {number} width
  * @param {any[]} controls
  * @param {any[]} [aside] What sits before the column, such as `Reset`.
@@ -592,18 +636,13 @@ function field(
             .child(label),
         )
         .children(
-          lines
-            .map((line) =>
-              typeof line === "string" ? { text: line, colour: "muted" } : line,
-            )
-            .map(({ text, colour }) =>
-              div()
-                .whitespace_normal()
-                .text_size(LOOK.words.about)
-                .line_height(LOOK.words.line)
-                .text_color(t[colour])
-                .child(text),
-            ),
+          lines.map((line) =>
+            typeof line === "string"
+              ? said(t, line, "muted")
+              : "among" in line
+                ? steady(t, `${id}-about`, line)
+                : said(t, line.text, line.colour),
+          ),
         ),
     )
     .children(aside);
@@ -1086,8 +1125,9 @@ const rowIn =
   ) =>
     field(t, id, label, lines, controls, boxes, [], under, wrong);
 
-/** @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
-function playbookRow(view, t, layout, live) {
+/** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size @param {boolean} live */
+function playbookRow(view, t, size, live) {
+  const layout = formLayout(size);
   const choices = playbookChoices(view.playbooks, view.form.playbook).map(
     (one) => ({ ...one, value: one.name, tip: one.label }),
   );
@@ -1103,7 +1143,14 @@ function playbookRow(view, t, layout, live) {
         .id("form-playbook-box")
         .tooltip(label)
         .child(div().flex_1().truncate().child(label));
-  const about = [playbook?.about ?? ""];
+  const room = aboutRoom(size);
+  const about = [
+    {
+      ...shortened(playbook?.about ?? "", room),
+      among: choices.map((one) => shortened(one.about, room).text),
+      most: ABOUT_LINES,
+    },
+  ];
   const row = rowIn(t, { ...layout, controls: width });
   return row("form-playbook", "Playbook", about, [box]);
 }
@@ -1240,7 +1287,7 @@ export function spacePage(view, t, size) {
       ],
       folderIs?.empty === false,
     ).when(fixed, (el) => el.opacity(0.5)),
-    playbookRow(view, t, layout, live),
+    playbookRow(view, t, size, live),
     row(
       "space-prompt",
       "First request",
@@ -1472,13 +1519,14 @@ export function demoPage(view, t, size) {
       t,
       layout,
       spaceSections(view.settings, form.changed, problems, demo),
-      (live) => demoRows(view, t, layout, live),
+      (live) => demoRows(view, t, size, live),
     ),
   };
 }
 
-/** The rows of the `Demo` section. @param {Menu} view @param {Theme} t @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
-function demoRows(view, t, layout, live) {
+/** The rows of the `Demo` section. @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size @param {boolean} live */
+function demoRows(view, t, size, live) {
+  const layout = formLayout(size);
   const row = rowIn(t, layout);
   const { fake, artifact, tasks } = view.demo;
   const set =
@@ -1504,13 +1552,20 @@ function demoRows(view, t, layout, live) {
     row(
       "demo-agents",
       "Agents",
-      [agentsOf(view).long],
+      [
+        {
+          text: agentsOf(view).long,
+          among: Object.values(view.reviewers).map(
+            (reviewers) => demoAgents(view.demo, reviewers).long,
+          ),
+        },
+      ],
       [
         chip(t, "demo-fake", "Fake", fake, set({ fake: true })),
         chip(t, "demo-real", "Real", !fake, set({ fake: false })),
       ],
     ),
-    playbookRow(view, t, layout, live),
+    playbookRow(view, t, size, live),
     row(
       "demo-tasks",
       "Tasks",

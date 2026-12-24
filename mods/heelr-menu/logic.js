@@ -578,6 +578,64 @@ export function formLayout({ width, compact }) {
 }
 
 /**
+ * The width of a row's words beside the playbook's box, or over it in a stacked row.
+ * @param {{ width: number, compact: boolean }} size The dialog's.
+ */
+export function aboutRoom(size) {
+  const layout = formLayout(size);
+  const card = Math.min(
+    ROW_WIDTH,
+    size.width - BORDER - layout.nav - 2 * layout.x,
+  );
+  // Less the card's border and padding.
+  const inside = card - 2 - 2 * LOOK.card.x;
+  return layout.stacked
+    ? inside
+    : inside - LOOK.card.gap - playbookWidth(layout);
+}
+
+/** The most lines a playbook's description takes. */
+export const ABOUT_LINES = 3;
+
+// The room to allow a character of a description, with what a line loses at its end. The
+// app's own font takes about 5.5 at that size.
+const CHARACTER = 6;
+
+// The most characters of a tooltip's line, because the app draws a longer one past the window.
+const TIP = 80;
+
+/** `text` with a line break wherever a tooltip needs one. @param {string} text */
+const tipLines = (text) =>
+  text
+    .split(" ")
+    .reduce((/** @type {string[]} */ lines, word) => {
+      const line = `${lines.at(-1)} ${word}`;
+      return lines.length > 0 && line.length <= TIP
+        ? [...lines.slice(0, -1), line]
+        : [...lines, word];
+    }, [])
+    .join("\n");
+
+/**
+ * A description cut to about {@link ABOUT_LINES} lines, because the app can't cut one at a
+ * number of lines, with the whole of a cut one for its tooltip.
+ * @param {string} text
+ * @param {number} width
+ * @returns {{ text: string, tip: string | null }}
+ */
+export function shortened(text, width) {
+  const most = ABOUT_LINES * Math.floor(width / CHARACTER);
+  const characters = [...text];
+  if (characters.length <= most) return { text, tip: null };
+  const kept = characters.slice(0, most - 1).join("");
+  const space = kept.lastIndexOf(" ");
+  return {
+    text: `${space > 0 ? kept.slice(0, space) : kept}…`,
+    tip: tipLines(text),
+  };
+}
+
+/**
  * The room under the last thing on a page, never less than at its sides.
  * @param {{ x: number, y: number }} pad The room at the page's sides and at its top.
  */

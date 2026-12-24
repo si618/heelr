@@ -68,6 +68,8 @@ import {
   modelBoxes,
   playbookChoices,
   playbookWidth,
+  aboutRoom,
+  shortened,
   settingSections,
   spaceForm,
   upArgs,
@@ -1511,6 +1513,46 @@ test("playbookWidth is the model box's beside a label, and the row's under one",
   assert.equal(playbookWidth(wide), modelBoxes(wide)[1].width);
   assert.equal(narrow.stacked, true);
   assert.equal(playbookWidth(narrow), narrow.controls);
+});
+
+test("aboutRoom is what a row's words have beside the playbook's box, or over it", () => {
+  const wide = aboutRoom({ width: 968, compact: false });
+  const between = aboutRoom({ width: 940, compact: false });
+  const narrow = aboutRoom({ width: 544, compact: true });
+
+  assert.equal(wide, 720 - 2 - 2 * 16 - 12 - 198);
+  assert.equal(between, 940 - 2 - 190 - 2 * 28 - 2 - 2 * 16 - 12 - 198);
+  assert.equal(narrow, 544 - 2 - 148 - 2 * 14 - 2 - 2 * 16);
+});
+
+test("shortened keeps a text that fits three lines, and has no tooltip for it", () => {
+  assert.deepEqual(shortened("Tests first", 476), {
+    text: "Tests first",
+    tip: null,
+  });
+  const exact = "a".repeat(237);
+  assert.deepEqual(shortened(exact, 476), { text: exact, tip: null });
+});
+
+test("shortened cuts a long text between words, and gives it whole in its tooltip", () => {
+  const long = "word ".repeat(60).trim();
+
+  const { text, tip } = shortened(long, 476);
+
+  assert.equal(tip?.replaceAll("\n", " "), long);
+  assert.deepEqual(
+    tip?.split("\n").map((line) => line.length),
+    [79, 79, 79, 59],
+  );
+  assert.equal(text, `${"word ".repeat(47).trim()}…`);
+  assert.ok(text.length <= 237);
+  assert.equal(shortened("a".repeat(300), 476).text, `${"a".repeat(236)}…`);
+});
+
+test("shortened cuts no character in two", () => {
+  const { text } = shortened("🐕".repeat(300), 476);
+
+  assert.equal(text, `${"🐕".repeat(236)}…`);
 });
 
 test("playbookChoices lists default first, which adds no flag, and marks the one picked", () => {
