@@ -6,13 +6,18 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether `c` has no shape of its own, or turns the order of the text around it, so a line
-/// reads as something it isn't.
+/// Whether `c` hides or turns the text around it: what Unicode says to draw nothing for, and
+/// its line separators. The joiner inside some emoji is one.
 const fn is_unseen(c: char) -> bool {
     matches!(
         c,
-        '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}' | '\u{feff}'
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
     )
 }
 
@@ -84,10 +89,11 @@ mod tests {
 
     #[test]
     fn for_terminal_shows_each_character_that_hides_or_turns_text() {
-        for unseen in
-            "\u{61c}\u{200b}\u{200e}\u{200f}\u{202a}\u{202e}\u{2060}\u{2066}\u{2069}\u{feff}"
-                .chars()
-        {
+        let all = "\u{ad}\u{34f}\u{61c}\u{115f}\u{1160}\u{17b4}\u{17b5}\u{180b}\u{180f}\
+            \u{200b}\u{200f}\u{2028}\u{202e}\u{2060}\u{206f}\u{3164}\u{fe00}\u{fe0f}\
+            \u{feff}\u{ffa0}\u{1bca0}\u{1bca3}\u{1d173}\u{1d17a}\u{e0000}\u{e0fff}\u{fff9}\
+            \u{fffb}\u{200c}\u{200d}\u{202a}\u{2069}\u{e007f}\u{e0100}";
+        for unseen in all.chars() {
             assert_eq!(for_terminal(&format!("a{unseen}é")), "a\u{fffd}é");
         }
     }

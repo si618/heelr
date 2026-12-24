@@ -16,6 +16,17 @@ pub fn remotes(folder: &Path) -> anyhow::Result<Vec<String>> {
     Ok(printed.lines().filter_map(address).collect())
 }
 
+/// Whether the repository `folder` is in holds only the later part of its history.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::Git`] when git fails, and
+/// [`crate::error::Error::GitNotStarted`] when it can't start.
+pub fn is_shallow(folder: &Path) -> anyhow::Result<bool> {
+    let printed = git(folder, &["rev-parse", "--is-shallow-repository"], None)?;
+    Ok(printed.trim() == "true")
+}
+
 /// What keeps git from signing in at `address`, as settings and as variables: no credential
 /// helper, no prompt, no header the engineer's config adds, and no rewrite of the address.
 fn signed_out(address: &str) -> ([String; 3], [(&'static str, &'static str); 3]) {

@@ -155,7 +155,11 @@ pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> anyho
 
 /// The pull request checked out at `root`, when there's one.
 pub(crate) fn at(root: &Path) -> anyhow::Result<Option<Pull>> {
-    let Some(folder) = root.parent() else {
+    // Any other worktree might be beside a `pr.json` that isn't Reavr's.
+    let Some(folder) = root
+        .parent()
+        .filter(|it| it.file_name() == root.file_name())
+    else {
         return Ok(None);
     };
     let record = state::read_record::<Record>(&folder.join("pr.json"))?;
@@ -194,7 +198,8 @@ fn records(root: &Path) -> anyhow::Result<Vec<Record>> {
 /// # Errors
 ///
 /// Returns an error of [`reavr::Error`] when `link` names no public pull request, or GitHub can't
-/// be asked. Returns [`Error::NoClone`] when no open space, or not `space`, works in a clone, and
+/// be asked. Returns [`Error::ShallowClone`] when the clone lacks
+/// where it left its base branch, and [`Error::NoClone`] when no open space, or not `space`, works in a clone, and
 /// [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures of git, `hc`,
 /// and the state folders.
 pub fn review(
@@ -318,7 +323,13 @@ fn open(
         (format!("refs/pull/{}/head", link.number()), kept("head")),
         (format!("refs/heads/{}", said.base), kept("base")),
     ];
-    pull::fetch(repository, &provider.address(link), &refs)?;
+    let address = provider.address(link);
+    if let Err(failed) = pull::fetch(repository, &address, &refs) {
+        // A merged pull request's base branch might be deleted, and GitHub keeps its commit.
+        let [head, (_, base)] = refs.clone();
+        let by_commit = [head, (said.base_commit.clone(), base)];
+        pull::fetch(repository, &address, &by_commit).map_err(|_| failed)?;
+    }
     let (base, head) = commits(repository, &said, &refs)?;
     let tip = git::commit(repository, &refs[1].1)?.unwrap_or_else(|| base.clone());
     fs::create_dir_all(prs.join(&key)).map_err(|source| Error::State {
@@ -362,6 +373,12 @@ fn commits(
         if let Some(left) = left.into_iter().find(|left| *left != head) {
             return Ok((left, head));
         }
+    }
+    if pull::is_shallow(repository)? {
+        return Err(Error::ShallowClone {
+            folder: repository.to_path_buf(),
+        }
+        .advise("run `git fetch --unshallow` there, which fetches the rest of its history"));
     }
     Err(unchanged().into())
 }

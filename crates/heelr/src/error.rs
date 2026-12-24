@@ -230,6 +230,8 @@ pub enum Error {
         repository: String,
         space: Option<String>,
     },
+    /// A clone's history stops before the commit where a pull request left its base branch.
+    ShallowClone { folder: PathBuf },
     /// A pull request has no change that its base branch lacks.
     PullUnchanged { base: String },
     /// A worker asked for a question the review doesn't hold, or one with no file.
@@ -647,6 +649,11 @@ impl Error {
                 f,
                 "space `{space}` isn't open, or works in no clone of {repository}"
             ),
+            Self::ShallowClone { folder } => write!(
+                f,
+                "{} is a shallow clone, without the commit where the pull request left its base",
+                folder.display()
+            ),
             Self::PullUnchanged { base } => {
                 write!(f, "the pull request changes nothing that isn't in `{base}`")
             }
@@ -1050,6 +1057,7 @@ impl std::error::Error for Error {
             | Self::AskNobody { .. }
             | Self::PullRound { .. }
             | Self::NoClone { .. }
+            | Self::ShallowClone { .. }
             | Self::PullUnchanged { .. }
             | Self::NoQuestion { .. }
             | Self::NoSubmission { .. }

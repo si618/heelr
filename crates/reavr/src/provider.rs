@@ -72,12 +72,18 @@ struct Repository {
 /// `text` as one line that a terminal and a pane show as it reads: no control character,
 /// and none that's unseen or turns the text around it.
 fn plain(text: &str) -> String {
+    // The same set as Heelr's `text.rs` marks in a diff, which this crate can't use.
     let unseen = |c: &char| {
         matches!(
             c,
-            '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
-        ) || ('\u{202a}'..='\u{202e}').contains(c)
-            || ('\u{2060}'..='\u{2069}').contains(c)
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+                | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+                | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e0fff}'
+        )
     };
     let shown: String = text
         .chars()
@@ -256,7 +262,7 @@ mod tests {
     #[test]
     fn read_leaves_no_escape_or_turned_text_in_what_a_stranger_wrote() {
         let pull = read_changed(|it| {
-            it["title"] = json!("Fix\u{1b}[31m\nthe \u{202e}header");
+            it["title"] = json!("Fix\u{1b}[31m\nthe \u{202e}hea\u{200d}der\u{e0041}");
             it["user"]["login"] = json!("a\u{7}da");
             it["head"]["ref"] = json!("fix\u{9b}2J");
         })

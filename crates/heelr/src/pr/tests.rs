@@ -451,15 +451,67 @@ fn review_opens_in_the_space_it_names_and_refuses_one_that_works_elsewhere() {
 }
 
 #[test]
+fn open_reads_a_merged_pull_request_whose_base_branch_is_deleted() {
+    let site = Site::new();
+    let bare = site.bare();
+    let base = git::commit(&bare, "main").unwrap().unwrap();
+    git_run(&bare, &["update-ref", "refs/heads/later", &base]);
+    git_run(&bare, &["symbolic-ref", "HEAD", "refs/heads/later"]);
+    git_run(&bare, &["update-ref", "-d", "refs/heads/main"]);
+
+    let opened = site.open();
+
+    let diff = site.diff(&opened);
+    assert_eq!(diff.base, base);
+    assert_eq!(files(&diff)[0].0, "new.txt");
+}
+
+#[test]
+fn open_says_why_a_shallow_clone_cant_show_the_change() {
+    let site = Site::new();
+    git_run(&site.author(), &["checkout", "--quiet", "main"]);
+    commit_file(&site.author(), "base.txt", "base\n");
+    git_run(&site.author(), &["checkout", "--quiet", "fix"]);
+    site.push();
+    site.says(|_| {});
+    let shallow = site.folder.path().join("shallow");
+    let bare = site.bare().to_string_lossy().replace('\\', "/");
+    let from = format!("file:///{}", bare.trim_start_matches('/'));
+    let to = shallow.to_str().unwrap();
+    let depth = ["clone", "--quiet", "--depth", "1", "--branch", "main"];
+    git_run(site.folder.path(), &[&depth[..], &[&from, to]].concat());
+    let clone = [("sp1".to_string(), shallow.clone())];
+
+    let refused = format!("{:#}", site.open_in(&clone).unwrap_err());
+    git_run(&shallow, &["fetch", "--quiet", "--unshallow"]);
+    let opened = site.open_in(&clone).unwrap();
+
+    assert!(refused.contains("git fetch --unshallow"), "{refused}");
+    assert_eq!(files(&site.diff(&opened))[0].0, "new.txt");
+}
+
+#[test]
+fn at_reads_no_file_beside_another_worktree() {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("pr.json"), "[]").unwrap();
+
+    assert_eq!(at(&folder.path().join("fix")).unwrap(), None);
+}
+
+#[test]
 fn a_round_of_the_checkout_is_refused_because_it_holds_the_base() {
     let site = Site::new();
     let opened = site.open();
     let folder = &opened.record.folder;
 
-    let refused = review::start(&site.space(), "sp1", folder, None, 9).unwrap_err();
+    let other = Space::new(&site.folder.path().join("heelr"), "sp2").unwrap();
 
-    let refused = format!("{refused:#}");
-    assert!(refused.contains("heelr pr review <url>"), "{refused}");
+    for (space, id) in [(site.space(), "sp1"), (other, "sp2")] {
+        let refused = review::start(&space, id, folder, None, 9).unwrap_err();
+
+        let refused = format!("{refused:#}");
+        assert!(refused.contains("heelr pr review <url>"), "{id}: {refused}");
+    }
     assert_eq!(site.diff(&opened).round, 1);
 }
 
