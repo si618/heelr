@@ -1342,6 +1342,44 @@ mod tests {
     }
 
     #[test]
+    fn turn_ended_counts_a_finding_the_worker_never_answered_as_open_when_the_run_is_ready() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        next_round(&space, &repo, 11);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 12).unwrap();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 13);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 found nothing to fix, 1 finding still open"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_counts_a_finding_whose_decision_was_not_sent_as_open_when_the_run_is_ready() {
+        let (_state, repo, space, hc) = answered(Proposal::Wontfix);
+        let leave = Some((crate::decisions::Action::Leave, None, None));
+        crate::decisions::decide(&space, repo.path(), "F1", leave, 11).unwrap();
+        next_round(&space, &repo, 12);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 13).unwrap();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 14);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 found nothing to fix, 1 finding still open"
+            )
+        );
+    }
+
+    #[test]
     fn turn_ended_stops_a_review_whose_third_round_in_a_row_has_findings_to_fix() {
         let (_state, repo, space) = third_round_confirmed();
         let hc = with_worker();

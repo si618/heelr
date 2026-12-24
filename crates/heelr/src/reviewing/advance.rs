@@ -740,10 +740,11 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         stopped = stopped.or(why);
     }
     let fixes = fixes::to_fix(&threads);
-    // The findings that wait for the engineer, in whatever round they were recorded.
+    // The findings that aren't settled, in whatever round they were recorded. The worker might
+    // have been given one and never answered it.
     let open = threads_of(space, worktree, rounds)?
         .into_iter()
-        .filter(|thread| thread.finding.is_some() && thread.group == Group::Decide)
+        .filter(|thread| thread.finding.is_some() && thread.group != Group::Settled)
         .count();
     let still_open = match open {
         0 => String::new(),

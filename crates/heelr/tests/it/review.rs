@@ -414,7 +414,10 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
         news_of(&status, "fix"),
         ["reviewing", "working-again", "reviewing", "ready"]
     );
-    assert_eq!(last_detail(&status, "fix"), "round 2 found nothing to fix");
+    assert_eq!(
+        last_detail(&status, "fix"),
+        "round 2 found nothing to fix, 1 finding still open"
+    );
     assert_eq!(inbox_of(&status, "fix"), ["ready"]);
     assert_eq!(with_role(&status, "reviewer").len(), 0, "{status:#}");
     assert_eq!(with_role(&status, "verifier").len(), 0, "{status:#}");
