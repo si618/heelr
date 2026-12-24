@@ -14,12 +14,14 @@ use crate::error::{Error, advice, error_of};
 use crate::findings::{self, Reviewer};
 use crate::finish;
 use crate::git::{self, Change};
+use crate::pr::Pull;
 use crate::review::{self, Summary, summary};
 use crate::reviewers;
 use crate::reviewing;
 use crate::run;
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
+use crate::text::for_terminal;
 use crate::threads::{self, Thread};
 use crate::waiting::{self, Waited};
 
@@ -117,6 +119,8 @@ pub struct Diff {
     pub space: String,
     /// The name the review goes by: the worktree's folder name.
     pub worktree: String,
+    /// The pull request the review is of. Null for a run's review.
+    pub pull: Option<Pull>,
     pub round: u32,
     /// Every round of the review, the oldest first.
     pub rounds: Vec<Summary>,
@@ -289,9 +293,11 @@ fn read(
         colours,
         settings_error,
     } = configured(space, &worktree, &rounds)?;
-    let mut threads = threads::all(&entries, &handed);
+    let change = found.change();
+    let mut threads = change.word(threads::all(&entries, &handed));
     let latest = rounds.last().map_or(found.n, |last| last.n);
     let finish = finish::list(
+        change,
         &threads,
         latest,
         finish::approved(&entries, latest),
@@ -320,6 +326,7 @@ fn read(
         schema: review::SCHEMA,
         space: space_id.to_string(),
         worktree,
+        pull: change.pull(&root)?,
         round: found.n,
         rounds: summaries,
         base: found.compared_with().to_string(),
@@ -755,7 +762,7 @@ impl Diff {
         for thread in before {
             listed(&mut text, thread);
         }
-        text
+        for_terminal(&text)
     }
 }
 

@@ -1,0 +1,357 @@
+//! What GitHub says of a pull request, through the engineer's own `gh`, so no token is held
+//! here. The `fake` provider reads the same answer from a folder, for the tests and a trial.
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde::Deserialize;
+
+use crate::error::Repr;
+use crate::{Error, Link};
+
+/// The variable that names the `fake` provider's folder, and uses it in place of `gh`.
+pub const FAKE_VARIABLE: &str = "REAVR_FAKE";
+
+/// Where pull requests are read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Provider {
+    /// GitHub, through `gh`.
+    Gh,
+    /// A folder with `<owner>/<repository>/<number>.json`, GitHub's answer, and the bare
+    /// repository `<owner>/<repository>.git`.
+    Fake(PathBuf),
+}
+
+/// What a provider says of a pull request. Each text is one plain line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequest {
+    /// The link, with the repository's name in the letter case GitHub gives it.
+    pub link: Link,
+    pub title: String,
+    pub author: String,
+    /// The branch it merges into, which is a name git allows.
+    pub base: String,
+    /// The commit of the base branch that GitHub compares it with.
+    pub base_commit: String,
+    /// The branch it comes from, which might be deleted.
+    pub head: String,
+    /// Whether it comes from another repository, or from one that's gone.
+    pub fork: bool,
+}
+
+/// The parts of GitHub's answer that Reavr reads.
+#[derive(Deserialize)]
+struct Answer {
+    title: String,
+    /// `None` for a person whose account is gone.
+    user: Option<User>,
+    base: Side,
+    head: Side,
+}
+
+#[derive(Deserialize)]
+struct User {
+    login: String,
+}
+
+#[derive(Deserialize)]
+struct Side {
+    #[serde(rename = "ref")]
+    branch: String,
+    sha: String,
+    /// `None` for a fork that was deleted.
+    repo: Option<Repository>,
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    full_name: String,
+    private: bool,
+    visibility: Option<String>,
+}
+
+/// Whether `c` hides or turns the text around it: the set that Heelr's `text.rs` marks in a
+/// diff, which this crate can't use.
+const fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
+/// `text` as one line that a terminal and a pane show as it reads: no control character,
+/// and none that's unseen or turns the text around it.
+fn plain(text: &str) -> String {
+    let shown: String = text
+        .chars()
+        .map(|c| match c {
+            '\u{2028}' | '\u{2029}' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .filter(|c| !is_unseen(*c))
+        .collect();
+    shown.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether git allows `name` for a branch, by the rules of `git check-ref-format`, and it
+/// reads as it is. A name that passes can't add a second part to a refspec.
+fn is_branch(name: &str) -> bool {
+    let part = |part: &str| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock");
+    let refused = |c: char| c.is_control() || is_unseen(c) || " ~^:?*[\\".contains(c);
+    name.split('/').all(part)
+        && !name.contains(refused)
+        && !name.contains("..")
+        && !name.contains("@{")
+        && !name.starts_with('-')
+        && !name.ends_with('.')
+}
+
+/// Whether `text` is a commit's whole id.
+fn is_commit(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+impl Provider {
+    /// The provider to use: `fake` when `var` gives [`FAKE_VARIABLE`], and `gh` otherwise.
+    pub fn from_env(var: impl Fn(&str) -> Option<OsString>) -> Self {
+        match var(FAKE_VARIABLE).filter(|folder| !folder.is_empty()) {
+            Some(folder) => Self::Fake(folder.into()),
+            None => Self::Gh,
+        }
+    }
+
+    /// The address to fetch the pull request's commits from, which needs no sign-in.
+    #[must_use]
+    pub fn address(&self, link: &Link) -> String {
+        match self {
+            Self::Gh => format!("https://github.com/{}.git", link.repository()),
+            Self::Fake(folder) => {
+                let (owner, repository) = link.parts();
+                let bare = folder.join(owner).join(format!("{repository}.git"));
+                bare.to_string_lossy().into_owned()
+            }
+        }
+    }
+
+    /// What the provider says of the pull request `link` names.
+    ///
+    /// # Errors
+    ///
+    /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Refused` when
+    /// GitHub gives no pull request, and `Private` for a repository that isn't public. It's
+    /// `Answer` or `Branch` for an answer that can't be used.
+    pub fn pull_request(&self, link: &Link) -> Result<PullRequest, Error> {
+        read(link, &self.answer(link)?)
+    }
+
+    fn answer(&self, link: &Link) -> Result<Vec<u8>, Error> {
+        let (repository, number) = (link.repository(), link.number());
+        if let Self::Fake(folder) = self {
+            let (owner, name) = link.parts();
+            let file = folder.join(owner).join(name).join(format!("{number}.json"));
+            return Ok(fs::read(file).map_err(|source| Repr::NotStarted { source })?);
+        }
+        let output = Command::new("gh")
+            .args(["api", "--method", "GET", "--hostname", "github.com"])
+            .arg(format!("repos/{repository}/pulls/{number}"))
+            .env("NO_COLOR", "1")
+            .env_remove("CLICOLOR_FORCE")
+            .env_remove("GH_FORCE_TTY")
+            .output()
+            .map_err(|source| Repr::NotStarted { source })?;
+        if !output.status.success() {
+            let why = plain(&String::from_utf8_lossy(&output.stderr));
+            return Err(Repr::Refused { why }.into());
+        }
+        Ok(output.stdout)
+    }
+}
+
+/// Reads GitHub's `answer`, and refuses one of a repository it doesn't report as public.
+fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
+    let Answer {
+        title,
+        user,
+        base,
+        head,
+    } = serde_json::from_slice(answer).map_err(|source| Repr::Answer { source })?;
+    let public = base.repo.as_ref().is_some_and(|repo| {
+        !repo.private && repo.visibility.as_deref().is_none_or(|it| it == "public")
+    });
+    if !public {
+        return Err(Repr::Private {
+            repository: link.repository(),
+        }
+        .into());
+    }
+    if !is_branch(&base.branch) || !is_commit(&base.sha) {
+        return Err(Repr::Branch.into());
+    }
+    let name = |side: &Side| side.repo.as_ref().map(|repo| repo.full_name.clone());
+    Ok(PullRequest {
+        link: name(&base).map_or_else(|| link.clone(), |name| link.written_as(&name)),
+        title: plain(&title),
+        author: plain(&user.map_or_else(|| "ghost".to_string(), |user| user.login)),
+        fork: name(&head) != name(&base),
+        base: base.branch,
+        base_commit: base.sha,
+        head: plain(&head.branch),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::ErrorKind;
+
+    fn link() -> Link {
+        "https://github.com/contoso/site/pull/1".parse().unwrap()
+    }
+
+    fn kind(read: &Result<PullRequest, Error>) -> ErrorKind {
+        read.as_ref().unwrap_err().kind()
+    }
+
+    /// GitHub's answer for a pull request from a branch of the repository itself.
+    fn answer() -> Value {
+        let repo = json!({"full_name": "contoso/site", "private": false, "visibility": "public"});
+        json!({
+            "title": "Fix the header", "user": {"login": "ada"},
+            "base": {"ref": "main", "sha": "a".repeat(40), "repo": repo},
+            "head": {"ref": "fix", "sha": "b".repeat(40), "repo": repo},
+        })
+    }
+
+    fn read_changed(change: impl FnOnce(&mut Value)) -> Result<PullRequest, Error> {
+        let mut answer = answer();
+        change(&mut answer);
+        read(&link(), answer.to_string().as_bytes())
+    }
+
+    #[test]
+    fn read_gives_what_the_header_shows() {
+        let pull = read_changed(|_| {}).unwrap();
+
+        assert_eq!(pull.title, "Fix the header");
+        assert_eq!((pull.author.as_str(), pull.fork), ("ada", false));
+        assert_eq!((pull.base.as_str(), pull.head.as_str()), ("main", "fix"));
+    }
+
+    #[test]
+    fn read_says_a_fork_is_one_when_its_repository_is_gone_too() {
+        let of_another =
+            read_changed(|it| it["head"]["repo"]["full_name"] = json!("fabrikam/site"));
+        let gone = read_changed(|it| it["head"]["repo"] = Value::Null);
+
+        assert!(of_another.unwrap().fork);
+        assert!(gone.unwrap().fork);
+    }
+
+    #[test]
+    fn read_refuses_a_repository_that_is_not_public() {
+        let private = read_changed(|it| it["base"]["repo"]["private"] = json!(true));
+        let internal = read_changed(|it| it["base"]["repo"]["visibility"] = json!("internal"));
+
+        assert_eq!(kind(&private), ErrorKind::Private);
+        assert_eq!(kind(&internal), ErrorKind::Private);
+        assert_eq!(
+            private.unwrap_err().to_string(),
+            "contoso/site is private, and Heelr reviews pull requests of public repositories only"
+        );
+    }
+
+    #[test]
+    fn read_names_the_repository_as_github_writes_it_unless_it_was_renamed() {
+        let named = |name: &str| read_changed(|it| it["base"]["repo"]["full_name"] = json!(name));
+
+        let written = named("Contoso/Site").unwrap().link;
+        let renamed = named("contoso/shop").unwrap().link;
+
+        assert_eq!(written.url(), "https://github.com/Contoso/Site/pull/1");
+        assert_eq!(renamed, link());
+    }
+
+    #[test]
+    fn read_leaves_a_space_for_each_line_separator() {
+        let pull = read_changed(|it| it["title"] = json!("Fix\u{2028}the\u{2029}header"));
+
+        assert_eq!(pull.unwrap().title, "Fix the header");
+    }
+
+    #[test]
+    fn read_leaves_no_escape_or_turned_text_in_what_a_stranger_wrote() {
+        let pull = read_changed(|it| {
+            it["title"] = json!("Fix\u{1b}[31m\nthe \u{202e}hea\u{200d}der\u{e0041}");
+            it["user"]["login"] = json!("a\u{7}da");
+            it["head"]["ref"] = json!("fix\u{9b}2J");
+        })
+        .unwrap();
+
+        assert_eq!(pull.title, "Fix [31m the header");
+        assert_eq!(
+            (pull.author.as_str(), pull.head.as_str()),
+            ("a da", "fix 2J")
+        );
+    }
+
+    #[test]
+    fn read_refuses_a_base_branch_that_could_change_the_fetch_or_hide_text() {
+        for name in [
+            "",
+            "main\u{202e}gnp",
+            "ma\u{200d}in",
+            "main:refs/heads/main",
+            "../x",
+            "a..b",
+            "-x",
+            "*",
+            "a b",
+            "x.lock",
+            "x.lock/y",
+            "fix.",
+        ] {
+            let pull = read_changed(|it| it["base"]["ref"] = json!(name));
+
+            assert_eq!(kind(&pull), ErrorKind::Branch, "{name}");
+        }
+    }
+
+    #[test]
+    fn read_takes_a_base_branch_with_a_dot_at_the_end_of_a_part() {
+        let pull = read_changed(|it| it["base"]["ref"] = json!("release./fix"));
+
+        assert_eq!(pull.unwrap().base, "release./fix");
+    }
+
+    #[test]
+    fn read_keeps_the_reason_an_answer_cant_be_read_as_its_source() {
+        let pull = read(&link(), b"{");
+
+        let error = pull.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Answer);
+        assert_eq!(
+            error.to_string(),
+            "can't read what GitHub said of the pull request"
+        );
+        assert!(std::error::Error::source(&error).is_some_and(|it| it.is::<serde_json::Error>()));
+    }
+
+    #[test]
+    fn from_env_uses_gh_unless_a_fake_folder_is_named() {
+        let fake = Provider::from_env(|name| (name == FAKE_VARIABLE).then(|| "fakes".into()));
+
+        assert_eq!(fake, Provider::Fake("fakes".into()));
+        assert_eq!(Provider::from_env(|_| Some(OsString::new())), Provider::Gh);
+    }
+}

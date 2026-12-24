@@ -82,6 +82,13 @@ pub trait Hc {
     /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
     /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
     fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>>;
+    /// Every live terminal, in any space or in none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, [`Error::HcFailed`] when it reports a
+    /// failure, and [`Error::HcOutput`] when its listing can't be read.
+    fn live_terminals(&self) -> Result<Vec<Listed>, Error>;
     /// The address of the terminal this process runs in, if it runs in one.
     fn own_address(&self) -> Option<&str>;
     /// The names of the templates `hc run` can start.

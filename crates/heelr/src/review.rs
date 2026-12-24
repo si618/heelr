@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::change::Change as Kind;
 use crate::error::{Error, advice};
 use crate::findings::{self, Done, Reviewer};
 use crate::fixes;
@@ -16,6 +17,7 @@ use crate::reviewing;
 use crate::run::{self, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
+use crate::text::for_terminal;
 use crate::threads::{self, Thread};
 use crate::waiting::{self, Waiting};
 
@@ -34,7 +36,8 @@ pub struct Round {
     pub at: u64,
     /// The top folder of the worktree it froze.
     pub root: PathBuf,
-    /// The commit the review compares with. Every round of a review has the same one.
+    /// The commit the round compares with. A run's rounds share one, and each round of a pull
+    /// request has its own.
     pub base: String,
     /// How the base was chosen.
     pub base_from: BaseFrom,
@@ -61,7 +64,17 @@ pub struct Round {
     pub size: Option<Size>,
 }
 
+/// What the review whose rounds are `rounds` reads.
+pub(crate) fn change_of(rounds: &[Round]) -> Kind {
+    rounds.last().map_or(Kind::Run, Round::change)
+}
+
 impl Round {
+    /// What the round froze.
+    pub(crate) fn change(&self) -> Kind {
+        Kind::of(self.base_from)
+    }
+
     /// The base branch the round holds the file at `path` as, when it holds it as one had it.
     pub fn from_base(&self, path: &str) -> Option<&Merged> {
         self.merges.iter().find(|merged| merged.holds(path))
@@ -92,6 +105,8 @@ pub enum BaseFrom {
     Head,
     /// The repository has no commit.
     Empty,
+    /// It's where a pull request left its base branch.
+    PullRequest,
 }
 
 /// What `heelr review start` found.
@@ -217,7 +232,7 @@ impl Review {
                 let _ = write!(text, "\nnot reviewed by one reviewer: {reason}");
             }
         }
-        text
+        for_terminal(&text)
     }
 }
 
@@ -228,6 +243,7 @@ impl BaseFrom {
             Self::BranchPoint => "where the branch started",
             Self::Head => "the last commit, so uncommitted work only",
             Self::Empty => "an empty repository",
+            Self::PullRequest => "where the pull request left its base branch",
         }
     }
 }
@@ -255,9 +271,12 @@ pub(crate) fn line(change: &Change) -> String {
         (Some(added), Some(deleted)) => format!("+{added} -{deleted}"),
         _ => "binary".to_string(),
     };
+    // Git allows a line break in a path, which would start a line of its own.
+    let shown = |path: &str| path.replace(char::is_control, "\u{fffd}");
+    let path = shown(&change.path);
     match &change.old_path {
-        Some(old) => format!("{} (was {old}) {counts}", change.path),
-        None => format!("{} {counts}", change.path),
+        Some(old) => format!("{path} (was {}) {counts}", shown(old)),
+        None => format!("{path} {counts}"),
     }
 }
 
@@ -331,7 +350,7 @@ pub(crate) fn all(space: &Space) -> Result<Vec<(String, Vec<Round>)>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
-/// tree. Returns [`Error::ReviewHasBase`] when `base` is given after the first round, and
+/// tree. Returns [`Error::PullRound`] when it's a pull request's, [`Error::ReviewHasBase`] when `base` is given after the first round, and
 /// [`Error::NoCommit`] when it names no commit. Returns [`Error::State`] when the review's state
 /// can't be read or written, and [`Error::Git`] when git fails to freeze or compare the worktree.
 pub fn start(
@@ -345,6 +364,11 @@ pub fn start(
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
     let last = rounds.last();
+    if !Kind::checked_out_at(&root)?.freezes_files() {
+        return Err(Error::PullRound { worktree }.advise(
+            "after a push to it, run `heelr pr review <url>` again, which opens the round",
+        ));
+    }
     // Each git call costs a process, which is slow on Windows, so `HEAD` is read once.
     let head = git::head(&root)?;
 
@@ -416,6 +440,34 @@ pub fn start(
     Ok(report(Outcome::Opened, Some(round), files, since_last))
 }
 
+/// The latest round of the review of the pull request checked out at `root`, whose commit is
+/// `head` and which left its base branch at `base`, and whether this opened it. A push opens a
+/// round, and so does a new base.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's log can't be read or written, and [`Error::Git`] when
+/// git can't compare the two commits.
+pub(crate) fn start_pull(
+    space: &Space,
+    space_id: &str,
+    root: &Path,
+    base: String,
+    head: String,
+    at: u64,
+) -> anyhow::Result<(u32, bool)> {
+    let key = worktree_name(root);
+    let rounds = rounds(space, &key, root)?;
+    let n = match rounds.last() {
+        Some(last) if (&last.base, &last.snapshot) == (&base, &head) => return Ok((last.n, false)),
+        last => last.map_or(1, |last| last.n + 1),
+    };
+    let base = (base, BaseFrom::PullRequest);
+    let frozen = (head.clone(), Some(head));
+    open(space, space_id, &key, root, n, at, base, frozen)?;
+    Ok((n, true))
+}
+
 /// Opens the next round of the review of the worktree at `root` over the work as it is
 /// now, even when nothing changed since the last round, so fresh reviewers read it again.
 /// `None` for a worktree with no round yet.
@@ -466,7 +518,11 @@ fn open(
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
 ) -> anyhow::Result<(Round, Vec<Change>)> {
-    let merges = merged::of(space, root, &base, head.as_deref(), &snapshot)?;
+    let merges = if Kind::of(base_from).sorts_merges() {
+        merged::of(space, root, &base, head.as_deref(), &snapshot)?
+    } else {
+        Vec::new()
+    };
     let own_from = merged::own_from(root, &base, &merges)?;
     let left_out = match own_from {
         Some(_) => Vec::new(),

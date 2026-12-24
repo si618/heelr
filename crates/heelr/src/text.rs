@@ -6,6 +6,58 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether `c` hides or turns the text around it: what Unicode says to draw nothing for, and
+/// its line separators.
+pub(crate) const fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
+/// `text` with nothing in it that a terminal acts on, such as the escape that starts a
+/// colour or moves the cursor, and nothing unseen but what draws an emoji. Lines and tabs stay.
+pub(crate) fn for_terminal(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let mut chars = text.chars().peekable();
+    let (mut earlier, mut last) = (' ', ' ');
+    let mut shown = String::with_capacity(text.len());
+    while let Some(c) = chars.next() {
+        let after_emoji = is_emoji(last) || (last == EMOJI_STYLE && is_emoji(earlier));
+        let draws = match c {
+            EMOJI_STYLE => is_emoji(last),
+            JOINER => after_emoji && chars.peek().copied().is_some_and(is_emoji),
+            '\n' | '\t' => true,
+            c => !is_unseen(c) && !c.is_control(),
+        };
+        shown.push(if draws { c } else { '\u{fffd}' });
+        (earlier, last) = (last, c);
+    }
+    shown
+}
+
+/// Draws the symbol before it as an emoji.
+const EMOJI_STYLE: char = '\u{fe0f}';
+
+/// Draws the emoji on each side of it as one.
+const JOINER: char = '\u{200d}';
+
+/// Whether `c` is in a block of Unicode that holds emoji. PHP and Swift take some of them in a
+/// name, so two names can print alike: that's accepted, because marking them would break emoji.
+const fn is_emoji(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2190}'..='\u{21ff}' | '\u{2300}'..='\u{23ff}' | '\u{25a0}'..='\u{27bf}'
+            | '\u{2900}'..='\u{297f}' | '\u{2b00}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}'
+    )
+}
+
 /// `text` after a brief's `- **Label:**`: on one line, or as its list, indented in that item.
 /// Only a list's marker starts a line, so no other line can read as a heading or a fence.
 pub(crate) fn under_label(text: &str) -> String {
@@ -54,6 +106,49 @@ pub(crate) fn fence(code: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn for_terminal_leaves_no_character_a_terminal_acts_on() {
+        let hostile = "a\u{1b}[31mb\u{9b}2J\rc\r\n\td";
+
+        assert_eq!(
+            for_terminal(hostile),
+            "a\u{fffd}[31mb\u{fffd}2J\u{fffd}c\n\td"
+        );
+    }
+
+    #[test]
+    fn for_terminal_shows_each_character_that_hides_or_turns_text() {
+        let all = "\u{ad}\u{34f}\u{61c}\u{115f}\u{1160}\u{17b4}\u{17b5}\u{180b}\u{180f}\
+            \u{200b}\u{200f}\u{2028}\u{202e}\u{2060}\u{206f}\u{3164}\u{fe00}\u{fe0f}\
+            \u{feff}\u{ffa0}\u{1bca0}\u{1bca3}\u{1d173}\u{1d17a}\u{e0000}\u{e0fff}\u{fff9}\
+            \u{fffb}\u{200c}\u{200d}\u{202a}\u{2069}\u{e007f}\u{e0100}";
+        for unseen in all.chars() {
+            assert_eq!(for_terminal(&format!("a{unseen}é")), "a\u{fffd}é");
+        }
+    }
+
+    #[test]
+    fn for_terminal_leaves_an_emoji_whole() {
+        // A warning sign, a heart on fire, and a health worker with a skin tone.
+        let emoji = "\u{26a0}\u{fe0f} \u{2764}\u{fe0f}\u{200d}\u{1f525} \
+            \u{1f469}\u{1f3fd}\u{200d}\u{2695}\u{fe0f}";
+
+        assert_eq!(for_terminal(emoji), emoji);
+    }
+
+    #[test]
+    fn for_terminal_shows_what_draws_an_emoji_anywhere_else() {
+        for (hidden, shown) in [
+            ("a\u{fe0f}b", "a\u{fffd}b"),
+            ("\u{26a0}\u{fe0f}\u{fe0f}", "\u{26a0}\u{fe0f}\u{fffd}"),
+            ("\u{26a0}\u{200d}b", "\u{26a0}\u{fffd}b"),
+            ("a\u{200d}\u{26a0}", "a\u{fffd}\u{26a0}"),
+            ("a\u{fe0f}\u{200d}\u{26a0}", "a\u{fffd}\u{fffd}\u{26a0}"),
+        ] {
+            assert_eq!(for_terminal(hidden), shown);
+        }
+    }
 
     #[test]
     fn under_label_puts_each_item_on_a_line_of_its_own_under_the_label() {

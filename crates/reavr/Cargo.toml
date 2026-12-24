@@ -1,6 +1,6 @@
 [package]
 name = "reavr"
-description = "Raid your pull requests for faults"
+description = "Read a pull request from its provider, for Heelr's review pane"
 version = "0.0.0"
 edition.workspace = true
 license.workspace = true
@@ -10,3 +10,10 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -15,7 +15,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 
 - If Heelr started you, your first message names your commands. Follow it, and run no other role's.
 - If Heelr didn't start you, `heelr` takes you for the engineer and refuses you none of their commands. Run these only when the engineer tells you to:
-  - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `settings set`, and `settings unset`.
+  - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `pr review`, `settings set`, and `settings unset`.
   - `heelr review start --read`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words.
   - `heelr reflect`, `heelr reflect show` without `--json`, `heelr demo` without `--fake`, and `heelr demo end` for a demo you didn't start.
 - Never push, merge, or remove a worktree unless the engineer asks.
@@ -101,6 +101,7 @@ heelr learn "<what happened>" --helped "<what would have helped>"
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can follow, and the reviewers a playbook can name. `show <name>` prints one.
+- **`heelr pr review <url>`:** opens a public GitHub pull request for the engineer to read, with private notes. It posts nothing and starts no agent. Run it again after a push. `heelr pr list` lists those opened.
 - **`heelr settings show`:** the engineer's settings. `--folder <folder>` gives what a new space there would start with.
 - **`heelr report render`:** writes a page that shows the space's progress, and prints its path.
 - **`heelr clean`:** lists what a space still holds about runs that are over, and what's kept of closed spaces and ended demos.

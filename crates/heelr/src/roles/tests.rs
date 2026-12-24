@@ -130,6 +130,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr review open", vec!["the engineer"]),
             ("heelr review send", vec!["the engineer"]),
             ("heelr review approve", vec!["the engineer"]),
+            ("heelr pr review", vec!["the engineer"]),
             ("heelr reflect", vec!["the engineer", "drover"]),
             ("heelr reflect show", vec!["the engineer", "drover"]),
             ("heelr reflect suggest", vec!["reflector"]),
