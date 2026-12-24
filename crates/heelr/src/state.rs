@@ -4,23 +4,29 @@
 //! the watcher, and mods all write through the CLI at once, so a log is JSON lines that
 //! are only ever added under a lock, and the current view is worked out on read.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::findings::Reviewer;
+use crate::hc::KEPT_DEMO_LABEL;
 
 /// The variable that names the state folder, in place of the platform's own.
 pub const STATE_VARIABLE: &str = "HEELR_STATE";
 
 /// A space's news, in its state folder.
 pub(crate) const NEWS: &str = "news.jsonl";
+
+/// The file that says which demo a space runs, or a folder was kept from.
+pub(crate) const DEMO: &str = "demo.json";
 
 /// The platforms that keep state in different places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,12 +119,28 @@ impl Demo {
     }
 }
 
+/// A demo that `heelr demo end` ends, as it writes the demo's `demo.json` before it stops
+/// anything, so an end that fails and runs again still knows which runs it stopped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndedDemo {
+    #[serde(flatten)]
+    pub demo: Demo,
+    /// The runs that were still open.
+    #[serde(default)]
+    pub stopped: Vec<String>,
+}
+
 /// The demo that the `demo.json` at `path` holds. `None` when no file is there.
 ///
 /// # Errors
 ///
 /// Returns [`Error::State`] when the file can't be read, or doesn't hold a demo.
 pub fn read_demo(path: &Path) -> Result<Option<Demo>, Error> {
+    read_record(path)
+}
+
+/// What the JSON file at `path` holds. `None` when no file is there.
+pub(crate) fn read_record<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, Error> {
     let failed = |source| Error::State {
         path: path.to_path_buf(),
         source,
@@ -137,11 +159,44 @@ pub fn demo_folder(root: &Path) -> PathBuf {
     root.join("demo")
 }
 
-/// One space's folder in the state folder.
+/// The folder that holds what each demo that ended learned, in a folder of its own.
+pub fn kept_demos_folder(root: &Path) -> PathBuf {
+    root.join("demos")
+}
+
+/// The file a command locks while it starts a reflector on any space or kept demo, or removes
+/// one. It's outside each folder that moves or goes, because Windows does neither to an open file.
+pub fn reflector_lock(root: &Path) -> PathBuf {
+    root.join("reflector.lock")
+}
+
+/// Proof that this process holds the [`reflector_lock`], until it's dropped. Only
+/// [`lock_reflectors`] and [`try_lock_reflectors`] make one, so no other file passes for it.
+pub(crate) struct ReflectorLock {
+    _file: File,
+}
+
+/// Locks the [`reflector_lock`], and waits while another command holds it.
+pub(crate) fn lock_reflectors(root: &Path) -> Result<ReflectorLock, Error> {
+    Ok(ReflectorLock {
+        _file: lock_file(&reflector_lock(root))?,
+    })
+}
+
+/// [`lock_reflectors`] without the wait: `None` when another command still holds the lock after
+/// [`LOCK_TRIED`].
+pub(crate) fn try_lock_reflectors(root: &Path) -> Result<Option<ReflectorLock>, Error> {
+    let file = try_lock_file(&reflector_lock(root))?;
+    Ok(file.map(|file| ReflectorLock { _file: file }))
+}
+
+/// One space's folder in the state folder, or the folder a demo that ended was kept in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Space {
     dir: PathBuf,
     demo: Option<Demo>,
+    /// The runs a demo's end stopped, when this is what's kept of that demo.
+    stopped: Option<Vec<String>>,
     /// Whether the space reads both settings levels. A demo's doesn't.
     reads_settings: bool,
     /// The engineer's settings file, which a demo keeps for [`Self::settings_file`].
@@ -165,11 +220,57 @@ impl Space {
             return Ok(own);
         };
         Ok(Self {
-            dir: demo_folder(root).join("state"),
             demo: Some(demo),
+            ..Self::of_demo(root)
+        })
+    }
+
+    /// The state of the demo in `demo/`, whether or not a space still points at it.
+    pub(crate) fn of_demo(root: &Path) -> Self {
+        Self {
+            dir: demo_folder(root).join("state"),
+            demo: None,
+            stopped: None,
             reads_settings: false,
             user_settings: None,
-        })
+        }
+    }
+
+    /// What's kept of the demo that started at `at`. No space's id leads here. `None` when
+    /// nothing is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the demo's record in the folder can't be read.
+    pub fn of_kept_demo(root: &Path, at: u64) -> Result<Option<Self>, Error> {
+        let dir = kept_demos_folder(root).join(at.to_string());
+        let ended: Option<EndedDemo> = read_record(&dir.join(DEMO))?;
+        Ok(ended.map(|EndedDemo { demo, stopped }| Self {
+            dir,
+            demo: Some(demo),
+            stopped: Some(stopped),
+            reads_settings: false,
+            user_settings: None,
+        }))
+    }
+
+    /// The state that a terminal of `space` with `labels` reads and writes: the kept demo's for
+    /// a reflector `heelr demo end` started, and [`Self::new`]'s for any other.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::new`] and [`Self::of_kept_demo`], and
+    /// [`Error::NoKeptDemo`] when the demo the labels name isn't kept.
+    pub fn of_terminal(
+        root: &Path,
+        space: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Result<Self, Error> {
+        let Some(label) = labels.get(KEPT_DEMO_LABEL) else {
+            return Self::new(root, space);
+        };
+        let at = label.parse().map_err(|_| Error::NoKeptDemo)?;
+        Self::of_kept_demo(root, at)?.ok_or(Error::NoKeptDemo)
     }
 
     /// The space's own folder under `root`, whether or not it runs a demo.
@@ -188,6 +289,7 @@ impl Space {
         Ok(Self {
             dir: root.join("spaces").join(space),
             demo: None,
+            stopped: None,
             reads_settings: false,
             user_settings: None,
         })
@@ -220,14 +322,25 @@ impl Space {
         self.user_settings.as_deref()
     }
 
-    /// The demo the space runs. `None` for a space that runs none, and from [`Self::own`].
+    /// The demo the space runs, or that this was kept from. `None` for a space that runs none,
+    /// and from [`Self::own`].
     pub fn demo(&self) -> Option<&Demo> {
         self.demo.as_ref()
     }
 
+    /// The demo that ended and left this. `None` for a space, whether or not it runs a demo.
+    pub fn kept_demo(&self) -> Option<&Demo> {
+        self.demo.as_ref().filter(|_| self.stopped.is_some())
+    }
+
+    /// The runs that were open when `heelr demo end` stopped them. Empty for a space.
+    pub fn stopped_runs(&self) -> &[String] {
+        self.stopped.as_deref().unwrap_or_default()
+    }
+
     /// The file that points the space at a demo, in the space's own folder.
     pub fn demo_pointer(&self) -> PathBuf {
-        self.dir.join("demo.json")
+        self.dir.join(DEMO)
     }
 
     pub fn dir(&self) -> &Path {
@@ -266,8 +379,8 @@ impl Space {
         Log::new(self.dir.join(NEWS))
     }
 
-    /// The file `heelr down` writes when it ends the space's watcher, and `heelr up`
-    /// removes. While it's there, no command starts the watcher on its own.
+    /// The hold: while it's there, no command starts the watcher on its own. `heelr down` and a
+    /// demo that ends or fails to start write it, and `heelr up` or a failed end removes it.
     pub fn watcher_down(&self) -> PathBuf {
         self.dir.join("watcher-down")
     }
@@ -297,16 +410,10 @@ impl Space {
         self.dir.join("clean.lock")
     }
 
-    /// The file a command locks while it decides whether to start or end the space's
-    /// watcher, so `heelr down` and a command that starts the watcher take turns.
+    /// The file a command locks while it decides whether to start or end the space's watcher, so
+    /// one that starts it takes turns with `heelr down` and with a demo that ends.
     pub fn watcher_lock(&self) -> PathBuf {
         self.dir.join("watcher.lock")
-    }
-
-    /// The file `heelr reflect --read` locks from before it looks for a live reflector until
-    /// its own has started, so two at once start one.
-    pub fn reflector_lock(&self) -> PathBuf {
-        self.dir.join("reflector.lock")
     }
 
     /// The last piece of news the space's drover took from the watcher, which a watcher
@@ -1095,21 +1202,77 @@ pub(crate) fn names(folder: &Path) -> Result<Vec<String>, Error> {
 /// Locks the file at `path` until the returned file is dropped, and waits while another
 /// command holds it. It creates the file, and the folder it's in, when they aren't there.
 pub(crate) fn lock_file(path: &Path) -> Result<File, Error> {
-    let failed = |source| Error::State {
+    let locked = || {
+        let file = to_lock(path)?;
+        file.lock()?;
+        Ok(file)
+    };
+    locked().map_err(|source| Error::State {
         path: path.to_path_buf(),
         source,
+    })
+}
+
+/// How long to try for a lock before another command counts as holding it. A process that one
+/// starts has a copy of its locks until the program it runs starts, which takes far less.
+pub(crate) const LOCK_TRIED: Duration = Duration::from_millis(250);
+
+/// [`lock_file`] without the wait: `None` when another command still holds it after
+/// [`LOCK_TRIED`].
+pub(crate) fn try_lock_file(path: &Path) -> Result<Option<File>, Error> {
+    let locked = || {
+        let file = to_lock(path)?;
+        let tried = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(TryLockError::WouldBlock) if tried.elapsed() < LOCK_TRIED => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(TryLockError::WouldBlock) => return Ok(None),
+                Err(TryLockError::Error(source)) => return Err(source),
+            }
+        }
     };
+    locked().map_err(|source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn to_lock(path: &Path) -> io::Result<File> {
     if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).map_err(failed)?;
+        fs::create_dir_all(folder)?;
     }
-    let file = File::options()
+    File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(path)
-        .map_err(failed)?;
-    file.lock().map_err(failed)?;
-    Ok(file)
+}
+
+/// How long [`move_folder`] tries before it fails.
+const MOVE_TRIED: Duration = Duration::from_secs(1);
+
+/// Renames the folder `from` to `to`. Windows refuses while any file in it is open, which a
+/// command that reads the state has for a moment, so this tries again for [`MOVE_TRIED`].
+pub(crate) fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
+    try_again(|| fs::rename(from, to))
+}
+
+/// Runs `attempt` until it works, finds nothing there, or has failed for [`MOVE_TRIED`].
+fn try_again(mut attempt: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let tried = Instant::now();
+    loop {
+        match attempt() {
+            Err(error)
+                if error.kind() != io::ErrorKind::NotFound && tried.elapsed() < MOVE_TRIED =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Writes `text` to a file beside `path`, then moves it there, and creates the folder

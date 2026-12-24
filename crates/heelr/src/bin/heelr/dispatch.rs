@@ -82,13 +82,23 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
             space,
             files,
             file,
+            demo,
             search,
             json,
         } => state::root_from_env()
             .and_then(|root| {
                 if files || file.is_some() || search.is_some() {
-                    let id = heelr::hc::space_of(&hc, space.as_deref())?;
-                    let folder = state::Space::new(&root, &id)?;
+                    let (id, folder) = match demo {
+                        Some(at) => (
+                            at.to_string(),
+                            state::Space::of_kept_demo(&root, at)?.ok_or(Error::NoKeptDemo)?,
+                        ),
+                        None => {
+                            let id = heelr::hc::space_of(&hc, space.as_deref())?;
+                            let folder = state::Space::new(&root, &id)?;
+                            (id, folder)
+                        }
+                    };
                     if let Some(text) = search {
                         return Ok(render(
                             &space_state::search::search(&folder, &text)?,
@@ -432,10 +442,16 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
                 )
             }),
         Command::Demo {
-            command: Some(DemoCommand::End { json }),
+            command: Some(DemoCommand::End { no_reflect, json }),
             ..
         } => state::root_from_env()
-            .and_then(|root| demo::end(&hc, &root))
+            .and_then(|root| {
+                let options = demo::EndOptions {
+                    no_reflect,
+                    installed: reflect::Installed::from_env(),
+                };
+                demo::end(&hc, &root, &options, run::now())
+            })
             .map(|ended| {
                 (
                     render(&ended, json, demo::Ended::to_text),

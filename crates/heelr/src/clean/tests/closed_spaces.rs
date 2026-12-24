@@ -2,20 +2,6 @@
 
 use super::*;
 
-/// Makes every file under `folder` as old as `at`.
-fn all_written(folder: &Path, at: u64) {
-    for entry in fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            all_written(&path, at);
-            continue;
-        }
-        let file = fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(UNIX_EPOCH + std::time::Duration::from_millis(at))
-            .unwrap();
-    }
-}
-
 #[test]
 fn clean_lists_a_space_that_has_closed_and_removes_its_folder_when_told() {
     let (state, space) = space();
@@ -97,6 +83,7 @@ fn clean_names_a_closed_spaces_unread_learnings_before_it_removes_the_folder() {
 
     let named = [Learnings {
         space: "sp2".to_string(),
+        demo: None,
         unread: vec!["L2".to_string(), "L3".to_string()],
         reflections: vec![gone.reflection(1)],
         suggestions: vec![],
@@ -193,6 +180,7 @@ fn clean_names_a_closed_spaces_suggestion_when_its_reflections_file_is_gone() {
         listed.learnings,
         [Learnings {
             space: "sp2".to_string(),
+            demo: None,
             unread: vec![],
             reflections: vec![],
             suggestions: vec!["1.1".to_string()],
@@ -219,6 +207,7 @@ fn clean_hidden_removes_a_closed_space_whose_reflection_covers_every_learning_on
         cleaned.learnings,
         [Learnings {
             space: "sp2".to_string(),
+            demo: None,
             unread: vec![],
             reflections: vec![old.reflection(1)],
             suggestions: vec![],
@@ -240,6 +229,7 @@ fn clean_names_a_closed_spaces_reflections_before_it_removes_the_folder() {
         listed.learnings,
         [Learnings {
             space: "sp2".to_string(),
+            demo: None,
             unread: vec![],
             reflections: vec![gone.reflection(1)],
             suggestions: vec![],

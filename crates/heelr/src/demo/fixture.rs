@@ -4,12 +4,14 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::{Options, Started, start};
+use super::{EndOptions, Ended, Options, Started, end, start};
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{DEMO_LABEL, DEMO_SPACE, ROLE_LABEL, Role, SPACE_LABEL};
+use crate::hc::{DEMO_LABEL, DEMO_SPACE, Hc, ROLE_LABEL, Role, SPACE_LABEL};
 use crate::hc::{
-    DROVER_TEMPLATE, FirstMessage, REVIEWER_TEMPLATE, VERIFIER_TEMPLATE, WORKER_TEMPLATE,
+    DROVER_TEMPLATE, FAKE_DEMO_SPACE, FirstMessage, KEPT_DEMO_LABEL, REFLECTION_LABEL,
+    REFLECTOR_TEMPLATE, REVIEWER_TEMPLATE, VERIFIER_TEMPLATE, WORKER_TEMPLATE,
 };
+use crate::state::{DEMO, Demo, EndedDemo, Space, kept_demos_folder, write_whole};
 
 pub(crate) fn options() -> Options<'static> {
     Options {
@@ -34,6 +36,7 @@ pub(crate) fn hc() -> FakeHc {
             WORKER_TEMPLATE,
             REVIEWER_TEMPLATE,
             VERIFIER_TEMPLATE,
+            REFLECTOR_TEMPLATE,
         ]
         .map(String::from)
         .to_vec(),
@@ -89,4 +92,43 @@ pub(crate) fn start_in(hc: &FakeHc, root: &Path, options: Options<'_>) -> anyhow
         |_| panic!("the drover took its task, so nothing waits"),
         &mut Vec::new(),
     )
+}
+
+/// Runs `heelr demo end` with no option.
+pub(crate) fn end_in(hc: &impl Hc, root: &Path) -> anyhow::Result<Ended> {
+    end(hc, root, &EndOptions::default(), 120_000)
+}
+
+/// What's kept of a demo with fake agents that started at `at`, in which the run `beta` was
+/// stopped.
+pub(crate) fn kept(root: &Path, at: u64) -> Space {
+    let ended = EndedDemo {
+        demo: Demo {
+            space: FAKE_DEMO_SPACE.to_string(),
+            folder: root.join("demo"),
+            at,
+            fake: true,
+        },
+        stopped: vec!["beta".to_string()],
+    };
+    let record = kept_demos_folder(root).join(at.to_string()).join(DEMO);
+    write_whole(&record, &serde_json::to_string(&ended).unwrap()).unwrap();
+    Space::of_kept_demo(root, at).unwrap().unwrap()
+}
+
+/// The live reflector of the kept demo that started at `at`, in terminal `t9`, which this
+/// runs in. It reads reflection 1.
+pub(crate) fn as_kept_reflector(at: u64) -> FakeHc {
+    let at = at.to_string();
+    let labels = [
+        (SPACE_LABEL, FAKE_DEMO_SPACE),
+        (ROLE_LABEL, "reflector"),
+        (REFLECTION_LABEL, "1"),
+        (KEPT_DEMO_LABEL, at.as_str()),
+    ];
+    FakeHc {
+        own_address: Some("t9".to_string()),
+        terminals: vec![terminal("t9", &labels)],
+        ..FakeHc::default()
+    }
 }

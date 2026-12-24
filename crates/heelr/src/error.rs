@@ -292,6 +292,8 @@ pub enum Error {
     },
     /// This machine runs no demo.
     NoDemo,
+    /// No demo that ended here is kept with a reflection, or not the one that was named.
+    NoKeptDemo,
     /// The demo's drover in `address` ended before it took its task.
     DemoDroverEnded { address: String },
     /// A demo needs a space with no live drover, watcher, or worker, and `address` is one.
@@ -784,6 +786,10 @@ impl Error {
                 write!(f, "this demo can't take `{option}`: {reason}")
             }
             Self::NoDemo => write!(f, "no demo runs on this machine"),
+            Self::NoKeptDemo => write!(
+                f,
+                "no such demo is kept here: `heelr demo end` keeps one that learned something"
+            ),
             Self::SpaceBusy {
                 space,
                 role,
@@ -826,7 +832,7 @@ impl Error {
             ),
             Self::ReflectorNotStarted { n, path, .. } => write!(
                 f,
-                "wrote reflection {n} to {}, and couldn't start a reflector on it, so its learnings stay unread until the next reflection",
+                "wrote reflection {n} to {}, and couldn't start a reflector on it, so its learnings stay unread",
                 path.display()
             ),
             Self::ReflectionDone { n } => {
@@ -1037,6 +1043,7 @@ impl std::error::Error for Error {
             | Self::DemoExists { .. }
             | Self::DemoOption { .. }
             | Self::NoDemo
+            | Self::NoKeptDemo
             | Self::SpaceBusy { .. }
             | Self::DemoDroverEnded { .. }
             | Self::EventsEnded { .. }

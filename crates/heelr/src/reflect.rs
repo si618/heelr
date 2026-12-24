@@ -205,6 +205,10 @@ fn write(
         Audience::Reflector => Some(installed.reads_for()?),
     };
     let finished = suggestions::finished(space)?;
+    let title = space.kept_demo().map_or_else(
+        || format!("space {id}"),
+        |demo| format!("the demo of {}, which ran in space {id}", utc(demo.at)),
+    );
     space.reflections().append_after_or_undo(
         |reflections: Vec<Reflection>| {
             let learnings = space.learnings().read::<Learning>()?.records;
@@ -220,7 +224,7 @@ fn write(
                 .as_deref()
                 .map(|reads_for| brief_section(space, reads_for, &ids, citable));
             let page = page(
-                id,
+                &title,
                 n,
                 at,
                 brief.as_deref().unwrap_or_default(),
@@ -346,7 +350,7 @@ fn brief_section(space: &Space, reads_for: &str, learnings: &[String], citable: 
     )
 }
 
-/// The reflection's text. `brief` and `record` are parts of it, already written. `record` is
+/// The reflection's text. `id` names what it's of. `brief` and `record` are parts of it, already written. `record` is
 /// what the space's state says: the digest, and the folders its agents worked in.
 fn page(
     id: &str,
@@ -357,7 +361,7 @@ fn page(
     record: &str,
     prompts: &Prompts,
 ) -> String {
-    let mut text = format!("# Reflection {n} of space {id}\n\nWritten {}.", utc(at));
+    let mut text = format!("# Reflection {n} of {id}\n\nWritten {}.", utc(at));
     if unread.is_empty() {
         text.push_str(" There are no unread learnings.\n");
     } else {
@@ -478,6 +482,13 @@ fn digest_section(text: &mut String, digests: &[Digest]) -> usize {
                     one_line(&skipped.reason)
                 );
             }
+        }
+        if digest.stopped_by_end {
+            let _ = writeln!(
+                text,
+                "- **Still open:** **{}**, the engineer ended the demo, which stopped this run. That it didn't finish is no failure.",
+                lines.next()
+            );
         }
         news_lines(text, digest, &mut lines);
     }

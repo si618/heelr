@@ -97,12 +97,14 @@ pub struct ReviewLeft {
     pub more_files: usize,
 }
 
-/// A space that has closed. Its whole state folder goes.
+/// A space that has closed, or what's kept of a demo that ended. Its whole folder goes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(rename = "CleanSpace"))]
 pub struct SpaceLeft {
     pub space: String,
+    /// When the demo started. `None` for a space that has closed.
+    pub demo: Option<u64>,
     /// The name the space had when its watcher last started. `None` when the watcher's log
     /// doesn't say.
     pub name: Option<String>,
@@ -188,7 +190,7 @@ pub struct FileLeft {
 
 impl Items {
     /// The items of `space` for the `runs` that are over, the reviews in `gone` with how
-    /// many refs each still has, the spaces that have `closed`, and the `old` lines of the
+    /// many refs each still has, the spaces and the demos that have `closed`, and the `old` lines of the
     /// watcher's log, the oldest first.
     pub(super) fn of(
         space: &Space,
@@ -484,6 +486,7 @@ fn space_left(id: &str, space: &Space) -> anyhow::Result<SpaceLeft> {
         .collect();
     Ok(SpaceLeft {
         space: id.to_string(),
+        demo: space.kept_demo().map(|demo| demo.at),
         name: watch::space_called(space, id)?,
         folder: space
             .sessions()
@@ -665,6 +668,7 @@ mod tests {
             }],
             closed: vec![SpaceLeft {
                 space: "sp2".to_string(),
+                demo: None,
                 name: None,
                 folder: None,
                 unread: vec![learning; 200],

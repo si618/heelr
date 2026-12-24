@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::demo;
+use crate::demo::kept::newest_reflected;
 use crate::error::Error;
 use crate::hc::{
     DONE_LABEL, Detail, Hc, Launch, Parent, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL,
@@ -26,8 +27,8 @@ use crate::state::{Space, write_whole};
 mod watcher;
 
 pub use watcher::{Revival, Revived, STUCK_MS, revive, revive_from};
-pub(crate) use watcher::{hold, lock};
-use watcher::{release, remember_debug, start_watcher};
+pub(crate) use watcher::{hold, lock, release};
+use watcher::{remember_debug, start_watcher};
 
 /// What `heelr up` found or did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -66,6 +67,9 @@ pub struct Up {
     pub watcher_started: bool,
     /// The ids of the suggestions the engineer hasn't been shown, the oldest first.
     pub suggestions: Vec<String>,
+    /// The ids of the suggestions the engineer hasn't been shown of the newest demo that ended
+    /// and has a reflection, the oldest first.
+    pub demo_suggestions: Vec<String>,
     /// The last reflection, when its reflector didn't finish.
     pub unfinished: Option<Unfinished>,
     /// What the engineer reads of the settings levels: the news reading them posted, of
@@ -163,16 +167,23 @@ impl Up {
                 &task_not_sent(&self.address, self.reason.as_deref()).replace('\n', "\n  "),
             );
         }
-        if !self.suggestions.is_empty() {
-            let (wait, them) = match self.suggestions.len() {
-                1 => ("1 suggestion waits".to_string(), "it"),
-                n => (format!("{n} suggestions wait"), "them"),
+        for (ids, from, show) in [
+            (&self.suggestions, "", show_command(&self.space)),
+            (
+                &self.demo_suggestions,
+                " from your last demo",
+                "heelr reflect show --demo".to_string(),
+            ),
+        ] {
+            let (many, wait, them) = match ids.len() {
+                0 => continue,
+                1 => ("1 suggestion".to_string(), "waits", "it"),
+                n => (format!("{n} suggestions"), "wait", "them"),
             };
             let _ = write!(
                 text,
-                "\n{wait} for you, {}: `{}` prints {them}",
-                self.suggestions.join(", "),
-                show_command(&self.space)
+                "\n{many}{from} {wait} for you, {}: `{show}` prints {them}",
+                ids.join(", ")
             );
         }
         for line in &self.settings {
@@ -490,6 +501,15 @@ pub(crate) fn up_with(
         .into_iter()
         .map(|suggestion| suggestion.id)
         .collect();
+    // A demo that ended is no part of this space, so one that can't be read stops nothing.
+    let demo_suggestions: Vec<String> = newest_reflected(root)
+        .ok()
+        .flatten()
+        .and_then(|kept| suggestions::waiting(&kept).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|suggestion| suggestion.id)
+        .collect();
     let unfinished = reflector::unfinished(&folder, &terminals)?;
     let reads = folder
         .clone()
@@ -612,6 +632,7 @@ pub(crate) fn up_with(
             watcher,
             watcher_started,
             suggestions,
+            demo_suggestions,
             unfinished,
             settings,
         });
@@ -668,6 +689,7 @@ pub(crate) fn up_with(
         watcher,
         watcher_started,
         suggestions,
+        demo_suggestions,
         unfinished,
         settings,
     })
@@ -946,6 +968,35 @@ mod tests {
             Some(
                 "2 suggestions wait for you, 3.1, 3.2: `heelr reflect show --space sp1` prints them"
             )
+        );
+    }
+
+    #[test]
+    fn up_says_which_suggestions_of_the_last_demo_wait_until_they_are_shown() {
+        let state = reflected::state();
+        let demo = crate::demo::fixture::kept(state.path(), 60_000);
+        reflected::for_reflector(&demo, 1, &[], 1);
+        reflected::suggested(&demo, "1.1", 1);
+        let last_line = || {
+            let up = up(&shell(), state.path(), None, Path::new("/bin/heelr"), false).unwrap();
+            up.to_text().lines().last().map(ToString::to_string)
+        };
+
+        let before = last_line();
+        demo.suggestions()
+            .append(&serde_json::json!({ "record": "shown", "suggestions": ["1.1"], "at": 7 }))
+            .unwrap();
+        let after = last_line();
+
+        assert_eq!(
+            before.as_deref(),
+            Some(
+                "1 suggestion from your last demo waits for you, 1.1: `heelr reflect show --demo` prints it"
+            )
+        );
+        assert_eq!(
+            after.as_deref(),
+            Some("started its watcher in terminal t98")
         );
     }
 

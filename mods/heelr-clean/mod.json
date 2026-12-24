@@ -7,7 +7,7 @@
       "title": "Heelr: clean up",
       "command": "mod.open",
       "args": { "name": "heelr-clean" },
-      "words": "broom remove runs reviews closed spaces"
+      "words": "broom remove runs reviews closed spaces demos"
     }
   ]
 }

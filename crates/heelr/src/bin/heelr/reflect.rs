@@ -40,12 +40,18 @@ pub(crate) fn command(hc: &HcCli, command: ReflectCommand) -> anyhow::Result<Opt
     let root = state::root_from_env()?;
     let at = run::now();
     match command {
-        ReflectCommand::Show { n, space, json } => {
+        ReflectCommand::Show {
+            n,
+            space,
+            demo,
+            json,
+        } => {
+            let of = demo.map_or(show::Of::Space(space.as_deref()), show::Of::Demo);
             if !json {
-                show::print(hc, &root, space.as_deref(), n, at, &mut io::stdout())?;
+                show::print(hc, &root, of, n, at, &mut io::stdout())?;
                 return Ok(None);
             }
-            let shown = show::show(hc, &root, space.as_deref(), n)?;
+            let shown = show::show(hc, &root, of, n)?;
             Ok(Some(render(&shown, json, show::Shown::to_text)))
         }
         ReflectCommand::Suggest {

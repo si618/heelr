@@ -2,6 +2,9 @@
 
 /// The label on every terminal a demo started. Its value is when that demo started.
 pub const DEMO_LABEL: &str = "heelr.demo";
+/// The label on a reflector that `heelr demo end` started. Its value is when that demo
+/// started, which names the kept folder it reads.
+pub const KEPT_DEMO_LABEL: &str = "heelr.kept-demo";
 /// The id of the space a demo with real agents runs in, which is the demo's alone. The
 /// Herdr app makes a space for a `herdr.space` label it doesn't know, and closes it with
 /// its last terminal.

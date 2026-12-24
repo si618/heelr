@@ -376,7 +376,11 @@ review_sessions: number,
  */
 closed: Array<string>, 
 /**
- * What each of those spaces holds of learnings, which goes with it. A space with no
+ * The demos that ended and were kept, by when each started. Everything kept of one goes.
+ */
+demos: Array<number>, 
+/**
+ * What each of those spaces and demos holds of learnings, which goes with it. One with no
  * unread learning, no reflection, and no unread suggestion isn't here.
  */
 learnings: Array<ClosedLearnings>, 
@@ -396,6 +400,10 @@ done: Array<string>,
 items: CleanItems | null, };
 
 export type ClosedLearnings = { space: string, 
+/**
+ * When the demo started. `None` for a space that has closed.
+ */
+demo: number | null, 
 /**
  * The ids of the learnings no reflection has read, the oldest first.
  */
@@ -476,6 +484,10 @@ sessions: Array<CleanSession>,
 files: Array<CleanFile>, more_rounds: number, more_sessions: number, more_files: number, };
 
 export type CleanSpace = { space: string, 
+/**
+ * When the demo started. `None` for a space that has closed.
+ */
+demo: number | null, 
 /**
  * The name the space had when its watcher last started. `None` when the watcher's log
  * doesn't say.

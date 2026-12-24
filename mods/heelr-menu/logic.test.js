@@ -1507,22 +1507,23 @@ test("a demo starts on fake agents, and sends them only what they can take", () 
   assert.deepEqual(own, ["demo", "--json"]);
 });
 
-test("demoAgents counts a drover, and a worker and the playbook's reviewers a task", () => {
+test("demoAgents counts a drover, the reflector at the end, and a worker and the playbook's reviewers a task", () => {
   const one = demo({ fake: false, tasks: "One." });
 
   const fake = demoAgents(demo({ tasks: "" }), ["a", "b", "c"]);
   const real = demoAgents(one, ["a"]);
 
-  assert.equal(fake.short, "Starts at least 9 fake agents");
+  assert.equal(fake.short, "Starts at least 10 fake agents");
   assert.match(
     fake.long,
-    /each of 2 tasks a worker and 3 reviewers\..* no model/,
+    /each of 2 tasks a worker and 3 reviewers, .* no model/,
   );
-  assert.equal(real.short, "Starts at least 3 real agents");
+  assert.equal(real.short, "Starts at least 4 real agents");
   assert.match(
     real.long,
-    /each of 1 task a worker and 1 reviewer\..*allowance/,
+    /each of 1 task a worker and 1 reviewer, .*allowance/,
   );
+  assert.match(real.long, /and one that starts as the demo ends/);
   assert.match(demoAgents(one, undefined).short, /^heelr hasn't said/);
 });
 

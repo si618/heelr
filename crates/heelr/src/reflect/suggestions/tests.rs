@@ -4,6 +4,7 @@ use std::fs;
 use serde_json::json;
 
 use super::*;
+use crate::demo::fixture::{as_kept_reflector, kept};
 use crate::error::error_of;
 use crate::reflect::fixture::{
     AT, as_reflector, finished as is_done, for_reflector, in_terminal, sp1, state, suggested,
@@ -246,4 +247,38 @@ fn waiting_leaves_out_the_suggestions_the_engineer_was_shown() {
 
     let waiting: Vec<&str> = waiting.iter().map(|it| it.id.as_str()).collect();
     assert_eq!(waiting, ["1.2"]);
+}
+
+#[test]
+fn suggest_from_the_reflector_of_a_demo_that_ended_records_in_what_was_kept() {
+    let state = state();
+    let demo = kept(state.path(), 60_000);
+    for_reflector(&demo, 1, &["L1"], 0);
+    let cited = ids(&["L1"]);
+
+    suggest(
+        &as_kept_reflector(60_000),
+        state.path(),
+        note(&cited, &[]),
+        AT,
+    )
+    .unwrap();
+
+    assert_eq!(waiting(&demo).unwrap()[0].id, "1.1");
+    assert!(!state.path().join("spaces").join("heelr-demo-fake").exists());
+}
+
+#[test]
+fn suggest_refuses_when_the_demo_its_reflector_reads_is_gone() {
+    let state = state();
+    let cited = ids(&["L1"]);
+
+    let result = suggest(
+        &as_kept_reflector(60_000),
+        state.path(),
+        note(&cited, &[]),
+        AT,
+    );
+
+    assert_matches!(error_of(&result), Some(Error::NoKeptDemo));
 }

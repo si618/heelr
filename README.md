@@ -37,7 +37,7 @@ Run `heelr doctor` to check the install. It names the command that fixes each fa
 
 A live watcher keeps the `heelr` it started with, so update in this order: `heelr down` in each space, then `just install-cli` and the rest, then `heelr up` in each space. `heelr down` also starts an agent that reads what the space's agents learned, when there's something to read. `just install-cli` ends by naming any watcher still on another build, and restarts none.
 
-To see all of it without a model, run `heelr demo --fake` in any terminal. It takes about 50 seconds, and `heelr demo end` removes it. [The demo](#the-demo) says more.
+To see all of it without a model, run `heelr demo --fake` in any terminal. It takes about 50 seconds, and `heelr demo end` removes it and keeps what its agents learned. [The demo](#the-demo) says more.
 
 ## Using it
 
@@ -172,7 +172,7 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 
 ### The demo
 
-`heelr demo` runs a drover, two workers that each do one small task unless you name others, and the review of each. It runs them in a space of its own, `heelr-demo`, or `heelr-demo-fake` with `--fake`, on a small repository it makes with no remote. `heelr demo end` stops it and removes everything it wrote.
+`heelr demo` runs a drover, two workers that each do one small task unless you name others, and the review of each. It runs them in a space of its own, `heelr-demo`, or `heelr-demo-fake` with `--fake`, on a small repository it makes with no remote. `heelr demo end` stops it, keeps what its agents learned, and removes everything else it wrote. It then starts an agent that reads what they learned: `heelr reflect show --demo` prints what it suggests, and `--no-reflect` starts none.
 
 - **With real agents,** it costs their model turns, and Claude Code asks once whether you trust the new repository. The drover asks you to review each run, and the demo is finished once you've approved them all. `--playbook` chooses a playbook, `--set` a model or a review setting, and `--task` what a run does, once for each of up to three.
 - **With `--fake`,** every agent is `heelr-fake-agent`, which plays a script. It costs nothing, takes a playbook's reviewers, and plays your part of the review too.

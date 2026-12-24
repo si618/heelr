@@ -82,7 +82,7 @@
 <rect x="828" y="130" width="342" height="436" rx="10" class="box"/>
 <text x="844" y="158" class="h2" text-anchor="start">Disk</text>
 <text x="844" y="178" class="small muted" text-anchor="start">written by the CLI alone</text>
-<rect x="844" y="192" width="310" height="216" rx="10" class="inner"/>
+<rect x="844" y="192" width="310" height="232" rx="10" class="inner"/>
 <text x="856" y="214" class="h3" text-anchor="start">state dir · spaces/&lt;space&gt;/</text>
 <text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl  *.lock</text>
 <text xml:space="preserve" x="856" y="252" class="mono" text-anchor="start">watch.jsonl  report*  paused.json</text>
@@ -95,11 +95,12 @@
 <text xml:space="preserve" x="856" y="364" class="mono" text-anchor="start">reflections*  suggestions.jsonl</text>
 <text xml:space="preserve" x="856" y="380" class="mono" text-anchor="start">settings.json  -changes, *.seen</text>
 <text x="856" y="396" class="mono muted" text-anchor="start">route.md · Phase 4</text>
-<rect x="844" y="416" width="310" height="76" rx="10" class="inner"/>
-<text x="856" y="438" class="h3" text-anchor="start">each repository</text>
-<text xml:space="preserve" x="856" y="460" class="mono" text-anchor="start">.heelr.json  checks, settings</text>
-<text xml:space="preserve" x="856" y="480" class="mono" text-anchor="start">refs/heelr/…/round-N  rounds</text>
-<rect x="844" y="500" width="310" height="54" rx="10" class="inner"/>
+<text xml:space="preserve" x="856" y="412" class="mono" text-anchor="start">../../demos/&lt;started&gt;/  kept demos</text>
+<rect x="844" y="430" width="310" height="66" rx="10" class="inner"/>
+<text x="856" y="449" class="h3" text-anchor="start">each repository</text>
+<text xml:space="preserve" x="856" y="468" class="mono" text-anchor="start">.heelr.json  checks, settings</text>
+<text xml:space="preserve" x="856" y="485" class="mono" text-anchor="start">refs/heelr/…/round-N  rounds</text>
+<rect x="844" y="502" width="310" height="54" rx="10" class="inner"/>
 <text xml:space="preserve" x="856" y="522" class="mono" text-anchor="start">settings.json playbooks/ reviewers/</text>
 <text x="856" y="542" class="small muted" text-anchor="start">reflection.md · config dir · you write them</text>
 <line x1="50" y1="552" x2="50" y2="598" class="arrow" marker-end="url(#head)"/>
