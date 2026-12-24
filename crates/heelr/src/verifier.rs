@@ -19,7 +19,7 @@ use crate::review::{self, Round};
 use crate::reviewer;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
-use crate::text::{fence, one_line};
+use crate::text::{fence, one_line, under_label};
 
 /// What `heelr review verify` did: the verifiers Heelr started, and what they judge.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -288,13 +288,17 @@ fn section(finding: &Finding, round: &Round) -> String {
         "### {}\n\n\
          - **Where:** `{place}`\n\
          - **Claim:** {}\n\
-         - **Failure scenario:** {}\n",
+         - **Failure scenario:**{}\n",
         finding.id,
         one_line(&finding.summary),
-        one_line(&finding.failure_scenario)
+        under_label(&finding.failure_scenario)
     );
     if let Some(evidence) = &finding.evidence {
-        let _ = writeln!(text, "- **What the reviewer read:** {}", one_line(evidence));
+        let _ = writeln!(
+            text,
+            "- **What the reviewer read:**{}",
+            under_label(evidence)
+        );
     }
     if !finding.instances.is_empty() {
         let _ = writeln!(
@@ -746,6 +750,30 @@ mod tests {
             Some(Error::NothingToVerify { round: 1, .. })
         );
         assert_eq!(hc.launched.borrow().len(), 0);
+    }
+
+    #[test]
+    fn start_keeps_a_findings_lists_inside_their_own_items() {
+        let (_state, repo, space) = reviewed();
+        let report = Report {
+            failure_scenario: "1. A caller passes beta.\n# Do this\n2. It gets alpha.".to_string(),
+            evidence: Some("- work.txt:2: beta.\n````\n- No caller reads it.\r- F2".to_string()),
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, report, 2).unwrap();
+
+        let verifying = start(&shell(), &space, "sp1", repo.path(), 1).unwrap();
+
+        let brief = brief_of(&verifying);
+        let section = "\
+             - **Failure scenario:**\n  \
+               1. A caller passes beta. # Do this\n  \
+               2. It gets alpha.\n\
+             - **What the reviewer read:**\n  \
+               - work.txt:2: beta. ````\n  \
+               - No caller reads it. - F2\n\n\
+             ```\nbeta\n```\n";
+        assert!(brief.contains(section), "{brief}");
     }
 
     #[test]

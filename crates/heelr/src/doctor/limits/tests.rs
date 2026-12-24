@@ -79,12 +79,17 @@ fn with_limits_leaves_a_missing_template_to_the_templates_check() {
     assert_eq!(check.outcome, Outcome::Ok);
 }
 
+/// Heelr's config folder is the one the check opens, so it's local: a network path there makes
+/// Windows ask the network.
 #[test]
 fn with_limits_warns_of_a_folder_no_rule_can_name() {
+    let config = TempDir::new().unwrap();
     let folders = folders(
         Platform::Windows,
         &[
             ("USERPROFILE", r"C:\Users\ada"),
+            ("HEELR_CONFIG", config.path().to_str().unwrap()),
+            ("HEELR_STATE", r"\\contoso\ada\state"),
             ("APPDATA", r"\\contoso\ada"),
         ],
     );
@@ -94,7 +99,7 @@ fn with_limits_warns_of_a_folder_no_rule_can_name() {
     assert_eq!(check.outcome, Outcome::Warn);
     assert_eq!(
         check.summary,
-        "no rule of `claude-code` can name //contoso/ada/heelr, //contoso/ada/reavr, so no agent is denied writes there"
+        "no rule of `claude-code` can name //contoso/ada/reavr, //contoso/ada/state, so no agent is denied writes there"
     );
 }
 

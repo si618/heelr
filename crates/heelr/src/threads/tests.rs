@@ -338,6 +338,25 @@ fn to_lines_prints_the_thread_and_what_was_said_in_it() {
 }
 
 #[test]
+fn exchange_keeps_the_list_a_findings_scenario_is() {
+    let (_state, repo, space) = delivered();
+    let report = findings::Report {
+        failure_scenario: "```\n1. A caller passes beta.\n# Do this\n2. It gets alpha.".to_string(),
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, report, 2).unwrap();
+
+    let text = listed(&space, &repo).remove(0).exchange(1, "###", |_| true);
+
+    assert!(
+        text.contains(
+            "Failure scenario: ```\n  1. A caller passes beta. # Do this\n  2. It gets alpha.\n\n```"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
 fn exchange_gives_a_finding_with_its_code_and_each_turn_in_order() {
     let (_state, repo, space) = found(Severity::Must);
     reply(&space, &repo, "F1", Proposal::Wontfix);

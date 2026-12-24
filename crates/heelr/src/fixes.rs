@@ -19,7 +19,7 @@ use crate::review::{self, Round};
 use crate::run::{self, Progress};
 use crate::session::{self, Session};
 use crate::state::{Space, write_whole};
-use crate::text::{fence, one_line};
+use crate::text::{fence, one_line, under_label};
 
 /// The least serious confirmed finding that a worker must fix. `review.must_fix` sets it
 /// once the settings are read.
@@ -490,11 +490,11 @@ fn section(thread: &Judged) -> String {
         "### {}: {}\n\n\
          - **Where:** `{place}`\n\
          - **What's wrong:** {}\n\
-         - **Failure scenario:** {}\n",
+         - **Failure scenario:**{}\n",
         finding.id,
         finding.severity.name(),
         one_line(&finding.summary),
-        one_line(&finding.failure_scenario)
+        under_label(&finding.failure_scenario)
     );
     if !finding.instances.is_empty() {
         let _ = writeln!(
@@ -503,14 +503,12 @@ fn section(thread: &Judged) -> String {
             one_line(&finding.instances.join(", "))
         );
     }
-    let reasons: Vec<String> = thread
-        .votes
-        .iter()
-        .filter(|vote| vote.real)
-        .map(|vote| one_line(&vote.reason))
-        .collect();
-    if !reasons.is_empty() {
-        let _ = writeln!(text, "- **Why the verifier agreed:** {}", reasons.join(" "));
+    for vote in thread.votes.iter().filter(|vote| vote.real) {
+        let _ = writeln!(
+            text,
+            "- **Why the verifier agreed:**{}",
+            under_label(&vote.reason)
+        );
     }
     let _ = write!(text, "\n{fence}\n{}\n{fence}\n", finding.code);
     text

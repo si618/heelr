@@ -1226,6 +1226,162 @@ test("detailRows cuts each line of a part's text to the box, and keeps the part"
   ]);
 });
 
+/** The rows of one part's text in a box that holds `columns` characters a row. */
+const saidIn = (text, columns) =>
+  detailRows([{ label: "On", text }], DETAIL.around + columns * 6.5)[0];
+
+/** Each row as its mark, how far its text is from the left, and its text. */
+const itemRows = ({ said }) =>
+  said.map(({ mark, hang, runs }) => [
+    mark,
+    hang,
+    runs.map((run) => (run.code ? `<${run.text}>` : run.text)).join(""),
+  ]);
+
+test("detailRows starts each row of an item under the item's text", () => {
+  const text =
+    "Fails.\n1. aaaa bbbb cccc dddd eeee ffff\n12) two\n- three\n  * four";
+
+  const part = saidIn(text, 26);
+
+  assert.deepEqual(itemRows(part), [
+    ["", 0, "Fails."],
+    ["1.", 22, "aaaa bbbb cccc dddd "],
+    ["", 22, "eeee ffff"],
+    ["12)", 30, "two"],
+    ["•", 14, "three"],
+    ["•", 22, "four"],
+  ]);
+  assert.equal(part.rows.length, 6);
+  assert.equal(part.text, text);
+});
+
+test("detailRows indents an item no further than eight spaces take it", () => {
+  assert.equal(saidIn(`${" ".repeat(8)}- a`, 60).said[0].hang, 46);
+  assert.equal(saidIn(`${" ".repeat(90)}- a`, 60).said[0].hang, 46);
+});
+
+test("detailRows keeps an item's text inside the box at any width", () => {
+  const text = `10. ${"some words and `code.of(it)` ".repeat(12)}`;
+
+  for (let columns = 26; columns < 200; columns += 7) {
+    const { rows, said } = saidIn(text, columns);
+
+    assert.equal(rows.length, said.length);
+    for (const { hang, runs } of said) {
+      const wide = runs.reduce(
+        (sum, run) => sum + run.text.trimEnd().length * (run.code ? 7.7 : 6.5),
+        hang,
+      );
+      assert.ok(wide <= columns * 6.5, `${wide} in ${columns * 6.5}`);
+    }
+    assert.equal(
+      rows.join("").trimEnd(),
+      text.slice(4).replaceAll("`", "").trimEnd(),
+    );
+  }
+});
+
+test("detailRows tells the code between backticks from the words around it", () => {
+  const spans = (/** @type {string} */ text) =>
+    itemRows(saidIn(text, 60))[0][2];
+
+  assert.equal(spans("Read `a.b` and `c`."), "Read <a.b> and <c>.");
+  assert.equal(spans("`` a`b `` ends"), "<a`b> ends");
+  assert.equal(spans("- `x` is"), "<x> is");
+  assert.equal(spans("`x` and a lone ` stays"), "<x> and a lone ` stays");
+  assert.equal(spans("`x` and ``y` stays"), "<x> and ``y` stays");
+  assert.equal(spans("`a``b` is one"), "<a``b> is one");
+});
+
+test("detailRows draws the list after a line that starts with a span of backticks", () => {
+  const part = saidIn(
+    "```` ``` ```` is never escaped.\n- `a` reads it.\n````",
+    60,
+  );
+
+  assert.deepEqual(itemRows(part), [
+    ["", 0, "<```> is never escaped."],
+    ["•", 14, "<a> reads it."],
+    ["", 0, "````"],
+  ]);
+});
+
+test("detailRows keeps a fenced block as it's written, and draws the list after it", () => {
+  for (const block of [
+    "```js\n- a `b`\n```",
+    "- ~~~js\n  - a `b`\n  ~~~",
+    "2. ```rust\n   1. a\n   ```",
+    "````\n```\n- a `b`\n```\n````",
+    "~~~\n```\n- a\n~~~  ",
+    "```\n- a\n````",
+    "- ```\n\n  - a\n  ```",
+    "```\n- ```\n- a\n```",
+    "```\n```js\n- a\n```",
+  ]) {
+    const lines = block.split("\n");
+
+    const rows = itemRows(saidIn(`${block}\n- \`c\` last`, 60));
+
+    assert.deepEqual(rows, [
+      ...lines.map((line) => ["", 0, line]),
+      ["•", 14, "<c> last"],
+    ]);
+  }
+});
+
+test("detailRows draws the items after a fence that its own item doesn't close", () => {
+  const marks = (/** @type {string} */ text) =>
+    itemRows(saidIn(text, 60)).map(([mark]) => mark);
+
+  assert.deepEqual(
+    marks("1. ~~~ opens a block.\n2. `next` is code.\n3. Lost."),
+    [...["1.", "2.", "3."]],
+  );
+  assert.deepEqual(marks("- ```js\n- b\n  ```\n- c"), ["•", "•", "", "•"]);
+  assert.deepEqual(marks("- ```js\nlet a;\n```\n- c"), ["•", "", "", "•"]);
+  assert.deepEqual(marks("```\n- a"), ["", "•"]);
+  assert.deepEqual(marks("```\n- a\n```\n- b\n```\n- c\n```"), [
+    ...["", "", "", "•", "", "", ""],
+  ]);
+});
+
+test("detailRows cuts a row sooner when it holds code, which is wider", () => {
+  const words = "x".repeat(24);
+
+  assert.deepEqual(saidIn(words, 24).rows, [words]);
+  assert.deepEqual(saidIn(`\`${words}\``, 24).rows, ["x".repeat(20), "xxxx"]);
+  // The row after the code holds as many letters as a row of words does.
+  assert.deepEqual(saidIn(`\`${"x".repeat(20)}\` ${words}`, 24).rows, [
+    `${"x".repeat(20)} `,
+    words,
+  ]);
+});
+
+test("detailRows leaves text with no list and no code as it was", () => {
+  for (const text of [
+    "one\n  two",
+    "-x and 1.5 s",
+    "2026. ",
+    "1234. a year",
+    "-",
+    "a - b",
+    "a lone ` mark",
+    "\n\nafter",
+    "```\n- a `b`\n1. c\n```",
+  ]) {
+    const part = saidIn(text, 60);
+
+    assert.deepEqual(part.rows, text.split("\n"));
+    assert.equal(part.said, undefined);
+  }
+  assert.deepEqual(itemRows(saidIn("~~~\n- a\n~~~\n- b", 60)).slice(1), [
+    ["", 0, "- a"],
+    ["", 0, "~~~"],
+    ["•", 14, "b"],
+  ]);
+});
+
 test("errorRows puts what went wrong before what to do, cut to the width", () => {
   const error =
     "Error: ask in a round a run delivered\n\nCaused by:\n    nobody to ask";
