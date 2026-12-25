@@ -11,3 +11,4 @@ Heelr is in development. This file lists what an agent should read, and grows as
 ## Project
 
 - [Source](https://github.com/si618/heelr): the repository, with the README and the license
+- [Privacy](https://github.com/si618/heelr/blob/main/docs/privacy.md): what Heelr and this site store, what leaves the machine, and how to remove it
