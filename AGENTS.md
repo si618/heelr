@@ -173,8 +173,8 @@ The agent reviewer, Greptile, reviews every pull request here except Renovate's 
 
 herdr-app and herdr-core are still in development, and a change in either can break Heelr. Keep a local clone of each, [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core). When the plan or the code depends on how Herdr behaves, read from the clone.
 
-- **Keep each clone on its default branch, `master` in both, clean, and up to date.** Before you read from one, run `git status` and `git pull --ff-only` in it. Don't commit or leave edits there.
-- **Leave a clone that's on another branch or has edits as it is.** Run `git fetch` in it, then read with `git show origin/master:<path>` or `git grep <pattern> origin/master`, and name the commit you read.
+- **Keep each clone on its default branch, clean, and up to date.** On 2026-12-25 that was `master` in both, and neither had a `main`. Before you read from one, run `git status` and `git pull --ff-only` in it. Don't commit or leave edits there.
+- **Leave a clone that's on another branch or has edits as it is.** Run `git fetch` in it, then read with `git show origin/HEAD:<path>` or `git grep <pattern> origin/HEAD`, which is the default branch whatever its name, and name the commit you read.
 - **When a pull brings a change that Heelr depends on,** say so, and check what it breaks before you continue: `just verify`, and `heelr doctor` against the new build.
 - **When you record a finding in the plan, name the commit you read from,** as [docs/findings.md: Phase 0 findings](docs/findings.md#phase-0-findings) does.
 
