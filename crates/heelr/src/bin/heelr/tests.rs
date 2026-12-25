@@ -120,6 +120,8 @@ fn review_commands_take_text_that_starts_with_a_bullet() {
 #[test]
 fn prompts_show_the_text_of_a_command_in_single_quotes() {
     let prompts = [
+        include_str!("../../../../../templates/heelr-drover.md"),
+        include_str!("../../../../../templates/heelr-worker.md"),
         include_str!("../../../../../templates/heelr-reviewer.md"),
         include_str!("../../../../../templates/heelr-verifier.md"),
         include_str!("../../../../../templates/heelr-reflector.md"),
