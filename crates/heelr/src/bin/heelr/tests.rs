@@ -131,8 +131,17 @@ fn prompts_show_the_text_of_a_command_in_single_quotes() {
         .flat_map(|prompt| prompt.lines())
         .filter(|line| line.contains("\"<"))
         .collect();
+    // An apostrophe in the text ends the quote, so the command as shown wouldn't run.
+    let broken: Vec<&str> = prompts
+        .iter()
+        .flat_map(|prompt| prompt.split("'<").skip(1))
+        .filter_map(|rest| rest.split_once('>'))
+        .map(|(shown, _)| shown)
+        .filter(|shown| shown.contains('\''))
+        .collect();
 
     assert_eq!(double, Vec::<&str>::new());
+    assert_eq!(broken, Vec::<&str>::new());
 }
 
 #[test]
