@@ -507,11 +507,20 @@ sample-window folder action="start":
         start) ;;
         *) fail "unknown action $2: use start or stop" ;;
     esac
+    # A shell that sourced a sample's env has its variables, and its bin first on PATH.
+    if [[ "${HC_SESSION:-}" == heelr-sample-* ]]; then
+        unset HC_SESSION HERDR_APP_HOME XDG_CONFIG_HOME XDG_STATE_HOME HEELR_CONFIG HEELR_STATE SHELL ENV DISPLAY
+    fi
+    path=""
+    while IFS= read -r -d : dir; do
+        if [ -n "$dir" ] && [ ! -e "$dir/../.heelr-sample-window" ]; then path="$path:$dir"; fi
+    done <<< "$PATH:"
+    PATH="${path#:}"
     for program in gamescope herdr-app hc; do
         command -v "$program" >/dev/null || fail "$program isn't on PATH, so install it first"
     done
     if [ -e "$folder" ] && ! made && [ -n "$(ls -A "$folder")" ]; then fail "$folder holds something this recipe didn't make"; fi
-    for home in "$HOME/.config/herdr-app" "$(made || echo "${HERDR_APP_HOME:-}")"; do
+    for home in "$HOME/.config/herdr-app" "${HERDR_APP_HOME:-}"; do
         if [ -n "$home" ] && [ "$(realpath -m -- "$home")" = "$(realpath -m -- "$folder/app")" ]; then fail "$folder/app is your own app home"; fi
     done
     if live; then fail "it's running already: run just sample-window $1 stop"; fi
