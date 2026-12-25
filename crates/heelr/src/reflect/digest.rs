@@ -13,7 +13,7 @@ use crate::session::Session;
 use crate::state::{Space, names};
 use crate::watch::{Kind, News};
 
-/// The kinds of news a digest counts: each says a run stopped, waited, or failed.
+/// The kinds of news a digest counts: each says a run stopped, waited, or failed, or ended its turn.
 pub const KINDS: [Kind; 4] = [
     Kind::Failed,
     Kind::TurnEnded,

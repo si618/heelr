@@ -104,6 +104,28 @@ Mods are plain JavaScript, run by the app's embedded QuickJS engine. `just check
 - **The first run found 257 errors on 2026-11-26.** Most were parameters with no type. Two were faults: the `heelr-review` view had a method named `close`, which the app calls when a copy closes, and the installed app's typings had no `window().visible`, which the mod read.
 - **Not built yet:** the test files aren't type-checked, because their fixtures leave fields out on purpose. `theme()` and `settings()` are typed too loosely in the app to pass as they are, so each mod narrows them in one place.
 
+## A sample window
+
+`just sample-window <folder>` starts the Herdr app with this branch's mods where nothing real is reached, so you can look at a mod and send it keys. It runs on Linux only, and needs Weston, `herdr-app`, and `hc`. Built on 2026-12-24. The display is a headless Weston from 2026-12-25, as in herdr-app's own `scripts/sandbox`, read at `3178841`. Until then it was `gamescope`.
+
+```sh
+just sample-window /tmp/sample       # start it, in a new or empty folder
+. /tmp/sample/env                    # in bash or zsh, before any hc, heelr, or herdr-app command
+heelr dock && herdr-app do layout.switch --name heelr
+heelr demo --fake
+herdr-app shot /tmp/sample/shot.png
+just sample-window /tmp/sample stop  # end the window, its core, and its terminals
+```
+
+- **What's its own:** the X display, the app home, the `hc` session, Heelr's state and settings, and the `hc` templates, which are this branch's. `heelr` is `target/debug/heelr`, and `claude` is a stub that starts nothing.
+- **What it refuses:** a folder that holds something it didn't make, one that you don't own or that others can write to, your own app home, a window that's already running, a process it can't tell is its own, a path too long for the app's socket, and one with an apostrophe or another character that breaks the sample's commands. It makes a new folder with mode 700 before anything else, and gives nobody else access to the files it writes there.
+- **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
+- **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
+- **Source `env` again after each start,** because the display's number can change.
+- **To send keys,** use XTEST on the `DISPLAY` that `env` sets. XTEST's Shift and Ctrl are dropped there, so set them with `XkbLockModifiers`, and clear them after the key.
+- **To click,** use XTEST too, and add the window's place on the display to each position in a shot. Weston doesn't put the window at 0,0, and `XTranslateCoordinates` on the window named `Herdr` gives its place. The app's log line that it found no mouse pointer doesn't stop a click.
+- **Try each key both before any click and after one.** A click moves the focus, so a test that clicks first misses a view that starts with none, and one that never clicks misses a view that loses it.
+
 ## Reviewing the manual
 
 The `review-heelr-skill` skill, in `.agents/skills/review-heelr-skill/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command.

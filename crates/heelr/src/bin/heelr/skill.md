@@ -60,7 +60,7 @@ The drover does this, or an agent the engineer asks to start a worker.
 2. In the folder the worker should work in, run `heelr run start <name> --brief <file>`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`. When another worker writes there, add `--worktree`: the run gets a worktree and a branch of its own, from the last commit.
 3. Check that it doesn't print `the task wasn't sent`. It exits with 0 all the same, and the worker has neither its instructions nor its brief. Read its screen with `hc read <address>`, and tell the engineer what holds it. Once they've cleared it, send the task yourself: `hc send <address> "Follow <folder>/heelr-worker.md. Your run is <name>. Read your brief at <file>."`, with the folder `hc templates --help` names. Don't end the terminal, because Heelr then reports the run as failed.
 4. Wait for the worker with `hc wait <address>`. It returns when the turn ends, when the worker is blocked, or after 180 seconds with `reason: timeout`: then wait again. A drover doesn't: the watcher types it a line that says to run `heelr news read`.
-5. Read `heelr inbox`. A worker that ended its turn without delivering has a question or stopped early. After a delivery, its review can take several rounds and no command waits for it, so check the inbox again later.
+5. Read `heelr inbox`. A worker that ended its turn without delivering has a question or stopped early, or its run only reads and its report is ready. After a delivery, its review can take several rounds and no command waits for it, so check the inbox again later.
 
 A run is ready when its worker ran `heelr run deliver`, the checks in `.heelr.json` passed, and its review left the worker nothing to fix.
 
