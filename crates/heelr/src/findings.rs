@@ -227,8 +227,7 @@ pub struct Finding {
     /// What makes it the same finding in a later round: the file, and the code with its
     /// white space collapsed.
     pub key: String,
-    /// Whether it starts a thread of its own: the engineer had decided the one on its line, or
-    /// its reviewer said it isn't the earlier finding it matched.
+    /// Whether the engineer had decided the thread on its line, so it starts one of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(skip))]
     pub apart: bool,
@@ -924,7 +923,7 @@ pub fn record(
                 instances: report.instances,
                 code,
                 key,
-                apart: decided || !report.not_same.is_empty(),
+                apart: decided,
             };
             let recorded = Recorded {
                 schema: review::SCHEMA,

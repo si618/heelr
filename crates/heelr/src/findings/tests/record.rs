@@ -196,18 +196,12 @@ fn record_leaves_out_a_note_that_an_earlier_round_noted() {
     );
 }
 
-/// Round 2 of a review whose F1 of round 1 was confirmed, with F2 beside it on the line F1's
-/// code is on in round 2.
-fn settled_with_another_on_its_line() -> (TempDir, TempDir, Space) {
+/// Round 2 of a review whose F1 of round 1, on the code of round 2's line 3, was confirmed.
+fn settled_in_round_1() -> (TempDir, TempDir, Space) {
     let (state, repo, space) = reviewed();
     record(&space, repo.path(), None, report(2), 5).unwrap();
     vote(&space, repo.path(), "F1", true, "traced it", false, 6).unwrap();
     next_round(&repo, &space);
-    let wider = Report {
-        end_line: Some(4),
-        ..report(3)
-    };
-    record(&space, repo.path(), None, wider, 7).unwrap();
     (state, repo, space)
 }
 
@@ -219,45 +213,78 @@ fn not_same(ids: &[&str]) -> Report {
     }
 }
 
-#[test]
-fn record_gives_a_finding_that_is_not_the_one_it_matched_a_thread_to_be_judged() {
-    let (_state, repo, space) = settled_with_another_on_its_line();
-    let name = review_of(&space, repo.path()).unwrap().0;
-    let settled = threads(&space, &name, 1).unwrap();
-
-    record(&space, repo.path(), None, not_same(&["F1"]), 8).unwrap();
-
-    let (shown, _) = threads(&space, &name, 2).unwrap();
-    let shown: Vec<_> = shown
-        .iter()
-        .map(|it| (it.finding.id.as_str(), it.merged.len(), it.awaits_verdict()))
-        .collect();
-    assert_eq!(shown, [("F2", 0, true), ("F3", 0, true)]);
-    assert_eq!(threads(&space, &name, 1).unwrap(), settled);
+/// Each thread of round `n`: the finding it shows, those merged into it, and whether it waits
+/// for a verdict.
+fn threads_of(space: &Space, repo: &TempDir, n: u32) -> Vec<(String, Vec<String>, bool)> {
+    let name = review_of(space, repo.path()).unwrap().0;
+    let (threads, _) = threads(space, &name, n).unwrap();
+    threads
+        .into_iter()
+        .map(|it| {
+            let waits = it.awaits_verdict();
+            (it.finding.id, it.merged, waits)
+        })
+        .collect()
 }
 
 #[test]
-fn record_leaves_out_a_finding_until_it_names_every_one_it_matched() {
-    let (_state, repo, space) = settled_with_another_on_its_line();
+fn record_sets_a_finding_apart_from_the_settled_one_it_names() {
+    let (_state, repo, space) = settled_in_round_1();
+
     record(&space, repo.path(), None, not_same(&["F1"]), 8).unwrap();
-    vote(&space, repo.path(), "F3", false, "it's guarded", false, 9).unwrap();
+
+    let first = threads_of(&space, &repo, 1);
+    let second = threads_of(&space, &repo, 2);
+    assert_eq!(first, [("F1".to_string(), vec![], false)]);
+    assert_eq!(second, [("F2".to_string(), vec![], true)]);
+}
+
+#[test]
+fn record_makes_one_thread_of_a_new_defect_two_reviewers_set_apart_from_a_settled_one() {
+    let (_state, repo, space) = settled_in_round_1();
+    let by_security = Report {
+        reviewer: Reviewer::Security,
+        ..not_same(&["F1"])
+    };
+
+    record(&space, repo.path(), None, by_security, 8).unwrap();
+    record(&space, repo.path(), None, not_same(&["F1"]), 9).unwrap();
+
+    let second = threads_of(&space, &repo, 2);
+    assert_eq!(second, [("F2".to_string(), vec!["F3".to_string()], true)]);
+}
+
+#[test]
+fn record_matches_a_third_defect_in_a_later_round_to_both_settled_ones() {
+    let (_state, repo, space) = settled_in_round_1();
+    record(&space, repo.path(), None, not_same(&["F1"]), 8).unwrap();
+    record(&space, repo.path(), None, not_same(&["F1"]), 9).unwrap();
+    vote(&space, repo.path(), "F2", false, "it's guarded", false, 10).unwrap();
     fs::write(repo.path().join("more.txt"), "more\n").unwrap();
-    review::start(&space, "sp1", repo.path(), None, 10).unwrap();
+    review::start(&space, "sp1", repo.path(), None, 11).unwrap();
 
-    let with_one = record(&space, repo.path(), None, not_same(&["F1"]), 11).unwrap();
-    let with_both = record(&space, repo.path(), None, not_same(&["F1", "F3"]), 12).unwrap();
+    let with_none = record(&space, repo.path(), None, report(3), 12).unwrap();
+    let with_one = record(&space, repo.path(), None, not_same(&["F1"]), 13).unwrap();
+    record(&space, repo.path(), None, not_same(&["F1", "F2"]), 14).unwrap();
 
+    // F3 is in F2's thread, so it has no verdict of its own to match.
+    assert_eq!(
+        with_none.known,
+        Some(("F1".to_string(), Verdict::Confirmed))
+    );
+    assert_eq!(with_none.matched, ["F1", "F2"]);
     assert_eq!(
         with_one.to_text(),
-        "not recorded: F3 is the same finding from an earlier round, and it was rejected. If yours is a different defect in the same code, record it again with `--not-same F1 --not-same F3`, and say in the evidence how the two differ"
+        "not recorded: F2 is the same finding from an earlier round, and it was rejected. If yours is a different defect in the same code, record it again with `--not-same F1 --not-same F2`, and say in the evidence how the two differ"
     );
-    assert_eq!(with_one.finding, None);
-    assert_eq!(with_both.finding.unwrap().id, "F4");
+    let third = threads_of(&space, &repo, 3);
+    assert_eq!(third, [("F4".to_string(), vec![], true)]);
 }
 
 #[test]
 fn record_refuses_to_set_a_finding_apart_from_one_it_did_not_match() {
-    let (_state, repo, space) = settled_with_another_on_its_line();
+    let (_state, repo, space) = settled_in_round_1();
+    record(&space, repo.path(), None, report(1), 7).unwrap();
     let said = |report| {
         let error = record(&space, repo.path(), None, report, 8).unwrap_err();
         error.root_cause().to_string()
@@ -281,7 +308,7 @@ fn record_refuses_to_set_a_finding_apart_from_one_it_did_not_match() {
 
 #[test]
 fn record_asks_how_a_finding_differs_from_the_one_it_matched() {
-    let (_state, repo, space) = settled_with_another_on_its_line();
+    let (_state, repo, space) = settled_in_round_1();
     let silent = Report {
         evidence: Some(" ".to_string()),
         ..not_same(&["F1"])
