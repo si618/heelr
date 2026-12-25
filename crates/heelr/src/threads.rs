@@ -211,9 +211,7 @@ fn thread(
     handed: bool,
 ) -> Thread {
     let ids: Vec<String> = match (&finding, comment) {
-        (Some(judged), _) => std::iter::once(judged.finding.id.clone())
-            .chain(judged.merged.iter().cloned())
-            .collect(),
+        (Some(judged), _) => judged.ids().cloned().collect(),
         (None, comment) => comment.iter().map(|comment| comment.id.clone()).collect(),
     };
     let asked = comment.is_some_and(|comment| comment.asked);
@@ -373,9 +371,7 @@ pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
             Entry::Comment(comment) => Some(thread(entries, None, Some(comment), false)),
             Entry::Finding(finding) => {
                 let judged = judged.iter().find(|it| it.finding.id == finding.id)?;
-                let given = std::iter::once(&finding.id)
-                    .chain(&judged.merged)
-                    .any(|id| handed.contains(id));
+                let given = judged.ids().any(|id| handed.contains(id));
                 Some(thread(entries, Some(judged.clone()), None, given))
             }
             _ => None,

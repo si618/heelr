@@ -5,7 +5,7 @@ use std::fs;
 
 use tempfile::TempDir;
 
-use super::fixture::vote;
+use super::fixture::{vote, vote_same};
 use super::*;
 use crate::git::fixture::repository;
 use crate::hc::ROLE_LABEL;
@@ -53,16 +53,6 @@ fn a_vote(real: bool, pre_existing: bool) -> Vote {
         pre_existing,
         same_as: None,
     }
-}
-
-/// Votes on `id`, and says it's the same defect as `other`.
-fn vote_same(space: &Space, repo: &TempDir, id: &str, other: &str, real: bool) {
-    let vote = Vote {
-        finding: id.to_string(),
-        same_as: Some(other.to_string()),
-        ..a_vote(real, false)
-    };
-    cast(space, repo.path(), vote).unwrap();
 }
 
 /// The labels of a terminal with the role `role`, and with `heelr.reviewer=<reviewer>`

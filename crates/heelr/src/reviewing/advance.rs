@@ -555,7 +555,7 @@ fn hand_back(
         let new: Vec<&Judged> = fixes
             .iter()
             .copied()
-            .filter(|thread| !written.contains(&thread.finding.id))
+            .filter(|thread| !thread.is_in(&written))
             .collect();
         if new.is_empty() {
             continue;
@@ -943,6 +943,54 @@ mod tests {
         assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
         assert!(!never_started);
         assert!(!could_not_read);
+    }
+
+    /// The lines the worker was sent, and the thread's group and state, once `first` has
+    /// happened to F1, and F2 was then confirmed as the same defect and is the one shown.
+    fn sent_once_joined(
+        first: impl Fn(&FakeHc, &Space, &TempDir),
+    ) -> (usize, crate::threads::Group, String) {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        first(&hc, &space, &repo);
+        findings::fixture::record_graver(&space, &repo, 11);
+        findings::fixture::vote_same(&space, &repo, "F2", "F1", true);
+
+        // By the second turn the shown one has gone, when neither had before.
+        for at in [12, 13] {
+            turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, at);
+        }
+
+        let threads = threads_of(&space, &name_of(&repo), &rounds_of(&space, &repo)).unwrap();
+        assert_eq!(threads[0].ids, ["F2", "F1"]);
+        let sent = hc.sent.borrow().len();
+        (sent, threads[0].group, threads[0].state.clone())
+    }
+
+    #[test]
+    fn a_defect_goes_to_the_worker_once_whichever_of_its_findings_shows() {
+        use crate::threads::Group;
+        let end_turn = |hc: &FakeHc, space: &Space, repo: &TempDir| {
+            turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+        };
+
+        let none_sent = sent_once_joined(|_, _, _| {});
+        let merged_sent = sent_once_joined(end_turn);
+        let answered = sent_once_joined(|hc, space, repo| {
+            end_turn(hc, space, repo);
+            let fixed = findings::Proposal::Fixed;
+            findings::reply(space, repo.path(), "F1", fixed, "reads it", 10).unwrap();
+        });
+
+        let has_it = || "the worker has it to fix".to_string();
+        assert_eq!(
+            [none_sent, merged_sent, answered],
+            [
+                (1, Group::Waiting, has_it()),
+                (1, Group::Waiting, has_it()),
+                (1, Group::Settled, "fixed".to_string()),
+            ]
+        );
     }
 
     #[test]

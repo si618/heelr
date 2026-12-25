@@ -129,7 +129,7 @@ pub(crate) fn hand_back(
     let new: Vec<&Judged> = fixes
         .iter()
         .copied()
-        .filter(|thread| !written.contains(&thread.finding.id))
+        .filter(|thread| !thread.is_in(written))
         .collect();
     let findings: Vec<String> = new.iter().map(|thread| thread.finding.id.clone()).collect();
     let pointer = if written.is_empty() {

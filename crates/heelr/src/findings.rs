@@ -432,6 +432,18 @@ impl Judged {
         self.finding.file == file && self.finding.line == line
     }
 
+    /// The id of each finding in the thread, the shown one first.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.finding.id).chain(&self.merged)
+    }
+
+    /// Whether `known`, ids kept from earlier, names this defect under any of its findings. In an
+    /// older log a thread can hold two defects, so there only the shown finding counts.
+    pub(crate) fn is_in(&self, known: &BTreeSet<String>) -> bool {
+        known.contains(&self.finding.id)
+            || (self.finding.apart && self.merged.iter().any(|id| known.contains(id)))
+    }
+
     /// Whether the thread waits for verifiers: no verdict yet, and more than a note. A note
     /// says what nobody on the run can settle, such as a package version no one checked, so
     /// it goes to no verifier and stays in the review for the engineer.

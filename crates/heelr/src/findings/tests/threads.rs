@@ -304,6 +304,26 @@ fn threads_joins_two_findings_only_when_most_verifiers_say_they_are_one_defect()
 }
 
 #[test]
+fn is_in_holds_when_any_finding_of_a_joined_thread_was_known() {
+    let (_state, repo, space) = two_on_a_line();
+    let worktree = review_of(&space, repo.path()).unwrap().0;
+    vote(&space, repo.path(), "F1", true, "traced it", false, 7).unwrap();
+    vote_same(&space, &repo, "F2", "F1", true);
+    let thread = threads(&space, &worktree, 1).unwrap().0.remove(0);
+    let mut older = thread.clone();
+    older.finding.apart = false;
+    let known = |ids: &[&str]| ids.iter().map(ToString::to_string).collect();
+
+    let is_in = |thread: &Judged| {
+        [["F2"].as_slice(), &["F1"], &["F3"], &[]].map(|ids| thread.is_in(&known(ids)))
+    };
+
+    assert_eq!(thread.finding.id, "F2");
+    assert_eq!(is_in(&thread), [true, true, false, false]);
+    assert_eq!(is_in(&older), [true, false, false, false]);
+}
+
+#[test]
 fn threads_of_an_older_log_still_makes_one_thread_of_the_findings_on_a_line() {
     let (_state, repo, space) = two_on_a_line();
     let worktree = review_of(&space, repo.path()).unwrap().0;

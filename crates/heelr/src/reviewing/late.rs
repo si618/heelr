@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::findings::{self, Entry, Verdict};
+use crate::findings::{self, Entry, Judged, Verdict};
 use crate::finish;
 use crate::fixes;
 use crate::review::{self, Round};
@@ -18,13 +18,11 @@ pub(crate) struct Late {
     pub detail: String,
 }
 
-/// The findings of round `n` that `entries` confirm, by id.
-fn confirmed(entries: &[Entry], n: u32) -> BTreeSet<String> {
+/// The threads of round `n` that `entries` confirm.
+fn confirmed(entries: &[Entry], n: u32) -> impl Iterator<Item = Judged> {
     findings::threads_in(entries, n)
         .into_iter()
         .filter(|thread| thread.verdict == Verdict::Confirmed)
-        .map(|thread| thread.finding.id)
-        .collect()
 }
 
 /// The findings of round `n` that `entries` confirm and that weren't confirmed yet when the
@@ -35,9 +33,12 @@ pub(crate) fn confirmed_since(entries: &[Entry], n: u32, id: &str) -> Vec<String
         .take_while(|entry| !matches!(entry, Entry::Submission(sent) if sent.id == id))
         .cloned()
         .collect();
+    let known: BTreeSet<String> = confirmed(&before, n)
+        .flat_map(|thread| thread.ids().cloned().collect::<Vec<_>>())
+        .collect();
     confirmed(entries, n)
-        .difference(&confirmed(&before, n))
-        .cloned()
+        .filter(|thread| !thread.is_in(&known))
+        .map(|thread| thread.finding.id)
         .collect()
 }
 
@@ -118,6 +119,17 @@ mod tests {
                 detail: "F2 was confirmed after the engineer approved round 1 of its review, in submission S1: `heelr review show` says what".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn late_is_none_for_a_defect_confirmed_before_the_approval_under_another_id() {
+        let (_state, repo, space) = confirmed_round();
+        findings::fixture::record_graver(&space, &repo, 5);
+        approve(&with_worker(), &space, repo.path(), 6).unwrap();
+
+        findings::fixture::vote_same(&space, &repo, "F2", "F1", true);
+
+        assert_eq!(late(&space, &name_of(&repo)).unwrap(), None);
     }
 
     #[test]

@@ -827,12 +827,21 @@ export function composerLabel(mode, place) {
 }
 
 /**
+ * Whether `id` names a thread: the finding or comment it shows, or a finding it stands for.
+ * @param {Thread} thread
+ * @param {string | null} id
+ */
+export const isNamed = (thread, id) =>
+  thread.id === id ||
+  (id !== null && thread.finding?.merged.includes(id) === true);
+
+/**
  * The thread `id` names, or null when the diff holds no such thread.
  * @param {ReviewDiff | null} diff
  * @param {string | null} id
  */
 export const threadOf = (diff, id) =>
-  diff?.threads.find((thread) => thread.id === id) ?? null;
+  diff?.threads.find((thread) => isNamed(thread, id)) ?? null;
 
 /**
  * Whether a thread is a comment of yours that hasn't gone. You change or remove it, and
@@ -1279,7 +1288,7 @@ export function receiptLine({ space, worktree, round, result }, diff) {
   const carried = [...result.comments, ...result.decisions];
   const answered = diff.threads.some(
     (thread) =>
-      carried.includes(thread.id) &&
+      carried.some((id) => isNamed(thread, id)) &&
       thread.said.some((it) => it.who === "worker" && it.at > result.at),
   );
   if (answered) return null;

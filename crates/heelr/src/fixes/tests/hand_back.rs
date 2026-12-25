@@ -407,6 +407,21 @@ fn hand_back_names_only_a_finding_confirmed_since_the_others_went_back() {
 }
 
 #[test]
+fn hand_back_leaves_out_a_defect_whose_other_finding_went_back() {
+    let (_state, repo, space) = confirmed();
+    let hc = with_worker();
+    hand_round_one_back(&hc, &space, &repo).unwrap();
+    findings::fixture::record_graver(&space, &repo, 4);
+    findings::fixture::vote_same(&space, &repo, "F2", "F1", true);
+    record_a_second(&space, &repo);
+    findings::fixture::vote(&space, repo.path(), "F3", true, "traced it", false, 5).unwrap();
+
+    let back = hand_back_since(&hc, &space, &repo).unwrap().unwrap();
+
+    assert_eq!(back.findings, ["F3"]);
+}
+
+#[test]
 fn hand_back_leaves_the_file_as_it_was_when_a_later_line_is_not_sent() {
     let (_state, repo, space) = confirmed();
     record_a_second(&space, &repo);

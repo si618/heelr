@@ -192,6 +192,7 @@ import {
   standsAt,
   summaryOf,
   threadButtons,
+  isNamed,
   threadOf,
 } from "./logic.js";
 
@@ -2669,7 +2670,7 @@ export default class HeelrReview extends View {
         click: (cx) => this.tick(thread, cx),
       });
     const mode = this.mode;
-    if (mode && "id" in mode && mode.id === id)
+    if (mode && "id" in mode && isNamed(thread, mode.id))
       rows.push(...this.composerRows(mode, t, at.marked));
     for (const fold of folds) {
       const name = `${fold.name}|${key}`;
