@@ -239,18 +239,37 @@ fn threads_makes_one_thread_of_two_findings_the_verifier_says_are_one_defect() {
 }
 
 #[test]
-fn threads_keeps_two_findings_apart_when_their_verdicts_differ() {
-    let (_state, repo, space) = two_on_a_line();
-    vote(&space, repo.path(), "F1", true, "traced it", false, 7).unwrap();
+fn threads_joins_two_findings_only_when_both_were_judged_and_alike() {
+    // The two votes that give each verdict, as real and there before the change.
+    let verdicts = [
+        [(true, false), (true, false)],
+        [(true, true), (true, true)],
+        [(false, false), (false, false)],
+        [(true, false), (false, false)],
+    ];
+    let threads_with = |first: [(bool, bool); 2], second: [(bool, bool); 2]| {
+        let (_state, repo, space) = two_on_a_line();
+        let worktree = review_of(&space, repo.path()).unwrap().0;
+        ask(&space, &worktree, 1, 2).unwrap();
+        for (id, same_as, votes) in [("F1", None, first), ("F2", Some("F1"), second)] {
+            for (real, before) in votes {
+                let vote = Vote {
+                    finding: id.to_string(),
+                    same_as: same_as.map(str::to_string),
+                    ..a_vote(real, before)
+                };
+                cast(&space, repo.path(), vote).unwrap();
+            }
+        }
+        shown(&space, &repo).len()
+    };
 
-    vote_same(&space, &repo, "F2", "F1", false);
+    let counts = verdicts.map(|first| verdicts.map(|second| threads_with(first, second)));
 
+    // Confirmed, pre-existing, rejected, and not verified, each way.
     assert_eq!(
-        shown(&space, &repo),
-        [
-            alone("F1", Verdict::Confirmed),
-            alone("F2", Verdict::Rejected)
-        ]
+        counts,
+        [[1, 2, 2, 2], [2, 1, 2, 2], [2, 2, 1, 2], [2, 2, 2, 2]]
     );
 }
 

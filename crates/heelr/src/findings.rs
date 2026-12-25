@@ -1105,7 +1105,7 @@ pub fn done(
 
 /// The threads of round `n` of the review of `worktree`, and the reviewers that finished
 /// it. Each finding is a thread, unless the verifiers say it's the same defect as one before
-/// it on its line and the two have one verdict. A thread shows the most serious, and among
+/// it on its line and judged the two alike. A thread shows the most serious, and among
 /// equals the one that says the most, and it holds the votes on all of them.
 ///
 /// # Errors
@@ -1144,8 +1144,11 @@ pub(crate) fn threads_in(entries: &[Entry], n: u32) -> Vec<Judged> {
         }
         let votes = votes_on(entries, &finding.id);
         let replies = replies_on(entries, &finding.id);
-        let same = same_as(&votes, asked)
-            .filter(|other| verdict(&votes_on(entries, other), asked) == verdict(&votes, asked));
+        let said_of = verdict(&votes, asked);
+        // One with no verdict yet stays apart, so its next verifier is given it.
+        let same = same_as(&votes, asked).filter(|other| {
+            said_of.settles() && verdict(&votes_on(entries, other), asked) == said_of
+        });
         let joined = threads.iter_mut().rfind(|thread| match same {
             _ if !finding.apart => thread.on_line(&finding.file, finding.line),
             Some(other) => thread.finding.id == other || thread.merged.iter().any(|id| id == other),
@@ -1185,8 +1188,8 @@ pub(crate) fn threads_in(entries: &[Entry], n: u32) -> Vec<Judged> {
 }
 
 /// Every finding in `entries`, each with the verdict its own votes come to, the oldest
-/// first. Unlike a thread's, a finding that shares a line with another keeps a verdict of
-/// its own, so each reviewer's findings count as that reviewer's.
+/// first. A finding that a thread joins to another is still listed here, so each reviewer's
+/// findings count as that reviewer's.
 pub(crate) fn judged(entries: &[Entry]) -> Vec<(&Finding, Verdict)> {
     findings_of(entries)
         .into_iter()
