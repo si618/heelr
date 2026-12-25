@@ -490,11 +490,15 @@ sample-window folder action="start":
         *[\'\\:\$\`$'\n']*) fail "$folder has a ', \\, :, \$, \`, or line break in its path, which breaks the commands of the sample's agents or shells" ;;
     esac
     # The recipe runs what the folder holds, so nobody else may write there.
-    if [ -e "$folder" ]; then
+    private() {
         [ -d "$folder" ] || fail "$folder isn't a folder"
         [ -O "$folder" ] || fail "$folder belongs to another user"
         [ -z "$(find "$folder" -maxdepth 0 -perm /022)" ] || fail "other users can write to $folder, so run chmod go-w on it first"
-    fi
+    }
+    new=true
+    if [ -e "$folder" ]; then new=false; private; fi
+    usual="$(umask)"
+    umask 077
     # The name comes from the folder, so no environment file can name the engineer's session.
     session="heelr-sample-$(printf %s "$folder" | sha256sum | cut -c1-12)"
     mark="$folder/.heelr-sample-window"
@@ -547,9 +551,13 @@ sample-window folder action="start":
     # The path of a socket has at most 107 bytes.
     socket="$folder/app/herdr-app.sock"
     [ "$(printf %s "$socket" | wc -c)" -le 107 ] || fail "$folder is too long a path for the app's socket"
-    cargo build --workspace --locked
-    mkdir -p "$(dirname "$folder")"
-    [ -e "$folder" ] || mkdir -m 700 "$folder"
+    # What's made outside the folder keeps your usual modes.
+    ( umask "$usual"; mkdir -p "$(dirname "$folder")" )
+    if "$new"; then
+        mkdir "$folder" || fail "$folder was made by something else since this started"
+        private
+    fi
+    ( umask "$usual"; cargo build --workspace --locked )
     mkdir -p "$folder"/{app,bin,config,state}
     echo "$session" > "$mark"
     printf '#!/bin/sh\necho "claude is a stub in a sample window" >&2\nexit 1\n' > "$folder/bin/claude"
