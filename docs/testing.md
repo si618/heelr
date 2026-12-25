@@ -106,7 +106,7 @@ Mods are plain JavaScript, run by the app's embedded QuickJS engine. `just check
 
 ## A sample window
 
-`just sample-window <folder>` starts the Herdr app with this branch's mods where nothing real is reached, so you can look at a mod and send it keys. It runs on Linux only, and needs `gamescope`, `herdr-app`, and `hc`. Built on 2026-12-24.
+`just sample-window <folder>` starts the Herdr app with this branch's mods where nothing real is reached, so you can look at a mod and send it keys. It runs on Linux only, and needs Weston, `herdr-app`, and `hc`. Built on 2026-12-24. The display is a headless Weston from 2026-12-25, as in herdr-app's own `scripts/sandbox`, read at `3178841`. Until then it was `gamescope`.
 
 ```sh
 just sample-window /tmp/sample       # start it, in a new or empty folder
@@ -118,11 +118,12 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 ```
 
 - **What's its own:** the X display, the app home, the `hc` session, Heelr's state and settings, and the `hc` templates, which are this branch's. `heelr` is `target/debug/heelr`, and `claude` is a stub that starts nothing.
-- **What it refuses:** a folder that holds something it didn't make, one that you don't own or that others can write to, your own app home, a window that's already running, a path too long for the app's socket, and one with an apostrophe or another character that breaks the sample's commands. It makes a new folder with mode 700.
+- **What it refuses:** a folder that holds something it didn't make, one that you don't own or that others can write to, your own app home, a window that's already running, a process it can't tell is its own, a path too long for the app's socket, and one with an apostrophe or another character that breaks the sample's commands. It makes a new folder with mode 700.
 - **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
 - **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
 - **Source `env` again after each start,** because the display's number can change.
 - **To send keys,** use XTEST on the `DISPLAY` that `env` sets. XTEST's Shift and Ctrl are dropped there, so set them with `XkbLockModifiers`, and clear them after the key.
+- **To click,** use XTEST too, and add the window's place on the display to each position in a shot. Weston doesn't put the window at 0,0, and `XTranslateCoordinates` on the window named `Herdr` gives its place. The app's log line that it found no mouse pointer doesn't stop a click.
 - **Try each key both before any click and after one.** A click moves the focus, so a test that clicks first misses a view that starts with none, and one that never clicks misses a view that loses it.
 
 ## Reviewing the manual

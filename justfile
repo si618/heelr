@@ -482,7 +482,7 @@ sample-window folder action="start":
     #!/usr/bin/env bash
     set -euo pipefail
     fail() { echo "sample-window: $1" >&2; exit 1; }
-    [ "$(uname -s)" = Linux ] || fail "it runs on Linux only, because it needs gamescope"
+    [ "$(uname -s)" = Linux ] || fail "it runs on Linux only, because it needs Weston's headless display"
     [ -n "$1" ] || fail "name a folder"
     folder="$(realpath -m -- "$1")"
     # Each of these breaks a template's command, PATH, or the file ENV names.
@@ -500,16 +500,26 @@ sample-window folder action="start":
     mark="$folder/.heelr-sample-window"
     made() { [ -f "$mark" ] && [ "$(cat "$mark")" = "$session" ]; }
     # A process number is used again after its process ends, so check whose it is.
-    live() { [ -s "$folder/pid" ] && tr '\0' '\n' 2>/dev/null < "/proc/$(cat "$folder/pid")/environ" | grep -qx "HC_SESSION=$session"; }
-    stop() {
-        # setsid made gamescope lead a process group. gamescope ends the app and its X server.
-        if live; then
-            group="$(cat "$folder/pid")"
-            kill "$group"
-            for _ in {1..50}; do kill -0 -- "-$group" 2>/dev/null || break; sleep 0.1; done
-            kill -KILL -- "-$group" 2>/dev/null || true
+    live() {
+        local pid environment
+        pid="$(cat "$folder/$1.pid" 2>/dev/null)" && kill -0 "$pid" 2>/dev/null || return 1
+        if ! environment="$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ")"; then
+            if kill -0 "$pid" 2>/dev/null; then fail "can't tell whether process $pid is the sample's $1: end it if it is, then delete $folder/$1.pid"; fi
+            return 1
         fi
-        rm -f "$folder/pid"
+        grep -qx "HC_SESSION=$session" <<< "$environment"
+    }
+    stop() {
+        # setsid made each lead a process group. Weston goes last, and ends its X server.
+        for program in herdr-app weston; do
+            if live "$program"; then
+                group="$(cat "$folder/$program.pid")"
+                kill "$group"
+                for _ in {1..50}; do kill -0 -- "-$group" 2>/dev/null || break; sleep 0.1; done
+                kill -KILL -- "-$group" 2>/dev/null || true
+            fi
+            rm -f "$folder/$program.pid"
+        done
         ( . "$folder/env"; hc server stop )
     }
     case "$2" in
@@ -526,14 +536,14 @@ sample-window folder action="start":
         if [ -n "$dir" ] && [ ! -e "$dir/../.heelr-sample-window" ]; then path="$path:$dir"; fi
     done <<< "$PATH:"
     PATH="${path#:}"
-    for program in gamescope herdr-app hc; do
+    for program in weston herdr-app hc; do
         command -v "$program" >/dev/null || fail "$program isn't on PATH, so install it first"
     done
     if [ -e "$folder" ] && ! made && [ -n "$(ls -A "$folder")" ]; then fail "$folder holds something this recipe didn't make"; fi
     for home in "$HOME/.config/herdr-app" "${HERDR_APP_HOME:-}"; do
         if [ -n "$home" ] && [ "$(realpath -m -- "$home")" = "$(realpath -m -- "$folder/app")" ]; then fail "$folder/app is your own app home"; fi
     done
-    if live; then fail "it's running already: run just sample-window $1 stop"; fi
+    if live herdr-app || live weston; then fail "it's running already: run just sample-window $1 stop"; fi
     # The path of a socket has at most 107 bytes.
     socket="$folder/app/herdr-app.sock"
     [ "$(printf %s "$socket" | wc -c)" -le 107 ] || fail "$folder is too long a path for the app's socket"
@@ -560,14 +570,25 @@ sample-window folder action="start":
     } > "$folder/env"
     just install-mods "$folder/app"
     . "$folder/env"
-    trap 'stop; echo "sample-window: it did not start, and $folder/log says why" >&2' EXIT
+    trap 'stop; echo "sample-window: it did not start, and $folder/log and weston.log say why" >&2' EXIT
     # The app would start a core with a cut-down environment, so start it from this one first.
     hc server start
     just install-templates
-    # gamescope sets DISPLAY to its own X server, which the environment file then names.
-    setsid gamescope --backend headless -W 1600 -H 1000 -- bash -c \
-        'unset WAYLAND_DISPLAY; printf "export DISPLAY=%s\\nunset WAYLAND_DISPLAY\\n" "$DISPLAY" | tee "$1/shell" >> "$1/env"; exec herdr-app' _ "$folder" > "$folder/log" 2>&1 < /dev/null &
-    echo $! > "$folder/pid"
+    rm -f "$folder/weston.log"
+    setsid weston --backend=headless --xwayland --socket="$session" --idle-time=0 --width=1600 --height=1000 \
+        --log="$folder/weston.log" > "$folder/log" 2>&1 < /dev/null &
+    echo $! > "$folder/weston.pid"
+    # Weston picks the X display's number, and names it in its log.
+    for _ in {1..50}; do
+        display="$(sed -n 's/.*xserver listening on display \(:[0-9]*\).*/\1/p' "$folder/weston.log" 2>/dev/null || true)"
+        if [ -n "$display" ]; then break; fi
+        sleep 0.1
+    done
+    [ -n "$display" ] || exit 1
+    printf 'export DISPLAY=%s\nunset WAYLAND_DISPLAY\n' "$display" | tee "$folder/shell" >> "$folder/env"
+    . "$folder/env"
+    setsid herdr-app >> "$folder/log" 2>&1 < /dev/null &
+    echo $! > "$folder/herdr-app.pid"
     for _ in {1..100}; do
         if herdr-app status >/dev/null 2>&1; then
             trap - EXIT

@@ -152,4 +152,5 @@ workitems
 worktrees
 wslpath
 XTEST
+xwayland
 zizmor
