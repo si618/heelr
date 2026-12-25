@@ -239,6 +239,19 @@ fn threads_makes_one_thread_of_two_findings_the_verifier_says_are_one_defect() {
 }
 
 #[test]
+fn threads_joins_a_third_finding_to_one_that_another_already_stands_for() {
+    let (_state, repo, space) = two_on_a_line();
+    record(&space, repo.path(), None, report(2), 7).unwrap();
+    vote(&space, repo.path(), "F1", true, "traced it", false, 8).unwrap();
+    vote_same(&space, &repo, "F2", "F1", true);
+
+    vote_same(&space, &repo, "F3", "F1", true);
+
+    let one = ("F2".to_string(), "F1 F3".to_string(), Verdict::Confirmed);
+    assert_eq!(shown(&space, &repo), [one]);
+}
+
+#[test]
 fn threads_joins_two_findings_only_when_both_were_judged_and_alike() {
     // The two votes that give each verdict, as real and there before the change.
     let verdicts = [
