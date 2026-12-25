@@ -41,6 +41,7 @@ followable
 Forgejo
 formatters
 fsmonitor
+gamescope
 Gebert
 Geist
 gitdir
@@ -92,6 +93,7 @@ pathspec
 pathspecs
 peekable
 Pocock
+POWERLEVEL
 prolog
 proptest
 pullrequest
@@ -111,6 +113,7 @@ rsplit
 rustix
 secondmates
 Segoe
+setsid
 severities
 Shepherdr
 Shiki
@@ -148,4 +151,6 @@ wordmark
 workitems
 worktrees
 wslpath
+XTEST
+xwayland
 zizmor
