@@ -228,7 +228,7 @@ pub struct Finding {
     /// white space collapsed.
     pub key: String,
     /// Whether it's a thread of its own until a verifier says it's the same defect as another.
-    /// False in a log from before 2026-12-25, whose findings on one line are one thread.
+    /// False means findings on one line belong to one thread.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(skip))]
     pub apart: bool,
