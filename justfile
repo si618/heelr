@@ -485,6 +485,10 @@ sample-window folder action="start":
     [ "$(uname -s)" = Linux ] || fail "it runs on Linux only, because it needs gamescope"
     [ -n "$1" ] || fail "name a folder"
     folder="$(realpath -m -- "$1")"
+    # Each of these breaks a template's command, PATH, or the file ENV names.
+    case "$folder" in
+        *[\'\\:\$\`$'\n']*) fail "$folder has a ', \\, :, \$, \`, or line break in its path, which breaks the commands of the sample's agents or shells" ;;
+    esac
     # The recipe runs what the folder holds, so nobody else may write there.
     if [ -e "$folder" ]; then
         [ -d "$folder" ] || fail "$folder isn't a folder"
