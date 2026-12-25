@@ -12,6 +12,7 @@ use crate::playbook::{self, Playbook};
 use crate::reviewers;
 use crate::session;
 use crate::state::Space;
+use crate::text::QUOTING;
 
 use super::{MOST_TASKS, sample};
 
@@ -184,7 +185,7 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
    - This is a Heelr demo.
    - Work in the folder you start in, `{worktree}`. Don't touch anything outside it.
    - Keep it cheap. {reads}. Don't build the code or run its tests: the machine might have no compiler for it, and `heelr run deliver` runs the check that the repository's `.heelr.json` declares.
-   - {source}. Do it in 3 steps. After step N, report it with `heelr run status '<what you did>' --done <N times 30>`.
+   - {source}. Do it in 3 steps. After step N, report it with `heelr run status '<what you did>' --done <N times 30>`. {QUOTING}
    Then it has the run's own task:
 {tasks}   And it closes with these lines:
    - After step 3, record one learning, which an agent reads when the demo ends: `heelr learn '<the one thing this brief left you to work out or guess>' --helped '<what the brief should have said>' --about prompt`. Make nothing up. If it left you nothing, run `heelr learn 'The brief left me nothing to work out' --helped 'nothing' --about prompt`.
@@ -197,7 +198,7 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
 5. When the news says {are} ready, check that each run changed its task's file: `git -C {worktree} status --short` lists {files}. Then tell the engineer what each review found, and that {wait} for a review of their own. Give them both ways to do it:
    - In the Herdr app, with space `{space}` shown: `review` on a run in the `heelr` panel's inbox opens its diff. A click on a line asks for a fix there, and `Finish` lists what goes, with one button that sends the fixes or approves the round.
    - In a terminal Heelr didn't start, such as your own shell, and not with `!` in a Heelr terminal: `heelr review comment --body '<text>' --file <file> --line <n> --folder {worktree} --space {space}` asks for a fix, and `heelr review finish --folder {worktree} --space {space}` prints what goes and the command that sends it, which takes the same `--folder` and `--space`.
-   Write each command out in full for each run, with nothing left for them to fill in: a real comment such as `say in the error what was refused`, the run's task file, and a line the run added, which `git -C {worktree} diff` shows. A command they paste as it is then asks for a change the worker can make.
+   Write each command out in full for each run, with nothing left for them to fill in: a real comment with no apostrophe in it, such as `say in the error what was refused`, the run's task file, and a line the run added, which `git -C {worktree} diff` shows. A command they paste as it is then asks for a change the worker can make.
    Suggest they {suggest}, so they see both. Never run `heelr review comment`, `heelr review send`, or `heelr review approve` yourself: the verdict is the engineer's.
 6. Wait for the news of each verdict. Don't start anything else.
    - News that a run has changes to make means its worker has them. Tell the engineer so in one line. Its reviewers review the change, so wait for the news that the run is ready again, then tell the engineer it waits for their review once more.
@@ -534,7 +535,7 @@ mod tests {
 
         assert!(
             route.contains(
-                "Write each command out in full for each run, with nothing left for them to fill in: a real comment such as `say in the error what was refused`, the run's task file, and a line the run added"
+                "Write each command out in full for each run, with nothing left for them to fill in: a real comment with no apostrophe in it, such as `say in the error what was refused`, the run's task file, and a line the run added"
             ),
             "{route}"
         );
@@ -622,7 +623,7 @@ mod tests {
             "{route}"
         );
         assert!(
-            route.contains("After step N, report it with `heelr run status '<what you did>' --done <N times 30>`."),
+            route.contains("After step N, report it with `heelr run status '<what you did>' --done <N times 30>`. Keep the single quotes, because a shell acts on a backtick or a `$` inside double ones, and write an apostrophe as `'\\''`.\n"),
             "{route}"
         );
     }
