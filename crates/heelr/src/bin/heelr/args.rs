@@ -500,6 +500,9 @@ pub(crate) enum ReviewCommand {
         /// The defect was there before the review's base
         #[arg(long, conflicts_with = "not_real")]
         pre_existing: bool,
+        /// The earlier finding on its line that this one is the same defect as
+        #[arg(long, value_name = "FINDING")]
+        same_as: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,

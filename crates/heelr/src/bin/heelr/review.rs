@@ -141,17 +141,18 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             real,
             reason,
             pre_existing,
+            same_as,
             ..
         } => {
-            let voted = findings::vote(
-                &space,
-                &folder,
-                &finding,
+            let vote = findings::Vote {
+                finding,
+                at: run::now(),
                 real,
-                &reason,
+                reason,
                 pre_existing,
-                run::now(),
-            )?;
+                same_as,
+            };
+            let voted = findings::cast(&space, &folder, vote)?;
             let output = render(&voted, json, findings::Voted::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

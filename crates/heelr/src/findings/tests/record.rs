@@ -240,18 +240,19 @@ fn record_sets_a_finding_apart_from_the_settled_one_it_names() {
 }
 
 #[test]
-fn record_makes_one_thread_of_a_new_defect_two_reviewers_set_apart_from_a_settled_one() {
+fn record_keeps_two_new_defects_in_the_code_of_a_settled_one_until_a_verifier_joins_them() {
     let (_state, repo, space) = settled_in_round_1();
-    let by_security = Report {
-        reviewer: Reviewer::Security,
-        ..not_same(&["F1"])
-    };
-
-    record(&space, repo.path(), None, by_security, 8).unwrap();
+    record(&space, repo.path(), None, not_same(&["F1"]), 8).unwrap();
     record(&space, repo.path(), None, not_same(&["F1"]), 9).unwrap();
 
-    let second = threads_of(&space, &repo, 2);
-    assert_eq!(second, [("F2".to_string(), vec!["F3".to_string()], true)]);
+    let before = threads_of(&space, &repo, 2);
+    vote(&space, repo.path(), "F2", true, "traced it", false, 10).unwrap();
+    vote_same(&space, &repo, "F3", "F2", true);
+    let after = threads_of(&space, &repo, 2);
+
+    let waits = |id: &str| (id.to_string(), vec![], true);
+    assert_eq!(before, [waits("F2"), waits("F3")]);
+    assert_eq!(after, [("F2".to_string(), vec!["F3".to_string()], false)]);
 }
 
 #[test]
@@ -267,7 +268,7 @@ fn record_matches_a_third_defect_in_a_later_round_to_both_settled_ones() {
     let with_one = record(&space, repo.path(), None, not_same(&["F1"]), 13).unwrap();
     record(&space, repo.path(), None, not_same(&["F1", "F2"]), 14).unwrap();
 
-    // F3 is in F2's thread, so it has no verdict of its own to match.
+    // No verifier judged F3, so it settles nothing.
     assert_eq!(
         with_none.known,
         Some(("F1".to_string(), Verdict::Confirmed))

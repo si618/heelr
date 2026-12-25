@@ -1,7 +1,7 @@
 //! A thread of a review: a comment of the engineer's or a finding of a reviewer's, what was
 //! said in it since, what the engineer decided, and what it waits for. It's worked out from
-//! the review's threads log each time it's read. Findings on one line are one thread, which
-//! any of their ids names, except one that stands apart: [`findings::Finding::apart`].
+//! the review's threads log each time it's read. Findings that the verifiers say are one
+//! defect are one thread, which any of their ids names.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

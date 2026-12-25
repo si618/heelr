@@ -184,6 +184,30 @@ fn text_gives_each_finding_its_place_claim_reason_and_fenced_code() {
 }
 
 #[test]
+fn text_gives_the_worker_each_defect_on_one_line() {
+    let (_state, repo, space) = confirmed();
+    let other = Report {
+        summary: "beta is written twice".to_string(),
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, other, 4).unwrap();
+    findings::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
+    let threads = threads_of(&space, &repo);
+
+    let written = text(
+        &name_of(&repo),
+        &round_one(&space, &repo),
+        &to_fix(&threads),
+    );
+
+    let given = ids_in(&written);
+    assert_eq!(given.into_iter().collect::<Vec<_>>(), ["F1", "F2"]);
+    for claim in ["beta is never read", "beta is written twice"] {
+        assert!(written.contains(claim), "{written}");
+    }
+}
+
+#[test]
 fn text_keeps_a_claim_on_one_line() {
     let (_state, repo, space) = reviewed();
     let report = Report {

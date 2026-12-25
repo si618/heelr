@@ -19,6 +19,36 @@ fn vote_gives_the_verdict_the_votes_come_to() {
 }
 
 #[test]
+fn cast_joins_a_finding_only_to_one_a_verifier_judges_before_it_on_its_line() {
+    let (_state, repo, space) = reviewed();
+    let note = Report {
+        severity: Severity::Note,
+        ..report(2)
+    };
+    for on in [note, report(1), report(2), report(2)] {
+        record(&space, repo.path(), None, on, 5).unwrap();
+    }
+
+    let refused = ["F1", "F2", "F3", "F4"].map(|other| {
+        let vote = Vote {
+            finding: "F3".to_string(),
+            same_as: Some(other.to_string()),
+            ..a_vote(true, false)
+        };
+        let error = cast(&space, repo.path(), vote).unwrap_err();
+        error.root_cause().to_string()
+    });
+    vote_same(&space, &repo, "F4", "F3", true);
+
+    assert_eq!(
+        refused,
+        ["F1", "F2", "F3", "F4"].map(|other| format!(
+            "{other} isn't a finding recorded before F3 on the line F3 starts on"
+        ))
+    );
+}
+
+#[test]
 fn vote_refuses_a_finding_that_was_never_recorded() {
     let (_state, repo, space) = reviewed();
 

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::{Error, advice};
-use crate::findings::{self, Finding, Judged};
+use crate::findings::{self, Entry, Finding, Judged};
 use crate::git;
 use crate::hc::{
     Hc, Launch, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, require_template,
@@ -164,7 +164,12 @@ pub(crate) fn judge(
     let text = if fake {
         demo::fake_verifying(&reviewer::titled_run(space, &round.root, &worktree), &ids)
     } else {
-        brief(&worktree, round, &waiting)
+        brief(
+            &worktree,
+            round,
+            &waiting,
+            &findings::entries(space, &worktree)?,
+        )
     };
     let path = space.verifier_brief(&worktree, round.n);
     write_whole(&path, &text)?;
@@ -241,7 +246,7 @@ fn role_name(nth: u32) -> String {
 
 /// The brief a verifier reads before it starts. The template holds what every verifier is
 /// told, and this holds the round's commits and the findings to judge.
-fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
+fn brief(worktree: &str, round: &Round, waiting: &[&Judged], entries: &[Entry]) -> String {
     let (base, to) = (round.base.as_str(), round.snapshot.as_str());
     let mut text = format!(
         "# Findings to verify: {worktree}, round {}\n\n\
@@ -261,7 +266,7 @@ fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
     );
     for thread in waiting {
         text.push('\n');
-        text.push_str(&section(&thread.finding, round));
+        text.push_str(&section(&thread.finding, round, entries));
     }
     let _ = write!(
         text,
@@ -273,13 +278,16 @@ fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
          - **It can happen, and it could before the work began:** `heelr review vote <id> \
          --real --pre-existing --reason '<the path, and where the base holds it>'`\n\
          - **It can't happen:** `heelr review vote <id> --not-real --reason '<what in the \
-         code rules it out>'`\n",
+         code rules it out>'`\n\
+         - **It's the same defect as one listed as earlier on its line:** give it the same \
+         verdict, and add `--same-as <id>`, so the worker fixes it once. A different defect \
+         on that line gets a vote of its own.\n",
     );
     text
 }
 
 /// One finding of `round` as the verifier reads it.
-fn section(finding: &Finding, round: &Round) -> String {
+fn section(finding: &Finding, round: &Round, entries: &[Entry]) -> String {
     let place = if finding.end_line > finding.line {
         format!("{}:{}-{}", finding.file, finding.line, finding.end_line)
     } else {
@@ -307,6 +315,14 @@ fn section(finding: &Finding, round: &Round) -> String {
             text,
             "- **Said to be the same elsewhere:** {}",
             one_line(&finding.instances.join(", "))
+        );
+    }
+    for other in findings::before_on_line(entries, finding) {
+        let _ = writeln!(
+            text,
+            "- **Earlier on this line, {}:** {}",
+            other.id,
+            one_line(&other.summary)
         );
     }
     if let Some(merged) = round.from_base(&finding.file) {
@@ -663,6 +679,29 @@ mod tests {
             "{brief}"
         );
         assert!(brief.contains("\n```\nalpha\nbeta\n```\n"), "{brief}");
+    }
+
+    #[test]
+    fn start_gives_each_finding_on_a_line_and_names_the_earlier_one() {
+        let (_state, repo, space) = found();
+        let other = Report {
+            summary: "beta is written twice".to_string(),
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, other, 3).unwrap();
+
+        let verifying = start(&shell(), &space, "sp1", repo.path(), 1).unwrap();
+
+        let brief = brief_of(&verifying);
+        assert_eq!(verifying.findings, ["F1", "F2"]);
+        assert!(
+            brief.contains("- **Claim:** beta is written twice\n"),
+            "{brief}"
+        );
+        let earlier = "- **Earlier on this line, F1:** beta is never read\n";
+        assert_eq!(brief.matches("- **Earlier on this line").count(), 1);
+        assert!(brief.contains(earlier), "{brief}");
+        assert!(brief.contains("add `--same-as <id>`"), "{brief}");
     }
 
     #[test]
