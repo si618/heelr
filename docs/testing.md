@@ -118,7 +118,7 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 ```
 
 - **What's its own:** the X display, the app home, the `hc` session, Heelr's state and settings, and the `hc` templates, which are this branch's. `heelr` is `target/debug/heelr`, and `claude` is a stub that starts nothing.
-- **What it refuses:** a folder that holds something it didn't make, your own app home, a window that's already running, and a path too long for the app's socket.
+- **What it refuses:** a folder that holds something it didn't make, one that you don't own or that others can write to, your own app home, a window that's already running, and a path too long for the app's socket. It makes a new folder with mode 700.
 - **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
 - **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
 - **Source `env` again after each start,** because the display's number can change.
