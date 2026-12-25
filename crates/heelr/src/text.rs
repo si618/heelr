@@ -8,7 +8,7 @@ pub(crate) fn one_line(text: &str) -> String {
 
 /// How a prompt says to type the free text of a command it shows, in place of `'<text>'`.
 pub(crate) const QUOTING: &str = "Keep the single quotes, because a shell acts on a backtick \
-    or a `$` inside double ones, and write an apostrophe as `'\\''`.";
+    or a `$` inside double ones, and write an apostrophe as `'\\''`, or `''` in PowerShell.";
 
 /// Whether `c` hides or turns the text around it: what Unicode says to draw nothing for, and
 /// its line separators.

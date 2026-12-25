@@ -743,7 +743,9 @@ mod tests {
             "{brief}"
         );
         assert!(
-            brief.contains("write an apostrophe as `'\\''`. Name code without backticks"),
+            brief.contains(
+                "write an apostrophe as `'\\''`, or `''` in PowerShell. Name code without backticks"
+            ),
             "{brief}"
         );
     }

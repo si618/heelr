@@ -141,9 +141,18 @@ fn prompts_show_the_text_of_a_command_in_single_quotes() {
         .map(|(shown, _)| shown)
         .filter(|shown| shown.contains('\''))
         .collect();
+    let posix_alone: Vec<&str> = prompts
+        .iter()
+        .flat_map(|prompt| prompt.lines())
+        .filter(|line| {
+            line.matches(r"`'\''`").count()
+                != line.matches(r"`'\''`, or `''` in PowerShell").count()
+        })
+        .collect();
 
     assert_eq!(double, Vec::<&str>::new());
     assert_eq!(broken, Vec::<&str>::new());
+    assert_eq!(posix_alone, Vec::<&str>::new());
 }
 
 #[test]

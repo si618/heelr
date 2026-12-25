@@ -497,7 +497,7 @@ fn read_shows_text_in_single_quotes_and_how_to_write_an_apostrophe_in_them() {
     let (_, recording) = brief.split_once("## Recording").unwrap();
     assert!(!recording.contains('"'), "{recording}");
     for shown in [
-        "write an apostrophe as `'\\''`. Name code without backticks",
+        "write an apostrophe as `'\\''`, or `''` in PowerShell. Name code without backticks",
         "--summary '<one sentence>' --scenario '<the steps to what goes wrong, and for whom>' --evidence '<",
         "--not-reviewed '<why>'`",
     ] {

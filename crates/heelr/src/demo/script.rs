@@ -623,7 +623,7 @@ mod tests {
             "{route}"
         );
         assert!(
-            route.contains("After step N, report it with `heelr run status '<what you did>' --done <N times 30>`. Keep the single quotes, because a shell acts on a backtick or a `$` inside double ones, and write an apostrophe as `'\\''`.\n"),
+            route.contains("After step N, report it with `heelr run status '<what you did>' --done <N times 30>`. Keep the single quotes, because a shell acts on a backtick or a `$` inside double ones, and write an apostrophe as `'\\''`, or `''` in PowerShell.\n"),
             "{route}"
         );
     }
