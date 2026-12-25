@@ -336,7 +336,7 @@ fn warnings_name_a_finding_until_it_is_verified_and_then_until_it_is_decided() {
     let (_state, repo, space) = found(Severity::Must);
 
     let unverified = warnings_of(&space, &repo);
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
     let confirmed = warnings_of(&space, &repo);
     decide(&space, &repo, "F1", Action::Leave);
     let decided = warnings_of(&space, &repo);

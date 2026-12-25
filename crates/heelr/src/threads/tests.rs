@@ -204,7 +204,8 @@ fn question_settles_once_its_answer_is_opened() {
 fn finding_says_what_its_verifiers_made_of_it() {
     let judged = |real, pre_existing| {
         let (_state, repo, space) = found(Severity::Must);
-        findings::vote(&space, repo.path(), "F1", real, "read it", pre_existing, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", real, "read it", pre_existing, 4)
+            .unwrap();
         stands(&space, &repo)
     };
 

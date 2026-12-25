@@ -951,31 +951,6 @@ pub fn record(
         })
 }
 
-/// Records a verifier's vote on the finding with the id `id`, as [`cast`] does.
-///
-/// # Errors
-///
-/// Returns the errors [`cast`] does.
-pub fn vote(
-    space: &Space,
-    folder: &Path,
-    id: &str,
-    real: bool,
-    reason: &str,
-    pre_existing: bool,
-    at: u64,
-) -> anyhow::Result<Voted> {
-    let vote = Vote {
-        finding: id.to_string(),
-        at,
-        real,
-        reason: reason.to_string(),
-        pre_existing: real && pre_existing,
-        same_as: None,
-    };
-    cast(space, folder, vote)
-}
-
 /// Records `vote`, and gives the verdict the votes on its finding now come to.
 ///
 /// # Errors
@@ -1204,6 +1179,9 @@ pub(crate) fn judged(entries: &[Entry]) -> Vec<(&Finding, Verdict)> {
 fn said(finding: &Finding) -> usize {
     finding.failure_scenario.len() + finding.evidence.as_ref().map_or(0, String::len)
 }
+
+#[cfg(test)]
+pub(crate) mod fixture;
 
 #[cfg(test)]
 mod tests;

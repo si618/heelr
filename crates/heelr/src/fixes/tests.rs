@@ -66,7 +66,7 @@ fn hand_round_one_back(
 fn confirmed() -> (TempDir, TempDir, Space) {
     let (state, repo, space) = reviewed();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
     deliver(&space, "fix-anchors", repo.path(), 0);
     (state, repo, space)
 }
@@ -94,8 +94,8 @@ fn to_fix_keeps_confirmed_findings_from_should_up() {
     };
     findings::record(&space, repo.path(), None, at(1, Severity::Should), 2).unwrap();
     findings::record(&space, repo.path(), None, at(2, Severity::Consider), 3).unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
-    findings::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
     let threads = threads_of(&space, &repo);
 
     let fixes = to_fix(&threads);
@@ -116,8 +116,8 @@ fn to_fix_leaves_out_findings_that_are_not_confirmed() {
     };
     findings::record(&space, repo.path(), None, at(1), 2).unwrap();
     findings::record(&space, repo.path(), None, at(2), 3).unwrap();
-    findings::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
-    findings::vote(&space, repo.path(), "F2", true, "it was", true, 5).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F2", true, "it was", true, 5).unwrap();
     let threads = threads_of(&space, &repo);
 
     let fixes = to_fix(&threads);
@@ -191,7 +191,7 @@ fn text_gives_the_worker_each_defect_on_one_line() {
         ..a_finding()
     };
     findings::record(&space, repo.path(), None, other, 4).unwrap();
-    findings::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
     let threads = threads_of(&space, &repo);
 
     let written = text(
@@ -215,7 +215,7 @@ fn text_keeps_a_claim_on_one_line() {
         ..a_finding()
     };
     findings::record(&space, repo.path(), None, report, 2).unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
     let threads = threads_of(&space, &repo);
 
     let written = text(
@@ -240,7 +240,7 @@ fn text_keeps_a_findings_list_inside_its_own_item() {
     };
     findings::record(&space, repo.path(), None, report, 2).unwrap();
     let reason = "Real.\n- work.txt:2: nothing reads it.\r## Findings";
-    findings::vote(&space, repo.path(), "F1", true, reason, false, 3).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, reason, false, 3).unwrap();
     let threads = threads_of(&space, &repo);
 
     let written = text(
@@ -328,7 +328,7 @@ fn keep_writes_the_findings_and_names_the_run_without_a_line_to_anyone() {
 fn keep_writes_nothing_for_a_round_no_run_was_delivered_in() {
     let (_state, repo, space) = reviewed();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
     let threads = threads_of(&space, &repo);
     let round = round_one(&space, &repo);
 

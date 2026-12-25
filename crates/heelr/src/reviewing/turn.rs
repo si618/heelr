@@ -769,7 +769,7 @@ mod tests {
     fn turn_ended_counts_the_verdicts_when_every_finding_already_has_one() {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 4).unwrap();
         let hc = watcher();
 
@@ -799,7 +799,7 @@ mod tests {
         };
         findings::record(&space, repo.path(), None, later(1), 5).unwrap();
         findings::record(&space, repo.path(), None, later(2), 6).unwrap();
-        findings::vote(&space, repo.path(), "F3", false, "it's read", false, 7).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F3", false, "it's read", false, 7).unwrap();
         let hc = watcher();
 
         let line = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9).line;
@@ -900,7 +900,7 @@ mod tests {
                 name_of(&repo)
             )
         );
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 10).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 10).unwrap();
         let (threads, _) = findings::threads(&space, &name_of(&repo), 1).unwrap();
         assert_eq!(threads[0].verdict, Verdict::Unverified);
     }
@@ -1170,7 +1170,7 @@ mod tests {
         findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
 
         let said = turn_ended(&watcher(), &space, "sp1", &verifier_of(&repo), None, 5);
 
@@ -1221,7 +1221,7 @@ mod tests {
         findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
-        findings::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
 
         let said = turn_ended(&watcher(), &space, "sp1", &verifier_of(&repo), None, 5);
 

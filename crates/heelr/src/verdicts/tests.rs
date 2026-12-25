@@ -185,7 +185,8 @@ fn announce_makes_no_news_of_a_submission_taken_out_again_whose_id_a_later_one_t
 fn announce_makes_an_approval_news_again_once_a_finding_was_confirmed_since_the_last() {
     let (_state, repo, space) = found(Severity::Must);
     approve(&with_worker(), &space, repo.path(), 9).unwrap();
-    crate::findings::vote(&space, repo.path(), "F1", true, "traced it", false, 10).unwrap();
+    crate::findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 10)
+        .unwrap();
     decide(&space, &repo, "F1", Action::Leave);
     approve(&with_worker(), &space, repo.path(), 11).unwrap();
 

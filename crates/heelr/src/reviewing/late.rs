@@ -107,7 +107,7 @@ mod tests {
         let (_state, repo, space) = approved_with_one_not_judged();
 
         let before = late(&space, &name_of(&repo)).unwrap();
-        findings::vote(&space, repo.path(), "F2", true, "traced it", false, 7).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 7).unwrap();
         let after = late(&space, &name_of(&repo)).unwrap();
 
         assert_eq!(before, None, "F1 was confirmed when the engineer approved");
@@ -124,7 +124,7 @@ mod tests {
     fn late_is_none_for_a_finding_a_verifier_rejected_after_the_approval() {
         let (_state, repo, space) = approved_with_one_not_judged();
 
-        findings::vote(&space, repo.path(), "F2", false, "it can't", false, 7).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", false, "it can't", false, 7).unwrap();
 
         assert_eq!(late(&space, &name_of(&repo)).unwrap(), None);
     }
@@ -135,7 +135,7 @@ mod tests {
         deliver(&space, Some(repo.path()));
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
 
         assert_eq!(late(&space, &name_of(&repo)).unwrap(), None);
     }

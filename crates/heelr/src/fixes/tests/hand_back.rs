@@ -73,7 +73,7 @@ fn hand_back_goes_to_the_run_delivered_last_in_the_worktree() {
 fn hand_back_hands_nothing_back_when_no_run_was_delivered_in_the_worktree() {
     let (_state, repo, space) = reviewed();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
     let hc = with_worker();
     let threads = threads_of(&space, &repo);
 
@@ -224,7 +224,7 @@ fn hand_back_starts_a_new_session_in_the_worktree_when_the_workers_folder_is_gon
 fn hand_back_hands_nothing_back_for_a_round_that_opened_before_any_run_was_delivered() {
     let (_state, repo, space) = reviewed();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
     deliver(&space, "fix-anchors", repo.path(), 4);
     let hc = with_worker();
 
@@ -388,7 +388,7 @@ fn hand_back_names_only_a_finding_confirmed_since_the_others_went_back() {
     record_a_second(&space, &repo);
     let hc = with_worker();
     hand_round_one_back(&hc, &space, &repo).unwrap();
-    findings::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
 
     let back = hand_back_since(&hc, &space, &repo).unwrap().unwrap();
 
@@ -413,7 +413,7 @@ fn hand_back_leaves_the_file_as_it_was_when_a_later_line_is_not_sent() {
     let hc = with_worker();
     hand_round_one_back(&hc, &space, &repo).unwrap();
     let before = fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();
-    findings::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
     hc.refuse_send.set(true);
 
     let result = hand_back_since(&hc, &space, &repo);

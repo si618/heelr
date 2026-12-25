@@ -152,7 +152,7 @@ pub(super) fn confirmed() -> (TempDir, TempDir, Space) {
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
     findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
     write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
     (state, repo, space)
 }
 
@@ -226,7 +226,7 @@ pub(super) fn third_round_confirmed() -> (TempDir, TempDir, Space) {
     findings::record(&space, repo.path(), None, on_line(1), 7).unwrap();
     findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
     write_whole(&space.verifier_brief(&name, 3), "brief").unwrap();
-    findings::vote(&space, repo.path(), "F2", true, "traced it", false, 8).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 8).unwrap();
     (state, repo, space)
 }
 

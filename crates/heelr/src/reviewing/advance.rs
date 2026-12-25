@@ -1061,7 +1061,8 @@ mod tests {
             findings::record(&space, repo.path(), None, changed, at + 1).unwrap();
             findings::done(&space, repo.path(), None, Reviewer::Standards, None, at + 2).unwrap();
             write_whole(&space.verifier_brief(&name_of(&repo), n), "brief").unwrap();
-            findings::vote(&space, repo.path(), id, true, "traced it", false, at + 3).unwrap();
+            findings::fixture::vote(&space, repo.path(), id, true, "traced it", false, at + 3)
+                .unwrap();
             let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, at + 4);
             (hc.sent.borrow().len(), said.closed)
         });

@@ -457,7 +457,7 @@ fn check_can_read_refuses_while_a_reviewer_reads_the_worktree() {
 fn start_tells_a_later_round_what_earlier_rounds_found() {
     let (_state, repo, space) = reviewed();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 4).unwrap();
 
