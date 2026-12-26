@@ -1428,7 +1428,9 @@ mod tests {
     /// Records what `heelr run deliver` does at `at`, with the tree of the work.
     fn deliver_tree(space: &Space, repo: &TempDir, at: u64) {
         deliver_at(space, Some(repo.path()), at);
-        let mut delivery = fixes::last_in(space, repo.path()).unwrap().unwrap();
+        // A temporary folder can be named another way than git names it.
+        let root = git::root(repo.path()).unwrap();
+        let mut delivery = fixes::last_in(space, &root).unwrap().unwrap();
         delivery.tree = run::work_tree(space, repo.path());
         assert!(delivery.tree.is_some());
         space.progress().append(&delivery).unwrap();
