@@ -1358,8 +1358,14 @@ test("detailRows leaves a mark that nothing closes, a name, and a sum as they're
     "** a ** and * b *",
     "\\*not\\* it",
     `**${"x".repeat(501)}**`,
+    "a \uE000 b",
   ])
     assert.equal(looks(text), text);
+  assert.equal(
+    looks("\uE000 **b** `c`"),
+    looks("x **b** `c`").replace("x", "\uE000"),
+  );
+  assert.equal(summaryOf(thread("C1", { claim: "a \uE000 b" })), "a \uE000 b");
 });
 
 test("detailRows links to a web page alone, and says where a link goes", () => {

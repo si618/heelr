@@ -3661,7 +3661,10 @@ function saidRuns(line, within = {}) {
   const runs = [];
   const say = (/** @type {string} */ text, /** @type {object} */ look = {}) =>
     runs.push({ text, code: false, ...within, ...look });
-  const shown = line.replace(SPAN, (span) => HIDDEN.repeat(span.length));
+  // The text can hold the hiding character itself, which isn't code.
+  const shown = line
+    .replaceAll(HIDDEN, "\uE001")
+    .replace(SPAN, (span) => HIDDEN.repeat(span.length));
   let from = 0;
   for (const { 0: all, index, groups = {} } of shown.matchAll(INLINE)) {
     const { code, words, bare, both, bold, star, under } = groups;
