@@ -7,6 +7,7 @@ use super::Installed;
 use crate::error::Error;
 use crate::git;
 use crate::hc::{drover_template, reviewer_template, verifier_template, worker_template};
+use crate::run::brief;
 use crate::stamp;
 use crate::state::{Space, names};
 
@@ -87,10 +88,9 @@ pub fn prompts(space: &Space, installed: &Installed) -> Result<Prompts, Error> {
         .filter(|name| name.ends_with(".md"))
         .map(|name| reviewers_folder.join(name))
         .collect();
-    let briefs = names(&space.briefs())?
+    let briefs = brief::runs(space)?
         .into_iter()
-        .filter(|name| name.ends_with(".md"))
-        .map(|name| space.briefs().join(name))
+        .map(|run| space.brief(&run))
         .collect();
     let rounds = names(&space.reviews())?
         .into_iter()

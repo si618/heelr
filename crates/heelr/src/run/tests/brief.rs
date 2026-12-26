@@ -125,8 +125,8 @@ fn start_keeps_the_text_from_stdin_beside_the_brief_of_a_live_run() {
     let kept = kept_file(result);
     assert_eq!(fs::read(&kept).unwrap(), TEXT.as_bytes());
     assert_eq!(fs::read_to_string(&live).unwrap(), "The live run's.\n");
-    let name = kept.file_stem().unwrap().to_str().unwrap();
-    assert!(check_name(name).is_ok(), "{name}");
+    let space = Space::new(root.path(), "sp1").unwrap();
+    assert_eq!(crate::run::brief::runs(&space).unwrap(), ["fix-anchors"]);
 }
 
 #[test]

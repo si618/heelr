@@ -199,12 +199,16 @@ fn clean_keeps_a_run_the_engineer_has_something_to_submit_to() {
 fn clean_removes_a_brief_that_no_log_names_a_run_for() {
     let (state, space) = space();
     fs::write(space.brief("never-started"), "do it").unwrap();
+    fs::write(space.brief("refused.7-12"), "do it").unwrap();
     fs::write(space.briefs().join("notes.txt"), "kept").unwrap();
 
     let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
 
-    assert_eq!(cleaned.runs, ["never-started", "old", "older"]);
-    assert_eq!(cleaned.briefs, 3);
+    assert_eq!(
+        cleaned.runs,
+        ["never-started", "old", "older", "refused.7-12"]
+    );
+    assert_eq!(cleaned.briefs, 4);
     assert_eq!(names(&space.briefs()).unwrap(), ["live.md", "notes.txt"]);
 }
 

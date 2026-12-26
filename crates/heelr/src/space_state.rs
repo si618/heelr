@@ -15,6 +15,7 @@ use crate::hc::{AgentState, Hc, Role, space_shown};
 use crate::playbook;
 use crate::review::{self, Round};
 use crate::reviewers;
+use crate::run::brief;
 use crate::run::worktree::{self, Worktree};
 use crate::run::{Progress, done_times, latest_progress, work_folders};
 use crate::session::Session;
@@ -248,35 +249,6 @@ fn recorded_seat(session: &Session) -> Seat {
     }
 }
 
-/// The run names in the briefs folder, sorted.
-fn briefs(space: &Space) -> anyhow::Result<Vec<String>> {
-    let folder = space.briefs();
-    let entries = match fs::read_dir(&folder) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => {
-            return Err(Error::State {
-                path: folder,
-                source,
-            }
-            .into());
-        }
-    };
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|source| Error::State {
-            path: folder.clone(),
-            source,
-        })?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if let Some(run) = name.strip_suffix(".md") {
-            names.push(run.to_string());
-        }
-    }
-    names.sort();
-    Ok(names)
-}
-
 /// The state of `space`, or of the space of the terminal this runs in when `space` is
 /// `None`. `user_settings` is the engineer's settings file, which the space reads as its
 /// user level under its own.
@@ -306,7 +278,7 @@ pub fn show(
     let mut places = work_folders(&folder)?;
     let worktrees = worktree::recorded(&folder)?;
     let reviews = review::all(&folder)?;
-    let briefs = briefs(&folder)?;
+    let briefs = brief::runs(&folder)?;
     let done = done_times(&folder, &progress)?;
 
     let live_of = |role: &Role| {
@@ -624,6 +596,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let space = Space::new(root.path(), SPACE).unwrap();
         state_file(&space.brief("planned"), "the brief");
+        state_file(&space.brief("refused.7-12"), "a refused start's");
 
         let shown = show_in(root.path(), &FakeHc::default());
 

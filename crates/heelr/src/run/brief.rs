@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use super::check_name;
 use crate::error::Error;
-use crate::hc::{Hc, space_of};
-use crate::state::{Space, write_whole};
+use crate::hc::{DEMO_LABEL, Hc, space_of};
+use crate::state::{Space, names, write_whole};
 
 /// Where a run's brief comes from.
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +63,23 @@ pub fn from_stdin(mut input: impl Read, is_terminal: bool) -> anyhow::Result<Str
     }
 }
 
+/// The runs whose brief `space` holds, sorted. A brief that [`keep`] wrote is no run's.
+pub(crate) fn runs(space: &Space) -> Result<Vec<String>, Error> {
+    let mut runs: Vec<String> = names(&space.briefs())?
+        .into_iter()
+        .filter_map(|name| name.strip_suffix(".md").map(str::to_string))
+        .filter(|run| check_name(run).is_ok())
+        .collect();
+    runs.sort();
+    Ok(runs)
+}
+
+/// Whether the terminal this runs in is one a demo started.
+pub(super) fn is_in_demo(hc: &impl Hc) -> Result<bool, Error> {
+    let own = hc.own_address().map(|own| hc.terminal(own)).transpose()?;
+    Ok(own.is_some_and(|own| own.labels.contains_key(DEMO_LABEL)))
+}
+
 /// `error`, which refused `run`, with the path of a file that holds `text`. That's the run's
 /// own copy when the start got that far, and otherwise a new file that `heelr clean` removes.
 pub(super) fn keep(
@@ -75,14 +92,20 @@ pub(super) fn keep(
     error: anyhow::Error,
 ) -> anyhow::Error {
     let kept = || -> anyhow::Result<PathBuf> {
-        let space = Space::new(root, &space_of(hc, space)?)?;
+        let space_id = space_of(hc, space)?;
+        // `heelr demo end` moves or removes the demo's state, so only the demo's own go there.
+        let space = if is_in_demo(hc).unwrap_or(false) {
+            Space::new(root, &space_id)?
+        } else {
+            Space::own(root, &space_id)?
+        };
         if check_name(run).is_ok()
             && fs::read(space.brief(run)).is_ok_and(|held| held == text.as_bytes())
         {
             return Ok(space.brief(run));
         }
-        // A run's name of at most 32 characters, so `heelr clean` takes it as a brief.
-        let file = space.brief(&format!("refused-{at}-{}", std::process::id()));
+        // No run's name holds a dot, so nothing takes this for the brief of a run.
+        let file = space.brief(&format!("refused.{at}-{}", std::process::id()));
         write_whole(&file, text)?;
         Ok(file)
     };
