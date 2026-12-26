@@ -119,9 +119,7 @@ fn never_sent(entries: &[Entry], thread: &Thread, relay: &Relay) -> Option<usize
     (!answered).then_some(at)
 }
 
-/// Records what the drover says the engineer decided in the thread `id`, in place of one it
-/// recorded there that hasn't gone. A decision of the engineer's own stands, and the result
-/// says so. One given again without `passed_on` takes back the same one recorded as passed on.
+/// Records what the engineer decided in the thread `id`, unless they decided it in the review.
 /// The caller has checked that `relay` has words.
 ///
 /// # Errors

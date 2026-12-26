@@ -1263,10 +1263,8 @@ export function finishLabel(list) {
 }
 
 /**
- * The finish list as the pane draws it: each group with what it says when it's empty, and
- * each thread with its buttons. What goes can be taken back. What doesn't can be opened,
- * and one you haven't decided can be left as it is. `adds` is the words that go with it, and
- * says whose they are.
+ * The finish list as the pane draws it: each group with what it says when it's empty, and each
+ * thread with its buttons. `adds` is the words that go with it, and says whose they are.
  * @param {ReviewDiff} diff
  * @param {FinishList} list
  */
