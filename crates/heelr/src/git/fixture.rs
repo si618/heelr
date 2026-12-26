@@ -11,7 +11,8 @@ use super::*;
 pub(crate) fn run(folder: &Path, args: &[&str]) -> String {
     let output = in_folder("git", folder)
         .args(["-c", "user.name=Test", "-c", "user.email=test@localhost"])
-        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+        .args(["-c", "core.autocrlf=false"])
         .args(args)
         .output()
         .unwrap();

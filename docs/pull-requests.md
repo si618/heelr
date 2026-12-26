@@ -1,6 +1,6 @@
 # Pull requests
 
-What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) has the design, and [Review](review.md) has the engine that both a run and a pull request use. Built on 2026-12-24. Since 2026-12-26 a pull request needs no Heelr space, and no clone of yours: until then its review was in an open space that worked in a clone.
+What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) has the design, and [Review](review.md) has the engine that both a run and a pull request use. Built on 2026-12-24. A pull request needs no Heelr space, and no clone of yours. Until 2026-12-26, its review was in an open space that worked in a clone.
 
 `heelr pr review <url>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. Both take `--json`.
 
@@ -50,7 +50,7 @@ A partial clone also fetches from whichever git command reads a missing file, wi
 
 ### Starting from a clone of yours
 
-Since 2026-12-26, the first pull request of a repository reads a clone of yours once, when it finds one, so only what it lacks is downloaded. `git/lent.rs` never writes to your clone, and Reavr's stands alone afterwards: you can move or delete yours.
+Built on 2026-12-26. The first pull request of a repository reads a clone of yours once, when it finds one, so only what it lacks is downloaded. `git/lent.rs` never writes to your clone, and Reavr's stands alone afterwards: you can move or delete yours.
 
 - **Which clone:** the one the command runs in, or else one that a live terminal on this machine is in, whatever its space. It needs a remote on the pull request's repository, and the base branch from that remote or the commit GitHub names as the base. A remote that also fetches from or pushes to another address counts for the second alone, because its branch might hold a commit GitHub was never sent.
 - **What it costs:** git links the files on one disk, and copies them to another. For `rust-clippy`, linking took 0.01 s and 0.1 MB, against 6.5 s and 107 MB for the download.

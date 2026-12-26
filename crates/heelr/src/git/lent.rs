@@ -66,8 +66,7 @@ fn fill(
 ) -> anyhow::Result<()> {
     make(built)?;
     let common = common.to_string_lossy();
-    // With `--local`, git would fail where the two are on different disks. A path alone links
-    // the files too, and copies them there.
+    // Git links object files on one disk and copies them across disks.
     let clone = [
         "-c",
         &no_hooks(partial),
@@ -120,11 +119,11 @@ mod tests {
         let (source, folder) = (repository(), TempDir::new().unwrap());
         let main = super::super::head(source.path()).unwrap().unwrap();
         run(source.path(), &["config", "core.pager", "theirs"]);
-        fs::create_dir_all(source.path().join(".git/hooks")).unwrap();
-        fs::write(source.path().join(".git/hooks/post-checkout"), "x").unwrap();
         run(source.path(), &["checkout", "--quiet", "-b", "unpushed"]);
         commit_file(source.path(), "mine.txt", "mine\n");
         run(source.path(), &["tag", "mine"]);
+        fs::create_dir_all(source.path().join(".git/hooks")).unwrap();
+        fs::write(source.path().join(".git/hooks/post-checkout"), "x").unwrap();
         let clone = folder.path().join("clone");
 
         let is_started = started(source.path(), &folder);

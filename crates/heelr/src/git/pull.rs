@@ -235,10 +235,11 @@ mod tests {
     fn check_out_has_git_lfs_download_nothing() {
         let clone = repository();
         let folder = clone.path();
-        // Git LFS reads this variable in its own smudge filter, which this one stands in for.
+        // Git LFS reads this variable in its own filter, which this one stands in for. The name is
+        // its own too, because a machine's `filter.lfs.process` would run before this.
         let smudge = "echo skip=$GIT_LFS_SKIP_SMUDGE; cat >/dev/null";
-        run(folder, &["config", "filter.lfs.smudge", smudge]);
-        commit_file(folder, ".gitattributes", "*.bin filter=lfs\n");
+        run(folder, &["config", "filter.stand-in.smudge", smudge]);
+        commit_file(folder, ".gitattributes", "*.bin filter=stand-in\n");
         let first = commit_file(folder, "a.bin", "pointer\n");
         let second = commit_file(folder, "b.bin", "pointer\n");
         let path = folder.join("checkout");

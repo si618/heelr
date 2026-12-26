@@ -116,8 +116,14 @@ impl Site {
     fn engineers(&self) -> (PathBuf, String) {
         let clone = self.folder.path().join("engineers");
         let (from, to) = (self.bare(), clone.to_str().unwrap());
-        let args = ["clone", "--quiet", from.to_str().unwrap(), to];
+        let from = from.to_str().unwrap();
+        let args = ["clone", "--quiet", "--origin", "origin", from, to];
         git_run(self.folder.path(), &args);
+        // The longest match wins, so a rewrite of GitHub's address in the machine's config loses.
+        for owner in ["Contoso", "contoso", "fabrikam"] {
+            let own = format!("https://github.com/{owner}/");
+            git_run(&clone, &["config", &format!("url.{own}.insteadOf"), &own]);
+        }
         let github = "https://github.com/Contoso/site.git";
         git_run(&clone, &["remote", "set-url", "origin", github]);
         let unpushed = commit_file(&clone, "mine.txt", "mine\n");
