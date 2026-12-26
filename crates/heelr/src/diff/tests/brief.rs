@@ -108,7 +108,7 @@ fn of_round_keeps_the_brief_when_the_worker_is_started_again() {
     record(&space, 1, Some(repo.path()));
     let before = brief_in(&space, &repo, 1);
     let worktree = name_of(&repo);
-    let round = review::rounds(&space, &worktree, repo.path())
+    let round = review::rounds(&space, &worktree, &git::root(repo.path()).unwrap())
         .unwrap()
         .remove(0);
     let parcel = Parcel {
