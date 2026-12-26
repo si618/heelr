@@ -563,7 +563,7 @@ pub(crate) enum ReviewCommand {
         /// The commit to compare with, for the first round. Defaults to where the branch started
         #[arg(long)]
         base: Option<String>,
-        /// A file to have in this round and every later one, though it would be held back. Repeat it for each
+        /// A file to have in this round and every later one, though it would be held back. Repeat it for each. Only the engineer's terminal takes it
         #[arg(long, value_name = "PATH")]
         include: Vec<PathBuf>,
         /// Start the reviewer on the round: a fresh agent that records what it finds

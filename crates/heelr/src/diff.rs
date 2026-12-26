@@ -137,7 +137,8 @@ pub struct Diff {
     /// Why the diff can still hold work merged in from a base branch, and leave out a file the
     /// run put back. Null when it can't.
     pub merged_note: Option<String>,
-    /// Which new files the round holds back, and how to add one. Null when it holds none back.
+    /// Which new files are held back from the round, one made since included, and how to add
+    /// one. Null when none is.
     pub held_back_note: Option<String>,
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,
@@ -324,6 +325,8 @@ fn read(
         hold_largest(&mut files, keep, hold_over);
     }
     let waited = waiting::waited(space, &worktree)?;
+    let held_back = review::held_back::latest(space, &worktree, found)?;
+    let held_back_note = review::held_back::note(&held_back);
     let waiting = waiting::of_worktree(space, &worktree)?
         .into_iter()
         .map(|kept| kept.submission)
@@ -342,7 +345,7 @@ fn read(
         base: found.compared_with().to_string(),
         old_commit: found.own_from.clone(),
         merged_note: found.merged_note(),
-        held_back_note: review::held_back::note(&found.held_back),
+        held_back_note,
         snapshot: found.snapshot.clone(),
         files,
         threads,

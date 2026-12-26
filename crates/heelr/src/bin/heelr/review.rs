@@ -86,6 +86,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     let space = space.with_settings(settings::file_from_env());
     // The engineer's command needs the space, whose demo's fake drover stands in for them.
     let engineers = match &command {
+        ReviewCommand::Start { include, .. } if !include.is_empty() => Some(Checked::ReviewInclude),
         ReviewCommand::Comment { .. } => Some(Checked::ReviewComment),
         ReviewCommand::Ask { .. } => Some(Checked::ReviewAsk),
         ReviewCommand::Decide { .. } => Some(Checked::ReviewDecide),

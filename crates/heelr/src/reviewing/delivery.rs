@@ -879,6 +879,50 @@ mod tests {
     }
 
     #[test]
+    fn of_run_stops_a_review_whose_worker_added_only_a_file_that_is_held_back() {
+        let (_state, repo, space, hc) = answered(Proposal::Fixed);
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the delivery after round 1 changed nothing a reviewer reads, and 1 new file is held back: `.env` (named like a secret). Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`"
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_names_a_file_held_back_after_the_last_round_when_the_run_is_ready() {
+        let (_state, repo, space, hc) = answered(Proposal::Wontfix);
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 has nothing left for its worker to fix, 1 finding still open, and 1 new file is held back: `.env` (named like a secret)"
+            )
+        );
+    }
+
+    #[test]
+    fn retry_keeps_a_review_open_while_its_worker_has_findings_and_a_file_is_held_back() {
+        let (_state, repo, space, hc) = answered(Proposal::Fixed);
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+        review::start(&space, "sp1", repo.path(), None, 11).unwrap();
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 12);
+
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
     fn of_run_keeps_a_review_open_while_one_finding_to_fix_is_not_declined() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));

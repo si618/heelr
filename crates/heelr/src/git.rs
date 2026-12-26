@@ -337,16 +337,16 @@ fn try_freeze(
     })
 }
 
-/// The tree of the working tree at `root`, with the files [`freeze`] holds when nothing is
-/// included. Two calls give the same id while none of those files changes. It's built in
+/// The tree of the working tree at `root`, with the files [`freeze`] holds for the same
+/// `included`. Two calls give the same id while none of those files changes. It's built in
 /// the index file at `index`, which is removed afterwards.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Git`] when git can't build the tree, and [`Error::GitNotStarted`] when git
 /// can't start.
-pub fn tree(root: &Path, index: &Path) -> anyhow::Result<Frozen> {
-    let tree = head(root).and_then(|head| write_tree(root, head.as_deref(), index, &[]));
+pub fn tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Frozen> {
+    let tree = head(root).and_then(|head| write_tree(root, head.as_deref(), index, included));
     let _ = std::fs::remove_file(index);
     tree
 }
@@ -866,8 +866,8 @@ mod tests {
         let repo = repository();
         fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
 
-        let first = tree(repo.path(), &index_in(&repo)).unwrap().id;
-        let second = tree(repo.path(), &index_in(&repo)).unwrap().id;
+        let first = tree(repo.path(), &index_in(&repo), &[]).unwrap().id;
+        let second = tree(repo.path(), &index_in(&repo), &[]).unwrap().id;
 
         assert_eq!(first, second);
         let files = run(repo.path(), &["ls-tree", "-r", "--name-only", &first]);
@@ -880,10 +880,10 @@ mod tests {
     #[test]
     fn tree_changes_when_a_file_does() {
         let repo = repository();
-        let before = tree(repo.path(), &index_in(&repo)).unwrap();
+        let before = tree(repo.path(), &index_in(&repo), &[]).unwrap();
         fs::write(repo.path().join("kept.txt"), "one\ntwo\nthree\n").unwrap();
 
-        let after = tree(repo.path(), &index_in(&repo)).unwrap();
+        let after = tree(repo.path(), &index_in(&repo), &[]).unwrap();
 
         assert_ne!(after, before);
     }

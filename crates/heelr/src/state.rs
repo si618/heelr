@@ -524,7 +524,7 @@ impl Space {
     }
 
     /// The rounds of the review of `worktree`, which must already be a name that
-    /// [`crate::review::worktree_name`] made.
+    /// [`worktree_name`] made.
     pub fn review(&self, worktree: &str) -> Log {
         Log::new(self.reviews().join(format!("{worktree}.jsonl")))
     }
@@ -619,6 +619,15 @@ impl Space {
     pub fn unstarted(&self, worktree: &str, n: u32) -> PathBuf {
         self.reviews()
             .join(format!("{worktree}.round-{n}.unstarted"))
+    }
+
+    /// The new files held back by each start since round `n` of the review of `worktree` that
+    /// opened no round. The last line holds.
+    pub fn held_back(&self, worktree: &str, n: u32) -> Log {
+        Log::new(
+            self.reviews()
+                .join(format!("{worktree}.round-{n}.held-back")),
+        )
     }
 
     /// The folder that holds the brief each run started with.
@@ -1195,6 +1204,30 @@ fn parse_lines<T: DeserializeOwned>(bytes: &[u8]) -> Records<T> {
         }
     }
     Records { records, skipped }
+}
+
+/// The name a worktree's review goes by, which is also part of a ref and a file name: the
+/// folder's name, with anything but letters, digits, `.`, `-`, and `_` as `-`. A name git
+/// refuses in a ref, such as one that starts with a dot, gets `worktree-` in front.
+pub fn worktree_name(root: &Path) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    let name: String = root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if plain(c) { c } else { '-' })
+        .collect();
+    let refused = name.is_empty()
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.ends_with(".lock")
+        || name.contains("..");
+    if refused {
+        format!("worktree-{}", name.trim_matches('.').replace('.', "-"))
+    } else {
+        name
+    }
 }
 
 /// The names of the files in `folder`, sorted. A folder that doesn't exist holds none.

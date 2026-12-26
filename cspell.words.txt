@@ -27,6 +27,7 @@ Deja
 Deque
 dialog
 dialogs
+dockercfg
 dogfooding
 dontAsk
 envrc
@@ -64,6 +65,7 @@ javascripts
 Jinja
 katex
 kdbx
+kubeconfig
 learnings
 Linq
 llms

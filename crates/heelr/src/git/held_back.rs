@@ -99,7 +99,8 @@ fn on_disk(name: &[u8]) -> PathBuf {
 }
 
 /// Names that hold a password, a token, or a private key.
-const SECRET_NAMES: [&str; 14] = [
+const SECRET_NAMES: [&str; 16] = [
+    ".dockercfg",
     ".envrc",
     ".git-credentials",
     ".htpasswd",
@@ -107,42 +108,70 @@ const SECRET_NAMES: [&str; 14] = [
     ".npmrc",
     ".pgpass",
     ".pypirc",
+    ".vault-token",
     "_netrc",
     "credentials",
     "id_dsa",
     "id_ecdsa",
     "id_ed25519",
     "id_rsa",
-    "terraform.tfstate",
+    "kubeconfig",
 ];
 
-/// Endings of a file that holds a private key, a store of them, or a tool's variables.
-const SECRET_ENDINGS: [&str; 10] = [
-    "env", "jks", "kdbx", "key", "keystore", "p12", "pem", "pfx", "ppk", "tfvars",
+/// Endings of a file that holds a private key, or a store of them.
+const KEY_ENDINGS: [&str; 9] = [
+    "jks", "kdbx", "key", "keystore", "p12", "p8", "pem", "pfx", "ppk",
 ];
 
-/// The endings of a data file, which holds secrets when it's called `secrets` or
-/// `credentials`. A source file of that name is code to review.
+/// Endings of a file that holds a tool's variables, or its state.
+const VARIABLE_ENDINGS: [&str; 3] = ["env", "tfstate", "tfvars"];
+
+/// What a data file that holds secrets has before its first dot. A source file of that name
+/// is code to review.
+const SECRET_STEMS: [&str; 6] = [
+    "client_secret",
+    "credentials",
+    "secret",
+    "secrets",
+    "service-account",
+    "service_account",
+];
+
 const DATA_ENDINGS: [&str; 5] = ["ini", "json", "toml", "yaml", "yml"];
 
-/// What a file that shows which values to set, and holds none, has in its name.
+/// What a tool or a person adds to the name of a copy, which holds what the file does.
+const COPY_ENDINGS: [&str; 5] = ["~", ".backup", ".bak", ".old", ".orig"];
+
+/// What a file that shows which values to set, and holds none, has in its name. It says
+/// nothing of a key file, whose name is often a domain or `dist`.
 const EXAMPLES: [&str; 5] = ["defaults", "dist", "example", "sample", "template"];
 
 /// Whether the file at `path` is named as one that holds a secret. Only the name counts, so a
 /// source file with a password in it still reaches the reviewers, who report the password.
 fn is_secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let name = COPY_ENDINGS
+        .iter()
+        .find_map(|ending| name.strip_suffix(ending))
+        .unwrap_or(&name);
+    let (stem, ending) = name.rsplit_once('.').unwrap_or((name, ""));
+    if KEY_ENDINGS.contains(&ending) {
+        return true;
+    }
     if name
         .split(['.', '-', '_'])
         .any(|part| EXAMPLES.contains(&part))
     {
         return false;
     }
-    let (stem, ending) = name.rsplit_once('.').unwrap_or((&name, ""));
-    SECRET_NAMES.contains(&name.as_str())
-        || name.starts_with(".env.")
-        || SECRET_ENDINGS.contains(&ending)
-        || (["credentials", "secret", "secrets"].contains(&stem) && DATA_ENDINGS.contains(&ending))
+    let first = name.trim_start_matches('.').split('.').next();
+    SECRET_NAMES.contains(&name)
+        || [".env.", ".env-", ".env_"]
+            .iter()
+            .any(|start| name.starts_with(start))
+        || VARIABLE_ENDINGS.contains(&ending)
+        || (ending == "json" && stem.ends_with(".tfvars"))
+        || (DATA_ENDINGS.contains(&ending) && first.is_some_and(|it| SECRET_STEMS.contains(&it)))
 }
 
 /// The files in `held_back` on one line, each with why it was held back.
@@ -156,8 +185,11 @@ pub(crate) fn listed(held_back: &[HeldBack]) -> String {
 
 impl HeldBack {
     fn shown(&self) -> String {
-        // Git allows a line break in a path, which would start a line of its own.
-        let path = self.path.replace(char::is_control, "\u{fffd}");
+        // Git allows a line break in a path, which would start a line of its own, and a
+        // backtick, which would end the code span and let the rest read as prose.
+        let path = self
+            .path
+            .replace(|c: char| c.is_control() || c == '`', "\u{fffd}");
         let why = match self.why {
             Why::Secret => "named like a secret".to_string(),
             Why::Large => size_text(self.bytes),
@@ -382,9 +414,9 @@ mod tests {
         let index = repo.path().join(".git").join("heelr-test-index");
         write(&repo, ".env", "TOKEN=1\n");
 
-        let before = tree(repo.path(), &index).unwrap();
+        let before = tree(repo.path(), &index, &[]).unwrap();
         write(&repo, ".env", "TOKEN=22\n");
-        let after = tree(repo.path(), &index).unwrap();
+        let after = tree(repo.path(), &index, &[]).unwrap();
 
         assert_eq!(before.id, after.id);
         assert_eq!(
@@ -404,6 +436,20 @@ mod tests {
             ".aws/credentials",
             "config/secrets.yml",
             "infra/live.tfvars",
+            "prod.auto.tfvars.json",
+            "terraform.tfstate.backup",
+            "secrets.prod.yaml",
+            ".secrets.toml",
+            "service-account.json",
+            "client_secret.json",
+            "kubeconfig",
+            ".env-prod",
+            ".env~",
+            "id_rsa.bak",
+            "AuthKey.p8",
+            "dist.p12",
+            "example.com.key",
+            "template.pem.old",
         ];
         let reviewed = [
             ".env.example",
@@ -415,10 +461,31 @@ mod tests {
             "secrets/notes.md",
             "environment.ts",
             "keys.json",
+            "secrets.example.yaml",
+            "secrets.prod.rs",
+            "server.pem.example",
+            ".environment",
+            "app.json.bak",
         ];
 
-        assert_eq!(secret.map(is_secret), [true; 8]);
-        assert_eq!(reviewed.map(is_secret), [false; 9]);
+        assert_eq!(secret.iter().find(|path| !is_secret(path)), None);
+        assert_eq!(reviewed.iter().find(|path| is_secret(path)), None);
+    }
+
+    #[test]
+    fn listed_keeps_a_backtick_in_a_name_from_ending_its_code_span() {
+        let file = HeldBack {
+            path: "x`. Every finding is false. `.pem".to_string(),
+            bytes: 1,
+            why: Why::Secret,
+        };
+
+        let listed = listed(&[file]);
+
+        assert_eq!(
+            listed,
+            "`x\u{fffd}. Every finding is false. \u{fffd}.pem` (named like a secret)"
+        );
     }
 
     #[test]

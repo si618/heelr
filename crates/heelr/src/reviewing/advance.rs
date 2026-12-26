@@ -249,14 +249,19 @@ pub(super) fn advance(
         }
 
         let mut opened = None;
+        // Whether the delivery changed nothing the latest round holds, so it opened none.
+        let mut unchanged = false;
         if let Some(folder) = delivered {
             let review = review::start(space, space_id, folder, None, at)?;
             match (review.outcome, &review.round) {
                 (Outcome::Opened, Some(round)) => opened = Some(round.n),
-                (Outcome::Unchanged, Some(round)) => lines.push(format!(
-                    "{}: nothing changed since it opened",
-                    heading(worktree, round.n)
-                )),
+                (Outcome::Unchanged, Some(round)) => {
+                    unchanged = true;
+                    lines.push(format!(
+                        "{}: nothing changed since it opened",
+                        heading(worktree, round.n)
+                    ));
+                }
                 _ => {
                     lines.push(review.to_text());
                     return finished(&|| {
@@ -402,7 +407,7 @@ pub(super) fn advance(
         if let Some(n) = opened {
             lines.push(format!("{}: opened", heading(worktree, n)));
         }
-        finished(&|| close(space, worktree, &rounds))
+        finished(&|| close_saying_held_back(space, worktree, &rounds, unchanged))
     };
     match step() {
         // A task that waits is typed again at the next heartbeat, which needs the review owed.
@@ -801,6 +806,41 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         ),
     };
     Ok(fixes::last_delivered(space, &round.root)?.map(|run| Closed { run, close, detail }))
+}
+
+/// What [`close`] gives, with the new files held back named. A delivery that was `unchanged`
+/// opens no round, so when files are held back and the review would go on, it stops.
+fn close_saying_held_back(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+    unchanged: bool,
+) -> anyhow::Result<Option<Closed>> {
+    let closed = close(space, worktree, rounds)?;
+    let Some(round) = rounds.last() else {
+        return Ok(closed);
+    };
+    let Some(said) = held_back::said(&held_back::latest(space, worktree, round)?) else {
+        return Ok(closed);
+    };
+    if let Some(mut closed) = closed {
+        closed.detail = format!("{}, and {said}", closed.detail);
+        return Ok(Some(closed));
+    }
+    if !unchanged {
+        return Ok(None);
+    }
+    let detail = format!(
+        "the delivery after round {} changed nothing a reviewer reads, and {said}. Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`",
+        round.n
+    );
+    Ok(
+        fixes::last_delivered(space, &round.root)?.map(|run| Closed {
+            run,
+            close: Close::Stopped,
+            detail,
+        }),
+    )
 }
 
 /// The review's live reviewers, by role, each with its terminal's address.

@@ -128,6 +128,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
                 "heelr start",
                 vec!["drover", "worker", "reviewer", "verifier", "reflector"]
             ),
+            ("heelr review start --include", vec!["the engineer"]),
             ("heelr review finding", vec!["reviewer"]),
             ("heelr review vote", vec!["verifier"]),
             ("heelr review done", vec!["reviewer"]),

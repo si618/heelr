@@ -39,6 +39,8 @@ pub enum Command {
     NewsRead,
     /// `heelr news wait`, which the drover keeps running to catch the news it hasn't read.
     NewsWait,
+    /// `heelr review start --include`, which puts a file held back in a round.
+    ReviewInclude,
     /// `heelr review finding`, which a round's reviewer runs for each defect.
     ReviewFinding,
     /// `heelr review vote`, which a verifier runs for each finding it judges.
@@ -114,7 +116,7 @@ const AGENTS: &[Role] = &[
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::UpSet,
         Self::Pause,
         Self::Resume,
@@ -132,6 +134,7 @@ impl Command {
         Self::NewsRead,
         Self::NewsWait,
         Self::Start,
+        Self::ReviewInclude,
         Self::ReviewFinding,
         Self::ReviewVote,
         Self::ReviewDone,
@@ -170,6 +173,7 @@ impl Command {
             Self::NewsRead => "heelr news read",
             Self::NewsWait => "heelr news wait",
             Self::Start => "heelr start",
+            Self::ReviewInclude => "heelr review start --include",
             Self::ReviewFinding => "heelr review finding",
             Self::ReviewVote => "heelr review vote",
             Self::ReviewDone => "heelr review done",
@@ -215,7 +219,8 @@ impl Command {
             | Self::RouteNext
             | Self::RouteDone
             | Self::RouteNote => Runs::EngineerOr(DROVER),
-            Self::ReviewComment
+            Self::ReviewInclude
+            | Self::ReviewComment
             | Self::ReviewAsk
             | Self::ReviewDecide
             | Self::ReviewOpen

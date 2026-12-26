@@ -21,6 +21,7 @@ use crate::text::for_terminal;
 use crate::threads::{self, Thread};
 use crate::waiting::{self, Waiting};
 
+pub use crate::state::worktree_name;
 pub use merged::Merged;
 pub use summary::{Size, Summary};
 
@@ -144,7 +145,8 @@ pub struct Review {
     pub files: Vec<Change>,
     /// The files the run changed between the round before and this one. `None` in round 1.
     pub since_last: Option<Vec<Change>>,
-    /// The new files held back: from the latest round, or by a start that opened none.
+    /// The new files held back: from the latest round, or by the last start that opened none
+    /// after it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub held_back: Vec<HeldBack>,
     /// The round's own threads, and each earlier one that isn't over.
@@ -298,30 +300,6 @@ pub(crate) fn line(change: &Change) -> String {
     }
 }
 
-/// The name a worktree's review goes by, which is also part of a ref and a file name: the
-/// folder's name, with anything but letters, digits, `.`, `-`, and `_` as `-`. A name git
-/// refuses in a ref, such as one that starts with a dot, gets `worktree-` in front.
-pub fn worktree_name(root: &Path) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
-    let name: String = root
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
-        .chars()
-        .map(|c| if plain(c) { c } else { '-' })
-        .collect();
-    let refused = name.is_empty()
-        || name.starts_with('.')
-        || name.ends_with('.')
-        || name.ends_with(".lock")
-        || name.contains("..");
-    if refused {
-        format!("worktree-{}", name.trim_matches('.').replace('.', "-"))
-    } else {
-        name
-    }
-}
-
 /// The ref that keeps round `n` of the review of `worktree` in `space`. Refs belong to the
 /// repository and not the worktree, so the name carries both.
 pub fn reference(space: &str, worktree: &str, n: u32) -> String {
@@ -342,17 +320,6 @@ pub(crate) fn rounds(space: &Space, worktree: &str, root: &Path) -> Result<Vec<R
         });
     }
     Ok(rounds)
-}
-
-/// Takes from `held_back`, the files a delivery in `folder` holds back, those that the review
-/// there includes, so its reviewers do read them.
-pub fn drop_included(space: &Space, folder: &Path, held_back: &mut Vec<HeldBack>) {
-    if let Ok(root) = git::root(folder)
-        && let Ok(rounds) = rounds(space, &worktree_name(&root), &root)
-        && let Some(last) = rounds.last()
-    {
-        held_back.retain(|file| !last.included.contains(&file.path));
-    }
 }
 
 /// Every review in `space`, by its worktree's name, each with its rounds, the oldest first.
@@ -477,9 +444,11 @@ pub fn start_with(
         if last.is_none() {
             return Ok(report(Outcome::NoChanges, None, Vec::new(), None));
         }
+        if let Some(last) = last {
+            held_back::keep(space, &worktree, last, &frozen.held_back)?;
+        }
         let mut unchanged = show(space, space_id, folder)?;
         unchanged.outcome = Outcome::Unchanged;
-        unchanged.held_back = frozen.held_back;
         return Ok(unchanged);
     }
     let (round, files) = open(
@@ -721,14 +690,14 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
         waiting: waiting::of_worktree(space, &worktree)?,
         schema: SCHEMA,
         space: space_id.to_string(),
-        worktree,
         outcome: Outcome::Opened,
         files: last.own_changes()?,
         since_last: before
             .map(|before| last.changed_since(before))
             .transpose()?,
-        held_back: last.held_back.clone(),
+        held_back: held_back::latest(space, &worktree, last)?,
         round: Some(last.clone()),
+        worktree,
     })
 }
 

@@ -92,19 +92,31 @@ fn an_included_file_stays_in_every_later_round() {
 }
 
 #[test]
-fn drop_included_leaves_what_no_round_includes() {
+fn a_file_held_back_after_the_last_round_is_named_until_it_goes() {
     let (_state, repo, space) = with_files_to_hold_back();
-    let index = repo.path().join(".git").join("heelr-test-index");
-    let delivered = git::tree(repo.path(), &index).unwrap().held_back;
-    let (mut before, mut after) = (delivered.clone(), delivered.clone());
+    start(&space, "sp1", repo.path(), None, 7).unwrap();
+    let named = || {
+        let shown = show(&space, "sp1", repo.path()).unwrap();
+        let diff = crate::diff::of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+        let named = |text: Option<String>| text.is_some_and(|text| text.contains("`id_rsa`"));
+        (
+            shown.held_back.len(),
+            named(Some(shown.to_text())),
+            named(diff.held_back_note),
+        )
+    };
 
-    drop_included(&space, repo.path(), &mut before);
-    let include = [PathBuf::from("dump.sql")];
-    start_with(&space, "sp1", repo.path(), None, &include, 7).unwrap();
-    drop_included(&space, repo.path(), &mut after);
+    let before = named();
+    fs::write(repo.path().join("id_rsa"), "key\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 8).unwrap();
+    let after = named();
+    fs::remove_file(repo.path().join("id_rsa")).unwrap();
+    start(&space, "sp1", repo.path(), None, 9).unwrap();
+    let gone = named();
 
-    assert_eq!(before, delivered);
-    assert_eq!(held(&after), [(".env", Why::Secret)]);
+    assert_eq!(before, (2, false, false));
+    assert_eq!(after, (3, true, true));
+    assert_eq!(gone, (2, false, false));
 }
 
 #[test]

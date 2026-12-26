@@ -27,6 +27,7 @@ use crate::text::for_terminal;
 pub mod brief;
 #[cfg(test)]
 pub(crate) mod fixture;
+mod included;
 pub mod worktree;
 
 use brief::Brief;
@@ -125,7 +126,7 @@ impl Delivered {
             return ready;
         }
         for_terminal(&format!(
-            "{ready}\nno reviewer reads these new files, because they're large or named like a secret: {}. If the work needs one that holds no secret, commit it and deliver again",
+            "{ready}\nno reviewer reads these new files, because they're large or named like a secret: {}. If the work needs one that holds no secret, commit it and deliver again. If you can't commit one it needs, say so when you end your turn: only the engineer can add it, with `heelr review start --include <path>`",
             listed(&self.held_back)
         ))
     }
@@ -490,6 +491,7 @@ impl<'a> Worker<'a> {
 
 /// The git tree of the work in `folder`, as [`git::tree`] gives it. `None` when `folder`
 /// isn't in a repository, or git fails.
+#[cfg(test)]
 pub(crate) fn work_tree(space: &Space, folder: &Path) -> Option<String> {
     freeze_work(space, folder).map(|work| work.id)
 }
@@ -497,18 +499,34 @@ pub(crate) fn work_tree(space: &Space, folder: &Path) -> Option<String> {
 /// [`work_tree`] with the new files it holds back. Its index file goes in the space's folder.
 fn freeze_work(space: &Space, folder: &Path) -> Option<Frozen> {
     let root = git::root(folder).ok()?;
+    freeze_with(space, &root, &included::by(space, &root, None))
+}
+
+/// The work in the worktree at `root`, with the files at `included` in it.
+fn freeze_with(space: &Space, root: &Path, included: &[String]) -> Option<Frozen> {
     fs::create_dir_all(space.dir()).ok()?;
     let index = space
         .dir()
         .join(format!("work.index.{}", std::process::id()));
-    git::tree(&root, &index).ok()
+    git::tree(root, &index, included).ok()
 }
 
 /// Whether the work that `delivered` records is still as it was when `heelr run deliver`
 /// ran. `None` when the record has no tree to compare with, or git can't give one now.
 pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
     let (folder, tree) = delivered.folder.as_ref().zip(delivered.tree.as_ref())?;
-    work_tree(space, folder).map(|now| now == *tree)
+    let root = git::root(folder).ok()?;
+    let then = included::by(space, &root, Some(delivered.at));
+    if freeze_with(space, &root, &then)?.id != *tree {
+        return Some(false);
+    }
+    // The delivery's tree lacks a file that was included after it, so the round has it.
+    let Some(since) = included::since(space, &root, &then) else {
+        return Some(true);
+    };
+    let now = freeze_with(space, &root, &since.included)?;
+    let changes = git::changes(&root, &since.snapshot, &now.id).ok()?;
+    Some(!changes.iter().any(|change| since.included_later(change)))
 }
 
 /// A line of `news.jsonl`, with only what [`done_times`] and [`last_delivery`] read of it. The watcher's own type

@@ -6,10 +6,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use heelr::error::Error;
-use heelr::hc::{CLI_LIMIT, HcCli, space_of};
+use heelr::hc::{CLI_LIMIT, HcCli};
 use heelr::roles::Command as Checked;
 use heelr::run::brief::{self, Brief};
-use heelr::{checks, demo, review, roles, run, run_done, settings, state, up};
+use heelr::{checks, demo, roles, run, run_done, settings, state, up};
 
 use crate::args::RunCommand;
 use crate::support::{heelr_program, render};
@@ -71,7 +71,7 @@ pub(crate) fn command(hc: &HcCli, command: RunCommand) -> anyhow::Result<(String
         }
         RunCommand::Deliver { text, json } => {
             let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
-            let mut ready = run::deliver(
+            let ready = run::deliver(
                 hc,
                 &root,
                 &folder,
@@ -79,12 +79,6 @@ pub(crate) fn command(hc: &HcCli, command: RunCommand) -> anyhow::Result<(String
                 run::now,
                 checks::run_one,
             )?;
-            if !ready.held_back.is_empty()
-                && let Ok(space) = space_of(hc, None)
-                && let Ok(space) = state::Space::new(&root, &space)
-            {
-                review::drop_included(&space, &folder, &mut ready.held_back);
-            }
             let text = render(&ready, json, run::Delivered::to_text);
             let revived = with_revived(&root, text.clone());
             // A program reads the JSON, so it stays as it is, and the watcher starts anyway.

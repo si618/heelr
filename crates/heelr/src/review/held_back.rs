@@ -2,9 +2,42 @@
 
 use std::fmt::Write as _;
 
+use super::Round;
 use crate::git::HeldBack;
 use crate::git::held_back::listed;
+use crate::state::Space;
 use crate::text::one_line;
+
+/// Keeps what a start that opened no round after `round` held back.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when the file can't be read or written.
+pub(super) fn keep(
+    space: &Space,
+    worktree: &str,
+    round: &Round,
+    held_back: &[HeldBack],
+) -> anyhow::Result<()> {
+    if latest(space, worktree, round)? != held_back {
+        space.held_back(worktree, round.n).append(&held_back)?;
+    }
+    Ok(())
+}
+
+/// The new files held back when the worktree was last frozen, while `round` was the latest.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when the file can't be read.
+pub(crate) fn latest(
+    space: &Space,
+    worktree: &str,
+    round: &Round,
+) -> anyhow::Result<Vec<HeldBack>> {
+    let kept = space.held_back(worktree, round.n).read()?.records.pop();
+    Ok(kept.unwrap_or_else(|| round.held_back.clone()))
+}
 
 /// Which files `held_back` names and why. `None` when nothing is held back.
 pub(crate) fn said(held_back: &[HeldBack]) -> Option<String> {
