@@ -251,6 +251,26 @@ fn relay_takes_back_a_decision_whose_send_failed() {
 }
 
 #[test]
+fn relay_takes_back_a_failed_send_under_the_engineers_own_decision() {
+    let (_state, repo, space) = found(Severity::Must);
+    pass_on(&space, &repo, "F1", 8);
+    let leave = Some((Action::Leave, None, None));
+    decide(&space, repo.path(), "F1", leave, 9).unwrap();
+
+    let failed = fix(&space, &repo, WORDS, false, 10);
+    let chosen = listed(&space, &repo).remove(0).decision.unwrap().made;
+    decide(&space, repo.path(), "F1", None, 11).unwrap();
+
+    assert_eq!(
+        failed.to_text(),
+        "F1 is unchanged: the engineer already chose `Leave it` in the review, which goes when they finish it, so don't pass it on. What you recorded as passed on is taken back"
+    );
+    assert_eq!((chosen.action, chosen.relayed), (Action::Leave, None));
+    let undone = listed(&space, &repo).remove(0);
+    assert_eq!((undone.group, undone.decision), (Group::Decide, None));
+}
+
+#[test]
 fn relay_whose_send_failed_keeps_what_the_worker_was_given_before_it() {
     let (_state, repo, space) = found(Severity::Must);
     pass_on(&space, &repo, "F1", 8);

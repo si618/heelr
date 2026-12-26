@@ -102,16 +102,25 @@ fn repeats(made: &Decision, relay: &Relay) -> bool {
         && made.note.as_deref() == Some(relay.words.trim())
 }
 
-/// Where the decision that `relay` takes back is in `entries`: the drover recorded it as passed
-/// on, gives it again as not passed on because its send failed, and the worker hasn't answered.
+/// Where the record that `relay` takes back is in `entries`: the drover's latest in `thread`, whose
+/// send failed. The engineer might have decided since, and the worker hasn't answered.
 fn never_sent(entries: &[Entry], thread: &Thread, relay: &Relay) -> Option<usize> {
-    let made = &thread.decision.as_ref()?.made;
-    if relay.passed_on || !repeats(made, relay) {
+    if relay.passed_on {
         return None;
     }
-    let at = entries
+    let (at, made) = entries
         .iter()
-        .rposition(|entry| matches!(entry, Entry::Decision(it) if it == made))?;
+        .enumerate()
+        .rev()
+        .find_map(|(at, entry)| match entry {
+            Entry::Decision(made) if thread.ids.contains(&made.on) && made.relayed.is_some() => {
+                Some((at, made))
+            }
+            _ => None,
+        })?;
+    if !repeats(made, relay) {
+        return None;
+    }
     let answered = entries
         .iter()
         .skip(at)
@@ -146,19 +155,23 @@ pub fn relay(
         |entries: &[Entry]| {
             let threads = threads::all(entries, &handed);
             let thread = takes_a_decision(threads::find_among(threads, id, &worktree)?)?;
+            let failed = never_sent(entries, &thread, relay);
             if let Some(stands) = standing(&thread, relay, &held) {
+                let taken_back = failed.map_or("", |_| {
+                    ". What you recorded as passed on is taken back"
+                });
                 let relays = Relays {
                     schema: review::SCHEMA,
                     on: thread.id,
                     decision: None,
                     worker_has_it: stands.worker_has_it,
-                    did: format!("is unchanged: {}", stands.why),
+                    did: format!("is unchanged: {}{taken_back}", stands.why),
                 };
-                return Ok((Moves { remove: Vec::new(), append: Vec::new() }, relays));
+                return Ok((Moves { remove: failed.into_iter().collect(), append: Vec::new() }, relays));
             }
             let mut remove = waiting(entries, &thread.ids);
             let mut before = thread.clone();
-            if let Some(failed) = never_sent(entries, &thread, relay) {
+            if let Some(failed) = failed {
                 remove.push(failed);
                 let mut kept = entries.to_vec();
                 kept.remove(failed);
