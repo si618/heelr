@@ -164,7 +164,7 @@ import {
   withSlow,
   withSuggestion,
   wrap,
-  composerHint,
+  composerLine,
   composerStep,
   escapeCloses,
   dragEnd,
@@ -2250,7 +2250,16 @@ export default class HeelrReview extends View {
           .child(
             this.sending
               ? "Sending"
-              : `${says} · ${composerHint(mode, this.place, staleSuggestion(this.input.value(), this.suggested?.place ?? null, this.place))}`,
+              : composerLine(
+                  mode,
+                  says,
+                  this.place,
+                  staleSuggestion(
+                    this.input.value(),
+                    this.suggested?.place ?? null,
+                    this.place,
+                  ),
+                ),
           ),
       );
   }

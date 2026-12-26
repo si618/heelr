@@ -51,7 +51,7 @@ import {
   sideButtons,
   splitPick,
   staleSuggestion,
-  composerHint,
+  composerLine,
   briefOverlay,
   dragEnd,
   dragPlace,
@@ -5086,27 +5086,46 @@ test("staleSuggestion is a suggestion put in for other lines than these", () => 
   assert.deepEqual(stale, [true, false, false, false]);
 });
 
-test("composerHint warns that an edited suggestion replaces the lines picked now", () => {
-  const hint = composerHint({ kind: "comment" }, onSide(1, false), true);
+test("composerLine says what Ctrl+Enter does, before what the box is for", () => {
+  const line = (/** @type {any} */ mode) =>
+    composerLine(mode, "For F1", placeOfFile("a.rs"));
 
   assert.equal(
-    hint,
-    "Esc closes · your suggestion replaces all of these lines",
+    line({ kind: "comment" }),
+    "Ctrl+Enter chooses Fix it · Esc closes · For F1",
+  );
+  assert.equal(
+    line({ kind: "ask", id: "F1" }),
+    "Ctrl+Enter asks · Esc closes · For F1",
+  );
+  for (const kind of ["edit", "note", "kind"])
+    assert.equal(
+      line({ kind, id: "F1" }),
+      "Ctrl+Enter saves · Esc closes · For F1",
+    );
+});
+
+test("composerLine says more lines can be picked on a comment on a line, and on nothing else", () => {
+  const more = "For it · drag or click for more lines";
+  const lines = [
+    composerLine({ kind: "comment" }, "For it", onSide(1, false)),
+    composerLine({ kind: "comment" }, "For it", placeOfFile("a.rs")),
+    composerLine({ kind: "ask", id: "F1" }, "For it", onSide(1, false)),
+  ];
+
+  assert.deepEqual(
+    lines.map((line) => line.endsWith(more)),
+    [true, false, false],
   );
 });
 
-test("composerHint says more lines can be picked on a comment on a line, and on nothing else", () => {
-  const hints = [
-    composerHint({ kind: "comment" }, onSide(1, false)),
-    composerHint({ kind: "comment" }, placeOfFile("a.rs")),
-    composerHint({ kind: "ask", id: "F1" }, onSide(1, false)),
-  ];
+test("composerLine warns that an edited suggestion replaces the lines picked now", () => {
+  const line = composerLine({ kind: "comment" }, "At", onSide(1, false), true);
 
-  assert.deepEqual(hints, [
-    "Esc closes · drag or click for more lines",
-    "Esc closes",
-    "Esc closes",
-  ]);
+  assert.equal(
+    line,
+    "Ctrl+Enter chooses Fix it · Esc closes · your suggestion replaces all of these lines · At",
+  );
 });
 
 test("briefOverlay opens the brief of the review's run on the space's machine", () => {

@@ -4347,16 +4347,31 @@ export function staleSuggestion(body, suggested, place) {
 }
 
 /**
- * What follows the place on the composer's line of buttons.
+ * The composer's line beside its buttons: what its keys do, then what it's for. The keys come
+ * first, because a narrow pane cuts the line's end.
  * @param {Mode} mode
+ * @param {string} label What [`composerLabel`] gives.
  * @param {Place | null} place
- * @param {boolean} stale
+ * @param {boolean} [stale] Whether the text suggests a change to other lines.
  */
-export function composerHint(mode, place, stale) {
-  if (mode.kind !== "comment" || !onLine(place)) return "Esc closes";
-  return stale
-    ? "Esc closes · your suggestion replaces all of these lines"
-    : "Esc closes · drag or click for more lines";
+export function composerLine(mode, label, place, stale = false) {
+  const [first] = composerButtons(mode, false);
+  const does =
+    mode.kind === "ask"
+      ? "asks"
+      : mode.kind === "comment"
+        ? `chooses ${first.label}`
+        : "saves";
+  const onLines = mode.kind === "comment" && onLine(place);
+  return [
+    `Ctrl+Enter ${does}`,
+    "Esc closes",
+    ...(onLines && stale
+      ? ["your suggestion replaces all of these lines"]
+      : []),
+    label,
+    ...(onLines && !stale ? ["drag or click for more lines"] : []),
+  ].join(" · ");
 }
 
 /** @typedef {import("../types/heelr").RunBrief} RunBrief */
