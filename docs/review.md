@@ -95,7 +95,7 @@ A reviewer that works alone reports false findings. Each finding goes to a verif
 - **To the engineer, in the review.** Every thread the reviewer wrote is in the review when the engineer opens it, marked as the reviewer's, with its verdict and the worker's answer. The engineer keeps, edits, or declines each, and only then does it count in their own round.
 - **It stops at one clean round, or after three.** A clean round is one with no confirmed finding at or above `review.must_fix`. A run whose third round still has one stops, and its inbox item says the rounds ran out. The engineer's `Fix it` on a finding, then `heelr review send`, starts the count again.
 - **Both numbers are settings.** `review.clean_rounds` is how many clean rounds in a row end the review, and `review.rounds` is how many in a row can have findings to fix before it stops. `2` and `5` are the Elephant-Goldfish Model's numbers. A second clean round reads the same code again with fresh reviewers, which catches what one set missed and costs a whole round to do it.
-- **In a PR review** the same reviewer runs in the pull request's space, and its confirmed findings arrive as pending comments.
+- **In a PR review, no reviewer runs yet.** `heelr pr review` opens any public GitHub pull request in Reavr's own place, with no space and only your own notes: [Pull requests](pull-requests.md). Two parts aren't built: the same reviewer, whose confirmed findings are to arrive as pending comments, and the review of a space's own pull request in that space, which [PLAN.md: PR review](../PLAN.md#pr-review) plans.
 
 ### Settings
 

@@ -566,7 +566,8 @@ pub(crate) enum ReviewCommand {
         /// Start the reviewer on the round: a fresh agent that records what it finds
         #[arg(long)]
         read: bool,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -605,7 +606,8 @@ pub(crate) enum ReviewCommand {
         /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
         reviewer: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -635,7 +637,8 @@ pub(crate) enum ReviewCommand {
         /// The earlier finding on its line that this one is the same defect as
         #[arg(long, value_name = "FINDING")]
         same_as: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -644,7 +647,8 @@ pub(crate) enum ReviewCommand {
     },
     /// Start the latest round's verifiers: fresh agents that each try to refute every finding
     Verify {
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -659,7 +663,8 @@ pub(crate) enum ReviewCommand {
         /// Why you couldn't read what you were given. The round then isn't clean
         #[arg(long)]
         not_reviewed: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -688,7 +693,8 @@ pub(crate) enum ReviewCommand {
         /// What you changed, or why you changed nothing
         #[arg(long, allow_hyphen_values = true)]
         note: String,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -708,7 +714,8 @@ pub(crate) enum ReviewCommand {
         /// or F1
         #[arg(long, conflicts_with_all = ["round", "submission"])]
         ask: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -756,7 +763,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -799,7 +807,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -835,7 +844,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -854,7 +864,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -866,7 +877,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -882,7 +894,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -898,7 +911,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -921,7 +935,8 @@ pub(crate) enum ReviewCommand {
         /// a large diff and marks each `held`. Give it once for each file
         #[arg(long, value_name = "PATH")]
         rows: Vec<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -930,7 +945,8 @@ pub(crate) enum ReviewCommand {
     },
     /// Show the latest round for the worktree this runs in, as it was frozen, and what each earlier one came to
     Show {
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -1379,14 +1395,10 @@ mod tests {
 pub(crate) enum PrCommand {
     /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
     ///
-    /// It needs a public repository, and an open space that works in a clone of it.
+    /// It needs a public repository. It downloads less when this folder or a terminal is in a clone
     Review {
         /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
         url: String,
-        /// The space to open it in, which has to work in a clone. Defaults to the one that holds
-        /// its review, else this terminal's, else the newest that does
-        #[arg(long)]
-        space: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

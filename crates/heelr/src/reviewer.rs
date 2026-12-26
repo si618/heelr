@@ -408,15 +408,17 @@ fn parent_in(live: &[Detail]) -> Parent {
 /// Returns [`Error::NoTemplate`] when the reviewer's template isn't installed, and
 /// [`Error::ReviewerRunning`] when a reviewer already reads the worktree. Returns
 /// [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working tree, and
-/// passes on errors `hc` reports.
+/// [`Error::PullRound`] when it's a pull request's. Passes on errors `hc` reports.
 pub fn check_can_read(
     hc: &impl Hc,
     space: &Space,
     space_id: &str,
     folder: &Path,
 ) -> anyhow::Result<()> {
+    let root = git::root(folder)?;
+    review::check_freezes(&root)?;
     require_template(hc, template_of(space))?;
-    let worktree = review::worktree_name(&git::root(folder)?);
+    let worktree = review::worktree_name(&root);
     match reading(hc, space_id, Reviewer::Standards, &worktree)? {
         Some(address) => Err(Error::ReviewerRunning { worktree, address }.into()),
         None => Ok(()),
