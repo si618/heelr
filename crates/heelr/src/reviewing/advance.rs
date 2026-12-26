@@ -14,11 +14,11 @@ use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
 use crate::error::{Error, error_of};
-use crate::findings::{self, Judged, Reviewer};
+use crate::findings::{self, Entry, Judged, Reviewer};
 use crate::fixes::{self, Reached};
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
-use crate::record::Finish;
+use crate::record::{Action, Finish};
 use crate::review::{self, Outcome, Round, summary};
 use crate::reviewer::{self, reviewer_on};
 use crate::reviewers;
@@ -431,7 +431,31 @@ fn is_clean(space: &Space, worktree: &str, n: u32) -> anyhow::Result<bool> {
         }
         any_read = true;
     }
-    Ok(any_read && fixes::to_fix(&threads).is_empty())
+    Ok(any_read && to_fix(space, worktree, n, &threads)?.is_empty())
+}
+
+/// The ones of `threads`, round `n`'s, that a worker must fix. One the engineer chose to leave
+/// before it went to the worker isn't.
+fn to_fix<'a>(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+    threads: &'a [Judged],
+) -> anyhow::Result<Vec<&'a Judged>> {
+    let entries = findings::entries(space, worktree)?;
+    let left = threads::decided(&entries, |made| made.action == Action::Leave);
+    let written = fixes::written(space, worktree, n)?;
+    let mut fixes = fixes::to_fix(threads);
+    fixes.retain(|thread| thread.is_in(&written) || !thread.is_in(&left));
+    Ok(fixes)
+}
+
+/// The threads the drover gave the worker to fix, by id.
+fn passed_on(space: &Space, worktree: &str) -> anyhow::Result<BTreeSet<String>> {
+    let entries = findings::entries(space, worktree)?;
+    Ok(threads::decided(&entries, |made| {
+        made.is_passed_on() && made.action.is_fix()
+    }))
 }
 
 /// The latest of `rounds`, with how many clean rounds in a row its review ends after,
@@ -515,6 +539,7 @@ fn hand_back(
         ..Handed::default()
     };
     let sent_on = sent_on(space, worktree)?;
+    let passed_on = passed_on(space, worktree)?;
     for round in rounds {
         let heading = heading(worktree, round.n);
         match unstarted::look(hc, space, worktree, round.n, at)? {
@@ -549,9 +574,10 @@ fn hand_back(
         if waiting && !space.verifier_brief(worktree, round.n).exists() {
             continue;
         }
-        let fixes = fixes::to_fix(&threads);
         // A finding that was confirmed after the round's others were written out goes too.
         let written = fixes::written(space, worktree, round.n)?;
+        let mut fixes = to_fix(space, worktree, round.n, &threads)?;
+        fixes.retain(|thread| thread.is_in(&written) || !thread.is_in(&passed_on));
         let new: Vec<&Judged> = fixes
             .iter()
             .copied()
@@ -632,13 +658,19 @@ fn ran_out(space: &Space, worktree: &str, sent_on: &BTreeSet<u32>, n: u32, allow
 }
 
 /// The rounds of the review of `worktree` that the engineer finished by choosing something
-/// to fix. A question, an approval, and `Leave it` alone send nothing to fix.
+/// to fix, or whose fix the drover passed on. A question, an approval, and `Leave it` alone
+/// send nothing to fix.
 fn sent_on(space: &Space, worktree: &str) -> anyhow::Result<BTreeSet<u32>> {
     let entries = findings::entries(space, worktree)?;
-    Ok(findings::submissions_in(&entries)
-        .into_iter()
-        .filter(|sent| sent.finish == Finish::Send)
-        .map(|sent| sent.round)
+    Ok(entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Submission(sent) if sent.finish == Finish::Send => Some(sent.round),
+            Entry::Decision(made) if made.is_passed_on() && made.action.is_fix() => {
+                made.relayed.map(|relayed| relayed.round)
+            }
+            _ => None,
+        })
         .collect())
 }
 
@@ -754,7 +786,10 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         };
         stopped = stopped.or(why);
     }
-    let fixes = fixes::to_fix(&threads);
+    let fixes = to_fix(space, worktree, n, &threads)?;
+    let passed_on = passed_on(space, worktree)?;
+    let all_passed_on = fixes.iter().all(|fix| fix.is_in(&passed_on));
+    let went = space.fixes(worktree, n).exists() || all_passed_on;
     // The findings that aren't settled, in whatever round they were recorded. The worker might
     // have been given one and never answered it.
     let open = threads_of(space, worktree, rounds)?
@@ -775,10 +810,12 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         ),
         // The worker answered every finding it was given with `wontfix`, so it has nothing
         // to fix, and the engineer decides.
-        None if space.fixes(worktree, n).exists() && fixes.iter().all(|fix| fix.declined()) => (
+        None if went && fixes.iter().all(|fix| fix.declined()) => (
             Close::Ready,
             format!("round {n} has nothing left for its worker to fix{still_open}"),
         ),
+        // The drover gave the worker each of them, whatever number of rounds it has had.
+        None if all_passed_on => return Ok(None),
         None if ran_out(space, worktree, &sent_on(space, worktree)?, n, allowed) => (
             Close::Stopped,
             format!(
@@ -788,7 +825,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
             ),
         ),
         // The worker has the findings, and its next delivery opens the next round.
-        None if space.fixes(worktree, n).exists() => return Ok(None),
+        None if went => return Ok(None),
         None => (
             Close::Stopped,
             format!(
@@ -1120,5 +1157,112 @@ mod tests {
             "round 6 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more",
         );
         assert_eq!(rounds, [(1, None), (2, None), (2, stopped)]);
+    }
+
+    /// Chooses `action` on `id` in the review pane.
+    fn choose(space: &Space, repo: &TempDir, id: &str, action: Action) {
+        decide(space, repo.path(), id, Some((action, None, None)), 5).unwrap();
+    }
+
+    /// Records in the drover's terminal that `action` on `id` was passed on.
+    fn pass_on(space: &Space, repo: &TempDir, id: &str, action: Action) {
+        let relay = crate::decisions::Relay {
+            action,
+            words: "y".to_string(),
+            passed_on: true,
+        };
+        crate::decisions::relay(space, repo.path(), id, &relay, 5).unwrap();
+    }
+
+    #[test]
+    fn hand_back_leaves_out_a_finding_the_engineer_left_and_says_there_is_nothing_to_fix() {
+        let (_state, repo, space) = confirmed();
+        choose(&space, &repo, "F1", Action::Leave);
+        let hc = with_worker();
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(*hc.sent.borrow(), []);
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 found nothing to fix, 1 finding still open"
+            )
+        );
+    }
+
+    #[test]
+    fn hand_back_sends_the_rounds_other_findings_beside_one_left_through_the_drover() {
+        let (_state, repo, space) = confirmed();
+        findings::record(&space, repo.path(), None, on_line(1), 5).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 5).unwrap();
+        pass_on(&space, &repo, "F1", Action::Leave);
+
+        turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 9);
+
+        let went = fixes::written(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!(went, BTreeSet::from(["F2".to_string()]));
+    }
+
+    #[test]
+    fn hand_back_sends_a_finding_whose_leave_was_undone() {
+        let (_state, repo, space) = confirmed();
+        choose(&space, &repo, "F1", Action::Leave);
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        decide(&space, repo.path(), "F1", None, 10).unwrap();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 11);
+
+        assert_eq!(hc.sent.borrow().len(), 1);
+    }
+
+    #[test]
+    fn hand_back_leaves_out_a_defect_left_under_another_of_its_findings() {
+        let (sent, group, _) = sent_once_joined(|_, space, repo| {
+            choose(space, repo, "F1", Action::Leave);
+        });
+
+        assert_eq!((sent, group), (0, Group::Sending));
+    }
+
+    #[test]
+    fn hand_back_keeps_a_finding_left_after_it_went_when_another_is_confirmed_late() {
+        let (_state, repo, space, hc) = handed_back_with_one_not_judged();
+        choose(&space, &repo, "F1", Action::Leave);
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 10).unwrap();
+
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 11);
+
+        let went = fixes::written(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!(went, BTreeSet::from(["F1".to_string(), "F2".to_string()]));
+    }
+
+    #[test]
+    fn a_fix_the_drover_passed_on_is_not_handed_back_and_the_round_waits_for_it() {
+        let (_state, repo, space) = confirmed();
+        pass_on(&space, &repo, "F1", Action::Fix);
+        let hc = with_worker();
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(*hc.sent.borrow(), []);
+        assert_eq!(said.closed, None);
+        assert!(!space.fixes(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn a_fix_passed_on_after_the_rounds_ran_out_starts_their_count_again() {
+        let (rounds, handed) = after(|_, space, folder| {
+            let relay = crate::decisions::Relay {
+                action: Action::Fix,
+                words: "y".to_string(),
+                passed_on: true,
+            };
+            crate::decisions::relay(space, folder, "F2", &relay, 10).unwrap();
+        });
+
+        assert_eq!((rounds, handed), (vec![3], vec!["F1".to_string()]));
     }
 }

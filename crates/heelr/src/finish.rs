@@ -211,7 +211,20 @@ pub(crate) fn list(
         let kind = kind.map(|kind| format!("don't raise this kind again: {kind}"));
         let note: Vec<String> = note.into_iter().chain(kind).collect();
         let note = (!note.is_empty()).then(|| one_line(&note.join("; ")));
-        sends.push(item(thread, change.does(action).to_string(), note));
+        let relayed = thread
+            .decision
+            .as_ref()
+            .is_some_and(|made| made.made.relayed.is_some());
+        let through = if relayed {
+            ", recorded by the drover"
+        } else {
+            ""
+        };
+        sends.push(item(
+            thread,
+            format!("{}{through}", change.does(action)),
+            note,
+        ));
     }
     let left: Vec<Item> = threads
         .iter()

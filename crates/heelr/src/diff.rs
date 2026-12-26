@@ -16,7 +16,7 @@ use crate::finish;
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::pr::Pull;
-use crate::review::{self, Summary, summary};
+use crate::review::{self, After, Summary, after, summary};
 use crate::reviewers;
 use crate::reviewing;
 use crate::run::{self, RunBrief};
@@ -152,6 +152,8 @@ pub struct Diff {
     /// The round's threads on a line or a file the diff doesn't show, by id. An earlier
     /// round's thread is on no row, because its lines are counted in its own round.
     pub unplaced: Vec<String>,
+    /// What came after the review's latest round, whichever round this is. Null when nothing did.
+    pub after: Option<After>,
     /// What finishing the review now would send, whichever round this is.
     pub finish: finish::List,
     /// The submissions that wait for a blocked worker, by id. The space's watcher sends
@@ -307,6 +309,10 @@ fn read(
         finish::approved(&entries, latest),
         &finish::still_reading(space, &worktree, latest)?,
     );
+    let after = match rounds.last() {
+        Some(last) => after::of(last, &threads)?,
+        None => None,
+    };
     // The list of rounds counts the settled threads, which the page leaves out.
     let mut summaries = summary::of(&rounds, &threads);
     for (round, summary) in rounds.iter().zip(&mut summaries) {
@@ -346,6 +352,7 @@ fn read(
         reading,
         read_by,
         unplaced,
+        after,
         finish,
         waiting,
         waited,

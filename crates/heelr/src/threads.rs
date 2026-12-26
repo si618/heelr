@@ -42,6 +42,8 @@ pub enum Group {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Who {
     Engineer,
+    /// The drover, for what it says the engineer told it.
+    Drover,
     Worker,
 }
 
@@ -68,6 +70,13 @@ pub struct Made {
     #[serde(flatten)]
     pub made: Decision,
     pub sent: Option<String>,
+}
+
+impl Made {
+    /// Whether it goes when the engineer finishes the review.
+    pub(crate) fn waits(&self) -> bool {
+        self.sent.is_none() && !self.made.is_passed_on()
+    }
 }
 
 /// A thread, as `heelr review diff` and `heelr review show` give it.
@@ -135,6 +144,16 @@ impl Standing {
         self.unopened = !is_latest(self.answered, read);
     }
 
+    /// The worker was given what the engineer decided.
+    fn given(&mut self, action: Action) {
+        let leaves = action == Action::Leave;
+        (self.owed, self.left, self.fixed) = (!leaves, leaves, false);
+        // A change the engineer turned down is no longer suggested.
+        if leaves {
+            self.last = None;
+        }
+    }
+
     fn replied(&mut self, proposes: Proposal, note: &str) {
         // An answer to a question changes nothing about a fix the worker still has to make.
         let only_answers =
@@ -154,8 +173,7 @@ impl Standing {
     /// What it waits for, and the words that say so.
     fn group(&self, finding: Option<&Judged>, asked: bool) -> (Group, &'static str) {
         let last = self.last.as_ref().map(|(proposes, _)| *proposes);
-        let waits = self.decision.as_ref().filter(|made| made.sent.is_none());
-        if waits.is_some() || self.pending {
+        if self.decision.as_ref().is_some_and(Made::waits) || self.pending {
             return (Group::Sending, "sent when you finish the review");
         }
         if self.asking {
@@ -264,15 +282,31 @@ fn thread(
                 );
             }
             Entry::Decision(made) if ids.contains(&made.on) => {
-                now.engage(made.read);
+                // The drover can't say which answer the engineer read, so one stays unopened.
+                if made.relayed.is_some() {
+                    now.engaged = true;
+                } else {
+                    now.engage(made.read);
+                }
                 now.unsent = false;
                 let mut body = made.note.clone().unwrap_or_default();
                 if let Some(kind) = &made.kind {
                     let gap = if body.is_empty() { "" } else { "\n\n" };
                     let _ = write!(body, "{gap}Don't raise this kind again: {kind}");
                 }
-                let did = format!("chose `{}`", made.action.name());
-                say(&mut said, Who::Engineer, did, &body, made.at, true);
+                let name = made.action.name();
+                let (who, did) = match made.relayed {
+                    None => (Who::Engineer, format!("chose `{name}`")),
+                    Some(relayed) if relayed.passed_on => {
+                        (Who::Drover, format!("recorded `{name}` and passed it on"))
+                    }
+                    Some(_) => (Who::Drover, format!("recorded `{name}`")),
+                };
+                let passed_on = made.is_passed_on();
+                say(&mut said, who, did, &body, made.at, !passed_on);
+                if passed_on {
+                    now.given(made.action);
+                }
                 now.decision = Some(Made {
                     made: made.clone(),
                     sent: None,
@@ -300,11 +334,9 @@ fn thread(
                 if names(&sent.decisions)
                     && let Some(made) = &mut now.decision
                 {
-                    let leaves = made.made.action == Action::Leave;
                     made.sent = Some(sent.id.clone());
-                    (now.owed, now.left, now.fixed) = (!leaves, leaves, false);
-                    // A change the engineer turned down is no longer suggested.
-                    now.last = now.last.filter(|_| !leaves);
+                    let action = made.made.action;
+                    now.given(action);
                     said.iter_mut().for_each(|it| it.waits = false);
                 }
                 // A thumb up that went asked for the fix. Anything else asked for an answer.
@@ -385,9 +417,23 @@ pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {
     thread.round == n || (thread.round < n && (thread.group != Group::Settled || thread.unopened))
 }
 
+/// The ids of each thread that `entries` hold a latest decision in for which `is` is true.
+pub(crate) fn decided(entries: &[Entry], is: fn(&Decision) -> bool) -> BTreeSet<String> {
+    all(entries, &BTreeSet::new())
+        .into_iter()
+        .filter(|thread| thread.decision.as_ref().is_some_and(|made| is(&made.made)))
+        .flat_map(|thread| thread.ids)
+        .collect()
+}
+
 /// The thread that `id` names.
 pub(crate) fn find(entries: &[Entry], id: &str, worktree: &str) -> anyhow::Result<Thread> {
-    all(entries, &BTreeSet::new())
+    find_among(all(entries, &BTreeSet::new()), id, worktree)
+}
+
+/// The one of `threads` that `id` names.
+pub(crate) fn find_among(threads: Vec<Thread>, id: &str, worktree: &str) -> anyhow::Result<Thread> {
+    threads
         .into_iter()
         .find(|thread| thread.ids.iter().any(|name| name == id))
         .ok_or_else(|| {
@@ -460,9 +506,13 @@ impl Thread {
         for said in &self.said {
             let who = match said.who {
                 Who::Engineer => "you",
+                Who::Drover => "the drover",
                 Who::Worker => "the worker",
             };
             let _ = write!(text, "\n    {who} {}", said.did);
+            if said.who == Who::Drover {
+                text.push_str(", quoting you");
+            }
             if !said.body.is_empty() {
                 let _ = write!(text, ": {}", one_line(&said.body));
             }
@@ -512,6 +562,7 @@ impl Thread {
         for said in self.said.iter().filter(|it| tells(it)) {
             let who = match said.who {
                 Who::Engineer => "The engineer",
+                Who::Drover => "Quoting the engineer, the drover",
                 Who::Worker => "You",
             };
             if said.body.is_empty() {

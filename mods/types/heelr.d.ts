@@ -977,6 +977,10 @@ read_by: Array<Reviewer>,
  */
 unplaced: Array<string>, 
 /**
+ * What came after the review's latest round, whichever round this is. Null when nothing did.
+ */
+after: AfterRound | null, 
+/**
  * What finishing the review now would send, whichever round this is.
  */
 finish: FinishList, 
@@ -1021,6 +1025,12 @@ head: string,
  * Whether it comes from another repository.
  */
 fork: boolean, };
+
+export type AfterRound = { round: number, commits: number, 
+/**
+ * The threads the worker says it fixed since, by id.
+ */
+fixed: Array<string>, };
 
 export type RoundSummary = { 
 /**
@@ -1185,7 +1195,7 @@ did: string,
  */
 body: string, at: number, };
 
-export type Who = "engineer" | "worker";
+export type Who = "engineer" | "drover" | "worker";
 
 export type Made = { sent: string | null, 
 /**
@@ -1199,7 +1209,12 @@ note: string | null,
 /**
  * What to stop raising in this run, in the engineer's words.
  */
-kind: string | null, };
+kind: string | null, 
+/**
+ * How the drover recorded it, quoting the engineer in `note`. None for one the engineer
+ * made in the review.
+ */
+relayed?: Relayed, };
 
 export type Decision = { 
 /**
@@ -1213,7 +1228,22 @@ note: string | null,
 /**
  * What to stop raising in this run, in the engineer's words.
  */
-kind: string | null, };
+kind: string | null, 
+/**
+ * How the drover recorded it, quoting the engineer in `note`. None for one the engineer
+ * made in the review.
+ */
+relayed?: Relayed, };
+
+export type Relayed = { 
+/**
+ * The review's latest round when it was recorded.
+ */
+round: number, 
+/**
+ * Whether the drover gives it to the worker itself.
+ */
+passed_on: boolean, };
 
 export type Action = "fix" | "leave";
 

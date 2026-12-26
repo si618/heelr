@@ -78,9 +78,11 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         | ReviewCommand::Verify { .. }
         | ReviewCommand::Show { .. } => None,
     };
-    if let Some(engineers) = engineers {
-        roles::check(hc, engineers, space.demo())?;
-    }
+    // The drover's role, when it records for the engineer what they decided.
+    let relays = match engineers {
+        Some(engineers) => roles::check(hc, engineers, space.demo())?.is_some(),
+        None => false,
+    };
     let named = "clap should offer only the names the library reads";
     let reviewed = match command {
         ReviewCommand::Start { base, read, .. } => {
@@ -236,6 +238,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             fix,
             leave,
             note,
+            passed_on,
             kind,
             answer,
             folder: named_folder,
@@ -250,6 +253,23 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             } else {
                 None
             };
+            if relays {
+                let words = note.filter(|note| !note.trim().is_empty());
+                let (Some(action), Some(words), None, None) = (action, words, kind, answer) else {
+                    return Err(Error::RelayOptions.into());
+                };
+                let relay = decisions::Relay {
+                    action,
+                    words,
+                    passed_on,
+                };
+                let relayed = decisions::relay(&space, &folder, &id, &relay, run::now())?;
+                let output = render(&relayed, json, decisions::Relays::to_text);
+                return Ok((output, ExitCode::SUCCESS));
+            }
+            if passed_on {
+                return Err(Error::PassedOn.into());
+            }
             let choice = action.map(|action| (action, note, kind));
             let on = decisions::On {
                 id: &id,

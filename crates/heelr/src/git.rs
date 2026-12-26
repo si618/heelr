@@ -326,10 +326,30 @@ pub fn lines(root: &Path, commit: &str, path: &str) -> anyhow::Result<Option<Vec
 /// Returns [`Error::Git`] when `git rev-list` fails or prints something that isn't a count, and
 /// [`Error::GitNotStarted`] when git can't start.
 pub fn commits_past(root: &Path, from: &str, to: &str) -> anyhow::Result<u32> {
-    let range = format!("{from}..{to}");
-    let printed = git(root, &["rev-list", "--count", &range], None)?;
+    count(root, &[&format!("{from}..{to}")])
+}
+
+/// How many commits were made on the branch at `root` since `from`, or in all when there was
+/// none. What a merge brought in counts as its one commit.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git rev-list` fails or prints something that isn't a count, and
+/// [`Error::GitNotStarted`] when git can't start.
+pub fn commits_since(root: &Path, from: Option<&str>) -> anyhow::Result<u32> {
+    match from {
+        Some(from) => count(root, &["--first-parent", &format!("{from}..HEAD")]),
+        None if head(root)?.is_none() => Ok(0),
+        None => count(root, &["--first-parent", "HEAD"]),
+    }
+}
+
+/// How many commits `git rev-list` counts with `args`.
+fn count(root: &Path, args: &[&str]) -> anyhow::Result<u32> {
+    let args = [&["rev-list", "--count"], args].concat();
+    let printed = git(root, &args, None)?;
     Ok(printed.trim().parse().map_err(|_| Error::Git {
-        args: vec!["rev-list".to_string(), "--count".to_string(), range],
+        args: args.iter().map(ToString::to_string).collect(),
         folder: root.to_path_buf(),
         stderr: format!("printed `{}`, which isn't a count", printed.trim()),
     })?)

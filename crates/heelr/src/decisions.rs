@@ -1,6 +1,7 @@
 //! What the engineer decides in a thread. `heelr review decide` records `Fix it` or
 //! `Leave it`, which waits for the engineer to finish the review, and takes back one that
-//! hasn't gone. `heelr review open` records that they read the latest answer. A question on
+//! hasn't gone. In the drover's terminal it records what the engineer said there: [`relay`].
+//! `heelr review open` records that they read the latest answer. A question on
 //! a thread is recorded by `heelr review ask`.
 
 use std::path::Path;
@@ -14,6 +15,10 @@ use crate::record::{Decision, Opened};
 use crate::review;
 use crate::state::{Moves, Space};
 use crate::threads::{self, Group, Thread};
+
+mod relay;
+
+pub use relay::{Relay, Relays, relay};
 
 /// A thread the engineer acts on, by id.
 #[derive(Debug, Clone, Copy)]
@@ -66,7 +71,9 @@ fn waiting(entries: &[Entry], names: &[String]) -> Vec<usize> {
         .iter()
         .enumerate()
         .skip(sent)
-        .filter(|(_, entry)| matches!(entry, Entry::Decision(made) if names.contains(&made.on)))
+        .filter(|(_, entry)| {
+            matches!(entry, Entry::Decision(made) if names.contains(&made.on) && !made.is_passed_on())
+        })
         .map(|(at, _)| at)
         .collect()
 }
@@ -74,7 +81,11 @@ fn waiting(entries: &[Entry], names: &[String]) -> Vec<usize> {
 /// The thread `id`, when the engineer can decide it or ask in it. A comment that hasn't gone
 /// already says what they want.
 pub(crate) fn open_to(entries: &[Entry], id: &str, worktree: &str) -> anyhow::Result<Thread> {
-    let thread = threads::find(entries, id, worktree)?;
+    takes_a_decision(threads::find(entries, id, worktree)?)
+}
+
+/// `thread`, unless it's a comment that hasn't gone.
+fn takes_a_decision(thread: Thread) -> anyhow::Result<Thread> {
     if thread.comment.is_some() && thread.group == Group::Sending && thread.decision.is_none() {
         return Err(Error::CommentWaits { id: thread.id }.advise(advice::COMMENT_WAITS));
     }
@@ -110,6 +121,7 @@ pub fn decide<'a>(
                 note: said(note),
                 kind: said(kind).filter(|_| action == Action::Leave),
                 read,
+                relayed: None,
             });
             if decision.is_none() && remove.is_empty() {
                 return Err(Error::NotDecided { id: thread.id }.advise(advice::NOT_DECIDED));
@@ -160,7 +172,7 @@ pub fn open<'a>(
                 on: thread.id,
                 decision: thread
                     .decision
-                    .filter(|made| made.sent.is_none())
+                    .filter(threads::Made::waits)
                     .map(|made| made.made),
                 did: if latest {
                     "is read"

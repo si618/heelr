@@ -21,6 +21,7 @@ use crate::text::for_terminal;
 use crate::threads::{self, Thread};
 use crate::waiting::{self, Waiting};
 
+pub use after::After;
 pub use merged::Merged;
 pub use summary::{Size, Summary};
 
@@ -152,6 +153,8 @@ pub struct Review {
     /// `heelr review diff` has the counts.
     #[serde(skip)]
     pub earlier: Option<String>,
+    /// What came after the latest round. None when nothing did.
+    pub after: Option<After>,
 }
 
 impl Review {
@@ -200,6 +203,9 @@ impl Review {
         }
         if let Some(earlier) = &self.earlier {
             let _ = write!(text, "\nearlier rounds: {earlier}");
+        }
+        if let Some(after) = &self.after {
+            let _ = write!(text, "\n{}", after.to_line());
         }
         let (own, before): (Vec<&Thread>, Vec<&Thread>) = self
             .threads
@@ -415,6 +421,7 @@ pub fn start(
         submissions: Vec::new(),
         waiting: Vec::new(),
         earlier: None,
+        after: None,
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
@@ -632,8 +639,10 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     let entries = findings::entries(space, &worktree)?;
     let submissions = submit::of_round(&entries, &threads, last.n);
     let earlier = reviewing::earlier(space, &worktree, &rounds, &threads)?;
+    let after = after::of(last, &threads)?;
     threads.retain(|thread| threads::shown_in(thread, last.n));
     Ok(Review {
+        after,
         earlier,
         threads,
         read_by: findings::read_by(&reviewers, &reviewers::of_round(space, &worktree, last.n)?),
@@ -652,6 +661,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     })
 }
 
+pub(crate) mod after;
 pub mod merged;
 pub(crate) mod summary;
 #[cfg(test)]

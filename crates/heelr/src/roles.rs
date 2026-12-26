@@ -35,7 +35,8 @@ pub enum Command {
     ReviewComment,
     /// `heelr review ask`, the engineer's question to a run's worker.
     ReviewAsk,
-    /// `heelr review decide`, what the engineer decides in a thread.
+    /// `heelr review decide`, what the engineer decides in a thread, or what the drover says
+    /// they decided.
     ReviewDecide,
     /// `heelr review open`, which says the engineer read a thread's latest answer.
     ReviewOpen,
@@ -173,10 +174,9 @@ impl Command {
             Self::ReflectSuggest | Self::ReflectDone => Runs::In(REFLECTOR),
             Self::Start => Runs::In(AGENTS),
             Self::Watch => Runs::In(WATCH),
-            Self::Reflect | Self::ReflectShow => Runs::EngineerOr(DROVER),
+            Self::Reflect | Self::ReflectShow | Self::ReviewDecide => Runs::EngineerOr(DROVER),
             Self::ReviewComment
             | Self::ReviewAsk
-            | Self::ReviewDecide
             | Self::ReviewOpen
             | Self::ReviewSend
             | Self::ReviewApprove
@@ -198,8 +198,8 @@ impl Command {
 /// role it found.
 ///
 /// `demo` is the demo the space this acts on is running, if any. A demo with fake agents
-/// has no engineer, so its fake drover runs the engineer's commands in their place. Only a
-/// drover's terminal in the demo's own space that carries that demo's `heelr.demo` label
+/// has no engineer, so its fake drover runs the engineer's commands in their place, and `None`
+/// says so for one the drover has a part of its own in. Only a drover's terminal in the demo's own space that carries that demo's `heelr.demo` label
 /// does: a terminal in a real space carries no such label.
 ///
 /// # Errors
@@ -213,6 +213,12 @@ pub fn check(hc: &impl Hc, command: Command, demo: Option<&Demo>) -> Result<Opti
         None => Default::default(),
     };
     let found = Role::of(&labels);
+    let stands_in = found == Some(Role::Drover)
+        && demo.is_some_and(|demo| {
+            demo.fake
+                && labels.get(SPACE_LABEL) == Some(&demo.space)
+                && labels.get(DEMO_LABEL) == Some(&demo.label())
+        });
     match (command.runs(), found) {
         (Runs::In(needs), Some(role)) if needs.contains(&role) => Ok(Some(role)),
         (Runs::In(needs), Some(role)) if role.is_older_reviewer() => Err(Error::OlderRole {
@@ -226,28 +232,18 @@ pub fn check(hc: &impl Hc, command: Command, demo: Option<&Demo>) -> Result<Opti
             found,
         }),
         (Runs::Engineer | Runs::EngineerOr(_), None) => Ok(None),
+        (Runs::EngineerOr(_), Some(_)) if stands_in => Ok(None),
         (Runs::EngineerOr(needs), Some(role)) if needs.contains(&role) => Ok(Some(role)),
         (Runs::EngineerOr(needs), Some(role)) => Err(Error::EngineerOrRole {
             command: command.name(),
             needs,
             found: role,
         }),
-        (Runs::Engineer, Some(role)) => {
-            let stands_in = demo.is_some_and(|demo| {
-                demo.fake
-                    && role == Role::Drover
-                    && labels.get(SPACE_LABEL) == Some(&demo.space)
-                    && labels.get(DEMO_LABEL) == Some(&demo.label())
-            });
-            if stands_in {
-                Ok(Some(role))
-            } else {
-                Err(Error::EngineersCommand {
-                    command: command.name(),
-                    found: role,
-                })
-            }
-        }
+        (Runs::Engineer, Some(role)) if stands_in => Ok(Some(role)),
+        (Runs::Engineer, Some(role)) => Err(Error::EngineersCommand {
+            command: command.name(),
+            found: role,
+        }),
     }
 }
 
