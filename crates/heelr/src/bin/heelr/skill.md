@@ -65,7 +65,7 @@ The drover does this, or an agent the engineer asks to start a worker.
    HEELR_BRIEF_END
    ```
 
-   In PowerShell, put the brief between a line `@'` and a line `'@ | heelr run start <name> --brief -`. When the start is refused, the error names the file that kept the brief: pass it to `--brief`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`. When another worker writes there, add `--worktree`: the run gets a worktree and a branch of its own, from the last commit.
+   In PowerShell, put the brief between a line `@'` and a line `'@ | heelr run start <name> --brief -`. If the brief holds the line `HEELR_BRIEF_END`, use another word. In PowerShell, indent a line of it that starts with `'@`. When the start is refused, the error names the file that kept the brief: pass it to `--brief`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`. When another worker writes there, add `--worktree`: the run gets a worktree and a branch of its own, from the last commit.
 
 3. Check that it doesn't print `the task wasn't sent`. It exits with 0 all the same, and the worker has neither its instructions nor its brief. Read its screen with `hc read <address>`, and tell the engineer what holds it. Once they've cleared it, send the task yourself: `hc send <address> "Follow <folder>/heelr-worker.md. Your run is <name>. Read your brief at <file>."`, with the folder `hc templates --help` names and the file it printed as the brief. Don't end the terminal, because Heelr then reports the run as failed.
 4. Wait for the worker with `hc wait <address>`. It returns when the turn ends, when the worker is blocked, or after 180 seconds with `reason: timeout`: then wait again. A drover doesn't: the watcher types it a line that says to run `heelr news read`.
