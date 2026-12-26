@@ -151,7 +151,7 @@ impl Noted {
 }
 
 /// The journal of the space `named`, or of the space this runs in. With `step`, only the
-/// entries about it, which a step that's no longer in the route still has.
+/// entries about it or that made it next, which a removed step still has.
 ///
 /// # Errors
 ///
@@ -167,7 +167,10 @@ pub fn journal(
     let space = open(root, &id)?;
     let read = space.journal().read::<Entry>()?;
     let mut entries = read.records;
-    entries.retain(|entry| step.is_none() || entry.step.as_deref() == step);
+    if let Some(step) = step {
+        let is_it = |id: &Option<String>| id.as_deref() == Some(step);
+        entries.retain(|entry| is_it(&entry.step) || is_it(&entry.next));
+    }
     Ok(Journal {
         schema: SCHEMA,
         space: id,

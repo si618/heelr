@@ -632,6 +632,32 @@ fn note_reads_back_as_it_was_written_and_makes_no_entry_of_its_own() {
 }
 
 #[test]
+fn journal_of_a_step_holds_each_entry_that_made_it_next() {
+    let state = planned(Some("a"));
+    let root = state.path();
+    made(root, Change::Done { id: "a" }).unwrap();
+    made(root, Change::Next { id: Some("c") }).unwrap();
+    made(root, Change::Next { id: Some("b") }).unwrap();
+    made(root, Change::Remove { id: "c" }).unwrap();
+
+    let about_b = journal::journal(&drover(), root, None, Some("b")).unwrap();
+
+    let did: Vec<_> = about_b
+        .entries
+        .iter()
+        .map(|entry| (entry.did, entry.step.as_deref()))
+        .collect();
+    assert_eq!(
+        did,
+        [
+            (Did::Add, Some("b")),
+            (Did::Done, Some("a")),
+            (Did::Next, None),
+        ]
+    );
+}
+
+#[test]
 fn note_needs_no_route_but_refuses_a_step_that_is_not_there_and_a_blank() {
     let state = state();
     let note = |text, step| journal::note(&drover(), state.path(), None, text, step, 7);

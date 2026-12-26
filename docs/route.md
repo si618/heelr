@@ -34,7 +34,7 @@ heelr route show
 
 ## The journal
 
-`journal.jsonl` is beside the file, and only grows. Each change adds a line with its time, the terminal's role, what the command did, the step, and each new value. A change that leaves the route as it was adds none. No session reads the journal when it opens: `heelr route journal` prints it, and `--step <id>` prints one step's lines, even once the step is removed.
+`journal.jsonl` is beside the file, and only grows. Each change adds a line with its time, the terminal's role, what the command did, the step, and each new value. A change that leaves the route as it was adds none. No session reads the journal when it opens: `heelr route journal` prints it, and `--step <id>` prints one step's lines, even once the step is removed. Those are the lines about the step, and each line whose change made it next, whichever command moved `next`.
 
 A command holds `route.lock` from before it reads the route until the journal has its line, so two at once each keep the other's change. When the journal can't be written, the route goes back as it was. `heelr route show` takes no lock, because the file is replaced whole.
 

@@ -480,7 +480,7 @@ pub(crate) enum RouteCommand {
     },
     /// Print the journal: each change to the route, and each reason
     Journal {
-        /// Print only what's about this step
+        /// Print only what's about this step, and each change that made it next
         #[arg(long, value_name = "ID")]
         step: Option<String>,
         #[command(flatten)]
