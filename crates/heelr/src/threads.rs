@@ -113,7 +113,7 @@ pub struct Thread {
     /// When the worker last said it fixed it.
     #[serde(skip)]
     pub(crate) fixed_at: Option<u64>,
-    /// When the drover last gave the worker the fix. `owed` and `fixed` say what came of it.
+    /// When the drover last gave the worker the fix, unless the worker was told since to leave it.
     #[serde(skip)]
     pub(crate) passed_on: Option<u64>,
     /// Whether the worker has it to fix, whatever decision waits to be sent.
@@ -167,6 +167,7 @@ impl Standing {
         // A change the engineer turned down is no longer suggested.
         if leaves {
             self.last = None;
+            self.passed_on = None;
         }
     }
 

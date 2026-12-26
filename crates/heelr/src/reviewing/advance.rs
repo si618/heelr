@@ -130,8 +130,8 @@ pub(super) enum Advanced {
     /// The review owes nothing more until a reviewer finishes or the run is delivered again.
     /// `closed` says how the review ended, when no reviewer runs and no worker has findings.
     Done { closed: Option<Closed> },
-    /// What the review owes waits: for a reviewer that still runs, or for a worker to take
-    /// its findings.
+    /// The review is tried again at each heartbeat: a reviewer still runs, an agent hasn't got its
+    /// task, or a worker has yet to take its findings or deliver a fix the drover passed on.
     Waiting { delivered: Option<PathBuf> },
 }
 
@@ -1539,5 +1539,32 @@ mod tests {
 
         assert_eq!(*hc.sent.borrow(), []);
         assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn hand_back_sends_a_passed_on_fix_the_worker_was_told_to_leave_once_it_is_chosen_again() {
+        let told: [Decides; 2] = [
+            &|space, repo| pass_on(space, repo, "F1", Action::Leave),
+            &|space, repo| {
+                // A review with nothing to fix is approved and not sent.
+                findings::record(space, repo.path(), None, on_line(1), 5).unwrap();
+                choose(space, repo, "F2", Action::Fix);
+                choose(space, repo, "F1", Action::Leave);
+                submit::fixture::send(&with_worker(), space, repo.path(), 6).unwrap();
+            },
+        ];
+
+        let went = told.map(|leaves| {
+            let (_state, repo, space) = confirmed();
+            pass_on(&space, &repo, "F1", Action::Fix);
+            leaves(&space, &repo);
+            choose(&space, &repo, "F1", Action::Fix);
+            turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 9);
+            fixes::written(&space, &name_of(&repo), 1)
+                .unwrap()
+                .contains("F1")
+        });
+
+        assert_eq!(went, [true; 2]);
     }
 }
