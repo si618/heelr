@@ -24,6 +24,12 @@ fn says(action: Action, words: &str, passed_on: bool) -> Relay {
     }
 }
 
+/// Records `Fix it` on F1 with `words`, and gives what the drover reads.
+fn fix(space: &Space, repo: &TempDir, words: &str, passed_on: bool, at: u64) -> Relays {
+    let fix = says(Action::Fix, words, passed_on);
+    relay(space, repo.path(), "F1", &fix, at).unwrap()
+}
+
 /// Records `Fix it` on `id` as passed on, and gives what the drover reads.
 fn pass_on(space: &Space, repo: &TempDir, id: &str, at: u64) -> Relays {
     relay(space, repo.path(), id, &says(Action::Fix, WORDS, true), at).unwrap()
@@ -210,14 +216,7 @@ fn relay_takes_the_same_decision_once_and_a_new_one_in_its_place() {
     pass_on(&space, &repo, "F1", 8);
 
     let again = pass_on(&space, &repo, "F1", 9);
-    let more = relay(
-        &space,
-        repo.path(),
-        "F1",
-        &says(Action::Fix, "and call it total", true),
-        10,
-    )
-    .unwrap();
+    let more = fix(&space, &repo, "and call it total", true, 10);
 
     assert_eq!(
         again.to_text(),
@@ -236,14 +235,7 @@ fn relay_takes_back_a_decision_whose_send_failed() {
     let (_state, repo, space) = found(Severity::Must);
     pass_on(&space, &repo, "F1", 8);
 
-    let failed = relay(
-        &space,
-        repo.path(),
-        "F1",
-        &says(Action::Fix, WORDS, false),
-        9,
-    )
-    .unwrap();
+    let failed = fix(&space, &repo, WORDS, false, 9);
     let sends = to_send(&space, &repo);
     decide(&space, repo.path(), "F1", None, 10).unwrap();
 
@@ -262,10 +254,9 @@ fn relay_takes_back_a_decision_whose_send_failed() {
 fn relay_whose_send_failed_keeps_what_the_worker_was_given_before_it() {
     let (_state, repo, space) = found(Severity::Must);
     pass_on(&space, &repo, "F1", 8);
-    let more = |passed_on| says(Action::Fix, "and call it total", passed_on);
-    relay(&space, repo.path(), "F1", &more(true), 9).unwrap();
+    fix(&space, &repo, "and call it total", true, 9);
 
-    let failed = relay(&space, repo.path(), "F1", &more(false), 10).unwrap();
+    let failed = fix(&space, &repo, "and call it total", false, 10);
     decide(&space, repo.path(), "F1", None, 11).unwrap();
 
     assert_eq!(
@@ -282,9 +273,8 @@ fn relay_whose_send_failed_keeps_what_the_worker_was_given_before_it() {
 fn relay_that_adds_to_a_decision_passed_on_keeps_it() {
     let (_state, repo, space) = found(Severity::Must);
     pass_on(&space, &repo, "F1", 8);
-    let more = says(Action::Fix, "and call it total", false);
 
-    let added = relay(&space, repo.path(), "F1", &more, 9).unwrap();
+    let added = fix(&space, &repo, "and call it total", false, 9);
 
     assert!(added.worker_has_it);
     assert_eq!(listed(&space, &repo)[0].said.len(), 2);
@@ -296,14 +286,7 @@ fn relay_keeps_a_decision_the_worker_answered() {
     pass_on(&space, &repo, "F1", 8);
     reply(&space, &repo, "F1", Proposal::WillChange);
 
-    relay(
-        &space,
-        repo.path(),
-        "F1",
-        &says(Action::Fix, WORDS, false),
-        9,
-    )
-    .unwrap();
+    fix(&space, &repo, WORDS, false, 9);
 
     let said: Vec<Who> = listed(&space, &repo)[0]
         .said
@@ -327,14 +310,7 @@ fn relay_says_the_worker_has_a_finding_its_round_handed_back() {
 #[test]
 fn engineer_undoes_a_relayed_decision_that_waits_and_replaces_one_passed_on() {
     let (_state, repo, space) = found(Severity::Must);
-    relay(
-        &space,
-        repo.path(),
-        "F1",
-        &says(Action::Fix, WORDS, false),
-        6,
-    )
-    .unwrap();
+    fix(&space, &repo, WORDS, false, 6);
 
     decide(&space, repo.path(), "F1", None, 7).unwrap();
     let undone = listed(&space, &repo).remove(0);
@@ -370,14 +346,7 @@ fn relay_refuses_a_comment_that_waits() {
 #[test]
 fn worker_reads_a_relayed_decision_as_the_drovers_quote() {
     let (_state, repo, space) = found(Severity::Must);
-    relay(
-        &space,
-        repo.path(),
-        "F1",
-        &says(Action::Fix, WORDS, false),
-        8,
-    )
-    .unwrap();
+    fix(&space, &repo, WORDS, false, 8);
     send(&with_worker(), &space, repo.path(), 9).unwrap();
 
     let read = crate::submit::read(&space, repo.path(), "S1").unwrap();
