@@ -8,7 +8,7 @@ What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Re
 
 1. **`heelr` reads the link itself.** It takes `https://github.com/<owner>/<repository>/pull/<number>`, with or without a page of the pull request after it, and refuses any other. Letter case makes no difference to which pull request it is.
 2. **`gh api` gives what git can't:** the title, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
-3. **Reavr's own clone holds the commits.** The first pull request of a repository makes it, and each later one uses it. When you have a clone already, Reavr's [starts from it](#starting-from-a-clone-of-yours). Otherwise the first fetch downloads the whole history, and prints nothing while it runs.
+3. **Reavr's own clone holds the commits.** The first pull request of a repository makes it, and each later one uses it. When the command runs in a clone of yours, or a live terminal is in one, Reavr's [starts from it](#starting-from-a-clone-of-yours). Otherwise the first fetch downloads the whole history, and prints nothing while it runs.
 4. **Git fetches the change** into `refs/heelr/reavr/<key>/` in that clone.
 5. **The review engine starts round 1,** from where the pull request left its base branch to its latest commit.
 
@@ -50,7 +50,7 @@ A partial clone also fetches from whichever git command reads a missing file, wi
 
 ### Starting from a clone of yours
 
-Since 2026-12-26, the first pull request of a repository reads a clone of yours once, so only what it lacks is downloaded. `git/lent.rs` never writes to your clone, and Reavr's stands alone afterwards: you can move or delete yours.
+Since 2026-12-26, the first pull request of a repository reads a clone of yours once, when it finds one, so only what it lacks is downloaded. `git/lent.rs` never writes to your clone, and Reavr's stands alone afterwards: you can move or delete yours.
 
 - **Which clone:** the one the command runs in, or else one that a live terminal on this machine is in, whatever its space. It needs a remote on the pull request's repository, and the base branch from that remote or the commit GitHub names as the base.
 - **What it costs:** git links the files on one disk, and copies them to another. For `rust-clippy`, linking took 0.01 s and 0.1 MB, against 6.5 s and 107 MB for the download.
