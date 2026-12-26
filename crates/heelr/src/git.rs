@@ -2,6 +2,7 @@
 //! without touching the index, the branch, or `HEAD`, so a worker can keep committing
 //! while its work is read. [`worktree`] makes a run's worktree.
 
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -540,6 +541,27 @@ const AS_STORED: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=sho
 /// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
 pub fn changes(root: &Path, from: &str, to: &str) -> anyhow::Result<Vec<Change>> {
     changes_of(root, from, to, &[])
+}
+
+/// The path of each file that differs between `from` and `to`. A renamed file is two paths, because
+/// git pairs a rename in one comparison and not in the next.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when git can't compare them, and [`Error::GitNotStarted`] when git can't
+/// start.
+pub(crate) fn paths_changed(root: &Path, from: &str, to: &str) -> anyhow::Result<BTreeSet<String>> {
+    let args = [
+        "diff-tree",
+        "-r",
+        "-z",
+        "--name-only",
+        "--no-renames",
+        from,
+        to,
+    ];
+    let printed = git(root, &args, None)?;
+    Ok(printed.split_terminator('\0').map(str::to_string).collect())
 }
 
 /// The files at `paths` as `commit` holds them, each with all its lines as `added`.

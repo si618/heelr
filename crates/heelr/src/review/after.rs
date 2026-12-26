@@ -58,7 +58,7 @@ fn work_since(space: &Space, round: &Round) -> anyhow::Result<Option<String>> {
     let index = format!("{worktree}.after.{}", std::process::id());
     let index = space.reviews().join(index);
     let now = git::quick_tree(root, &index, &included)?.id;
-    let unread = git::changes(root, &round.snapshot, &now)?;
+    let unread = git::paths_changed(root, &round.snapshot, &now)?;
     if unread.is_empty() {
         return Ok(None);
     }
@@ -66,21 +66,20 @@ fn work_since(space: &Space, round: &Round) -> anyhow::Result<Option<String>> {
     let head = head.as_deref().unwrap_or(git::EMPTY_TREE);
     let read = round.head.as_deref().unwrap_or(git::EMPTY_TREE);
     let commits = git::commits_since(root, round.head.as_deref())?;
-    let uncommitted = git::changes(root, head, &now)?;
-    let committed = git::changes(root, read, head)?;
-    let is_in =
-        |files: &[git::Change], file: &git::Change| files.iter().any(|it| it.path == file.path);
-    // A file that's as `HEAD` has it, and that no later commit changed, lost what the round read.
-    let is_undone = |file: &git::Change| {
-        !is_in(&uncommitted, file) && (commits == 0 || !is_in(&committed, file))
-    };
+    let uncommitted = git::paths_changed(root, head, &now)?;
+    // A branch that moved back drops commits the round read, so its own commits start where the
+    // two part.
+    let parted = git::merge_bases(root, read, head)?;
+    let parted = parted.first().map_or(git::EMPTY_TREE, String::as_str);
+    let committed = git::paths_changed(root, parted, head)?;
+    let is_undone = |path: &String| !uncommitted.contains(path) && !committed.contains(path);
 
     let mut work = match commits {
         0 => Vec::new(),
         1 => vec!["1 commit".to_string()],
         commits => vec![format!("{commits} commits")],
     };
-    if unread.iter().any(|file| is_in(&uncommitted, file)) {
+    if !unread.is_disjoint(&uncommitted) {
         work.push("uncommitted changes".to_string());
     }
     if unread.iter().any(is_undone) {
@@ -103,9 +102,11 @@ impl After {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::findings::{Proposal, Severity};
-    use crate::git::fixture::commit_file;
+    use crate::git::fixture::{commit_file, run};
     use crate::review::{Review, show};
     use crate::threads::fixture::{found, log, reply};
 
@@ -162,16 +163,21 @@ mod tests {
         );
     }
 
-    /// What `show` says came after a round that froze `read.txt`, once `then` ran.
-    fn since(then: impl Fn(&std::path::Path)) -> Option<String> {
+    /// What `show` says came after a round that opened once `before` ran, when `then` ran next.
+    fn between(before: impl Fn(&Path), then: impl Fn(&Path)) -> Option<String> {
         let (_state, repo, space) = found(Severity::Must);
-        std::fs::write(repo.path().join("read.txt"), "one").unwrap();
+        before(repo.path());
         crate::review::start(&space, "sp1", repo.path(), None, 20).unwrap();
         then(repo.path());
         shown(&space, &repo).after.map(|after| after.to_line())
     }
 
-    fn write(root: &std::path::Path, name: &str, text: &str, commits: bool) {
+    /// What `show` says came after a round that froze `read.txt`, once `then` ran.
+    fn since(then: impl Fn(&Path)) -> Option<String> {
+        between(|root| write(root, "read.txt", "one", false), then)
+    }
+
+    fn write(root: &Path, name: &str, text: &str, commits: bool) {
         std::fs::write(root.join(name), text).unwrap();
         if commits {
             commit_file(root, name, text);
@@ -199,43 +205,79 @@ mod tests {
         assert_eq!([edited, both], says);
     }
 
+    fn remove(root: &Path, name: &str) {
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+
+    fn line(work: &str) -> Option<String> {
+        Some(format!("since round 2: {work}"))
+    }
+
     #[test]
-    fn show_says_when_work_the_round_read_was_undone() {
-        let run = crate::git::fixture::run;
-        let discard = |root: &std::path::Path| std::fs::remove_file(root.join("read.txt")).unwrap();
-        let discarded = since(discard);
+    fn show_says_when_an_edit_the_round_read_was_discarded() {
+        let alone = since(|root| remove(root, "read.txt"));
         let and_edited = since(|root| {
-            discard(root);
+            remove(root, "read.txt");
             write(root, "new.txt", "new", false);
         });
         let and_committed = since(|root| {
-            discard(root);
+            remove(root, "read.txt");
             write(root, "new.txt", "new", true);
         });
-        // The commit holds what the round read, and a file it doesn't touch is undone.
-        let after_a_commit = {
-            let (_state, repo, space) = found(Severity::Must);
-            write(repo.path(), "read.txt", "one", false);
-            write(repo.path(), "gone.txt", "gone", false);
-            crate::review::start(&space, "sp1", repo.path(), None, 20).unwrap();
-            write(repo.path(), "read.txt", "one", true);
-            let _ = std::fs::remove_file(repo.path().join("gone.txt"));
-            shown(&space, &repo).after.map(|after| after.work)
-        };
-        let moved_back = {
-            let (_state, repo, space) = found(Severity::Must);
-            write(repo.path(), "read.txt", "one", true);
-            crate::review::start(&space, "sp1", repo.path(), None, 20).unwrap();
-            run(repo.path(), &["reset", "--quiet", "--hard", "HEAD~1"]);
-            shown(&space, &repo).after.map(|after| after.work)
-        };
 
-        let line = |work: &str| Some(format!("since round 2: {work}"));
-        assert_eq!(discarded, line("undone work"));
+        assert_eq!(alone, line("undone work"));
         assert_eq!(and_edited, line("uncommitted changes and undone work"));
         assert_eq!(and_committed, line("1 commit and undone work"));
-        assert_eq!(after_a_commit.as_deref(), Some("1 commit and undone work"));
-        assert_eq!(moved_back.as_deref(), Some("undone work"));
+    }
+
+    #[test]
+    fn show_says_when_a_commit_the_round_read_was_dropped() {
+        let commits = |root: &Path| write(root, "read.txt", "one", true);
+        let back = |root: &Path| {
+            run(root, &["reset", "--quiet", "--hard", "HEAD~1"]);
+        };
+        let moved_back = between(commits, back);
+        let then_committed = between(commits, |root| {
+            back(root);
+            write(root, "new.txt", "new", true);
+        });
+        // The same work on another parent is a commit of its own.
+        let made_again = between(commits, |root| {
+            back(root);
+            write(root, "new.txt", "new", true);
+            write(root, "read.txt", "one", true);
+        });
+        let removed_by_a_commit = between(commits, |root| {
+            run(root, &["rm", "--quiet", "read.txt"]);
+            run(root, &["commit", "--quiet", "--message", "remove"]);
+        });
+
+        assert_eq!(moved_back, line("undone work"));
+        assert_eq!(then_committed, line("1 commit and undone work"));
+        assert_eq!(made_again, line("2 commits"));
+        assert_eq!(removed_by_a_commit, line("1 commit"));
+    }
+
+    #[test]
+    fn show_does_not_take_a_renamed_file_for_undone_work() {
+        let text = "one\ntwo\nthree\nfour\n";
+        let has_old = |root: &Path| write(root, "old.txt", text, true);
+        // Git pairs a removed file with a new one like it as a rename.
+        let finished = between(
+            |root| {
+                has_old(root);
+                write(root, "new.txt", text, false);
+            },
+            |root| remove(root, "old.txt"),
+        );
+        let rewritten = between(has_old, |root| {
+            run(root, &["mv", "old.txt", "new.txt"]);
+            run(root, &["commit", "--quiet", "--message", "rename"]);
+            write(root, "new.txt", "nothing\nlike\nit\n", false);
+        });
+
+        assert_eq!(finished, line("uncommitted changes"));
+        assert_eq!(rewritten, line("1 commit and uncommitted changes"));
     }
 
     #[test]
