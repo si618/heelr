@@ -210,6 +210,25 @@ fn later_round_shows_what_the_drover_left_until_the_engineer_decides_it() {
 }
 
 #[test]
+fn finish_list_warns_of_each_thread_the_drover_left() {
+    let (_state, repo, space) = found(Severity::Must);
+    comment(&space, &repo, "name this");
+    send(&with_worker(), &space, repo.path(), 6).unwrap();
+    reply(&space, &repo, "C1", Proposal::WillChange);
+    let leave = says(Action::Leave, "y", true);
+    for id in ["F1", "C1"] {
+        relay(&space, repo.path(), id, &leave, 8).unwrap();
+    }
+
+    let list = finish::of(&space, repo.path()).unwrap();
+
+    assert_eq!(
+        list.warnings,
+        ["the drover recorded `Leave it` on F1 and C1, and you haven't decided them in the review"]
+    );
+}
+
+#[test]
 fn finish_list_warns_of_no_fix_the_drover_passed_on() {
     let (_state, repo, space) = found(Severity::Must);
     pass_on(&space, &repo, "F1", 8);

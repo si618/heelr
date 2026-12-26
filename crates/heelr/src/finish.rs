@@ -184,8 +184,9 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
         .map(|thread| thread.id.clone())
         .collect();
     if !left.is_empty() {
+        let them = if left.len() == 1 { "it" } else { "them" };
         warnings.push(format!(
-            "the drover recorded `Leave it` on {}, and you haven't decided it in the review",
+            "the drover recorded `Leave it` on {}, and you haven't decided {them} in the review",
             findings::joined(&left)
         ));
     }
