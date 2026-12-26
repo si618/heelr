@@ -351,6 +351,27 @@ pub fn tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Fr
     tree
 }
 
+/// [`tree`] for a caller that asks often. It starts from a copy of the repository's own index, so
+/// git reads only the files whose times changed.
+///
+/// # Errors
+///
+/// Returns what [`tree`] does.
+pub(crate) fn quick_tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Frozen> {
+    let own = git(root, &["rev-parse", "--git-path", "index"], None)?;
+    // With no copy, `tree` reads every file and gives the same.
+    let _ = copy_with_time(&root.join(own.trim_end()), index);
+    tree(root, index, included)
+}
+
+/// Copies an index file with its time, which git needs to know which files to read again.
+fn copy_with_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    let time = std::fs::metadata(from)?.modified()?;
+    std::fs::copy(from, to)?;
+    let copy = std::fs::File::options().write(true).open(to)?;
+    copy.set_modified(time)
+}
+
 /// Adds the new files in `found` to the index file at `index`, and nothing else. `git add` would
 /// read a folder again, and take a file that was made since the new files were listed.
 fn add_found(root: &Path, index: &Path, found: &held_back::Found) -> anyhow::Result<()> {
@@ -368,7 +389,7 @@ fn write_tree(
     included: &[String],
 ) -> anyhow::Result<Frozen> {
     if let Some(head) = head {
-        git(root, &["read-tree", head], Some(index))?;
+        git(root, &["read-tree", "--reset", head], Some(index))?;
     }
     // This takes edits and deletions of the files `head` holds, and no new file.
     git(root, &["add", "--update"], Some(index))?;
@@ -925,6 +946,52 @@ mod tests {
         let after = tree(repo.path(), &index_in(&repo), &[]).unwrap();
 
         assert_ne!(after, before);
+    }
+
+    #[test]
+    fn quick_tree_is_the_tree_a_full_read_gives() {
+        let repo = repository();
+        let root = repo.path();
+        let write = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+        let steps: [&dyn Fn(); 6] = [
+            &|| {},
+            &|| write("kept.txt", "edited\n"),
+            &|| write("new.txt", "new\n"),
+            &|| write(".env", "TOKEN=1\n"),
+            &|| {
+                run(root, &["add", "--all"]);
+            },
+            &|| write("kept.txt", "EDITED\n"),
+        ];
+
+        for (step, change) in steps.iter().enumerate() {
+            change();
+            let quick = quick_tree(root, &index_in(&repo), &[]).unwrap();
+            assert_eq!(quick, tree(root, &index_in(&repo), &[]).unwrap(), "{step}");
+        }
+    }
+
+    #[test]
+    fn quick_tree_reads_no_file_whose_time_is_the_same() {
+        let repo = repository();
+        let kept = repo.path().join("kept.txt");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        let set = || {
+            let file = fs::File::options().write(true).open(&kept).unwrap();
+            file.set_modified(old).unwrap();
+        };
+        set();
+        run(repo.path(), &["config", "core.trustctime", "false"]);
+        run(repo.path(), &["update-index", "--refresh"]);
+        let before = quick_tree(repo.path(), &index_in(&repo), &[]).unwrap();
+        let text = fs::read_to_string(&kept).unwrap().to_uppercase();
+        fs::write(&kept, text).unwrap();
+        set();
+
+        let quick = quick_tree(repo.path(), &index_in(&repo), &[]).unwrap();
+
+        // Git can't tell that the text changed, which shows that it used the copied index.
+        assert_eq!(quick, before);
     }
 
     #[test]

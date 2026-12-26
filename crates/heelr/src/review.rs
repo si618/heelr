@@ -708,7 +708,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     let entries = findings::entries(space, &worktree)?;
     let submissions = submit::of_round(&entries, &threads, last.n);
     let earlier = reviewing::earlier(space, &worktree, &rounds, &threads)?;
-    let after = after::of(last, &threads)?;
+    let after = after::of(space, last, &threads)?;
     threads.retain(|thread| threads::shown_in(thread, last.n));
     Ok(Review {
         after,

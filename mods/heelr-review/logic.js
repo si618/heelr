@@ -4201,14 +4201,10 @@ function readBy(diff) {
  */
 function sinceRound(after) {
   if (!after) return "";
-  const { round, commits, fixed } = after;
-  const made =
-    commits === 0
-      ? "no commit"
-      : `${commits} commit${commits === 1 ? "" : "s"}`;
+  const { round, work, fixed } = after;
   const says =
     fixed.length === 0 ? "" : `, and the worker says it fixed ${listed(fixed)}`;
-  return `since round ${round}: ${made}${says}`;
+  return `since round ${round}: ${work}${says}`;
 }
 
 /**

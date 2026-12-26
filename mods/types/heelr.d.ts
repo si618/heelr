@@ -1084,7 +1084,12 @@ head: string,
  */
 fork: boolean, };
 
-export type AfterRound = { round: number, commits: number, 
+export type AfterRound = { round: number, 
+/**
+ * The work that differs from the round, such as `2 commits and uncommitted changes`, or `no
+ * change`.
+ */
+work: string, 
 /**
  * The threads the worker says it fixed since, by id.
  */

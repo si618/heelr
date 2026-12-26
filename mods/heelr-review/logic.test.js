@@ -3900,29 +3900,26 @@ test("a decision you make in place of the drover's doesn't take on its quote", (
 });
 
 test("headline says what came after the last round", () => {
-  const since = (
-    /** @type {number} */ commits,
-    /** @type {string[]} */ fixed,
-  ) =>
-    headline({ ...diff([], []), after: { round: 6, commits, fixed } })
+  const since = (/** @type {string} */ work, /** @type {string[]} */ fixed) =>
+    headline({ ...diff([], []), after: { round: 6, work, fixed } })
       .split(" · ")
       .at(-1);
 
-  assert.equal(since(1, []), "since round 6: 1 commit");
+  assert.equal(since("1 commit", []), "since round 6: 1 commit");
   assert.equal(
     headline({
       ...diff([], []),
       read_by: ["security"],
-      after: { round: 6, commits: 1, fixed: [] },
+      after: { round: 6, work: "1 commit", fixed: [] },
     }),
     "0 files · 0 to decide · since round 6: 1 commit · read by security",
   );
   assert.equal(
-    since(0, ["F5"]),
-    "since round 6: no commit, and the worker says it fixed F5",
+    since("no change", ["F5"]),
+    "since round 6: no change, and the worker says it fixed F5",
   );
   assert.equal(
-    since(2, ["F5", "F6", "C1"]),
+    since("2 commits", ["F5", "F6", "C1"]),
     "since round 6: 2 commits, and the worker says it fixed F5, F6, and C1",
   );
 });

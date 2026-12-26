@@ -314,7 +314,7 @@ fn read(
         &finish::still_reading(space, &worktree, latest)?,
     );
     let after = match rounds.last() {
-        Some(last) => after::of(last, &threads)?,
+        Some(last) => after::of(space, last, &threads)?,
         None => None,
     };
     // The list of rounds counts the settled threads, which the page leaves out.
