@@ -53,7 +53,7 @@ pub(super) fn find(root: &Path, index: &Path, included: &[String]) -> anyhow::Re
     let mut new = Vec::new();
     let mut take = |name: &[u8]| {
         // Git lists a repository inside this one as `name/`, and adds it by `name` alone.
-        new.extend(name.strip_suffix(b"/").unwrap_or(name));
+        new.extend(name.trim_suffix(b"/"));
         new.push(0);
     };
     for name in printed

@@ -424,7 +424,7 @@ fn last_at(space: &Space, root: &Path) -> Result<Option<u64>, Error> {
 
 /// Whether the worker got findings of one of `rounds` of the review of `worktree`, at `root`,
 /// and no run was delivered there since. A round kept for the engineer gave it none.
-pub(crate) fn wait_for_a_delivery(
+pub(crate) fn owes_a_delivery(
     space: &Space,
     worktree: &str,
     root: &Path,

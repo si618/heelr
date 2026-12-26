@@ -646,7 +646,7 @@ fn worker_has_fixes(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::
     let Some((last, earlier)) = rounds.split_last() else {
         return Ok(false);
     };
-    fixes::wait_for_a_delivery(space, worktree, &last.root, earlier)
+    fixes::owes_a_delivery(space, worktree, &last.root, earlier)
 }
 
 /// The rounds of the review of `worktree` that the engineer finished by choosing something
@@ -822,7 +822,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
 }
 
 /// What [`close`] gives, with the new files held back named. A delivery that was `unchanged`
-/// opens no round, so when files are held back and the review would go on, it stops.
+/// opens no round, so when it holds back a file the round didn't, the review stops.
 fn close_saying_held_back(
     space: &Space,
     worktree: &str,
@@ -833,16 +833,18 @@ fn close_saying_held_back(
     let Some(round) = rounds.last() else {
         return Ok(closed);
     };
-    let Some(said) = held_back::said(&held_back::latest(space, worktree, round)?) else {
-        return Ok(closed);
-    };
+    let mut held_back = held_back::latest(space, worktree, round)?;
     if let Some(mut closed) = closed {
-        closed.detail = format!("{}, and {said}", closed.detail);
+        if let Some(said) = held_back::said(&held_back) {
+            closed.detail = format!("{}, and {said}", closed.detail);
+        }
         return Ok(Some(closed));
     }
-    if !unchanged {
+    // One that the round held back too, and that's as it was, isn't the worker's fix.
+    held_back.retain(|file| !round.held_back.contains(file));
+    let Some(said) = held_back::said(&held_back).filter(|_| unchanged) else {
         return Ok(None);
-    }
+    };
     let detail = format!(
         "the delivery after round {} changed nothing a reviewer reads, and {said}. Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`",
         round.n
