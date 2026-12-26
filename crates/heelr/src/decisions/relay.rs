@@ -46,7 +46,8 @@ impl Relays {
     }
 }
 
-/// A decision that stands, so the drover's changes nothing.
+/// A decision that stands, so the drover's isn't recorded. A failed send it retries is still taken
+/// back.
 struct Stands {
     why: String,
     worker_has_it: bool,
