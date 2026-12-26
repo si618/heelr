@@ -279,6 +279,18 @@ fn relay_whose_send_failed_keeps_what_the_worker_was_given_before_it() {
 }
 
 #[test]
+fn relay_that_adds_to_a_decision_passed_on_keeps_it() {
+    let (_state, repo, space) = found(Severity::Must);
+    pass_on(&space, &repo, "F1", 8);
+    let more = says(Action::Fix, "and call it total", false);
+
+    let added = relay(&space, repo.path(), "F1", &more, 9).unwrap();
+
+    assert!(added.worker_has_it);
+    assert_eq!(listed(&space, &repo)[0].said.len(), 2);
+}
+
+#[test]
 fn relay_keeps_a_decision_the_worker_answered() {
     let (_state, repo, space) = found(Severity::Must);
     pass_on(&space, &repo, "F1", 8);

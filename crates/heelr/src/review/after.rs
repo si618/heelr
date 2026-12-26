@@ -130,7 +130,7 @@ mod tests {
             &space,
             &repo,
             &[
-                r#"{"record":"question","on":"F1","at":21,"body":"why?","asked":true}"#,
+                r#"{"record":"follow-up","on":"F1","at":21,"body":"why?","asked":true}"#,
                 r#"{"record":"reply","on":"F1","at":22,"proposes":"answered","note":"it was wrong"}"#,
             ],
         );
