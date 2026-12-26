@@ -125,6 +125,7 @@ mod tests {
     fn show_leaves_out_an_answer_about_a_fix_the_latest_round_read() {
         let (_state, repo, space) = found(Severity::Must);
         reply(&space, &repo, "F1", Proposal::Fixed);
+        commit_file(repo.path(), "one.txt", "one");
         crate::review::start(&space, "sp1", repo.path(), None, 20).unwrap();
         log(
             &space,
