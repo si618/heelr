@@ -146,7 +146,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `reflections.jsonl`: the number of each reflection and the ids of the learnings it covered. `heelr reflect` reads it, numbers the next, and records what it covers under the file's lock, so two at once don't cover a learning twice. One written for a reflector covers its learnings once the reflector is done
   - `suggestions.jsonl`: each change a reflector suggested, each reflector's word that it's done, and which suggestions the engineer has been shown
   - `worktrees.jsonl`: each worktree `heelr run start --worktree` made, with its repository and its run
-  - `briefs/<run>.md`: a copy of each run's brief
+  - `briefs/<run>.md`: a copy of each run's brief, and each one that a refused `heelr run start --brief -` kept
   - `reviews/`: from Phase 2, each worktree's review
     - `<worktree>.jsonl`: its rounds
     - `<worktree>.threads.jsonl`: what its reviewers recorded

@@ -8,6 +8,7 @@ use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FirstMessage, WORKER_TEMPLATE};
 
+mod brief;
 mod deliver;
 mod folders;
 mod progress;

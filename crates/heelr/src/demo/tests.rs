@@ -15,6 +15,7 @@ use crate::hc::{
 };
 use crate::hc::{ROLE_LABEL, WATCHED_LABEL};
 use crate::run;
+use crate::run::brief::Brief;
 use heelr_fake_agent::{RunIn, Step};
 
 mod asked;

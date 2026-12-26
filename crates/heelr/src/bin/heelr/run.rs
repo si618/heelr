@@ -1,12 +1,14 @@
 //! `heelr run`.
 
 use std::env;
+use std::io::{self, IsTerminal};
 use std::path::Path;
 use std::process::ExitCode;
 
 use heelr::error::Error;
 use heelr::hc::{CLI_LIMIT, HcCli};
 use heelr::roles::Command as Checked;
+use heelr::run::brief::{self, Brief};
 use heelr::{checks, demo, roles, run, run_done, settings, state, up};
 
 use crate::args::RunCommand;
@@ -37,12 +39,15 @@ pub(crate) fn command(hc: &HcCli, command: RunCommand) -> anyhow::Result<(String
                 .then(env::current_dir)
                 .transpose()
                 .map_err(|source| Error::NoFolder { source })?;
+            let text = (brief.as_os_str() == "-")
+                .then(|| brief::from_stdin(io::stdin().lock(), io::stdin().is_terminal()))
+                .transpose()?;
             let started = run::start(
                 hc,
                 &root,
                 space.as_deref(),
                 &name,
-                &brief,
+                text.as_deref().map_or(Brief::File(&brief), Brief::Stdin),
                 worktree_from.as_deref(),
                 run::now(),
                 settings::file_from_env().as_deref(),

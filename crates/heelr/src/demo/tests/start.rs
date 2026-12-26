@@ -54,20 +54,18 @@ fn start_writes_a_route_that_gives_each_run_a_worktree_and_starts_its_worker_the
     let space = Space::new(root.path(), "heelr-demo").unwrap();
     let route = fs::read_to_string(space.route()).unwrap();
     let worktree = folder.join("<run>");
-    let brief = folder.join("briefs").join("<run>.md");
     let add = format!(
         "`git -C {} worktree add -b <run> {}`",
         folder.join("heelr-demo").display(),
         worktree.display()
     );
-    let start = format!(
-        "`cd {} && heelr run start <run> --brief {}`",
-        worktree.display(),
-        brief.display()
-    );
+    let enter = format!("`cd {}`", worktree.display());
+    let start = "`heelr run start <run> --brief -`";
     assert!(route.contains(&add), "{route}");
-    assert!(route.contains(&start), "{route}");
-    assert!(route.find(&add) < route.find(&start), "{route}");
+    assert!(route.contains(&enter), "{route}");
+    assert!(route.contains(start), "{route}");
+    assert!(route.find(&add) < route.find(&enter), "{route}");
+    assert!(route.find(&enter) < route.find(start), "{route}");
     assert!(
         route.contains(&format!(
             "Work in the folder you start in, `{}`.",

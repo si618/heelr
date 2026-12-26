@@ -899,7 +899,7 @@ pub(crate) enum RunCommand {
     Start {
         /// The run's name: 1 to 32 lowercase letters, digits, `-`, and `_`
         name: String,
-        /// The file that holds the worker's brief
+        /// The file that holds the worker's brief, or `-` to read the brief from standard input. When a run whose brief came that way can't start, the error gives a file that holds it
         #[arg(long)]
         brief: PathBuf,
         /// Make the run a worktree and a branch of its own in the repository this folder is in, and start the worker there. The branch is the run's name, and starts at the commit `HEAD` names here. In a bare clone the worktree is `<run>` beside the others, and in a checkout it's `<checkout>-<run>` beside the checkout

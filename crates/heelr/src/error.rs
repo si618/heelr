@@ -122,6 +122,8 @@ pub enum Error {
         path: PathBuf,
         source: std::io::Error,
     },
+    /// `heelr run start --brief -` can't take the brief from standard input.
+    BriefInput { why: &'static str },
     /// `heelr run status` ran in a terminal that isn't doing a run.
     NoRun,
     /// `heelr start` or `heelr session` ran in a terminal that Heelr didn't start.
@@ -551,6 +553,9 @@ impl Error {
             ),
             Self::Brief { path, .. } => {
                 write!(f, "couldn't read the brief {}", path.display())
+            }
+            Self::BriefInput { why } => {
+                write!(f, "can't take the brief from standard input: {why}")
             }
             Self::GitNotStarted { .. } => write!(f, "couldn't start `git`"),
             Self::Git {
@@ -1031,6 +1036,7 @@ impl std::error::Error for Error {
             | Self::LayoutName { .. }
             | Self::Layout { .. }
             | Self::RunName { .. }
+            | Self::BriefInput { .. }
             | Self::RunExists { .. }
             | Self::UnknownRun { .. }
             | Self::RunUncommitted { .. }

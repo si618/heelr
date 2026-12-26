@@ -22,10 +22,12 @@ use crate::session::Session;
 use crate::settings::{self, Key};
 use crate::state::{Space, write_whole};
 
+pub mod brief;
 #[cfg(test)]
 pub(crate) mod fixture;
 pub mod worktree;
 
+use brief::Brief;
 use worktree::Worktree;
 
 /// Checks that `run` can be a label value, an `hc` terminal name, and a file name:
@@ -148,6 +150,7 @@ impl Started {
         if !self.task_sent {
             text.push('\n');
             text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
+            text.push_str(&format!("\nits brief is {}", self.brief.display()));
         }
         text
     }
@@ -165,9 +168,10 @@ pub fn now() -> u64 {
 /// What `heelr run start` records as a run's progress before its worker starts.
 const STARTED: &str = "started";
 
-/// Starts a worker for `run` in `space`, or in the space this runs in, with the brief in
-/// the file at `brief`. The brief is copied into the state folder first, so the worker
-/// reads it there even if the original moves. With `worktree_from`, the drover's folder,
+/// Starts a worker for `run` in `space`, or in the space this runs in, with `brief`.
+/// The brief is copied into the state folder first, so the worker
+/// reads it there even if the original moves. When the run can't start, a brief from
+/// standard input is kept, and the error says where. With `worktree_from`, the drover's folder,
 /// it makes the run a worktree of the repository that folder is in, as
 /// [`worktree::make`] says, and starts the worker there. `settings` is the engineer's file.
 ///
@@ -185,7 +189,26 @@ pub fn start(
     root: &Path,
     space: Option<&str>,
     run: &str,
-    brief: &Path,
+    brief: Brief<'_>,
+    worktree_from: Option<&Path>,
+    at: u64,
+    settings: Option<&Path>,
+) -> anyhow::Result<Started> {
+    let started = start_worker(hc, root, space, run, brief, worktree_from, at, settings);
+    match (brief, started) {
+        (Brief::Stdin(text), Err(error)) => Err(brief::keep(hc, root, space, run, text, at, error)),
+        (_, started) => started,
+    }
+}
+
+/// Does what [`start`] says, but for keeping the brief of a run that can't start.
+#[expect(clippy::too_many_arguments, reason = "each is a part of the run")]
+fn start_worker(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    run: &str,
+    brief: Brief<'_>,
     worktree_from: Option<&Path>,
     at: u64,
     settings: Option<&Path>,
@@ -222,10 +245,7 @@ pub fn start(
         .into());
     }
 
-    let text = fs::read_to_string(brief).map_err(|source| Error::Brief {
-        path: brief.to_path_buf(),
-        source,
-    })?;
+    let text = brief.text()?;
     let levels = settings::levels_with_models(&space)?;
     let runs = match worktree_from {
         Some(folder) => settings::runs_at_head(&space, Key::ModelsWorker, folder, &levels)?,
