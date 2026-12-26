@@ -155,7 +155,9 @@ pub(crate) fn hand_back(
         pointer: &pointer,
     };
     let live = live_terminals(hc, space_id)?;
+    let before = last_at(space, &round.root)?.unwrap_or_default();
     let sent = send(hc, space, space_id, live, worktree, round, run, &parcel)?;
+    write_whole(&space.handed(worktree, round.n), &before.to_string())?;
     Ok(Some(HandedBack {
         run: sent.run,
         address: sent.address,
@@ -412,6 +414,28 @@ pub(crate) fn delivery_of(space: &Space, round: &Round) -> Result<Option<Progres
     Ok(delivered_in(space, &round.root)?
         .into_iter()
         .find(|progress| progress.at <= round.at))
+}
+
+/// When a run was last delivered in the worktree whose top folder is `root`.
+fn last_at(space: &Space, root: &Path) -> Result<Option<u64>, Error> {
+    let last = delivered_in(space, root)?.into_iter().next();
+    Ok(last.map(|progress| progress.at))
+}
+
+/// Whether the worker got findings of one of `rounds` of the review of `worktree`, at `root`,
+/// and no run was delivered there since. A round kept for the engineer gave it none.
+pub(crate) fn owes_a_delivery(
+    space: &Space,
+    worktree: &str,
+    root: &Path,
+    rounds: &[Round],
+) -> anyhow::Result<bool> {
+    let last = last_at(space, root)?;
+    Ok(rounds.iter().any(|round| {
+        let handed = fs::read_to_string(space.handed(worktree, round.n)).ok();
+        let before = handed.and_then(|text| text.parse::<u64>().ok());
+        before.is_some() && last <= before
+    }))
 }
 
 /// The run last delivered in the worktree whose top folder is `root`.

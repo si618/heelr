@@ -86,6 +86,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     let space = space.with_settings(settings::file_from_env());
     // The engineer's command needs the space, whose demo's fake drover stands in for them.
     let engineers = match &command {
+        ReviewCommand::Start { include, .. } if !include.is_empty() => Some(Checked::ReviewInclude),
         ReviewCommand::Comment { .. } => Some(Checked::ReviewComment),
         ReviewCommand::Ask { .. } => Some(Checked::ReviewAsk),
         ReviewCommand::Decide { .. } => Some(Checked::ReviewDecide),
@@ -108,12 +109,24 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     }
     let named = "clap should offer only the names the library reads";
     let reviewed = match command {
-        ReviewCommand::Start { base, read, .. } => {
+        ReviewCommand::Start {
+            base,
+            include,
+            read,
+            ..
+        } => {
             // A reviewer that can't start is refused before the round opens.
             if read {
                 reviewer::check_can_read(hc, &space, &space_id, &folder)?;
             }
-            let review = review::start(&space, &space_id, &folder, base.as_deref(), run::now())?;
+            let review = review::start_with(
+                &space,
+                &space_id,
+                &folder,
+                base.as_deref(),
+                &include,
+                run::now(),
+            )?;
             // A worktree with nothing to review has no round for a reviewer to read.
             if !read || review.round.is_none() {
                 review

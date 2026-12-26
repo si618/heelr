@@ -1005,6 +1005,11 @@ old_commit: string | null,
  */
 merged_note: string | null, 
 /**
+ * The new files held back from the round or since it opened, and the command that adds one,
+ * as one text. Null when none is held back.
+ */
+held_back_note: string | null, 
+/**
  * The commit that holds the worktree as the round froze it.
  */
 snapshot: string, files: Array<DiffFile>, 

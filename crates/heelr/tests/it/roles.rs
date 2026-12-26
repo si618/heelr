@@ -173,7 +173,18 @@ fn agent_commands_refuse_a_drovers_terminal() {
 }
 
 /// Each of the engineer's commands, and the arguments it needs in a review that holds F1.
-const ENGINEERS: [(&str, &[&str]); 6] = [
+const ENGINEERS: [(&str, &[&str]); 7] = [
+    (
+        "heelr review start --include",
+        &[
+            "review",
+            "start",
+            "--include",
+            "change.txt",
+            "--space",
+            SPACE,
+        ],
+    ),
     (
         "heelr review comment",
         &[

@@ -270,3 +270,20 @@ fn start_works_from_a_folder_under_the_worktrees_root() {
         Some(git::root(repo.path()).unwrap())
     );
 }
+
+#[test]
+fn start_tells_the_reviewer_what_the_round_holds_back() {
+    let (_state, repo, space) = reviewed();
+    fs::write(repo.path().join("work.txt"), "changed\n").unwrap();
+    fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+    let before = start(&shell(), &space, "sp1", repo.path()).unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+
+    let after = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let told = "1 new file is held back from the round for the size or the name: \
+                `.env` (named like a secret). The worktree has each one";
+    let read = |reading: &Reading| fs::read_to_string(&reading.brief).unwrap();
+    assert!(!read(&before).contains("held back"), "{}", read(&before));
+    assert!(read(&after).contains(told), "{}", read(&after));
+}

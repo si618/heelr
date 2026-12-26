@@ -209,6 +209,8 @@ mod tests {
                 added,
                 deleted,
             }),
+            held_back: Vec::new(),
+            included: Vec::new(),
         }
     }
 

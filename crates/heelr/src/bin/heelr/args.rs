@@ -558,11 +558,14 @@ pub(crate) enum ReflectCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ReviewCommand {
-    /// Open the next round for the worktree this runs in: freeze its files, uncommitted and untracked ones too
+    /// Open the next round for the worktree this runs in: freeze its files, uncommitted ones too. A new file over 1 MiB, or named like a secret, is held back and listed
     Start {
         /// The commit to compare with, for the first round. Defaults to where the branch started
         #[arg(long)]
         base: Option<String>,
+        /// A file to have in this round and every later one, though it would be held back. Repeat it for each. Only the engineer's terminal takes it
+        #[arg(long, value_name = "PATH")]
+        include: Vec<PathBuf>,
         /// Start the reviewer on the round: a fresh agent that records what it finds
         #[arg(long)]
         read: bool,
@@ -1071,7 +1074,7 @@ pub(crate) enum RunCommand {
     /// `heelr session` by another name, for a worker template whose command is `claude $(heelr run session)`
     #[command(hide = true)]
     Session,
-    /// Hand in this terminal's run: it is ready once the checks in the repository's `.heelr.json` pass. It runs only in a worker's terminal
+    /// Hand in this terminal's run: it is ready once the checks in the repository's `.heelr.json` pass. It lists each new file a review would hold back. It runs only in a worker's terminal
     Deliver {
         /// One short line on what the run did
         text: Option<String>,

@@ -155,6 +155,9 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
     - `<worktree>.round-<n>.reviewers`: the reviewers the round started with
     - `<worktree>.round-<n>.verifier.md`: the brief its verifier read
     - `<worktree>.round-<n>.fixes.md`: the findings a round handed back
+    - `<worktree>.round-<n>.handed`: when the last delivery was made before a round's findings went to the worker
+    - `<worktree>.round-<n>.held-back`: the new files held back since a round opened, when no round opened after it
+    - `<worktree>.round-<n>.included`: the files the review includes, when an `--include` since that round opened none
     - `<worktree>.submission-<id>.md`: each round the engineer submitted
 - **Per demo that ended:** `demos/<started>/` holds what `heelr demo end` kept of a demo, with the files a space's folder has and the demo's `demo.json`. No space's id leads there: [Demo](docs/demo.md).
 - **For all of them:** `reflector.lock` is locked by a command from before it looks for a reflector that still reads until its own has started, so two at once start one. `heelr clean` locks it while it removes closed spaces and kept demos, so neither goes while a reflector for it is being started.
@@ -280,7 +283,7 @@ A reviewer reads a round for one thing, a Markdown file says what that is, and a
 
 Round refs carry the space id and the worktree's name because refs belong to the repository, not the worktree. A ref without the worktree's name would be one ref for every worktree of a clone, so two reviews in two worktrees would overwrite each other's rounds. Heelr keeps review state in the space's state folder, one review for each worktree.
 
-Nothing blocks a commit during a review: snapshot rounds freeze what's read, so commits are allowed. The mod shows a "changed since this round" banner instead.
+Nothing blocks a commit during a review: snapshot rounds freeze what's read, so commits are allowed. A round holds back a large new file, or one named like a secret, and names it: [docs/review.md: Rounds](docs/review.md#rounds). The mod shows a "changed since this round" banner instead.
 
 ### What's built of the review
 
@@ -369,7 +372,7 @@ The design:
 | Who reads it              | A reviewer for each slice, a security reviewer, and an adversarial reviewer. The security reviewer is built in, and each of the three has a setting                                                                                                                                                           |
 | Who starts it             | Heelr, when `heelr run deliver` passes the checks. The worker doesn't start it and can't skip it                                                                                                                                                                                                              |
 | Who it is                 | A fresh agent from the `heelr-reviewer` template, labelled `heelr.role=reviewer`, `heelr.reviewer=<name>`, `heelr.review=<worktree>`, and `heelr.run=<run>` when a run made the work, in the worktree. It never edits                                                                                         |
-| What it reads             | The run's brief, the diff from the review's baseline to the working tree, with uncommitted and untracked files, and the commit messages, where the worker puts what it read outside the repository. After the run's branch merges its base branch, the brief marks each file that's as the base branch had it |
+| What it reads             | The run's brief, the diff from the review's baseline to the working tree, with uncommitted files not held back, and the commit messages, where the worker puts what it read outside the repository. After the run's branch merges its base branch, the brief marks each file that's as the base branch had it |
 | What it judges by         | The repository's own rules. Heelr carries none                                                                                                                                                                                                                                                                |
 | What a finding is         | A defect the author must act on, with a failure scenario and the evidence the reviewer read. No praise, no style, nothing on code the diff didn't change                                                                                                                                                      |
 | How a finding is recorded | With `heelr review finding`, one call for each. Nothing reads the reviewer's screen                                                                                                                                                                                                                           |
