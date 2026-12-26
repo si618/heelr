@@ -10,6 +10,7 @@ use crate::git::fixture::{repository, run};
 use crate::reviewer::fixture::{a_finding, name_of, reviewed};
 use crate::settings::fixture::demo_in;
 
+mod brief;
 mod comment_rows;
 mod expand;
 mod fallback;

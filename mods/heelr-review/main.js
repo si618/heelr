@@ -15,6 +15,7 @@ import {
   h_resizable,
   resizable_panel,
   Input,
+  Link,
   InputState,
   Textarea,
   TextareaState,
@@ -24,7 +25,16 @@ import {
   v_virtual_list,
   VirtualListScrollHandle,
 } from "gpui-base";
-import { exec, panes, props, settings, spaces, theme, window } from "herdr";
+import {
+  exec,
+  openOverlay,
+  panes,
+  props,
+  settings,
+  spaces,
+  theme,
+  window,
+} from "herdr";
 import {
   candidates,
   canExpand,
@@ -154,7 +164,7 @@ import {
   withSlow,
   withSuggestion,
   wrap,
-  composerHint,
+  composerLine,
   composerStep,
   escapeCloses,
   dragEnd,
@@ -173,7 +183,9 @@ import {
   staleSuggestion,
   askedNote,
   BUTTON_GAP,
+  KEY_OPACITY,
   boxOf,
+  briefOverlay,
   changeArgs,
   chipsOf,
   afterSend,
@@ -1978,14 +1990,15 @@ export default class HeelrReview extends View {
    * The labelled paragraphs of a thread's box, already cut into rows, so they're as high
    * as their row of the list.
    * @param {(import("./logic.js").DetailPart & ReturnType<typeof detailRows>[number])[]} parts
+   * @param {string} key What tells its links from another box's.
    * @param {Theme} t
    */
-  parts(parts, t) {
+  parts(parts, key, t) {
     return v_flex()
       .size_full()
       .gap(DETAIL.gap)
       .children(
-        parts.map((part) =>
+        parts.map((part, n) =>
           v_flex()
             .flex_none()
             .child(
@@ -2002,7 +2015,7 @@ export default class HeelrReview extends View {
                 part.inked
                   ? this.codeRow(part.inked[at], part.code === "added", t)
                   : part.said
-                    ? this.saidRow(part.said[at])
+                    ? this.saidRow(part.said[at], `${key}-${n}-${at}`, t)
                     : div()
                         .h(DETAIL.row)
                         .flex_none()
@@ -2015,24 +2028,64 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * A row of text that holds a list or code: its item's mark, then its words, with the code
-   * among them in the font of code.
+   * A row of text that holds a list, code, or other marked words: its item's mark, then its
+   * words, each in its look.
    * @param {import("./logic.js").SaidRow} row
+   * @param {string} key What tells its links from another row's.
+   * @param {Theme} t
    */
-  saidRow({ mark, indent, hang, runs }) {
+  saidRow({ mark, indent, hang, runs }, key, t) {
     return h_flex()
       .h(DETAIL.row)
       .flex_none()
       .whitespace_nowrap()
       .child(div().w(hang).pl(indent).flex_none().child(mark))
       .children(
-        runs.map(({ text, code }) =>
-          div()
+        runs.map(({ text, code, bold, italic, link }, at) => {
+          const words = div()
+            .relative()
             .flex_none()
             .when(code, (el) => el.font_family(codeFont()).text_size(12))
-            .child(text),
-        ),
+            .when(italic === true, (el) => el.italic())
+            .child(text)
+            // The app's text font has one weight, so the words are drawn twice to be bolder.
+            .when(bold === true, (el) =>
+              el.child(div().absolute().top(0).left(0.6).child(text)),
+            );
+          return link ? this.webLink(link, `${key}-${at}`, t, [words]) : words;
+        }),
       );
+  }
+
+  /**
+   * Words that open a web page, and say its address on hover. The app opens it itself,
+   * because a row of the list takes no handler. An address it refuses is drawn as text.
+   * @param {string} link
+   * @param {string} key
+   * @param {Theme} t
+   * @param {any[]} words
+   */
+  webLink(link, key, t, words) {
+    try {
+      return (
+        div()
+          .id(`said-tip-${key}`)
+          .flex_none()
+          // The app gives a `Link` no tooltip of its own.
+          .tooltip(link)
+          .child(
+            Link.new(`said-link-${key}`)
+              .href(link)
+              .tab_stop(false)
+              .cursor_pointer()
+              .underline()
+              .text_color(t.accent)
+              .children(words),
+          )
+      );
+    } catch {
+      return div().flex_none().children(words);
+    }
   }
 
   /**
@@ -2198,7 +2251,16 @@ export default class HeelrReview extends View {
           .child(
             this.sending
               ? "Sending"
-              : `${says} · ${composerHint(mode, this.place, staleSuggestion(this.input.value(), this.suggested?.place ?? null, this.place))}`,
+              : composerLine(
+                  mode,
+                  says,
+                  this.place,
+                  staleSuggestion(
+                    this.input.value(),
+                    this.suggested?.place ?? null,
+                    this.place,
+                  ),
+                ),
           ),
       );
   }
@@ -2623,7 +2685,7 @@ export default class HeelrReview extends View {
             detailHeight(body),
             at,
             t,
-            this.parts(body, t),
+            this.parts(body, key, t),
           );
         },
         click: mark,
@@ -2702,7 +2764,7 @@ export default class HeelrReview extends View {
             detailHeight(told),
             at,
             t,
-            this.parts(told, t),
+            this.parts(told, name, t),
           ),
       });
     }
@@ -3485,13 +3547,7 @@ export default class HeelrReview extends View {
         .items_center()
         .border_b(1)
         .border_color(t.border)
-        .child(
-          div()
-            .flex_none()
-            .text_size(15)
-            .font_semibold()
-            .child(name || "Review"),
-        );
+        .child(this.runName(name || "Review", t));
     const message = (/** @type {string} */ text, /** @type {Color} */ colour) =>
       div().p(14).text_color(colour).child(text);
 
@@ -3983,6 +4039,36 @@ export default class HeelrReview extends View {
   }
 
   /**
+   * The name in the header, which opens the run's brief when Heelr has one.
+   * @param {string} name
+   * @param {Theme} t
+   */
+  runName(name, t) {
+    const where = target(props(), spaces());
+    const brief = this.diff?.brief;
+    const label = div()
+      .id("review-name")
+      .flex_none()
+      .text_size(15)
+      .font_semibold()
+      .child(name);
+    if (!where || !brief) return label;
+    return (
+      label
+        // The highlight is wider than the name, which stays where a plain one is.
+        .px(6)
+        .py(2)
+        .mx(-6)
+        .rounded(6)
+        .cursor_pointer()
+        .hover((el) => el.bg(t.hover))
+        .tooltip("Show the brief")
+        .accessibility_label(`${name}, show the brief`)
+        .on_click(() => openOverlay(briefOverlay(where, brief)))
+    );
+  }
+
+  /**
    * The list on the left, under the box that filters its files and the icon that hides it.
    * @param {Line[]} side What [`side`] gives.
    * @param {Theme} t
@@ -4242,6 +4328,9 @@ export default class HeelrReview extends View {
           div()
             .text_size(11)
             .text_color(go ? ink : t.muted)
+            .when(go, (el) =>
+              el.opacity(next ? KEY_OPACITY.accent : KEY_OPACITY.solid),
+            )
             .child(key ?? ""),
         ),
       );

@@ -406,6 +406,14 @@ pub(crate) fn run_in(space: &Space, round: &Round) -> Result<Option<String>, Err
         .map(|progress| progress.run))
 }
 
+/// The delivery whose work `round` froze: the last one in its worktree by the time it
+/// opened. A run delivered there since then isn't in the round.
+pub(crate) fn delivery_of(space: &Space, round: &Round) -> Result<Option<Progress>, Error> {
+    Ok(delivered_in(space, &round.root)?
+        .into_iter()
+        .find(|progress| progress.at <= round.at))
+}
+
 /// The run last delivered in the worktree whose top folder is `root`.
 pub(crate) fn last_delivered(space: &Space, root: &Path) -> anyhow::Result<Option<String>> {
     Ok(delivered_in(space, root)?

@@ -157,6 +157,17 @@ folder?: string,
  */
 tree?: string, };
 
+export type RunBrief = { run: string, 
+/**
+ * The path `heelr state --file` takes for it.
+ */
+path: string, 
+/**
+ * When the run last started, in milliseconds since the Unix epoch, which is when the
+ * brief was copied. Null when the space no longer holds the record of it.
+ */
+started: number | null, };
+
 export type Notice = { 
 /**
  * When the demo started, in milliseconds since the Unix epoch.
@@ -916,7 +927,12 @@ worktree: string,
 /**
  * The pull request the review is of. Null for a run's review.
  */
-pull: PullRequest | null, round: number, 
+pull: PullRequest | null, 
+/**
+ * The brief of the run the round reviews. Null for a pull request's review, a round no run
+ * was delivered for, and a brief that's gone or that a start after the delivery wrote over.
+ */
+brief: RunBrief | null, round: number, 
 /**
  * Every round of the review, the oldest first.
  */

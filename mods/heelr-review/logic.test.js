@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { KEY_OPACITY as MENU_KEY_OPACITY } from "../heelr-menu/logic.js";
 import {
   bodyParts,
   candidates,
@@ -51,7 +52,9 @@ import {
   sideButtons,
   splitPick,
   staleSuggestion,
-  composerHint,
+  composerLine,
+  KEY_OPACITY,
+  briefOverlay,
   dragEnd,
   dragPlace,
   dragAfter,
@@ -1320,6 +1323,99 @@ test("detailRows tells the code between backticks from the words around it", () 
   assert.equal(spans("`x` and a lone ` stays"), "<x> and a lone ` stays");
   assert.equal(spans("`x` and ``y` stays"), "<x> and ``y` stays");
   assert.equal(spans("`a``b` is one"), "<a``b> is one");
+});
+
+/** A line's words, each with a letter for each look, and the address of a link. */
+const looks = (/** @type {string} */ text) => {
+  const part = saidIn(text, 400);
+  if (!part.said) return part.rows.join("");
+  return part.said[0].runs
+    .map(({ text, code, bold, italic, link }) => {
+      const look = `${bold ? "b" : ""}${italic ? "i" : ""}${code ? "c" : ""}${link ? `@${link}` : ""}`;
+      return look ? `<${look} ${text}>` : text;
+    })
+    .join("");
+};
+
+test("detailRows marks bold and italic words, and what's inside them", () => {
+  assert.equal(looks("**Why Weston:** it"), "<b Why Weston:> it");
+  assert.equal(looks("an *odd* _one_, (*so*)"), "an <i odd> <i one>, (<i so>)");
+  assert.equal(looks("***both*** and"), "<bi both> and");
+  assert.equal(looks("**a *b* `c*`**"), "<b a ><bi b><b  ><bc c*>");
+  assert.equal(looks("*a **b** c*"), "<i a ><bi b><i  c>");
+  assert.equal(looks("**a *b***"), "<b a ><bi b>");
+  assert.equal(looks("- **x** y"), "<b x> y");
+});
+
+test("detailRows leaves a mark that nothing closes, a name, and a sum as they're typed", () => {
+  for (const text of [
+    "**open and *open and _open",
+    "snake_case and _private and __init__",
+    "2 * 3 * 4 and 2*3*4",
+    "src/*.rs and lib/*.js",
+    "*.rs,*.js and **/*.rs,**/*.js",
+    "f(*args, **options) and int *a, *b",
+    "** a ** and * b *",
+    "\\*not\\* it",
+    `**${"x".repeat(501)}**`,
+    "a \uE000 b",
+  ])
+    assert.equal(looks(text), text);
+  assert.equal(
+    looks("\uE000 **b** `c`"),
+    looks("x **b** `c`").replace("x", "\uE000"),
+  );
+  assert.equal(summaryOf(thread("C1", { claim: "a \uE000 b" })), "a \uE000 b");
+});
+
+test("detailRows links to a web page alone, and says where a link goes", () => {
+  const at = "https://example.com";
+
+  assert.equal(
+    looks(`[the *docs*](${at}/a_(b)) x`),
+    `<@${at}/a_(b) the ><i@${at}/a_(b) docs> x`,
+  );
+  assert.equal(looks(`See ${at}/a_b_c.`), `See <@${at}/a_b_c ${at}/a_b_c>.`);
+  assert.equal(looks(`(${at}:80?q=1)`), `(<@${at}:80?q=1 ${at}:80?q=1>)`);
+  assert.equal(looks(`<${at}>.`), `<@${at} ${at}>.`);
+  assert.equal(looks(`**${at}**`), `<b@${at} ${at}>`);
+  assert.equal(looks(`[http://a.com](${at})`), `<@${at} http://a.com>`);
+  const held = `${at}/aZ09-._~!$&'*+,;=:@/%2f?q=/?#h/?z`;
+  assert.equal(looks(`<${held}>`), `<@${held} ${held}>`);
+  for (const bad of [...'\\^[]{}|"<>`', "%", "%2", "%zz", "\u00e9"]) {
+    const cut = `<@${at}/a ${at}/a>${bad}`;
+    assert.equal(looks(`${at}/a${bad}`), cut);
+    assert.equal(looks(`[x](${at}/a${bad})`), `[x](${cut})`);
+  }
+  for (const text of [
+    "[x](javascript:alert(1))",
+    "[x](file:///etc/passwd)",
+    "[x](/docs)",
+    "[x](https://example.com@fabrikam.com)",
+    "https://example.com@fabrikam.com",
+    "[x](https://ex\u0430mple.com)",
+    "https://",
+    "[x](https:// a)",
+  ])
+    assert.equal(looks(text), text);
+  assert.equal(looks(`\`${at}\``), `<c ${at}>`);
+});
+
+test("detailRows keeps a link that wraps a link on each of its rows", () => {
+  const link = "https://example.com/a";
+
+  const { said } = saidIn(`[${"word ".repeat(9).trim()}](${link})`, 20);
+
+  assert.equal(said.length, 3);
+  assert.ok(said.every(({ runs }) => runs.every((run) => run.link === link)));
+});
+
+test("detailRows reads a long line of marks that nothing closes in time", () => {
+  const from = performance.now();
+
+  saidIn("*a **b _c [d ".repeat(800), 100);
+
+  assert.ok(performance.now() - from < 1000);
 });
 
 test("detailRows draws the list after a line that starts with a span of backticks", () => {
@@ -3583,6 +3679,25 @@ test("chipsOf says a verdict once when the thread's state is the same words", ()
   assert.deepEqual(texts, ["must", "not verified"]);
 });
 
+test("boxOf says what each kind of reply did in plain words", () => {
+  const label = (/** @type {string} */ did) =>
+    boxOf(thread("F1", { said: [turn("worker", did, "so", 1)] })).parts[1]
+      .label;
+
+  assert.deepEqual(
+    ["fixed", "wontfix", "answered", "will-change", "later"].map((name) =>
+      label(`replied \`${name}\``),
+    ),
+    [
+      "The worker fixed it",
+      "The worker won't fix it",
+      "The worker answered",
+      "The worker suggests a change",
+      "The worker replied later",
+    ],
+  );
+});
+
 test("boxOf shows the claim, the last two things said, and the suggestion, and folds the rest", () => {
   const f1 = thread(
     "F1",
@@ -3611,7 +3726,7 @@ test("boxOf shows the claim, the last two things said, and the suggestion, and f
   const said = (parts) => parts.map(({ label, text }) => `${label}: ${text}`);
   assert.deepEqual(said(parts), [
     "The standards reviewer · src/a.rs:2: two is never read",
-    "The worker replied `answered`: for speed",
+    "The worker answered: for speed",
     "You asked: and now?",
     "The worker suggests: return an error",
   ]);
@@ -3663,7 +3778,7 @@ test("boxOf shows what you add to a decision, and folds one that went", () => {
   assert.deepEqual(earlier.folds.at(-1), {
     name: "earlier",
     label: "Earlier in this thread · 1",
-    parts: [{ label: "You chose `Fix it`", text: "With no note" }],
+    parts: [{ label: "You chose Fix it", text: "With no note" }],
   });
 });
 
@@ -3723,6 +3838,14 @@ test("summaryOf puts what a thread says on one line, with what it suggests", () 
   assert.equal(
     summaryOf(thread("C1", { claim })),
     "use this suggests: let two = 2;",
+  );
+  assert.equal(
+    summaryOf(
+      thread("C1", {
+        claim: "**Fails:** on `x`,\nsee [it](https://example.com)",
+      }),
+    ),
+    "Fails: on x, see it",
   );
 });
 
@@ -3929,6 +4052,7 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
   const list = finishList();
   list.groups[0].items = [item("F1"), item("C1")];
   list.groups[1].items = [item("F2"), item("C2"), item("F9")];
+  list.groups[1].items[0].claim = "**Fails:** on `x`";
   const threads = [
     decided("fix"),
     comment("C1"),
@@ -3943,6 +4067,7 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
     group.items.map((it) => it.buttons.map((button) => button.label).join());
   assert.deepEqual(buttons(goes), ["Undo", "Remove"]);
   assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
+  assert.equal(stays.items[0].claim, "Fails: on x");
   assert.equal(finishLabel(list), "Finish review · 2");
   assert.equal(finishLabel(finishList()), "Finish review");
   assert.equal(none.empty, "No fix, and nothing to leave as it is");
@@ -4976,27 +5101,99 @@ test("staleSuggestion is a suggestion put in for other lines than these", () => 
   assert.deepEqual(stale, [true, false, false, false]);
 });
 
-test("composerHint warns that an edited suggestion replaces the lines picked now", () => {
-  const hint = composerHint({ kind: "comment" }, onSide(1, false), true);
+test("composerLine says what Ctrl+Enter does, before what the box is for", () => {
+  const line = (/** @type {any} */ mode) =>
+    composerLine(mode, "For F1", placeOfFile("a.rs"));
 
   assert.equal(
-    hint,
-    "Esc closes · your suggestion replaces all of these lines",
+    line({ kind: "comment" }),
+    "Ctrl+Enter chooses Fix it · Esc closes · For F1",
+  );
+  assert.equal(
+    line({ kind: "ask", id: "F1" }),
+    "Ctrl+Enter asks · Esc closes · For F1",
+  );
+  for (const kind of ["edit", "note", "kind"])
+    assert.equal(
+      line({ kind, id: "F1" }),
+      "Ctrl+Enter saves · Esc closes · For F1",
+    );
+});
+
+test("composerLine says more lines can be picked on a comment on a line, and on nothing else", () => {
+  const more = "For it · drag or click for more lines";
+  const lines = [
+    composerLine({ kind: "comment" }, "For it", onSide(1, false)),
+    composerLine({ kind: "comment" }, "For it", placeOfFile("a.rs")),
+    composerLine({ kind: "ask", id: "F1" }, "For it", onSide(1, false)),
+  ];
+
+  assert.deepEqual(
+    lines.map((line) => line.endsWith(more)),
+    [true, false, false],
   );
 });
 
-test("composerHint says more lines can be picked on a comment on a line, and on nothing else", () => {
-  const hints = [
-    composerHint({ kind: "comment" }, onSide(1, false)),
-    composerHint({ kind: "comment" }, placeOfFile("a.rs")),
-    composerHint({ kind: "ask", id: "F1" }, onSide(1, false)),
-  ];
+test("composerLine warns that an edited suggestion replaces the lines picked now", () => {
+  const line = composerLine({ kind: "comment" }, "At", onSide(1, false), true);
 
-  assert.deepEqual(hints, [
-    "Esc closes · drag or click for more lines",
-    "Esc closes",
-    "Esc closes",
-  ]);
+  assert.equal(
+    line,
+    "Ctrl+Enter chooses Fix it · Esc closes · your suggestion replaces all of these lines · At",
+  );
+});
+
+test("KEY_OPACITY keeps a key readable on each fill, in the app's own themes", () => {
+  // Each row lists `solid`, `solid_foreground`, `accent`, and `accent_foreground`, in that order.
+  const themes = [
+    ["#eeeeef", "#111215", "#96b2d7", "#17191d"],
+    ["#eeeeef", "#0c1117", "#91b6ee", "#111720"],
+    ["#eeeeef", "#0f1412", "#99b9cd", "#151c19"],
+    ["#1b1b1e", "#ffffff", "#1f62d0", "#ffffff"],
+    ["#eeeeef", "#181b1f", "#61afef", "#21252b"],
+  ];
+  const channels = (/** @type {string} */ hex) =>
+    [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const light = (/** @type {number[]} */ rgb) =>
+    rgb
+      .map((v) => v / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, at) => sum + v * [0.2126, 0.7152, 0.0722][at], 0);
+  const contrast = (
+    /** @type {string} */ fill,
+    /** @type {string} */ ink,
+    /** @type {number} */ opacity,
+  ) => {
+    const under = channels(fill);
+    const over = channels(ink).map(
+      (v, at) => v * opacity + under[at] * (1 - opacity),
+    );
+    const [low, high] = [light(under), light(over)].sort((a, b) => a - b);
+    return (high + 0.05) / (low + 0.05);
+  };
+
+  for (const [solid, onSolid, accent, onAccent] of themes) {
+    assert.ok(contrast(solid, onSolid, KEY_OPACITY.solid) >= 4.5, solid);
+    assert.ok(contrast(accent, onAccent, KEY_OPACITY.accent) >= 4.5, accent);
+  }
+  assert.ok(KEY_OPACITY.solid < 1 && KEY_OPACITY.accent < 1);
+  assert.equal(MENU_KEY_OPACITY, KEY_OPACITY.accent);
+});
+
+test("briefOverlay opens the brief of the review's run on the space's machine", () => {
+  const brief = {
+    run: "fix-anchors",
+    path: "briefs/fix-anchors.md",
+    started: 7,
+  };
+
+  const spec = briefOverlay({ space: "sp1", machine: "ada" }, brief);
+
+  assert.deepEqual(spec, {
+    ...{ mod: "heelr-menu", kind: "dialog", frame: "none" },
+    ...{ width: 1, height: 1 },
+    props: { view: "brief", space: "sp1", machine: "ada", ...brief },
+  });
 });
 
 const REMOVED = { removed: true, added: false };
