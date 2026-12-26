@@ -26,12 +26,13 @@ use crate::review::{self, Review, Round};
 use crate::reviewers;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
-use crate::text::one_line;
+use crate::text::{QUOTING, one_line};
 use crate::threads::{self, Thread};
 
 mod declared;
 
-pub(crate) use declared::{of_round, runs_on};
+pub(crate) use declared::{of_round, reviewer_on, runs_on};
+use declared::{raiser, readers};
 
 /// The file at a repository's root that holds the rules its reviewer judges by.
 pub const RULES_FILE: &str = "REVIEW.md";
@@ -274,6 +275,7 @@ pub(crate) fn read(
             rules: &rules,
             own_from: review::merged::newest(root, &round.merges)?,
             others: &others,
+            readers: &readers(space, &worktree, round)?,
             known: &known,
             left: &left_alone,
         })
@@ -498,6 +500,8 @@ struct Slice<'a> {
     own_from: Option<&'a review::Merged>,
     /// The round's other reviewers that read it.
     others: &'a [Reviewer],
+    /// Every reviewer the round has, which split what no verifier judged between them.
+    readers: &'a [Reviewer],
     /// The findings of earlier rounds.
     known: &'a [Judged],
     /// The threads the engineer left as they are.
@@ -651,10 +655,12 @@ fn brief(slice: &Slice) -> String {
         }
     }
 
-    let (settled, open): (Vec<&Judged>, Vec<&Judged>) = slice.known.iter().partition(|judged| {
-        let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
-        !judged.awaits_verdict() || slice.left.iter().any(left)
-    });
+    let (settled, mut open): (Vec<&Judged>, Vec<&Judged>) =
+        slice.known.iter().partition(|judged| {
+            let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
+            !judged.awaits_verdict() || slice.left.iter().any(left)
+        });
+    open.retain(|it| raiser(slice.readers, it.finding.reviewer) == Some(slice.reviewer));
     if !settled.is_empty() {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\
@@ -669,8 +675,8 @@ fn brief(slice: &Slice) -> String {
     if !open.is_empty() {
         text.push_str(
             "\n## Findings no verifier judged\n\n\
-             An earlier round found these, and no verifier has judged them. Record one \
-             again if the code still has it, so it's judged this round.\n\n",
+             An earlier round found these, and no verifier has judged them. They're \
+             yours alone to record again, if the code still has them, so they're judged.\n\n",
         );
         for thread in open {
             let _ = writeln!(text, "- {}", thread.to_line());
@@ -682,7 +688,7 @@ fn brief(slice: &Slice) -> String {
         text.push_str(
             "\n## Kinds of finding to leave out\n\n\
              The engineer said not to raise these in this run. Record nothing of the kind each \
-             one describes, on any file.\n\n",
+             one describes, on any file, with `--not-same` or without it.\n\n",
         );
         for kind in kinds {
             let _ = writeln!(text, "- {}", one_line(kind));
@@ -693,13 +699,14 @@ fn brief(slice: &Slice) -> String {
         text,
         "\n## Recording\n\n\
          Run both commands in the folder you started in. A line number counts from 1 in \
-         the file as the round froze it.\n\n\
+         the file as the round froze it. {QUOTING} Name code without backticks, which can get \
+         the command refused.\n\n\
          - **Each finding:** `heelr review finding{named} --file <path> --line <n> --severity \
-         <must|should|consider|note> --summary \"<one sentence>\" --scenario \"<the steps to \
-         what goes wrong, and for whom>\" --evidence \"<what you read to try to disprove it>\"`\n\
+         <must|should|consider|note> --summary '<one sentence>' --scenario '<the steps to \
+         what goes wrong, and for whom>' --evidence '<what you read to try to disprove it>'`\n\
          - **When you've read every file:** `heelr review done{named}`\n\
          - **When you can't read the change:** `heelr review done{named} --not-reviewed \
-         \"<why>\"`\n"
+         '<why>'`\n"
     );
     text
 }

@@ -89,6 +89,7 @@ import {
   nextToDecide,
   nextToView,
   threadAfter,
+  threadOf,
   toUndo,
   noteKey,
   outside,
@@ -2088,6 +2089,20 @@ test("toUndo is the thread's own decision, and otherwise the last one that waits
   assert.equal(undone("F4", []), undefined);
 });
 
+test("threadOf finds a thread by the finding it shows, or by one it stands for", () => {
+  const joined = thread("F2", {}, {}, { merged: ["F1"] });
+  const round = diff([changed], [joined, comment("C1")]);
+  const found = (id) => threadOf(round, id)?.id ?? null;
+
+  assert.deepEqual(["F2", "F1", "C1", "F3", null].map(found), [
+    "F2",
+    "F2",
+    "C1",
+    null,
+    null,
+  ]);
+});
+
 test("nextToView passes the files already viewed, and is null when none is left", () => {
   const order = ["a", "b", "c"];
   const stamps = { a: "1", b: "2", c: "3" };
@@ -4037,6 +4052,13 @@ test("receiptLine goes once it's answered, a later round opens, or another revie
   assert.equal(receiptOf({}, { round: 3 }), null);
   assert.equal(receiptOf({}, { worktree: "other" }), null);
   assert.equal(receiptOf({}, { space: "sp2" }), null);
+});
+
+test("receiptLine goes once the answer is on a finding another now stands for", () => {
+  const said = [turn("worker", "replied `fixed`", "done", 10)];
+  const joined = thread("F2", { said }, {}, { merged: ["F1"] });
+
+  assert.equal(receiptOf({}, { threads: [joined] }), null);
 });
 
 test("receiptLine says a review went when heelr didn't say where", () => {

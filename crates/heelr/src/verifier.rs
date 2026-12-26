@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::{Error, advice};
-use crate::findings::{self, Finding, Judged};
+use crate::findings::{self, Entry, Finding, Judged};
 use crate::git;
 use crate::hc::{
     Hc, Launch, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, require_template,
@@ -19,7 +19,7 @@ use crate::review::{self, Round};
 use crate::reviewer;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
-use crate::text::{fence, one_line, under_label};
+use crate::text::{QUOTING, fence, one_line, under_label};
 
 /// What `heelr review verify` did: the verifiers Heelr started, and what they judge.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -164,7 +164,12 @@ pub(crate) fn judge(
     let text = if fake {
         demo::fake_verifying(&reviewer::titled_run(space, &round.root, &worktree), &ids)
     } else {
-        brief(&worktree, round, &waiting)
+        brief(
+            &worktree,
+            round,
+            &waiting,
+            &findings::entries(space, &worktree)?,
+        )
     };
     let path = space.verifier_brief(&worktree, round.n);
     write_whole(&path, &text)?;
@@ -241,7 +246,7 @@ fn role_name(nth: u32) -> String {
 
 /// The brief a verifier reads before it starts. The template holds what every verifier is
 /// told, and this holds the round's commits and the findings to judge.
-fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
+fn brief(worktree: &str, round: &Round, waiting: &[&Judged], entries: &[Entry]) -> String {
     let (base, to) = (round.base.as_str(), round.snapshot.as_str());
     let mut text = format!(
         "# Findings to verify: {worktree}, round {}\n\n\
@@ -261,23 +266,28 @@ fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
     );
     for thread in waiting {
         text.push('\n');
-        text.push_str(&section(&thread.finding, round));
+        text.push_str(&section(&thread.finding, round, entries));
     }
-    text.push_str(
+    let _ = write!(
+        text,
         "\n## Recording\n\n\
-         Run the command in the folder you started in, once for each finding.\n\n\
+         Run the command in the folder you started in, once for each finding. {QUOTING} Name \
+         code without backticks, which can get the command refused.\n\n\
          - **The failure can happen, and the work brought it in:** `heelr review vote <id> \
-         --real --reason \"<the path through the code that fails>\"`\n\
+         --real --reason '<the path through the code that fails>'`\n\
          - **It can happen, and it could before the work began:** `heelr review vote <id> \
-         --real --pre-existing --reason \"<the path, and where the base holds it>\"`\n\
-         - **It can't happen:** `heelr review vote <id> --not-real --reason \"<what in the \
-         code rules it out>\"`\n",
+         --real --pre-existing --reason '<the path, and where the base holds it>'`\n\
+         - **It can't happen:** `heelr review vote <id> --not-real --reason '<what in the \
+         code rules it out>'`\n\
+         - **It's the same defect as one listed as earlier on its line:** give it the same \
+         verdict, and add `--same-as <id>`, so the worker fixes it once. A different defect \
+         on that line gets a vote of its own.\n",
     );
     text
 }
 
 /// One finding of `round` as the verifier reads it.
-fn section(finding: &Finding, round: &Round) -> String {
+fn section(finding: &Finding, round: &Round, entries: &[Entry]) -> String {
     let place = if finding.end_line > finding.line {
         format!("{}:{}-{}", finding.file, finding.line, finding.end_line)
     } else {
@@ -305,6 +315,14 @@ fn section(finding: &Finding, round: &Round) -> String {
             text,
             "- **Said to be the same elsewhere:** {}",
             one_line(&finding.instances.join(", "))
+        );
+    }
+    for other in findings::before_on_line(entries, finding) {
+        let _ = writeln!(
+            text,
+            "- **Earlier on this line, {}:** {}",
+            other.id,
+            one_line(&other.summary)
         );
     }
     if let Some(merged) = round.from_base(&finding.file) {
@@ -664,6 +682,29 @@ mod tests {
     }
 
     #[test]
+    fn start_gives_each_finding_on_a_line_and_names_the_earlier_one() {
+        let (_state, repo, space) = found();
+        let other = Report {
+            summary: "beta is written twice".to_string(),
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, other, 3).unwrap();
+
+        let verifying = start(&shell(), &space, "sp1", repo.path(), 1).unwrap();
+
+        let brief = brief_of(&verifying);
+        assert_eq!(verifying.findings, ["F1", "F2"]);
+        assert!(
+            brief.contains("- **Claim:** beta is written twice\n"),
+            "{brief}"
+        );
+        let earlier = "- **Earlier on this line, F1:** beta is never read\n";
+        assert_eq!(brief.matches("- **Earlier on this line").count(), 1);
+        assert!(brief.contains(earlier), "{brief}");
+        assert!(brief.contains("add `--same-as <id>`"), "{brief}");
+    }
+
+    #[test]
     fn start_keeps_a_claim_from_starting_a_line_of_the_brief() {
         let (_state, repo, space) = reviewed();
         let report = Report {
@@ -690,15 +731,21 @@ mod tests {
 
         let brief = brief_of(&verifying);
         assert!(
-            brief.contains("`heelr review vote <id> --real --reason"),
+            brief.contains("`heelr review vote <id> --real --reason '<"),
             "{brief}"
         );
         assert!(
-            brief.contains("`heelr review vote <id> --real --pre-existing --reason"),
+            brief.contains("`heelr review vote <id> --real --pre-existing --reason '<"),
             "{brief}"
         );
         assert!(
-            brief.contains("`heelr review vote <id> --not-real --reason"),
+            brief.contains("`heelr review vote <id> --not-real --reason '<"),
+            "{brief}"
+        );
+        assert!(
+            brief.contains(
+                "write an apostrophe as `'\\''`, or `''` in PowerShell. Name code without backticks"
+            ),
             "{brief}"
         );
     }
@@ -707,7 +754,8 @@ mod tests {
     fn start_leaves_out_a_finding_that_already_has_its_verdict() {
         let (_state, repo, space) = found();
         findings::record(&space, repo.path(), None, on_line(1), 3).unwrap();
-        findings::vote(&space, repo.path(), "F1", false, "beta is read", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", false, "beta is read", false, 4)
+            .unwrap();
 
         let verifying = start(&shell(), &space, "sp1", repo.path(), 1).unwrap();
 
@@ -846,7 +894,7 @@ mod tests {
     #[test]
     fn start_refuses_a_round_whose_findings_all_have_a_verdict() {
         let (_state, repo, space) = found();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
         let hc = shell();
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
@@ -968,9 +1016,10 @@ mod tests {
         start(&shell(), &space, "sp1", repo.path(), 3).unwrap();
         let verdict = || findings::threads(&space, &name_of(&repo), 1).unwrap().0[0].verdict;
 
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
         let after_one = verdict();
-        findings::vote(&space, repo.path(), "F1", true, "traced it too", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it too", false, 4)
+            .unwrap();
         let after_two = verdict();
 
         assert_eq!(after_one, Verdict::Unverified);
@@ -1005,7 +1054,7 @@ mod tests {
     #[test]
     fn start_gives_a_finding_one_vote_decided_to_the_verifiers_a_later_start_asks() {
         let (_state, repo, space) = found();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
         let hc = shell();
 
         let refused = start(&hc, &space, "sp1", repo.path(), 1);

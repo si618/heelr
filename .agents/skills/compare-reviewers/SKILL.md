@@ -52,12 +52,12 @@ Stop at a read whose `base` isn't the base the engineer gave: its reviewer read 
 
 Each of `threads` shows one finding, with its `finding.severity` and its `verdict`, and every one is the read's reviewer's. Stop at a thread whose `finding.reviewer` is another's: the read started a reviewer its playbook didn't name.
 
-Heelr merges the findings that start on one line of a file into one thread, whether or not they're the same defect, and shows only the most serious. So each id in a thread's `merged` is a finding of its own, with no text and no severity in the JSON. Count it with a severity of `unknown`. Work out its verdict from its own votes, with `n` the number the round asked: `confirmed` when more than half of `n` have `real` `true`, or `pre-existing` when most of those have `pre_existing` `true`. `rejected` when more than half of `n` have `real` `false`. Else `unverified`.
+Heelr merges findings that start on one line of a file into one thread when the verifiers say they're one defect, and shows only the most serious. So each id in a thread's `merged` is a finding of its own, with no text and no severity in the JSON. Count it with a severity of `unknown`. Work out its verdict from its own votes, with `n` the number the round asked: `confirmed` when more than half of `n` have `real` `true`, or `pre-existing` when most of those have `pre_existing` `true`. `rejected` when more than half of `n` have `real` `false`. Else `unverified`.
 
 For each reviewer, work out:
 
 - **Findings:** by severity, with the merged ones as `unknown`, and by verdict: `confirmed`, `rejected`, `pre-existing`, and `unverified`.
-- **Known defects found:** a finding counts when it's on the defect's file, its lines overlap the defect's, and its `failure_scenario` is the same failure. Quote the finding beside each defect. List the defects it missed. Where a merged finding's thread is on a defect's file and lines and the shown finding isn't that failure, write `unknown` for that defect: the merged finding might be it.
+- **Known defects found:** a finding counts when it's on the defect's file, its lines overlap the defect's, and its `failure_scenario` is the same failure. Quote the finding beside each defect. List the defects it missed.
 - **Only this reviewer:** its confirmed findings that no other read matches, by the same three tests.
 - **Tokens and cost:** write `not reported`. When `heelr usage --space <id> --json` exists, fill both from it.
 
@@ -81,6 +81,6 @@ State these in the comparison:
 - **No cost.** Heelr doesn't report token use yet, so a reviewer that finds more might have cost several times more.
 - **One read says little.** A reviewer's findings vary from run to run. Repeat the trial before you drop a reviewer for what it missed once.
 - **A verdict is another agent's opinion.** The verifier runs on the same model as the reviewers, so `confirmed` isn't proof, and it might favour how its own model writes.
-- **A second finding on one line is hidden.** Heelr shows the most serious finding that starts on a line, and gives only the id and the votes of another. The trial counts the hidden one with a severity of `unknown`, and can't say whether it was a known defect.
+- **A merged finding's text is hidden.** Heelr gives only the id and the votes of a finding that the verifiers said is the same defect as a more serious one on its line. The trial counts the hidden one with a severity of `unknown`.
 - **Known defects flatter a reviewer.** A defect put there on purpose is easier to find than one nobody knows of.
 - **Each read also starts a drover and a worker** that do nothing, so a trial costs two sessions for each reviewer beyond the review.

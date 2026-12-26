@@ -21,6 +21,7 @@ use crate::record::Question;
 use crate::review::{self, Round};
 use crate::state::Space;
 use crate::submit::{by_hand, started_again};
+use crate::text::QUOTING;
 use crate::threads;
 
 /// What a question with no words asks.
@@ -169,11 +170,11 @@ fn text(worktree: &str, round: &Round, thread: &threads::Thread) -> String {
          the file as its round froze it, so the code may have moved since.\n\n\
          {exchange}\n\
          ## What to do\n\n\
-         Answer it now, in plain words: `heelr review reply {id} --answered --note \"<the \
-         answer>\"`. When you suggest a change, reply `--will-change --note \"<the change you \
-         suggest>\"` in place of `--answered`. Don't change the code for it, and don't deliver \
+         Answer it now, in plain words: `heelr review reply {id} --answered --note '<the \
+         answer>'`. When you suggest a change, reply `--will-change --note '<the change you \
+         suggest>'` in place of `--answered`. Don't change the code for it, and don't deliver \
          again: the engineer says `Fix it` when they want the change. Finish anything you were \
-         already asked to fix.\n",
+         already asked to fix. {QUOTING}\n",
         root = round.root.display(),
         exchange = thread.exchange(n, "##", |said| !said.waits)
     )

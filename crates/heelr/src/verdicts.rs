@@ -2,6 +2,8 @@
 //! `heelr review approve` record it in the space's `inbox.jsonl`. The space's watcher makes
 //! the run's news of it, tells the drover, and records that it did.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
@@ -12,6 +14,7 @@ use crate::record::{Action, Finish, Submission};
 use crate::review::Round;
 use crate::reviewing::confirmed_since;
 use crate::state::Space;
+use crate::threads;
 use crate::watch::Kind;
 
 /// A verdict of the engineer's that the watcher makes news of.
@@ -124,12 +127,14 @@ fn outcome(entries: &[Entry], place: usize, submission: &Submission) -> [Vec<Str
         clippy::indexing_slicing,
         reason = "`place` is where `submission` is in `entries`"
     )]
+    let threads = threads::all(&entries[..place], &BTreeSet::new());
     let action = |id: &String| {
-        entries[..place].iter().rev().find_map(|entry| match entry {
-            Entry::Decision(made) if made.on == *id => Some(made.action),
-            Entry::Comment(comment) if comment.id == *id => Some(comment.action),
-            _ => None,
-        })
+        let thread = threads.iter().find(|thread| thread.ids.contains(id))?;
+        let decided = thread
+            .decision
+            .as_ref()
+            .map(|decision| decision.made.action);
+        decided.or(thread.comment.as_ref().map(|comment| comment.action))
     };
     [Action::Fix, Action::Leave].map(|wanted| {
         let ids = submission.decisions.iter().chain(&submission.comments);

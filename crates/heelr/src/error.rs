@@ -249,6 +249,10 @@ pub enum Error {
     /// A note names a file the round holds as the base branch had it, which the run didn't
     /// change and can't settle.
     NoteFromBase { file: String, branch: String },
+    /// A finding was said to differ from one it wasn't matched to.
+    NotMatched { id: String, matched: Vec<String> },
+    /// A vote says a finding is the same defect as one that isn't before it on its line.
+    NotOnLine { id: String, other: String },
     /// A comment has no body.
     CommentEmpty,
     /// A change names a comment that already went to the worker.
@@ -690,6 +694,19 @@ impl Error {
                 f,
                 "the run didn't change {file}, which is as `{branch}` had it when the branch last merged it"
             ),
+            Self::NotMatched { id, matched } if matched.is_empty() => write!(
+                f,
+                "this finding matched no earlier one, so it wasn't matched to {id}"
+            ),
+            Self::NotMatched { id, matched } => write!(
+                f,
+                "this finding wasn't matched to {id}: it matched {}",
+                matched.join(", ")
+            ),
+            Self::NotOnLine { id, other } => write!(
+                f,
+                "{other} isn't a finding recorded before {id} on the line {id} starts on"
+            ),
             Self::CommentEmpty => write!(f, "the comment has no body"),
             Self::CommentSent { id } => write!(
                 f,
@@ -942,6 +959,11 @@ pub(crate) mod advice {
     pub(crate) const NOT_DECIDED: &str = "decide the thread again to change one that was sent";
     /// For [`super::Error::NoFinding`].
     pub(crate) const NO_FINDING: &str = "`heelr review show` lists the findings";
+    /// For [`super::Error::NotMatched`].
+    pub(crate) const NOT_SAME: &str = "name only a finding it matched, or leave `--not-same` out";
+    /// For [`super::Error::NotOnLine`].
+    pub(crate) const SAME_AS: &str =
+        "name one your brief lists as earlier on its line, or leave `--same-as` out";
     /// For [`super::Error::FindingPlace`].
     pub(crate) const PLACE: &str =
         "give the path from the top of the worktree, and a line of the file as the round froze it";
@@ -1064,6 +1086,8 @@ impl std::error::Error for Error {
             | Self::FindingIncomplete { .. }
             | Self::FindingPlace { .. }
             | Self::NoteFromBase { .. }
+            | Self::NotMatched { .. }
+            | Self::NotOnLine { .. }
             | Self::CommentEmpty
             | Self::CommentSent { .. }
             | Self::CommentAnswered { .. }

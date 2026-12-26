@@ -19,7 +19,7 @@ use crate::review::{self, Round};
 use crate::run::{self, Progress};
 use crate::session::{self, Session};
 use crate::state::{Space, write_whole};
-use crate::text::{fence, one_line, under_label};
+use crate::text::{QUOTING, fence, one_line, under_label};
 
 /// The least serious confirmed finding that a worker must fix. `review.must_fix` sets it
 /// once the settings are read.
@@ -129,7 +129,7 @@ pub(crate) fn hand_back(
     let new: Vec<&Judged> = fixes
         .iter()
         .copied()
-        .filter(|thread| !written.contains(&thread.finding.id))
+        .filter(|thread| !thread.is_in(written))
         .collect();
     let findings: Vec<String> = new.iter().map(|thread| thread.finding.id.clone()).collect();
     let pointer = if written.is_empty() {
@@ -466,13 +466,14 @@ fn text(worktree: &str, round: &Round, fixes: &[&Judged]) -> String {
         text.push('\n');
         text.push_str(&section(thread));
     }
-    text.push_str(
+    let _ = write!(
+        text,
         "\n## When you're done\n\n\
-         Answer each finding: `heelr review reply <id> --fixed --note \"<what you \
-         changed>\"`. If you think a finding is wrong, leave its code as it is, and run \
-         `heelr review reply <id> --wontfix --note \"<why>\"`. The engineer decides. Then \
-         run `heelr run deliver \"<one line on what you fixed>\"` again in the folder you \
-         worked in. The next round reads what changed since this one.\n",
+         Answer each finding: `heelr review reply <id> --fixed --note '<what you \
+         changed>'`. If you think a finding is wrong, leave its code as it is, and run \
+         `heelr review reply <id> --wontfix --note '<why>'`. The engineer decides. Then \
+         run `heelr run deliver '<one line on what you fixed>'` again in the folder you \
+         worked in. The next round reads what changed since this one. {QUOTING}\n",
     );
     text
 }

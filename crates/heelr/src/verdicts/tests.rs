@@ -104,6 +104,24 @@ fn announce_says_what_the_engineer_sent_back_and_what_they_left() {
 }
 
 #[test]
+fn announce_names_a_defect_the_engineer_decided_under_the_id_of_a_finding_joined_since() {
+    let (_state, repo, space) = found(Severity::Must);
+    crate::findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+    crate::findings::fixture::record_graver(&space, &repo, 6);
+    decide(&space, &repo, "F1", Action::Fix);
+    crate::findings::fixture::vote_same(&space, &repo, "F2", "F1", true);
+    send(&with_worker(), &space, repo.path(), 9).unwrap();
+
+    assert_eq!(
+        announced(&space),
+        [news(
+            Kind::ChangesRequested,
+            "the engineer sent back F2, on round 1 of its review, in submission S1"
+        )]
+    );
+}
+
+#[test]
 fn announce_makes_an_approval_that_leaves_something_news_of_both() {
     let (_state, repo, space) = found(Severity::Must);
     decide(&space, &repo, "F1", Action::Leave);
@@ -185,7 +203,8 @@ fn announce_makes_no_news_of_a_submission_taken_out_again_whose_id_a_later_one_t
 fn announce_makes_an_approval_news_again_once_a_finding_was_confirmed_since_the_last() {
     let (_state, repo, space) = found(Severity::Must);
     approve(&with_worker(), &space, repo.path(), 9).unwrap();
-    crate::findings::vote(&space, repo.path(), "F1", true, "traced it", false, 10).unwrap();
+    crate::findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 10)
+        .unwrap();
     decide(&space, &repo, "F1", Action::Leave);
     approve(&with_worker(), &space, repo.path(), 11).unwrap();
 

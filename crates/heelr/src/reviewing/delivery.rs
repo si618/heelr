@@ -886,8 +886,8 @@ mod tests {
         findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
-        findings::vote(&space, repo.path(), "F2", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 4).unwrap();
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
         let wontfix = Proposal::Wontfix;
@@ -913,7 +913,7 @@ mod tests {
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
         let later = Progress {
             run: "fix-anchors".to_string(),
             at: 9,

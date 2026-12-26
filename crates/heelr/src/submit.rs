@@ -25,6 +25,7 @@ pub use crate::record::{Finish, Submission};
 use crate::review::{self, Round};
 use crate::reviewing;
 use crate::state::{Space, write_whole};
+use crate::text::QUOTING;
 use crate::threads::{self, Thread};
 use crate::verdicts;
 use crate::waiting::{self, Waiting};
@@ -387,12 +388,13 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sends: &[Thread]
     }
     text.push_str("\n## What to do\n\n");
     if !fixes.is_empty() {
-        text.push_str(
+        let _ = writeln!(
+            text,
             "- **Fix each thread under Fix.** Read it in order. Make the change its latest \
              suggestion gives, yours or a reviewer's, with what the engineer adds. Reply on its \
-             id: `heelr review reply <id> --fixed --note \"<what you changed>\"`. If you think a \
-             change is wrong, leave the code as it is and reply `--wontfix --note \"<why>\"`, and \
-             the engineer decides.\n",
+             id: `heelr review reply <id> --fixed --note '<what you changed>'`. If you think a \
+             change is wrong, leave the code as it is and reply `--wontfix --note '<why>'`, and \
+             the engineer decides. {QUOTING}",
         );
     }
     if !leaves.is_empty() {
@@ -405,8 +407,8 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sends: &[Thread]
     text.push_str(if fixes.is_empty() {
         "- **Don't deliver again.** End your turn.\n"
     } else {
-        "- **Deliver again** once you've replied to each fix: run `heelr run deliver \"<one line \
-         on what you changed>\"` in the folder you worked in. The next round reads what changed \
+        "- **Deliver again** once you've replied to each fix: run `heelr run deliver '<one line \
+         on what you changed>'` in the folder you worked in. The next round reads what changed \
          since this one.\n"
     });
     text

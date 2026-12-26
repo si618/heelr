@@ -467,6 +467,9 @@ pub(crate) enum ReviewCommand {
         /// Another place with the same defect, as `file:line`. Repeat it for each
         #[arg(long = "instance")]
         instances: Vec<String>,
+        /// An earlier finding heelr matched this one to, when yours is a different defect: say in `--evidence` how they differ. Repeat it for each
+        #[arg(long, value_name = "FINDING")]
+        not_same: Vec<String>,
         /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
         reviewer: Option<String>,
@@ -497,6 +500,9 @@ pub(crate) enum ReviewCommand {
         /// The defect was there before the review's base
         #[arg(long, conflicts_with = "not_real")]
         pre_existing: bool,
+        /// The earlier finding on its line that this one is the same defect as
+        #[arg(long, value_name = "FINDING")]
+        same_as: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,

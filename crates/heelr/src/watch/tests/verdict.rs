@@ -576,7 +576,7 @@ fn watch_says_when_it_cannot_read_where_sent_work_found_each_worker() {
 #[test]
 fn watch_says_what_was_confirmed_after_an_approval_and_keeps_the_approval() {
     let (state, repo, space) = decided(Did::Approve);
-    crate::findings::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+    crate::findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
     // The run whose news it is, as its delivery names it.
     let run = crate::fixes::last_delivered(&space, &crate::git::root(repo.path()).unwrap());
     assert_eq!(run.unwrap().as_deref(), Some("fix-anchors"));
@@ -635,7 +635,8 @@ fn watch_makes_an_approval_news_before_what_a_verifier_that_then_ended_confirmed
         asked.set(asked.get() + 1);
         if asked.get() == 3 {
             finish(&with_worker(), &space, repo.path(), true, 4).unwrap();
-            crate::findings::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+            crate::findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 5)
+                .unwrap();
         }
         5
     };
@@ -658,7 +659,7 @@ fn watch_makes_an_approval_news_before_what_a_verifier_that_then_ended_confirmed
 #[test]
 fn watch_names_the_terminal_a_late_findings_worker_was_started_again_in() {
     let (state, repo, space) = decided(Did::Approve);
-    crate::findings::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+    crate::findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
     let hc = FakeHc {
         // No event has told the watcher of t7 yet.
         events: vec![Event::Snapshot(vec![drover("t1")])],

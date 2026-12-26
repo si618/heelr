@@ -76,7 +76,7 @@ fn follow(state: &TempDir, live: Vec<Detail>, from: u64, steps: &[Step<'_>]) {
 }
 
 fn vote(space: &Space, repo: &TempDir, at: u64) {
-    findings::vote(space, repo.path(), "F1", true, "traced it", false, at).unwrap();
+    findings::fixture::vote(space, repo.path(), "F1", true, "traced it", false, at).unwrap();
 }
 
 fn kinds(space: &Space) -> Vec<Kind> {

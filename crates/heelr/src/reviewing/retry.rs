@@ -183,7 +183,7 @@ mod tests {
             ..a_finding()
         };
         findings::record(&space, repo.path(), None, on_line_one, 3).unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
         let hc = with_worker();
         let owed = Owed {
@@ -207,7 +207,7 @@ mod tests {
             ..a_finding()
         };
         findings::record(&space, repo.path(), None, on_line_one, 3).unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
         let hc = with_worker();
         let owed = Owed {
             worktree: name_of(&repo),
@@ -230,7 +230,7 @@ mod tests {
             ..a_finding()
         };
         findings::record(&space, repo.path(), None, note, 3).unwrap();
-        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
         let hc = with_worker();
         let owed = Owed {
             worktree: name_of(&repo),
@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn retry_hands_back_a_finding_confirmed_after_its_rounds_others_went_back() {
         let (_state, repo, space, hc) = handed_back_with_one_not_judged();
-        findings::vote(&space, repo.path(), "F2", true, "traced it", false, 10).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 10).unwrap();
 
         let said = retry(&hc, &space, "sp1", &owed_of(&repo), 11);
 
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn retry_hands_a_finding_confirmed_later_back_once() {
         let (_state, repo, space, hc) = handed_back_with_one_not_judged();
-        findings::vote(&space, repo.path(), "F2", true, "traced it", false, 10).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 10).unwrap();
         retry(&hc, &space, "sp1", &owed_of(&repo), 11);
 
         let said = retry(&hc, &space, "sp1", &owed_of(&repo), 12);
@@ -283,7 +283,7 @@ mod tests {
         findings::record(&space, repo.path(), None, in_another_file, 8).unwrap();
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
-        findings::vote(&space, repo.path(), "F3", true, "traced it", false, 10).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F3", true, "traced it", false, 10).unwrap();
 
         let said = retry(&hc, &space, "sp1", &owed_of(&repo), 11);
 
@@ -322,7 +322,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 1 still has 1 finding to fix, and a review stops after 1 round"
+                "round 1 still has 1 finding to fix, and a review stops after 1 round: `Fix it` gives up to 1 more"
             )
         );
     }

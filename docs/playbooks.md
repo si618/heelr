@@ -153,7 +153,7 @@ The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an ag
 The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an agent give one change to several reviewers and compare what each found. It uses the commands Heelr has. Written on 2026-12-05.
 
 - **A read for each reviewer.** Each read is a space, a worktree with the change squashed onto the base as one commit, and a playbook of one line, `reviewers: <name>`, under a name the trial numbers. A worker with nothing to do delivers, and the watcher opens the round, which starts that reviewer alone. `standards` is compared like any other.
-- **Why not one round with every reviewer:** Heelr merges the findings on one line into one thread, and `heelr review diff --json` names only the most serious one's reviewer. Two reviewers that find the same defect would show as one. In a read of its own, every finding is the reviewer's.
+- **Why not one round with every reviewer:** Heelr merges two findings on one line that the verifiers say are one defect, and `heelr review diff --json` names only the most serious one's reviewer. Two reviewers that find the same defect would show as one. In a read of its own, every finding is the reviewer's.
 - **What it compares:** each reviewer's findings by severity, the verifiers' verdicts, which of the engineer's known defects each reviewer found and missed, and what no other reviewer found. A finding matches a defect, or another read's finding, by its file, its lines, and its failure.
 - **The engineer grades the findings without the reviewers' names,** from one shuffled list, before the comparison names them.
 - **Two files come of it,** `findings.md` and `comparison.md`, in a trial folder outside the repository. The reads' worktrees are in a folder beside it, so no reviewer is near the list of known defects.
@@ -161,7 +161,7 @@ The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an ag
   - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
   - It reads the change once with each reviewer, and a reviewer's findings vary from run to run.
   - It proves no finding. A verdict is a verifier's, on the same model as the reviewers.
-  - It doesn't show a reviewer's second finding that starts on the same line as a more serious one. Heelr gives that finding's id and votes and hides its text and severity, so the skill counts it with a severity of `unknown`, and writes `unknown` for a known defect on that line.
+  - It doesn't show the text of a finding that the verifiers said is the same defect as a more serious one on its line. Heelr gives that finding's id and votes, so the skill counts it with a severity of `unknown`.
   - It starts a drover and a worker in each read that do nothing, because only a delivery starts a playbook's reviewers. `heelr review start --read` starts `standards` alone.
   - It leaves every space, worktree, branch, and playbook file for the engineer to remove.
 - **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own. With `ponytail` and `minimalist` in one round, two findings on one line came back as one thread under `ponytail`. With a read for each, each round's base was the trial's base. `standards` then read every round beside the read's reviewer. Since 2026-12-07 a round starts only the reviewers its playbook names, and the skill hasn't been tried since. Not tried: a real reviewer, the known defects, the engineer's grades, and the two files.

@@ -67,7 +67,6 @@ fn finding_on_a_line_the_engineer_decided_starts_a_thread_of_its_own() {
     let (_state, repo, space) = found(Severity::Must);
     decide(&space, &repo, "F1", Action::Leave);
 
-    // As severe as F1, or less, so neither would be the one a shared thread shows.
     for (severity, at) in [(Severity::Must, 9), (Severity::Consider, 10)] {
         let report = findings::Report {
             severity,
@@ -88,11 +87,8 @@ fn finding_on_a_line_the_engineer_decided_starts_a_thread_of_its_own() {
         stand,
         [
             ("F1".to_string(), Group::Settled, "fixed".to_string()),
-            (
-                "F2 F3".to_string(),
-                Group::Decide,
-                "not verified".to_string()
-            ),
+            ("F2".to_string(), Group::Decide, "not verified".to_string()),
+            ("F3".to_string(), Group::Decide, "not verified".to_string()),
         ]
     );
 }
@@ -208,7 +204,8 @@ fn question_settles_once_its_answer_is_opened() {
 fn finding_says_what_its_verifiers_made_of_it() {
     let judged = |real, pre_existing| {
         let (_state, repo, space) = found(Severity::Must);
-        findings::vote(&space, repo.path(), "F1", real, "read it", pre_existing, 4).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", real, "read it", pre_existing, 4)
+            .unwrap();
         stands(&space, &repo)
     };
 

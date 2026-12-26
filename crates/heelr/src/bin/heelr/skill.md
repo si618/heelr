@@ -16,7 +16,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 - If Heelr started you, your first message names your commands. Follow it, and run no other role's.
 - If Heelr didn't start you, `heelr` takes you for the engineer and refuses you none of their commands. Run these only when the engineer tells you to:
   - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `pr review`, `settings set`, and `settings unset`.
-  - `heelr review start --read`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words.
+  - `heelr review start --read`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words, in single quotes with an apostrophe as `'\''`, or `''` in PowerShell: a shell runs a backtick inside double ones.
   - `heelr reflect`, `heelr reflect show` without `--json`, `heelr demo` without `--fake`, and `heelr demo end` for a demo you didn't start.
 - Never push, merge, or remove a worktree unless the engineer asks.
 - Change Heelr's state and settings only with `heelr`. Never edit a file in its state folder, a settings file, or a profile file in `agents/` in its config folder.
@@ -41,7 +41,7 @@ In the inbox, `ready` means that the review ended with nothing to fix, or that t
 ```sh
 heelr up                      # start the drover and its watcher, unless they're live
 heelr up --playbook <name>    # give a new drover a playbook: heelr playbook list
-heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
+heelr up --prompt '<request>' # end a new drover's task with the engineer's first request
 heelr down                    # end the watcher until heelr up, and keep the drover
 heelr pause                   # stop each working agent's turn, and hold news and new runs
 heelr resume                  # tell each stopped agent to carry on
@@ -81,8 +81,8 @@ heelr review finish  # what finishing the review would send, and what it leaves 
 
 `heelr review finish` warns of each reviewer that still reads, and of each finding that isn't verified or decided. `approve` still works, so show the engineer the warnings first. A finding confirmed after an approval puts the run back in the inbox as `needs you`. When the engineer tells you what they decided:
 
-1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note "<their words>"`.
-2. Record each change they ask for that no finding covers: `heelr review comment --body "<their words>" --file <path> --line <n>`.
+1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note '<their words>'`.
+2. Record each change they ask for that no finding covers: `heelr review comment --body '<their words>' --file <path> --line <n>`.
 3. Show them what `heelr review finish` prints. Once they agree, run the `send` or `approve` command on its last line. A review that stopped, `needs you` in the inbox, goes on the same way.
 
 The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer. The inbox never lists that round, so follow it with `heelr status`, which also starts the watcher it needs. In a space that's down it starts none, and findings stay `not verified`: tell the engineer the round needs `heelr up`. The round has ended when `heelr status` lists no reviewer or verifier, and `heelr review show` says `read by` and marks no finding `not verified`.
@@ -92,7 +92,7 @@ The watcher opens a round for each delivery. For work no run delivered, `heelr r
 When an instruction was wrong, missing, or contradictory, something failed that nothing predicted, or the engineer or a review corrected you, record it once:
 
 ```sh
-heelr learn "<what happened>" --helped "<what would have helped>"
+heelr learn '<what happened>' --helped '<what would have helped>'
 ```
 
 - **`heelr state --file learnings.jsonl`** prints the learnings and changes nothing.

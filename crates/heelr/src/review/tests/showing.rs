@@ -21,6 +21,7 @@ fn a_finding() -> findings::Report {
         failure_scenario: "a second write loses the first".to_string(),
         evidence: None,
         instances: Vec::new(),
+        not_same: Vec::new(),
     }
 }
 

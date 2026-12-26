@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::agents::named;
 use super::late::late;
 use super::resume::owed_at_start;
-use super::settings::{clean_rounds, reviewer_on, rounds as rounds_allowed, verifiers};
+use super::settings::{clean_rounds, rounds as rounds_allowed, verifiers};
 use super::unstarted::{self, Look};
 use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
@@ -18,8 +18,9 @@ use crate::findings::{self, Judged, Reviewer};
 use crate::fixes::{self, Reached};
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
+use crate::record::Finish;
 use crate::review::{self, Outcome, Round, summary};
-use crate::reviewer;
+use crate::reviewer::{self, reviewer_on};
 use crate::reviewers;
 use crate::state::Space;
 use crate::submit::started_again;
@@ -513,6 +514,7 @@ fn hand_back(
         all_went: true,
         ..Handed::default()
     };
+    let sent_on = sent_on(space, worktree)?;
     for round in rounds {
         let heading = heading(worktree, round.n);
         match unstarted::look(hc, space, worktree, round.n, at)? {
@@ -553,14 +555,14 @@ fn hand_back(
         let new: Vec<&Judged> = fixes
             .iter()
             .copied()
-            .filter(|thread| !written.contains(&thread.finding.id))
+            .filter(|thread| !thread.is_in(&written))
             .collect();
         if new.is_empty() {
             continue;
         }
         // The worker has had its rounds, so these wait for the engineer.
         let allowed = rounds_allowed(space, round)?;
-        if ran_out(space, worktree, round.n, allowed) {
+        if ran_out(space, worktree, &sent_on, round.n, allowed) {
             if let Some(run) = fixes::keep(space, worktree, round, &fixes)? {
                 lines.push(format!(
                     "{heading}: kept {} for the engineer, because run `{run}` has had {}",
@@ -621,12 +623,23 @@ fn hand_back(
     Ok(handed)
 }
 
-/// Whether round `n` of the review of `worktree` is one too many for the worker, when a
-/// review stops after `allowed` rounds: each of the `allowed` − 1 rounds before it has
-/// findings that Heelr wrote out to fix. A round with nothing to fix has none, so the
-/// count starts again after it.
-pub(super) fn ran_out(space: &Space, worktree: &str, n: u32, allowed: u32) -> bool {
-    (1..allowed).all(|back| n > back && space.fixes(worktree, n - back).exists())
+/// Whether the `allowed` − 1 rounds before round `n` each have findings written out to fix, and
+/// none is one of `sent_on`, so `n` is one too many. docs/review.md: "The watcher's part as built".
+fn ran_out(space: &Space, worktree: &str, sent_on: &BTreeSet<u32>, n: u32, allowed: u32) -> bool {
+    (1..allowed).all(|back| {
+        n > back && !sent_on.contains(&(n - back)) && space.fixes(worktree, n - back).exists()
+    })
+}
+
+/// The rounds of the review of `worktree` that the engineer finished by choosing something
+/// to fix. A question, an approval, and `Leave it` alone send nothing to fix.
+fn sent_on(space: &Space, worktree: &str) -> anyhow::Result<BTreeSet<u32>> {
+    let entries = findings::entries(space, worktree)?;
+    Ok(findings::submissions_in(&entries)
+        .into_iter()
+        .filter(|sent| sent.finish == Finish::Send)
+        .map(|sent| sent.round)
+        .collect())
 }
 
 /// The findings of `rounds` of the review of `worktree` that Heelr gave the run's worker to
@@ -649,9 +662,10 @@ pub(crate) fn handed_back_within(
     rounds: &[Round],
     allowed: impl Fn(&Round) -> anyhow::Result<u32>,
 ) -> anyhow::Result<BTreeSet<String>> {
+    let sent_on = sent_on(space, worktree)?;
     let mut handed = BTreeSet::new();
     for round in rounds {
-        if !ran_out(space, worktree, round.n, allowed(round)?) {
+        if !ran_out(space, worktree, &sent_on, round.n, allowed(round)?) {
             handed.extend(fixes::written(space, worktree, round.n)?);
         }
     }
@@ -765,10 +779,10 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
             Close::Ready,
             format!("round {n} has nothing left for its worker to fix{still_open}"),
         ),
-        None if ran_out(space, worktree, n, allowed) => (
+        None if ran_out(space, worktree, &sent_on(space, worktree)?, n, allowed) => (
             Close::Stopped,
             format!(
-                "round {n} still has {} to fix, and a review stops after {}",
+                "round {n} still has {} to fix, and a review stops after {}: `Fix it` gives up to {allowed} more",
                 findings(fixes.len()),
                 count(allowed)
             ),
@@ -871,10 +885,17 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::super::of_run;
+    use super::super::{of_run, turn_ended};
+    use crate::ask::ask;
+    use crate::comments::Said;
+    use crate::decisions::{On, decide};
+    use crate::findings::Report;
     use crate::git::fixture::repository;
+    use crate::hc::fake::FakeHc;
+    use crate::record::Action;
     use crate::reviewer::fixture::{name_of, reviewed};
     use crate::state::write_whole;
+    use crate::submit;
 
     #[test]
     fn read_clean_is_false_while_a_reviewer_reads_and_true_once_each_has_finished() {
@@ -924,6 +945,54 @@ mod tests {
         assert!(!could_not_read);
     }
 
+    /// The lines the worker was sent, and the thread's group and state, once `first` has
+    /// happened to F1, and F2 was then confirmed as the same defect and is the one shown.
+    fn sent_once_joined(
+        first: impl Fn(&FakeHc, &Space, &TempDir),
+    ) -> (usize, crate::threads::Group, String) {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        first(&hc, &space, &repo);
+        findings::fixture::record_graver(&space, &repo, 11);
+        findings::fixture::vote_same(&space, &repo, "F2", "F1", true);
+
+        // By the second turn the shown one has gone, when neither had before.
+        for at in [12, 13] {
+            turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, at);
+        }
+
+        let threads = threads_of(&space, &name_of(&repo), &rounds_of(&space, &repo)).unwrap();
+        assert_eq!(threads[0].ids, ["F2", "F1"]);
+        let sent = hc.sent.borrow().len();
+        (sent, threads[0].group, threads[0].state.clone())
+    }
+
+    #[test]
+    fn a_defect_goes_to_the_worker_once_whichever_of_its_findings_shows() {
+        use crate::threads::Group;
+        let end_turn = |hc: &FakeHc, space: &Space, repo: &TempDir| {
+            turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+        };
+
+        let none_sent = sent_once_joined(|_, _, _| {});
+        let merged_sent = sent_once_joined(end_turn);
+        let answered = sent_once_joined(|hc, space, repo| {
+            end_turn(hc, space, repo);
+            let fixed = findings::Proposal::Fixed;
+            findings::reply(space, repo.path(), "F1", fixed, "reads it", 10).unwrap();
+        });
+
+        let has_it = || "the worker has it to fix".to_string();
+        assert_eq!(
+            [none_sent, merged_sent, answered],
+            [
+                (1, Group::Waiting, has_it()),
+                (1, Group::Waiting, has_it()),
+                (1, Group::Settled, "fixed".to_string()),
+            ]
+        );
+    }
+
     #[test]
     fn handed_back_gives_what_went_to_the_worker_and_nothing_kept_for_the_engineer() {
         let (_state, repo, space) = stopped_with_one_kept();
@@ -944,10 +1013,112 @@ mod tests {
         write_whole(&space.fixes(&name, 2), "fixes").unwrap();
         write_whole(&space.fixes(&name, 4), "fixes").unwrap();
 
-        let out: Vec<bool> = (1..=6).map(|n| ran_out(&space, &name, n, 3)).collect();
+        let out: Vec<bool> = (1..=6)
+            .map(|n| ran_out(&space, &name, &BTreeSet::new(), n, 3))
+            .collect();
 
         // Round 3 follows two such rounds. Round 3 itself had nothing to fix, so the
         // count starts again, and rounds 4 to 6 each have a round before with none.
         assert_eq!(out, [false, false, true, false, false, false]);
+    }
+
+    #[test]
+    fn ran_out_counts_again_after_a_round_the_engineer_sent_on() {
+        let (_state, repo, space) = reviewed();
+        let name = name_of(&repo);
+        for n in 1..=6 {
+            write_whole(&space.fixes(&name, n), "fixes").unwrap();
+        }
+
+        let out = [1, 3].map(|allowed| {
+            (1..=7)
+                .filter(|n| ran_out(&space, &name, &BTreeSet::from([3]), *n, allowed))
+                .collect::<Vec<u32>>()
+        });
+
+        // Round 3 still reads as the one that stopped, and rounds 4 to 6 are three more.
+        assert_eq!(out, [vec![1, 2, 3, 4, 5, 6, 7], vec![3, 6, 7]]);
+    }
+
+    /// The rounds sent on, and the findings handed to the worker, once `says` has had the
+    /// engineer speak of F2, which a review that stopped at round 3 kept.
+    fn after(says: impl Fn(&FakeHc, &Space, &Path)) -> (Vec<u32>, Vec<String>) {
+        let (_state, repo, space) = stopped_with_one_kept();
+        says(&with_worker(), &space, repo.path());
+        let name = name_of(&repo);
+        let handed = handed_back(&space, &name, &rounds_of(&space, &repo)).unwrap();
+        let sent_on = sent_on(&space, &name).unwrap();
+        (Vec::from_iter(sent_on), Vec::from_iter(handed))
+    }
+
+    #[test]
+    fn sent_on_holds_a_round_only_once_a_choice_to_fix_was_sent() {
+        let choose = |space: &Space, folder: &Path, action| {
+            decide(space, folder, "F2", Some((action, None, None)), 10).unwrap();
+        };
+
+        let nothing = after(|_, _, _| {});
+        let asked = after(|hc, space, folder| {
+            let on = Some(On::from("F2"));
+            ask(hc, space, "sp1", folder, on, Said::default(), 10).unwrap();
+        });
+        let approved = after(|hc, space, folder| {
+            submit::fixture::approve(hc, space, folder, 11).unwrap();
+        });
+        let left = after(|hc, space, folder| {
+            choose(space, folder, Action::Leave);
+            submit::fixture::approve(hc, space, folder, 11).unwrap();
+        });
+        let not_sent = after(|_, space, folder| choose(space, folder, Action::Fix));
+        let fixed = after(|hc, space, folder| {
+            choose(space, folder, Action::Fix);
+            submit::fixture::send(hc, space, folder, 11).unwrap();
+        });
+
+        // Round 3 reads as one kept for the engineer whatever they said.
+        let handed = vec!["F1".to_string()];
+        for said in [nothing, asked, approved, left, not_sent] {
+            assert_eq!(said, (vec![], handed.clone()));
+        }
+        assert_eq!(fixed, (vec![3], handed));
+    }
+
+    #[test]
+    fn a_review_sent_on_after_it_stopped_goes_on_for_three_more_rounds_and_stops_again() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        let hc = with_worker();
+        decide(
+            &space,
+            repo.path(),
+            "F2",
+            Some((Action::Fix, None, None)),
+            10,
+        )
+        .unwrap();
+        submit::fixture::send(&hc, &space, repo.path(), 11).unwrap();
+        hc.sent.borrow_mut().clear();
+
+        // Each round has one confirmed finding, on the line the round changed.
+        let rounds = [(4, "F3"), (5, "F4"), (6, "F5")].map(|(n, id)| {
+            let at = u64::from(n) * 10;
+            next_round(&space, &repo, at);
+            let changed = Report {
+                file: "more.txt".to_string(),
+                ..on_line(1)
+            };
+            findings::record(&space, repo.path(), None, changed, at + 1).unwrap();
+            findings::done(&space, repo.path(), None, Reviewer::Standards, None, at + 2).unwrap();
+            write_whole(&space.verifier_brief(&name_of(&repo), n), "brief").unwrap();
+            findings::fixture::vote(&space, repo.path(), id, true, "traced it", false, at + 3)
+                .unwrap();
+            let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, at + 4);
+            (hc.sent.borrow().len(), said.closed)
+        });
+
+        let stopped = closed(
+            Close::Stopped,
+            "round 6 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more",
+        );
+        assert_eq!(rounds, [(1, None), (2, None), (2, stopped)]);
     }
 }

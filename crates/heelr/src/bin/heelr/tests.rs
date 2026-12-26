@@ -116,6 +116,45 @@ fn review_commands_take_text_that_starts_with_a_bullet() {
     assert_eq!(replied, [list]);
 }
 
+/// A shell runs a backtick inside double quotes, so no command shows its text in them.
+#[test]
+fn prompts_show_the_text_of_a_command_in_single_quotes() {
+    let prompts = [
+        include_str!("../../../../../templates/heelr-drover.md"),
+        include_str!("../../../../../templates/heelr-worker.md"),
+        include_str!("../../../../../templates/heelr-reviewer.md"),
+        include_str!("../../../../../templates/heelr-verifier.md"),
+        include_str!("../../../../../templates/heelr-reflector.md"),
+        include_str!("skill.md"),
+    ];
+
+    let double: Vec<&str> = prompts
+        .iter()
+        .flat_map(|prompt| prompt.lines())
+        .filter(|line| line.contains("\"<"))
+        .collect();
+    // An apostrophe in the text ends the quote, so the command as shown wouldn't run.
+    let broken: Vec<&str> = prompts
+        .iter()
+        .flat_map(|prompt| prompt.split("'<").skip(1))
+        .filter_map(|rest| rest.split_once('>'))
+        .map(|(shown, _)| shown)
+        .filter(|shown| shown.contains('\''))
+        .collect();
+    let posix_alone: Vec<&str> = prompts
+        .iter()
+        .flat_map(|prompt| prompt.lines())
+        .filter(|line| {
+            line.matches(r"`'\''`").count()
+                != line.matches(r"`'\''`, or `''` in PowerShell").count()
+        })
+        .collect();
+
+    assert_eq!(double, Vec::<&str>::new());
+    assert_eq!(broken, Vec::<&str>::new());
+    assert_eq!(posix_alone, Vec::<&str>::new());
+}
+
 #[test]
 fn heelr_still_runs_the_command_of_a_template_installed_before_heelr_start_and_hides_it() {
     let command = Cli::command();
