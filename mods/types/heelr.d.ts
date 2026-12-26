@@ -929,8 +929,8 @@ worktree: string,
  */
 pull: PullRequest | null, 
 /**
- * The brief of the run the round reviews. Null for a pull request's review, a round no
- * run was delivered for, and a brief that's gone or that a later start wrote over.
+ * The brief of the run the round reviews. Null for a pull request's review, a round no run
+ * was delivered for, and a brief that's gone or that a start after the delivery wrote over.
  */
 brief: RunBrief | null, round: number, 
 /**

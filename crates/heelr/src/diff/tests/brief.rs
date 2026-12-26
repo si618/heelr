@@ -90,6 +90,18 @@ fn of_round_has_no_brief_for_a_round_opened_before_its_run_last_started() {
 }
 
 #[test]
+fn of_round_has_no_brief_when_its_run_started_between_the_delivery_and_the_round() {
+    let (_state, repo, space) = briefed();
+    record(&space, 0, None);
+    record(&space, 1, Some(repo.path()));
+    record(&space, 2, None);
+
+    let brief = brief_in(&space, &repo, 2);
+
+    assert_eq!(brief, None);
+}
+
+#[test]
 fn of_round_keeps_the_brief_when_the_worker_is_started_again() {
     let (_state, repo, space) = briefed();
     record(&space, 0, None);
