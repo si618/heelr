@@ -217,14 +217,14 @@ fn start_worker(
     let _held = crate::up::lock(&space)?;
     crate::pause::refuse_while_paused(&space, &space_id, "start a run")?;
     // Only the demo's own drover starts runs in a space that runs a demo.
-    if let Some(demo) = space.demo() {
-        if !brief::is_in_demo(hc)? {
-            return Err(Error::DemoRunning {
-                what: "start a run",
-                line: demo::line(hc, demo)?,
-            }
-            .into());
+    if let Some(demo) = space.demo()
+        && !brief::is_in_demo(hc)?
+    {
+        return Err(Error::DemoRunning {
+            what: "start a run",
+            line: demo::line(hc, demo)?,
         }
+        .into());
     }
     let opening = if space.demo().is_some() {
         demo::OPENING
