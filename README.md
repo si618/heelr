@@ -46,7 +46,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 - **`heelr up`** in a terminal of a space starts the space's drover, which asks what the space is for, and its watcher, which runs with no tab. `--playbook <name>` gives the drover a [playbook](#playbooks).
 - **`heelr pause`** pauses every Heelr agent in the space: it stops each working turn, and the watcher holds its news until **`heelr resume`** resumes them.
 - **`heelr down`** ends the watcher, and `heelr down --drover` ends both. It then starts an agent that reads what the space's agents learned and suggests changes, when there's something to read: [docs/learnings.md](docs/learnings.md#the-reflector). When news goes missing, `heelr up --debug` starts a watcher that prints each event it reads.
-- **`heelr run start <name> --brief <file>`** starts a worker by hand. The drover does the same for each piece of its plan. `--worktree` first makes the run a worktree and a branch of its own, so writers can work alongside each other.
+- **`heelr run start <name> --brief <file>`** starts a worker by hand, and `--brief -` reads the brief from standard input. The drover does the same for each piece of its plan. `--worktree` first makes the run a worktree and a branch of its own, so writers can work alongside each other.
 - **`heelr reflect show`** prints those suggestions. Nothing acts on one until you do.
 - **`heelr status`** lists the space's terminals and what each last reported.
 - **`heelr --skill`** prints the manual an agent reads to use `heelr`, as `hc --skill` does for `hc`. Point an agent that Heelr didn't start at it.

@@ -12,6 +12,7 @@ mod deliver;
 mod folders;
 mod progress;
 mod start;
+mod stdin_brief;
 
 /// A drover in space `sp1`, running in terminal `t1`, with the worker template installed.
 fn drover() -> FakeHc {

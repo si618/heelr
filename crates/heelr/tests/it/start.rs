@@ -163,3 +163,28 @@ fn heelr_start_says_in_its_terminal_that_the_agent_was_not_found_and_ends() {
     assert!(screen.contains("No such file or directory"), "{screen}");
     assert_eq!(with_role(&herd.status(), "worker").len(), 0);
 }
+
+#[test]
+fn run_start_takes_a_brief_from_a_heredoc_and_keeps_one_it_refuses() {
+    let herd = Herd::start();
+    let brief = "# It's `$HOME` \\ \"café\"\n\n```json\n{\"steps\":[\"wait_for_message\"]}\n```\n";
+    let start = |text: &str| {
+        let script = format!(
+            "'{HEELR}' run start fix-anchors --brief - --space {SPACE} --json <<'HEELR_BRIEF_END'\n{text}HEELR_BRIEF_END\n"
+        );
+        herd.output("sh", &["-c", &script])
+    };
+
+    let started = start(brief);
+    let refused = start("Another brief.\n");
+
+    assert!(started.status.success(), "{started:?}");
+    let started: Value = serde_json::from_slice(&started.stdout).unwrap();
+    let copy = started["brief"].as_str().unwrap();
+    assert_eq!(fs::read_to_string(copy).unwrap(), brief);
+    assert!(!refused.status.success(), "{refused:?}");
+    let said = String::from_utf8(refused.stderr).unwrap();
+    let (_, kept) = said.split_once("kept its brief: ").expect(&said);
+    let kept = kept.lines().next().unwrap();
+    assert_eq!(fs::read_to_string(kept).unwrap(), "Another brief.\n");
+}
