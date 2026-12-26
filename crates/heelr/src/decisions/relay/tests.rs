@@ -150,6 +150,7 @@ fn finish_list_names_what_the_drover_left_until_the_engineer_decides_it() {
         9,
     )
     .unwrap();
+    approve(&with_worker(), &space, repo.path(), 10).unwrap();
     let decided = finish::of(&space, repo.path()).unwrap();
 
     let item = &left.groups[1].items[0];
@@ -167,6 +168,20 @@ fn finish_list_names_what_the_drover_left_until_the_engineer_decides_it() {
         (decided.groups[1].items.len(), decided.warnings.len()),
         (0, 0)
     );
+}
+
+#[test]
+fn finish_list_warns_of_no_fix_the_drover_passed_on() {
+    let (_state, repo, space) = found(Severity::Must);
+    pass_on(&space, &repo, "F1", 8);
+
+    let list = finish::of(&space, repo.path()).unwrap();
+
+    assert_eq!(
+        list.groups[1].items[0].what,
+        "no answer yet: the worker has it to fix"
+    );
+    assert_eq!(list.warnings, Vec::<String>::new());
 }
 
 #[test]
