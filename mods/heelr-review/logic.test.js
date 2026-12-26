@@ -3810,14 +3810,30 @@ test("boxOf shows what the drover recorded as its quote of you, and not as what 
   const passed = boxOf(relayed(true));
 
   assert.deepEqual(waits.parts.slice(1), [
-    { label: "The drover recorded Fix it, quoting you", text: "y, fix F1" },
+    {
+      label: "The drover recorded Fix it, quoting you",
+      text: "y, fix F1",
+      typed: true,
+    },
   ]);
   assert.deepEqual(passed.parts.slice(1), [
     {
       label: "The drover recorded Fix it and passed it on, quoting you",
       text: "y, fix F1",
+      typed: true,
     },
   ]);
+});
+
+test("detailRows draws the drover's quote as it was given", () => {
+  const text = "- **y** [fix](https://example.com) `F1`";
+  const quoted = relayed(true);
+  quoted.said[0].body = text;
+
+  const [, words] = detailRows(boxOf(quoted).parts, 800);
+
+  assert.deepEqual(words.rows, [text]);
+  assert.equal(words.said, undefined);
 });
 
 test("a decision the drover passed on has nothing left to send or undo", () => {
@@ -3879,6 +3895,14 @@ test("headline says what came after the last round", () => {
       .at(-1);
 
   assert.equal(since(1, []), "since round 6: 1 commit");
+  assert.equal(
+    headline({
+      ...diff([], []),
+      read_by: ["security"],
+      after: { round: 6, commits: 1, fixed: [] },
+    }),
+    "0 files · 0 to decide · since round 6: 1 commit · read by security",
+  );
   assert.equal(
     since(0, ["F5"]),
     "since round 6: no commit, and the worker says it fixed F5",

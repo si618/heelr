@@ -1029,6 +1029,8 @@ export function boxOf(thread) {
   const turn = (/** @type {typeof said[number]} */ { who, did, body }) => ({
     label: `${SPEAKERS[who]} ${REPLIED[did] ?? did.replaceAll("`", "")}${who === "drover" ? ", quoting you" : ""}`,
     text: body || "With no note",
+    // What an agent says you said is shown as it gave it, with no link to click.
+    ...(who === "drover" ? { typed: true } : {}),
   });
   // Your own decision shows on the buttons until it goes.
   const talk = said.filter(
@@ -1374,7 +1376,7 @@ export function receiptLine({ space, worktree, round, result }, diff) {
 /**
  * What the header counts in a diff: "3 files · 2 to decide". While a reviewer of the round
  * hasn't finished, the count is the one "so far", and it names the reviewer, so no finding
- * yet doesn't read as a round that found nothing. Then comes what came after the last round.
+ * yet doesn't read as a round that found nothing. What came after the last round is before who read it.
  * @param {ReviewDiff} diff
  */
 export function headline(diff) {
@@ -1384,9 +1386,9 @@ export function headline(diff) {
   return [
     `${files} file${files === 1 ? "" : "s"}`,
     `${open} to decide${reading ? " so far" : ""}`,
+    sinceRound(diff.after),
     readBy(diff),
     reading,
-    sinceRound(diff.after),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1707,8 +1709,8 @@ export const followsText = ({ asked, before, text }, was, is) =>
 /**
  * One part of a finding's or a comment's box: a label over its text. `code` says the
  * text is lines of the file, drawn in the file's `language`: `added` for lines the
- * engineer suggests, and `context` for the lines a comment is on.
- * @typedef {{ label: string, text: string, colour?: string, code?: "added" | "context", language?: string | null }} DetailPart
+ * engineer suggests, and `context` for the lines a comment is on. `typed` keeps its marks.
+ * @typedef {{ label: string, text: string, typed?: boolean, colour?: string, code?: "added" | "context", language?: string | null }} DetailPart
  */
 
 /** The space between two of the composer's buttons. */
@@ -3772,16 +3774,18 @@ function inBlocks(lines) {
 
 /**
  * A part's text as the rows it's drawn on, `room` pixels wide. An item's rows all start under
- * its text, after its number or bullet. The lines of a fenced block are kept as they are.
+ * its text, after its number or bullet. The lines of a fenced block are kept as they are, and
+ * so is every line of a `typed` text.
  * @param {string} text
  * @param {number} room
+ * @param {boolean} [typed]
  * @returns {SaidRow[]}
  */
-function saidRows(text, room) {
+function saidRows(text, room, typed = false) {
   const lines = text.split("\n");
   const inside = inBlocks(lines);
   return lines.flatMap((line, index) => {
-    const plain = inside[index];
+    const plain = typed || inside[index];
     const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);
     const mark = item ? item[2].replace(/^[-*+]$/, "•") : "";
     const indent = item ? 4 * Math.min(item[1].length, 8) : 0;
@@ -3809,7 +3813,7 @@ function saidRows(text, room) {
  * holds as many characters as fit when each is wider than most are. A part of code is
  * cut for a font whose characters are each `mono` pixels wide, and has in `inked` each
  * row's runs of colour. Any other part that holds a list, code, bold, italics, or a link has each row in `said`.
- * @template {{ text: string, code?: string, language?: string | null }} Part
+ * @template {{ text: string, typed?: boolean, code?: string, language?: string | null }} Part
  * @param {Part[]} parts
  * @param {number} width
  * @param {number} [mono]
@@ -3819,7 +3823,7 @@ export function detailRows(parts, width, mono = 7.5) {
   const room = width - DETAIL.around;
   return parts.map((part) => {
     if (!part.code) {
-      const said = saidRows(part.text, room);
+      const said = saidRows(part.text, room, part.typed);
       const rows = said.map((row) => row.runs.map((run) => run.text).join(""));
       const plain = said.every(
         (row) =>

@@ -3782,11 +3782,13 @@ export default class HeelrReview extends View {
             .child(this.roundControl(t))
             .child(
               div()
+                .id("headline")
                 .flex_1()
                 .min_w(0)
                 .truncate()
                 .text_size(11)
                 .text_color(t.muted)
+                .tooltip(headline(diff))
                 .child(headline(diff)),
             )
             .child(this.layoutSwitch(t))
