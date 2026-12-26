@@ -41,10 +41,10 @@ A key is `repo-` or `pr-` and ten random characters, so no path names the work. 
 
 **The clone is a full one,** because a partial clone can't show a diff offline. Measured with git 2.98.0 on 2026-12-26, with `--filter=blob:none` for the partial one:
 
-| Repository              | Full clone    | Partial clone | Diff with no network              |
-| ----------------------- | ------------- | ------------- | --------------------------------- |
-| `si618/heelr`           | 2.5 s, 8 MB   | 0.8 s, 1 MB   | Full prints it, and partial fails |
-| `rust-lang/rust-clippy` | 6.5 s, 107 MB | 3.5 s, 45 MB  | Full prints it, and partial fails |
+| Repository          | Full clone    | Partial clone | Diff with no network              |
+| ------------------- | ------------- | ------------- | --------------------------------- |
+| `si618/heelr`       | 2.5 s, 8 MB   | 0.8 s, 1 MB   | Full prints it, and partial fails |
+| A 107 MB repository | 6.5 s, 107 MB | 3.5 s, 45 MB  | Full prints it, and partial fails |
 
 A partial clone also fetches from whichever git command reads a missing file, without the settings that keep the fetch below from signing in as you.
 
@@ -53,7 +53,7 @@ A partial clone also fetches from whichever git command reads a missing file, wi
 Built on 2026-12-26. The first pull request of a repository reads a clone of yours once, when it finds one, so only what it lacks is downloaded. `git/lent.rs` never writes to your clone, and Reavr's stands alone afterwards: you can move or delete yours.
 
 - **Which clone:** the one the command runs in, or else one that a live terminal on this machine is in, whatever its space. It needs a remote on the pull request's repository, and the base branch from that remote or the commit GitHub names as the base. A remote that also fetches from or pushes to another address counts for the second alone, because its branch might hold a commit GitHub was never sent.
-- **What it costs:** git links the files on one disk, and copies them to another. For `rust-clippy`, linking took 0.01 s and 0.1 MB, against 6.5 s and 107 MB for the download.
+- **What it costs:** git links the files on one disk, and copies them to another. For the 107 MB repository above, linking took 0.01 s and 0.1 MB, against 6.5 s for the download.
 - **What it takes:** the objects alone, and one ref, `refs/heelr/reavr/lent`, at a commit GitHub has. None of your branches, tags, hooks, or settings come with them. The objects of a commit you never pushed do, with no ref that reaches them, and the fetch doesn't tell GitHub of them.
 - **What it passes over:** a shallow or partial clone, and one that borrows objects from another repository through `objects/info/alternates`.
 - **When there's none, or it fails:** Reavr downloads. That covers no space open, a folder that was removed, an `hc` that doesn't answer, and a local clone that fails part-way. It's built in `clone.partial/` and then moved, so a failure leaves no half-made clone. A download that fails leaves an empty one, and the next `heelr pr review` looks for yours again.
