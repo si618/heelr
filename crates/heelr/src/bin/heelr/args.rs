@@ -1247,14 +1247,10 @@ mod tests {
 pub(crate) enum PrCommand {
     /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
     ///
-    /// It needs a public repository, and an open space that works in a clone of it.
+    /// It needs a public repository, and no space or clone of yours.
     Review {
         /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
         url: String,
-        /// The space to open it in, which has to work in a clone. Defaults to the one that holds
-        /// its review, else this terminal's, else the newest that does
-        #[arg(long)]
-        space: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

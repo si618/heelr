@@ -1,4 +1,4 @@
-//! A link to a GitHub pull request, and the repository a git remote's address names.
+//! A link to a GitHub pull request.
 
 use std::str::FromStr;
 
@@ -86,24 +86,6 @@ impl Link {
         let written = written.parse().ok().filter(|_| self.is_page(&written));
         written.unwrap_or_else(|| self.clone())
     }
-
-    /// Whether `remote`, a git remote's address, is this repository on GitHub, whose names
-    /// ignore case.
-    #[must_use]
-    pub fn is_at(&self, remote: &str) -> bool {
-        let rest = remote
-            .split_once("://")
-            .map_or(remote, |(_scheme, rest)| rest);
-        let rest = rest.split_once('@').map_or(rest, |(_user, rest)| rest);
-        let path = ["github.com/", "github.com:22/", "github.com:"]
-            .iter()
-            .find_map(|host| rest.strip_prefix(host));
-        path.is_some_and(|path| {
-            let path = path.trim_matches('/');
-            let path = path.strip_suffix(".git").unwrap_or(path);
-            path.eq_ignore_ascii_case(&self.repository())
-        })
-    }
 }
 
 #[cfg(test)]
@@ -151,27 +133,5 @@ mod tests {
         let link: Link = "https://github.com/contoso/.github/pull/1".parse().unwrap();
 
         assert_eq!(link.repository(), "contoso/.github");
-        assert!(link.is_at("git@github.com:contoso/.github.git"));
-    }
-
-    #[test]
-    fn is_at_finds_the_repository_in_each_form_of_a_remotes_address() {
-        let link: Link = "https://github.com/contoso/site/pull/1".parse().unwrap();
-
-        for remote in [
-            "https://github.com/Contoso/Site.git",
-            "https://ada@github.com/contoso/site",
-            "git@github.com:contoso/site.git",
-            "ssh://git@github.com/contoso/site.git",
-        ] {
-            assert!(link.is_at(remote), "{remote}");
-        }
-        for remote in [
-            "https://github.com/fabrikam/site.git",
-            "https://example.com/contoso/site.git",
-            "https://example.com/github.com/contoso/site.git",
-        ] {
-            assert!(!link.is_at(remote), "{remote}");
-        }
     }
 }

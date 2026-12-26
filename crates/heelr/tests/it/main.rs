@@ -10,6 +10,7 @@ mod common;
 mod complete;
 mod herd;
 mod pause;
+mod pr;
 mod review;
 mod roles;
 mod skill;

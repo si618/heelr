@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::json;
 use tempfile::TempDir;
@@ -8,25 +9,25 @@ use crate::comments::{self, Said};
 use crate::diff::{self, Diff};
 use crate::finish;
 use crate::git::fixture::{commit_file, repository, run as git_run};
-use crate::hc::fake::{FakeHc, terminal};
 use crate::text::is_unseen;
 
-/// GitHub's stand-in, a folder the `fake` provider reads, with a clone whose remote names
-/// GitHub, a folder where the pull request's author works, and both state folders.
+/// GitHub's stand-in, a folder the `fake` provider reads, with a folder where the pull
+/// request's author works, and Reavr's state folder.
 struct Site {
     folder: TempDir,
-    clone: TempDir,
     link: Link,
+    /// The time of the next command, which is later than the one before.
+    now: AtomicU64,
 }
 
 impl Site {
     /// Pull request 1 of `contoso/site`, which adds `new.txt` to `main` from the branch `fix`.
     fn new() -> Self {
-        let clone = repository();
+        let first = repository();
         let folder = TempDir::new().unwrap();
         let bare = folder.path().join("contoso").join("site.git");
         let copy = |args: &[&str], to: &Path| {
-            let from = clone.path().to_str().unwrap();
+            let from = first.path().to_str().unwrap();
             let to = to.to_str().unwrap();
             git_run(
                 folder.path(),
@@ -38,11 +39,9 @@ impl Site {
         let site = Self {
             link: "https://github.com/contoso/site/pull/1".parse().unwrap(),
             folder,
-            clone,
+            now: AtomicU64::new(7),
         };
         git_run(&site.author(), &["config", "core.autocrlf", "false"]);
-        let remote = "https://github.com/contoso/site.git";
-        git_run(site.clone.path(), &["remote", "add", "origin", remote]);
         git_run(&site.author(), &["checkout", "--quiet", "-b", "fix"]);
         commit_file(&site.author(), "new.txt", "one\n");
         site.push();
@@ -70,6 +69,10 @@ impl Site {
 
     /// Writes GitHub's answer, changed by `change`.
     fn says(&self, change: impl FnOnce(&mut serde_json::Value)) {
+        self.says_of(1, change);
+    }
+
+    fn says_of(&self, number: u32, change: impl FnOnce(&mut serde_json::Value)) {
         let repo = json!({"full_name": "contoso/site", "private": false, "visibility": "public"});
         let main = git::commit(&self.bare(), "main").unwrap().unwrap();
         let mut answer = json!({
@@ -79,31 +82,39 @@ impl Site {
         });
         change(&mut answer);
         let folder = self.folder.path().join("contoso").join("site");
-        state::write_whole(&folder.join("1.json"), &answer.to_string()).unwrap();
+        state::write_whole(&folder.join(format!("{number}.json")), &answer.to_string()).unwrap();
     }
 
-    fn open_in(&self, clones: &[(String, PathBuf)]) -> anyhow::Result<Opened> {
+    fn try_open(&self, link: &Link) -> anyhow::Result<Opened> {
         let provider = Provider::Fake(self.folder.path().to_path_buf());
-        let (heelr, reavr) = (self.folder.path().join("heelr"), self.reavr());
-        open(&heelr, &reavr, &provider, &self.link, None, clones, 7)
+        let now = self.now.fetch_add(1, Ordering::Relaxed);
+        open(&self.reavr(), &provider, link, now)
     }
 
     fn open(&self) -> Opened {
-        let clone = ("sp1".to_string(), self.clone.path().to_path_buf());
-        self.open_in(&[clone]).unwrap()
+        self.try_open(&self.link).unwrap()
     }
 
     fn reavr(&self) -> PathBuf {
         self.folder.path().join("reavr")
     }
 
-    fn space(&self) -> Space {
-        Space::new(&self.folder.path().join("heelr"), "sp1").unwrap()
+    /// The one clone Reavr made.
+    fn clone(&self) -> PathBuf {
+        let repos = self.reavr().join("repos");
+        let keys = state::names(&repos).unwrap();
+        assert_eq!(keys.len(), 1, "{keys:?}");
+        repos.join(&keys[0]).join("clone")
     }
+}
 
-    fn diff(&self, opened: &Opened) -> Diff {
-        diff::of_round(&self.space(), "sp1", &opened.record.folder, None, &[]).unwrap()
-    }
+/// Where the review of `opened` is kept, found from its folder as `heelr review` finds it.
+fn kept(opened: &Opened) -> Space {
+    state_of(&opened.record.folder).unwrap().unwrap()
+}
+
+fn diff_of(opened: &Opened) -> Diff {
+    diff::of_round(&kept(opened), SPACE_ID, &opened.record.folder, None, &[]).unwrap()
 }
 
 /// Each file of `diff`, with the digest a viewed mark is kept by.
@@ -114,14 +125,14 @@ fn files(diff: &Diff) -> Vec<(&str, &str)> {
         .collect()
 }
 
-fn note(site: &Site, opened: &Opened) -> String {
+fn note(opened: &Opened) -> String {
     let said = Said {
         file: Some("new.txt".to_string()),
         line: Some(1),
         body: "Why one?".to_string(),
         ..Said::default()
     };
-    comments::add(&site.space(), &opened.record.folder, said, 8)
+    comments::add(&kept(opened), &opened.record.folder, said, 8)
         .unwrap()
         .to_text()
 }
@@ -132,7 +143,7 @@ fn open_shows_the_pull_requests_own_change_and_who_made_it() {
 
     let opened = site.open();
 
-    let diff = site.diff(&opened);
+    let diff = diff_of(&opened);
     assert_eq!((opened.round, opened.new_round), (1, true));
     assert_eq!(files(&diff).len(), 1);
     assert_eq!(files(&diff)[0].0, "new.txt");
@@ -153,12 +164,12 @@ fn open_checks_out_the_base_and_writes_no_file_of_the_pull_request() {
     assert!(folder.join("kept.txt").exists());
     assert!(!folder.join("new.txt").exists());
     assert_eq!(git_run(&folder, &["branch", "--show-current"]), "");
-    let refs = git_run(site.clone.path(), &["for-each-ref", "--format=%(refname)"]);
+    let refs = git_run(&site.clone(), &["for-each-ref", "--format=%(refname)"]);
     let others: Vec<&str> = refs
         .lines()
-        .filter(|it| !it.starts_with("refs/heelr/sp1/pr-"))
+        .filter(|it| !it.starts_with("refs/heelr/reavr/pr-"))
         .collect();
-    assert_eq!(others, ["refs/heads/main"]);
+    assert_eq!(others, [""; 0]);
 }
 
 #[test]
@@ -176,63 +187,160 @@ fn open_makes_no_round_when_nothing_was_pushed() {
 fn open_keeps_the_review_when_only_its_checkout_is_deleted() {
     let site = Site::new();
     let first = site.open();
-    note(&site, &first);
+    note(&first);
     fs::remove_dir_all(&first.record.folder).unwrap();
 
     let again = site.open();
 
     assert_eq!(again.record.key, first.record.key);
-    assert_eq!(site.diff(&again).threads[0].claim, "Why one?");
+    assert_eq!(diff_of(&again).threads[0].claim, "Why one?");
 }
 
 #[test]
-fn open_starts_a_new_review_in_a_clone_that_lacks_the_earlier_rounds() {
+fn open_starts_a_new_review_when_a_new_clone_lacks_the_earlier_rounds() {
     let site = Site::new();
     let first = site.open();
-    fs::remove_dir_all(&first.record.folder).unwrap();
     git_run(
         &site.author(),
         &["commit", "--quiet", "--amend", "-m", "again"],
     );
     site.push();
-    let clone = site.folder.path().join("new-clone");
-    let (from, to) = (site.bare(), clone.to_str().unwrap());
-    // Without this, git copies every commit of a repository on the same disk.
-    let whole = "--no-local";
-    let args = ["clone", "--quiet", whole, from.to_str().unwrap(), to];
-    git_run(site.folder.path(), &args);
-    let clones = [("sp1".to_string(), clone)];
+    fs::remove_dir_all(site.clone()).unwrap();
 
-    let second = site.open_in(&clones).unwrap();
-    let third = site.open_in(&clones).unwrap();
+    let second = site.open();
+    let third = site.open();
 
     assert_ne!(second.record.key, first.record.key);
     assert_eq!((second.round, second.new_round), (1, true));
-    assert_eq!(files(&site.diff(&second))[0].0, "new.txt");
+    assert_eq!(files(&diff_of(&second))[0].0, "new.txt");
     assert_eq!(third.record.key, second.record.key);
 }
 
 #[test]
 fn open_goes_on_in_a_new_clone_that_holds_the_rounds_and_keeps_their_commits() {
     let site = Site::new();
-    let bare = site.bare();
-    // The pull request's branch is in the repository itself, so a clone fetches it.
-    git_run(&bare, &["update-ref", "refs/heads/fix", "refs/pull/1/head"]);
     let first = site.open();
-    fs::remove_dir_all(&first.record.folder).unwrap();
-    let clone = site.folder.path().join("new-clone");
-    let (from, to) = (bare.to_str().unwrap(), clone.to_str().unwrap());
-    git_run(
-        site.folder.path(),
-        &["clone", "--quiet", "--no-local", from, to],
-    );
+    note(&first);
+    let head = git::commit(&site.bare(), "refs/pull/1/head").unwrap();
+    commit_file(&site.author(), "more.txt", "two\n");
+    site.push();
+    fs::remove_dir_all(site.clone()).unwrap();
 
-    let again = site.open_in(&[("sp1".to_string(), clone.clone())]).unwrap();
+    let again = site.open();
 
     assert_eq!(again.record.key, first.record.key);
-    let round = format!("refs/heelr/sp1/{}/round-1", first.record.key);
-    let head = git::commit(&bare, "refs/pull/1/head").unwrap();
-    assert_eq!(git::commit(&clone, &round).unwrap(), head);
+    assert_eq!((again.round, again.new_round), (2, true));
+    assert_eq!(diff_of(&again).threads[0].claim, "Why one?");
+    let round = format!("refs/heelr/reavr/{}/round-1", first.record.key);
+    assert_eq!(git::commit(&site.clone(), &round).unwrap(), head);
+}
+
+#[test]
+fn open_replaces_a_checkout_that_git_did_not_finish() {
+    let site = Site::new();
+    let first = site.open();
+    let checkout = &first.record.folder;
+    fs::remove_file(checkout.join(".git")).unwrap();
+    fs::remove_file(checkout.join("kept.txt")).unwrap();
+
+    let again = site.open();
+
+    assert_eq!(again.record.key, first.record.key);
+    assert!(checkout.join("kept.txt").exists());
+    assert_eq!(files(&diff_of(&again))[0].0, "new.txt");
+}
+
+/// Pull request 2 of `site`, in the letter case it's typed in here, with its link.
+fn second_pull(site: &Site) -> Link {
+    git_run(
+        &site.author(),
+        &["checkout", "--quiet", "-b", "two", "main"],
+    );
+    commit_file(&site.author(), "other.txt", "two\n");
+    let bare = site.bare();
+    let to = ["push", "--quiet", bare.to_str().unwrap()];
+    git_run(
+        &site.author(),
+        &[&to[..], &["HEAD:refs/pull/2/head"]].concat(),
+    );
+    site.says_of(2, |_| {});
+    "https://github.com/contoso/site/pull/2".parse().unwrap()
+}
+
+#[test]
+fn a_second_pull_request_of_a_repository_shares_its_clone() {
+    let site = Site::new();
+    let first = site.open();
+    let clone = site.clone();
+    let two = second_pull(&site);
+    // GitHub's own spelling can change its letter case between the two.
+    site.says_of(2, |it| {
+        it["base"]["repo"]["full_name"] = json!("Contoso/Site");
+    });
+
+    let second = site.try_open(&two).unwrap();
+
+    assert_eq!(site.clone(), clone);
+    assert_ne!(second.record.key, first.record.key);
+    assert_eq!(files(&diff_of(&first))[0].0, "new.txt");
+    assert_eq!(files(&diff_of(&second))[0].0, "other.txt");
+}
+
+#[test]
+fn another_repository_has_a_clone_of_its_own() {
+    let site = Site::new();
+
+    let folder = |name| repository_folder(&site.reavr(), name).unwrap();
+    let (one, other) = (folder("contoso/site"), folder("fabrikam/site"));
+
+    assert_ne!(one, other);
+    assert_eq!(folder("Contoso/SITE"), one);
+    assert_eq!(folder("fabrikam/site"), other);
+    // A path names nothing of the work.
+    assert!(
+        !other
+            .strip_prefix(site.reavr())
+            .unwrap()
+            .to_string_lossy()
+            .contains("fabrikam")
+    );
+}
+
+#[test]
+fn two_commands_at_once_share_one_clone_and_leave_it_whole() {
+    let site = Site::new();
+    let two = second_pull(&site);
+    let links = [&site.link, &two, &site.link, &two];
+
+    let opened: Vec<Opened> = std::thread::scope(|scope| {
+        let started = links.map(|link| scope.spawn(|| site.try_open(link).unwrap()));
+        started.into_iter().map(|it| it.join().unwrap()).collect()
+    });
+
+    git_run(&site.clone(), &["fsck", "--strict", "--no-dangling"]);
+    let new = opened.iter().filter(|opened| opened.new_round).count();
+    assert_eq!((new, records(&site.reavr()).unwrap().len()), (2, 2));
+    for (opened, file) in opened.iter().zip(["new.txt", "other.txt"].iter().cycle()) {
+        assert_eq!(files(&diff_of(opened))[0].0, *file);
+    }
+}
+
+#[test]
+fn state_of_finds_a_review_from_any_folder_of_its_checkout_and_no_other() {
+    let site = Site::new();
+    commit_file(&site.author(), "more.txt", "two\n");
+    site.push();
+    let opened = site.open();
+    let inside = opened.record.folder.join("sub");
+    fs::create_dir(&inside).unwrap();
+
+    let found = state_of(&inside).unwrap().unwrap();
+
+    let own = site.reavr().join("prs").join(&opened.record.key);
+    assert_eq!(found.dir(), own.canonicalize().unwrap());
+    assert_eq!(state_of(&site.author()).unwrap(), None);
+    assert_eq!(state_of(&own).unwrap(), None);
+    assert_eq!(state_of(&site.reavr().join("gone")).unwrap(), None);
 }
 
 #[test]
@@ -267,14 +375,14 @@ fn a_link_in_another_letter_case_opens_the_same_review() {
 fn a_push_is_a_round_that_keeps_notes_and_viewed_marks() {
     let site = Site::new();
     let first = site.open();
-    let before = site.diff(&first);
-    let noted = note(&site, &first);
+    let before = diff_of(&first);
+    let noted = note(&first);
     commit_file(&site.author(), "more.txt", "two\n");
     site.push();
 
     let second = site.open();
 
-    let after = site.diff(&second);
+    let after = diff_of(&second);
     assert_eq!((second.round, second.new_round), (2, true));
     assert_eq!(
         noted,
@@ -290,8 +398,8 @@ fn a_push_is_a_round_that_keeps_notes_and_viewed_marks() {
 fn a_force_push_onto_a_later_base_is_a_round_with_a_base_of_its_own() {
     let site = Site::new();
     let first = site.open();
-    let before = site.diff(&first);
-    note(&site, &first);
+    let before = diff_of(&first);
+    note(&first);
     git_run(&site.author(), &["checkout", "--quiet", "main"]);
     let main = commit_file(&site.author(), "base.txt", "base\n");
     git_run(&site.author(), &["checkout", "--quiet", "fix"]);
@@ -300,14 +408,14 @@ fn a_force_push_onto_a_later_base_is_a_round_with_a_base_of_its_own() {
 
     let second = site.open();
 
-    let after = site.diff(&second);
+    let after = diff_of(&second);
     assert_eq!((second.round, second.new_round), (2, true));
     assert_eq!(after.base, main);
     assert_ne!(before.base, main);
     assert_eq!(files(&after), files(&before));
     assert_eq!(after.threads[0].claim, "Why one?");
     assert!(second.record.folder.join("base.txt").exists());
-    let earlier = diff::of_round(&site.space(), "sp1", &first.record.folder, Some(1), &[]);
+    let earlier = diff::of_round(&kept(&first), SPACE_ID, &first.record.folder, Some(1), &[]);
     assert_eq!(files(&earlier.unwrap()), files(&before));
 }
 
@@ -320,7 +428,7 @@ fn open_reads_a_fork_whose_branch_is_deleted() {
 
     assert!(opened.record.pull.fork);
     assert!(opened.to_text().contains("into `main`, from a fork"));
-    assert_eq!(files(&site.diff(&opened)).len(), 1);
+    assert_eq!(files(&diff_of(&opened)).len(), 1);
 }
 
 #[test]
@@ -335,7 +443,7 @@ fn a_hostile_line_or_path_prints_no_escape() {
         deleted: Some(0),
     };
 
-    let text = site.diff(&site.open()).to_text();
+    let text = diff_of(&site.open()).to_text();
 
     assert!(text.contains("\u{fffd}[2J\u{fffd}[1;1H gone"), "{text}");
     assert!(!text.contains('\u{1b}'), "{text}");
@@ -360,7 +468,7 @@ fn open_shows_the_change_of_a_pull_request_that_was_merged() {
 
     let opened = site.open();
 
-    assert_eq!(files(&site.diff(&opened))[0].0, "new.txt");
+    assert_eq!(files(&diff_of(&opened))[0].0, "new.txt");
 }
 
 #[test]
@@ -368,7 +476,7 @@ fn open_refuses_a_private_repository_and_writes_nothing() {
     let site = Site::new();
     site.says(|it| it["base"]["repo"]["private"] = json!(true));
 
-    let refused = site.open_in(&[("sp1".to_string(), site.clone.path().to_path_buf())]);
+    let refused = site.try_open(&site.link);
 
     assert!(
         refused
@@ -377,23 +485,6 @@ fn open_refuses_a_private_repository_and_writes_nothing() {
             .contains("contoso/site is private")
     );
     assert!(!site.reavr().exists());
-}
-
-#[test]
-fn open_names_git_clone_when_no_space_works_in_a_clone() {
-    let site = Site::new();
-
-    let refused = site.open_in(&[]).unwrap_err();
-
-    let text = format!("{refused:#}");
-    assert!(
-        text.contains("git clone https://github.com/contoso/site.git"),
-        "{text}"
-    );
-    assert!(
-        text.contains("no open space works in a clone of contoso/site"),
-        "{text}"
-    );
 }
 
 /// Makes `name` a hook in `folder` that leaves a file at `ran`. Git for Windows runs it
@@ -414,16 +505,16 @@ fn hook(folder: &Path, name: &str, ran: &Path) {
 }
 
 #[test]
-fn open_runs_no_hook_of_the_clone_or_the_pull_request() {
+fn open_runs_no_hook_of_the_engineers_or_the_pull_request() {
     let site = Site::new();
-    let clone = site.clone.path();
     let ran = site.folder.path().join("ran");
+    let shared = site.folder.path().join("shared-hooks");
     for name in [
         "post-checkout",
         "reference-transaction",
         "post-index-change",
     ] {
-        hook(&clone.join(".git").join("hooks"), name, &ran);
+        hook(&shared, name, &ran);
         hook(&site.author().join("hooks"), name, &ran);
     }
     git_run(&site.author(), &["add", "--chmod=+x", "hooks"]);
@@ -431,13 +522,20 @@ fn open_runs_no_hook_of_the_clone_or_the_pull_request() {
     site.push();
 
     site.open();
+    let clone = site.clone();
     // A relative folder is the checkout's own, as a repository that keeps its hooks sets it.
-    git_run(clone, &["config", "core.hooksPath", "hooks"]);
-    site.open();
+    for (n, hooks) in ["hooks", shared.to_str().unwrap()].iter().enumerate() {
+        git_run(&clone, &["config", "core.hooksPath", hooks]);
+        commit_file(&site.author(), "more.txt", &format!("{n}\n"));
+        site.push();
+        site.open();
+    }
 
     assert!(!ran.exists(), "{}", fs::read_to_string(&ran).unwrap());
-    git_run(clone, &["config", "--unset", "core.hooksPath"]);
-    git_run(clone, &["branch", "seen"]);
+    // The template a machine gives a new repository can hold hooks, and none was used.
+    assert!(!clone.join(".git").join("hooks").exists());
+    let head = git::commit(&site.bare(), "main").unwrap().unwrap();
+    git_run(&clone, &["update-ref", "refs/heads/seen", &head]);
     assert!(
         ran.exists(),
         "git ran no hook here, so the check above proves nothing"
@@ -447,24 +545,30 @@ fn open_runs_no_hook_of_the_clone_or_the_pull_request() {
 #[test]
 fn fetch_uses_the_address_as_given_and_takes_no_tag() {
     let site = Site::new();
-    let clone = site.clone.path();
+    site.open();
+    let clone = site.clone();
     let address = Provider::Fake(site.folder.path().to_path_buf()).address(&site.link);
-    git_run(clone, &["config", "url./nowhere/.insteadOf", &address[..5]]);
+    git_run(
+        &clone,
+        &["config", "url./nowhere/.insteadOf", &address[..5]],
+    );
+    commit_file(&site.author(), "more.txt", "two\n");
+    site.push();
     git_run(&site.bare(), &["tag", "v1", "refs/pull/1/head"]);
 
     let opened = site.open();
 
-    assert_eq!(opened.round, 1);
-    assert_eq!(git_run(clone, &["tag"]), "");
+    assert_eq!(opened.round, 2);
+    assert_eq!(git_run(&clone, &["tag"]), "");
 }
 
 #[test]
 fn finishing_a_pull_request_lists_your_notes_and_sends_nothing() {
     let site = Site::new();
     let opened = site.open();
-    note(&site, &opened);
+    note(&opened);
 
-    let list = finish::of(&site.space(), &opened.record.folder).unwrap();
+    let list = finish::of(&kept(&opened), &opened.record.folder).unwrap();
 
     let titles: Vec<&str> = list
         .groups
@@ -477,71 +581,9 @@ fn finishing_a_pull_request_lists_your_notes_and_sends_nothing() {
         (list.button, list.outcome.as_str()),
         (None, "Nothing is posted yet")
     );
-    for text in [site.diff(&opened).to_text(), format!("{:?}", list.groups)] {
+    for text in [diff_of(&opened).to_text(), format!("{:?}", list.groups)] {
         assert!(!text.contains("worker"), "{text}");
     }
-}
-
-#[test]
-fn clones_prefers_this_terminals_space_and_then_the_newest() {
-    let site = Site::new();
-    let other = repository();
-    let at = |address: &str, space: &str, created| crate::hc::Detail {
-        created_ms: Some(created),
-        ..terminal(address, &[(SPACE_LABEL, space)])
-    };
-    let clone = site.clone.path().to_string_lossy().into_owned();
-    let hc = FakeHc {
-        terminals: vec![
-            at("t1", "a-old", 1),
-            at("t2", "b-new", 3),
-            at("t3", "own", 2),
-            at("t4", "other", 9),
-        ],
-        folders: [("t1", &clone), ("t2", &clone), ("t3", &clone)]
-            .map(|(address, folder)| (address.to_string(), folder.clone()))
-            .into(),
-        ..FakeHc::default()
-    };
-
-    let spaces = |named: Option<&str>, folder: &Path| -> Vec<String> {
-        let found = clones(&hc, &site.link, named, Some("own"), folder).unwrap();
-        found.into_iter().map(|(space, _)| space).collect()
-    };
-
-    assert_eq!(spaces(None, other.path()), ["own", "b-new", "a-old"]);
-    // The space that's named is the only one, wherever this runs, and has to work in a clone.
-    assert_eq!(spaces(Some("a-old"), site.clone.path()), ["a-old"]);
-    assert_eq!(spaces(Some("typo"), site.clone.path()), [""; 0]);
-    assert_eq!(spaces(Some("other"), site.clone.path()), [""; 0]);
-}
-
-#[test]
-fn review_opens_in_the_space_it_names_and_refuses_one_that_works_elsewhere() {
-    let site = Site::new();
-    let clone = |space: &str| (space.to_string(), site.clone.path().to_path_buf());
-    let first = site.open_in(&[clone("a")]).unwrap();
-    let provider = Provider::Fake(site.folder.path().to_path_buf());
-    let heelr = site.folder.path().join("heelr");
-    let open_named = |space: &str, clones: &[(String, PathBuf)]| {
-        open(
-            &heelr,
-            &site.reavr(),
-            &provider,
-            &site.link,
-            Some(space),
-            clones,
-            8,
-        )
-    };
-
-    let unnamed = site.open_in(&[clone("b"), clone("a")]).unwrap();
-    let named = open_named("b", &[clone("b")]).unwrap();
-    let refused = format!("{:#}", open_named("typo", &[]).unwrap_err());
-
-    assert_eq!(unnamed.record.key, first.record.key);
-    assert_eq!((named.record.space.as_str(), named.round), ("b", 1));
-    assert!(refused.contains("space `typo` isn't open"), "{refused}");
 }
 
 #[test]
@@ -555,48 +597,9 @@ fn open_reads_a_merged_pull_request_whose_base_branch_is_deleted() {
 
     let opened = site.open();
 
-    let diff = site.diff(&opened);
+    let diff = diff_of(&opened);
     assert_eq!(diff.base, base);
     assert_eq!(files(&diff)[0].0, "new.txt");
-}
-
-#[test]
-fn open_refuses_a_shallow_clone_that_would_give_an_older_base() {
-    let site = Site::new();
-    let author = site.author();
-    // `fix` leaves `main` at `left`, and `side`, from an older commit, is merged after the clone.
-    git_run(&author, &["checkout", "--quiet", "main"]);
-    git_run(&author, &["branch", "side"]);
-    let left = commit_file(&author, "left.txt", "left\n");
-    git_run(&author, &["checkout", "--quiet", "fix"]);
-    git_run(&author, &["rebase", "--quiet", "main"]);
-    git_run(&author, &["checkout", "--quiet", "main"]);
-    commit_file(&author, "later.txt", "later\n");
-    git_run(&author, &["checkout", "--quiet", "fix"]);
-    site.push();
-    let shallow = site.folder.path().join("shallow");
-    let bare = site.bare().to_string_lossy().replace('\\', "/");
-    let from = format!("file:///{}", bare.trim_start_matches('/'));
-    let to = shallow.to_str().unwrap();
-    let depth = ["clone", "--quiet", "--depth", "1", "--branch", "main"];
-    git_run(site.folder.path(), &[&depth[..], &[&from, to]].concat());
-    git_run(&author, &["checkout", "--quiet", "side"]);
-    commit_file(&author, "side.txt", "side\n");
-    git_run(&author, &["checkout", "--quiet", "main"]);
-    let merge = ["merge", "--quiet", "--no-ff", "-m", "merge", "side"];
-    git_run(&author, &merge);
-    git_run(&author, &["checkout", "--quiet", "fix"]);
-    site.push();
-    site.says(|_| {});
-    let clone = [("sp1".to_string(), shallow.clone())];
-
-    let refused = site.open_in(&clone).map(|opened| site.diff(&opened).base);
-    git_run(&shallow, &["fetch", "--quiet", "--unshallow"]);
-    let opened = site.open_in(&clone).unwrap();
-
-    let refused = format!("{:#}", refused.unwrap_err());
-    assert!(refused.contains("git fetch --unshallow"), "{refused}");
-    assert_eq!(site.diff(&opened).base, left);
 }
 
 #[test]
@@ -615,13 +618,13 @@ fn a_round_of_the_checkout_is_refused_because_it_holds_the_base() {
 
     let other = Space::new(&site.folder.path().join("heelr"), "sp2").unwrap();
 
-    for (space, id) in [(site.space(), "sp1"), (other, "sp2")] {
+    for (space, id) in [(kept(&opened), SPACE_ID), (other, "sp2")] {
         let refused = review::start(&space, id, folder, None, 9).unwrap_err();
 
         let refused = format!("{refused:#}");
         assert!(refused.contains("heelr pr review <url>"), "{id}: {refused}");
     }
-    assert_eq!(site.diff(&opened).round, 1);
+    assert_eq!(diff_of(&opened).round, 1);
 }
 
 #[test]

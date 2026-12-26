@@ -1,30 +1,30 @@
-//! The git calls that read a pull request, whose text is a stranger's: finding the clone,
+//! The git calls that read a pull request, whose text is a stranger's: making the clone,
 //! fetching its commits, and a checkout of its base. None runs a hook.
 
+use std::fs;
 use std::path::Path;
 
-use super::{git, no_hooks, run_with, try_git};
+use super::{common_dir, git, no_hooks, run_with, try_git};
+use crate::error::Error;
 
-/// The address of each remote of the repository `folder` is in, as git would use it.
+/// Makes a repository with no commit at `folder`, unless one is there. It takes no template,
+/// whose hooks and settings are for the engineer's own repositories.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::Error::GitNotStarted`] when git can't start.
-pub fn remotes(folder: &Path) -> anyhow::Result<Vec<String>> {
-    let printed = try_git(folder, &["remote", "--verbose"])?.unwrap_or_default();
-    let address = |line: &str| Some(line.split_once('\t')?.1.split(' ').next()?.to_string());
-    Ok(printed.lines().filter_map(address).collect())
-}
-
-/// Whether the repository `folder` is in holds only the later part of its history.
-///
-/// # Errors
-///
-/// Returns [`crate::error::Error::Git`] when git fails, and
-/// [`crate::error::Error::GitNotStarted`] when it can't start.
-pub fn is_shallow(folder: &Path) -> anyhow::Result<bool> {
-    let printed = git(folder, &["rev-parse", "--is-shallow-repository"], None)?;
-    Ok(printed.trim() == "true")
+/// Returns [`Error::State`] when the folder can't be made, [`Error::Git`] when `git init` fails,
+/// and [`Error::GitNotStarted`] when git can't start.
+pub fn make(folder: &Path) -> anyhow::Result<()> {
+    fs::create_dir_all(folder).map_err(|source| Error::State {
+        path: folder.to_path_buf(),
+        source,
+    })?;
+    // Naming the git folder keeps git from finding a repository that `folder` is inside.
+    if try_git(folder, &["--git-dir=.git", "rev-parse", "--git-dir"])?.is_some() {
+        return Ok(());
+    }
+    let init = ["init", "--quiet", "--template=", "--object-format=sha1"];
+    git(folder, &init, None).map(drop)
 }
 
 /// What keeps git from signing in at `address`, as settings and as variables: no credential
@@ -54,8 +54,8 @@ fn signed_out(address: &str) -> ([String; 3], [(&'static str, &'static str); 3])
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::Error::Git`] when `git fetch` fails, as it does without a network, and
-/// [`crate::error::Error::GitNotStarted`] when git can't start.
+/// Returns [`Error::Git`] when `git fetch` fails, as it does without a network, and
+/// [`Error::GitNotStarted`] when git can't start.
 pub fn fetch(folder: &Path, address: &str, refs: &[(String, String)]) -> anyhow::Result<()> {
     let (settings, variables) = signed_out(address);
     let no_hooks = no_hooks(folder);
@@ -80,25 +80,34 @@ pub fn fetch(folder: &Path, address: &str, refs: &[(String, String)]) -> anyhow:
 }
 
 /// Makes a detached worktree of `commit` at `path` for the repository `folder` is in, or moves
-/// the one that's there to `commit`.
+/// the one that's there to `commit`. A folder there that isn't its worktree is replaced.
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::Error::Git`] when git can't make or move it, and
-/// [`crate::error::Error::GitNotStarted`] when git can't start.
+/// Returns [`Error::State`] when a folder can't be replaced, [`Error::Git`] when git can't make or
+/// move the worktree, and [`Error::GitNotStarted`] when git can't start.
 pub fn check_out(folder: &Path, path: &Path, commit: &str) -> anyhow::Result<()> {
     let hooks = no_hooks(folder);
     let quiet = ["-c", &hooks, "-c", "core.fsmonitor=false"];
+    // Git LFS would download files from an address the repository names, as the engineer.
+    let no_download = [("GIT_LFS_SKIP_SMUDGE", "1")];
     if path.exists() {
-        let args = [&quiet[..], &["checkout", "--quiet", "--detach", commit]].concat();
-        return git(path, &args, None).map(drop);
+        if common_dir(path) == common_dir(folder) {
+            let args = [&quiet[..], &["checkout", "--quiet", "--detach", commit]].concat();
+            return run_with(path, &args, &no_download).map(drop);
+        }
+        // Its clone was deleted, or a command was stopped while git made it.
+        fs::remove_dir_all(path).map_err(|source| Error::State {
+            path: path.to_path_buf(),
+            source,
+        })?;
     }
     let at = path.to_string_lossy();
     // With `--force`, a folder someone deleted can be made again while git still lists it.
     let add = [
         "worktree", "add", "--quiet", "--force", "--detach", &at, commit,
     ];
-    git(folder, &[&quiet[..], &add].concat(), None).map(drop)
+    run_with(folder, &[&quiet[..], &add].concat(), &no_download).map(drop)
 }
 
 #[cfg(test)]
@@ -181,5 +190,40 @@ mod tests {
         );
         assert_eq!(super::super::commit(&part, &later).unwrap(), None);
         assert_eq!(run(clone.path(), &["tag"]), "");
+    }
+
+    #[test]
+    fn make_gives_a_repository_of_its_own_inside_another_and_keeps_one_that_is_there() {
+        let outer = repository();
+        let folder = outer.path().join("repos").join("clone");
+
+        make(&folder).unwrap();
+        let head = commit_file(&folder, "one.txt", "one\n");
+        make(&folder).unwrap();
+
+        let own = folder.canonicalize().unwrap().join(".git");
+        assert_eq!(common_dir(&folder).unwrap().canonicalize().unwrap(), own);
+        assert_eq!(super::super::head(&folder).unwrap(), Some(head));
+    }
+
+    #[test]
+    fn check_out_has_git_lfs_download_nothing() {
+        let clone = repository();
+        let folder = clone.path();
+        // Git LFS reads this variable in its own smudge filter, which this one stands in for.
+        let smudge = "echo skip=$GIT_LFS_SKIP_SMUDGE; cat >/dev/null";
+        run(folder, &["config", "filter.lfs.smudge", smudge]);
+        commit_file(folder, ".gitattributes", "*.bin filter=lfs\n");
+        let first = commit_file(folder, "a.bin", "pointer\n");
+        let second = commit_file(folder, "b.bin", "pointer\n");
+        let path = folder.join("checkout");
+        let read = |name: &str| fs::read_to_string(path.join(name)).unwrap();
+
+        check_out(folder, &path, &first).unwrap();
+        let made = read("a.bin");
+        check_out(folder, &path, &second).unwrap();
+
+        assert_eq!(made.trim_end(), "skip=1");
+        assert_eq!(read("b.bin").trim_end(), "skip=1");
     }
 }

@@ -364,11 +364,7 @@ pub fn start(
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
     let last = rounds.last();
-    if !Kind::checked_out_at(&root)?.freezes_files() {
-        return Err(Error::PullRound { worktree }.advise(
-            "after a push to it, run `heelr pr review <url>` again, which opens the round",
-        ));
-    }
+    check_freezes(&root)?;
     // Each git call costs a process, which is slow on Windows, so `HEAD` is read once.
     let head = git::head(&root)?;
 
@@ -438,6 +434,16 @@ pub fn start(
     )?;
     let since_last = last.map(|last| round.changed_since(last)).transpose()?;
     Ok(report(Outcome::Opened, Some(round), files, since_last))
+}
+
+/// Refuses the checkout of a pull request at `root`, whose rounds `heelr pr review` opens.
+pub(crate) fn check_freezes(root: &Path) -> anyhow::Result<()> {
+    if Kind::checked_out_at(root)?.freezes_files() {
+        return Ok(());
+    }
+    let worktree = worktree_name(root);
+    Err(Error::PullRound { worktree }
+        .advise("after a push to it, run `heelr pr review <url>` again, which opens the round"))
 }
 
 /// The latest round of the review of the pull request checked out at `root`, whose commit is
