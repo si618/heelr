@@ -36,15 +36,33 @@ fn drover() -> FakeHc {
     in_terminal(Some("drover"))
 }
 
+/// [`super::change`], run in `folder`.
+fn change(
+    hc: &FakeHc,
+    root: &Path,
+    named: Option<&str>,
+    folder: &Path,
+    change: &Change<'_>,
+    at: u64,
+) -> anyhow::Result<Shown> {
+    super::change(hc, root, named, || Ok(folder.to_path_buf()), change, at)
+}
+
 /// Makes `change` as the drover of `sp1`, at 7.
 fn made(root: &Path, change: Change<'_>) -> anyhow::Result<Shown> {
-    super::change(&drover(), root, None, root, &change, 7)
+    self::change(&drover(), root, None, root, &change, 7)
 }
 
 const HEAD: Change<'static> = Change::Set {
     title: Some("Anchors"),
     about: Some("Make anchors follow their lines."),
     base: Some("main"),
+};
+
+const NO_BASE: Change<'static> = Change::Set {
+    title: Some("Anchors"),
+    about: Some("Move them."),
+    base: None,
 };
 
 fn add<'a>(id: &'a str, title: &'a str, place: Place<'a>) -> Change<'a> {
@@ -152,12 +170,7 @@ fn set_changes_only_what_it_is_given_and_keeps_the_steps() {
 #[test]
 fn set_takes_a_new_routes_base_from_origin_head_and_asks_for_it_without_one() {
     let (state, work) = (state(), repository());
-    let head = Change::Set {
-        title: Some("Anchors"),
-        about: Some("Move them."),
-        base: None,
-    };
-    let set = || change(&drover(), state.path(), None, work.path(), &head, 7);
+    let set = || change(&drover(), state.path(), None, work.path(), &NO_BASE, 7);
 
     let without = set();
     let remote = "refs/remotes/origin/HEAD";
@@ -167,6 +180,31 @@ fn set_takes_a_new_routes_base_from_origin_head_and_asks_for_it_without_one() {
 
     assert!(refusal(&without).contains("`--base`"), "{without:?}");
     assert_eq!(with.base, "release/2");
+}
+
+/// A terminal's folder can be deleted while it's open, and reading it then fails.
+#[test]
+fn only_a_new_route_with_no_base_reads_the_folder() {
+    let state = state();
+    let gone = |change: Change<'_>| {
+        let source = io::ErrorKind::NotFound.into();
+        let folder = || Err(Error::NoFolder { source });
+        super::change(&drover(), state.path(), None, folder, &change, 7)
+    };
+    let next = Change::Next { id: Some("a") };
+    let steps = [add("a", "A", Place::Last), next, Change::Done { id: "a" }];
+
+    let refused = gone(NO_BASE);
+    let made = [HEAD, NO_BASE].into_iter().chain(steps).map(gone);
+
+    let failed = error_of(&refused);
+    assert!(
+        matches!(failed, Some(Error::NoFolder { .. })),
+        "{refused:?}"
+    );
+    for result in made {
+        assert!(result.is_ok(), "{result:?}");
+    }
 }
 
 #[test]
@@ -526,10 +564,8 @@ fn only_the_drover_of_the_space_and_the_engineer_change_the_route() {
     let engineers = make(&in_terminal(None), None, "mine").unwrap();
     let outside = make(&FakeHc::default(), Some("sp1"), "ours").unwrap();
 
-    assert!(matches!(
-        error_of(&elsewhere),
-        Some(Error::OtherSpace { .. })
-    ));
+    let other = error_of(&elsewhere);
+    assert!(matches!(other, Some(Error::OtherSpace { .. })));
     assert_eq!(ids(&engineers), ["a", "b", "c", "mine"]);
     assert_eq!(ids(&outside), ["a", "b", "c", "mine", "ours"]);
     assert_eq!(entries(root).pop().unwrap().role, None);
@@ -647,14 +683,12 @@ fn journal_of_a_step_holds_each_entry_that_made_it_next() {
         .iter()
         .map(|entry| (entry.did, entry.step.as_deref()))
         .collect();
-    assert_eq!(
-        did,
-        [
-            (Did::Add, Some("b")),
-            (Did::Done, Some("a")),
-            (Did::Next, None),
-        ]
-    );
+    let expected = [
+        (Did::Add, Some("b")),
+        (Did::Done, Some("a")),
+        (Did::Next, None),
+    ];
+    assert_eq!(did, expected);
 }
 
 #[test]

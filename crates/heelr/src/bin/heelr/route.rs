@@ -14,9 +14,9 @@ use crate::support::render;
 pub(crate) fn command(hc: &HcCli, command: RouteCommand) -> anyhow::Result<String> {
     let root = state::root_from_env()?;
     let make = |change: Change<'_>, of: &RouteOf| {
-        let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
+        let folder = || env::current_dir().map_err(|source| Error::NoFolder { source });
         let space = of.space.as_deref();
-        let shown = route::change(hc, &root, space, &folder, &change, run::now())?;
+        let shown = route::change(hc, &root, space, folder, &change, run::now())?;
         Ok(render(&shown, of.json, route::Shown::to_text))
     };
     match &command {

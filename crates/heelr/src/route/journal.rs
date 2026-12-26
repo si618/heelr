@@ -40,7 +40,8 @@ pub struct Entry {
     /// The step it's about.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
-    /// The new title of the step, or of the route when `did` is `set`.
+    /// The new title of the step, or of the route when `did` is `set`. For a removed step, it's
+    /// the last title it had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

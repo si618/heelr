@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -195,7 +195,7 @@ pub fn show(hc: &impl Hc, root: &Path, named: Option<&str>) -> anyhow::Result<Sh
 }
 
 /// Makes `change` to the drover route of the space `named`, or of this terminal's, at `at`.
-/// The repository `folder` is in gives a new route its base branch.
+/// The repository of the folder that `folder` reads gives a new route its base branch.
 ///
 /// # Errors
 ///
@@ -204,12 +204,12 @@ pub fn show(hc: &impl Hc, root: &Path, named: Option<&str>) -> anyhow::Result<Sh
 /// no route to change, [`Error::NoRouteStep`] for a step it doesn't hold, and [`Error::RouteRun`] for
 /// one whose run isn't done. Returns [`Error::RouteRefused`] for a change the route can't hold, and
 /// [`Error::RouteUnreadable`] when `route.md` isn't a route, which stays as it was. Passes on errors
-/// from `hc`, `git`, and the state folder.
+/// from `folder`, `hc`, `git`, and the state folder.
 pub fn change(
     hc: &impl Hc,
     root: &Path,
     named: Option<&str>,
-    folder: &Path,
+    folder: impl FnOnce() -> Result<PathBuf, Error>,
     change: &Change<'_>,
     at: u64,
 ) -> anyhow::Result<Shown> {
@@ -277,7 +277,7 @@ fn set(
     title: Option<&str>,
     about: Option<&str>,
     base: Option<&str>,
-    folder: &Path,
+    folder: impl FnOnce() -> Result<PathBuf, Error>,
 ) -> anyhow::Result<Route> {
     for text in [title, about].into_iter().flatten() {
         check_text(text).map_err(refuse)?;
@@ -299,7 +299,7 @@ fn set(
     };
     let base = match base {
         Some(base) => base.to_string(),
-        None => git::default_branch(folder)?.ok_or_else(|| {
+        None => git::default_branch(&folder()?)?.ok_or_else(|| {
             refuse("no `origin/HEAD` here gives the base branch, so name it with `--base`")
         })?,
     };
