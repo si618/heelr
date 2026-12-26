@@ -89,19 +89,40 @@ fn standing(thread: &Thread, relay: &Relay, held: &[String]) -> Option<Stands> {
             worker_has_it: false,
         });
     }
-    let repeats = made.made.is_passed_on()
-        && relay.passed_on
-        && made.made.action == relay.action
-        && made.made.note.as_deref() == Some(relay.words.trim());
-    repeats.then(|| Stands {
+    (relay.passed_on && repeats(&made.made, relay)).then(|| Stands {
         why: format!("you already recorded `{name}` as passed on, so don't pass it on again"),
         worker_has_it: true,
     })
 }
 
+/// Whether `made` is what `relay` gives, recorded as passed on.
+fn repeats(made: &Decision, relay: &Relay) -> bool {
+    made.is_passed_on()
+        && made.action == relay.action
+        && made.note.as_deref() == Some(relay.words.trim())
+}
+
+/// Where the decision that `relay` takes back is in `entries`: the drover recorded it as passed
+/// on, gives it again as not passed on because its send failed, and the worker hasn't answered.
+fn never_sent(entries: &[Entry], thread: &Thread, relay: &Relay) -> Option<usize> {
+    let made = &thread.decision.as_ref()?.made;
+    if relay.passed_on || !repeats(made, relay) {
+        return None;
+    }
+    let at = entries
+        .iter()
+        .rposition(|entry| matches!(entry, Entry::Decision(it) if it == made))?;
+    let answered = entries
+        .iter()
+        .skip(at)
+        .any(|entry| matches!(entry, Entry::Reply(reply) if thread.ids.contains(&reply.on)));
+    (!answered).then_some(at)
+}
+
 /// Records what the drover says the engineer decided in the thread `id`, in place of one it
 /// recorded there that hasn't gone. A decision of the engineer's own stands, and the result
-/// says so. The caller has checked that `relay` has words.
+/// says so. One given again without `passed_on` takes back the same one recorded as passed on.
+/// The caller has checked that `relay` has words.
 ///
 /// # Errors
 ///
@@ -137,9 +158,17 @@ pub fn relay(
                 };
                 return Ok((Moves { remove: Vec::new(), append: Vec::new() }, relays));
             }
+            let mut remove = waiting(entries, &thread.ids);
+            let mut before = thread.clone();
+            if let Some(failed) = never_sent(entries, &thread, relay) {
+                remove.push(failed);
+                let mut kept = entries.to_vec();
+                kept.remove(failed);
+                before = threads::find_among(threads::all(&kept, &handed), id, &worktree)?;
+            }
             let worker_has_it = relay.action.is_fix()
-                && thread.group == Group::Waiting
-                && !thread.asking;
+                && before.group == Group::Waiting
+                && !before.asking;
             let decision = Decision {
                 on: thread.id.clone(),
                 at,
@@ -161,12 +190,14 @@ pub fn relay(
                 )
             };
             if worker_has_it {
-                did.push_str(
-                    ". The worker already had it to fix, so pass on only what the engineer added",
-                );
+                did.push_str(if relay.passed_on {
+                    ". The worker already had it to fix, so pass on only what the engineer added"
+                } else {
+                    ". The worker already had it to fix, and gets this with the review"
+                });
             }
             let moves = Moves {
-                remove: waiting(entries, &thread.ids),
+                remove,
                 append: vec![Entry::Decision(decision.clone())],
             };
             let relays = Relays {

@@ -110,6 +110,9 @@ pub struct Thread {
     /// Whether the worker answered the engineer, who hasn't opened the answer.
     pub unopened: bool,
     pub said: Vec<Said>,
+    /// When the worker last said it fixed it.
+    #[serde(skip)]
+    pub(crate) fixed_at: Option<u64>,
     /// The finding it starts with, with its verifiers' answers.
     pub finding: Option<Judged>,
     /// The comment it starts with.
@@ -135,6 +138,8 @@ struct Standing {
     last: Option<(Proposal, String)>,
     /// When the latest answer was made.
     answered: Option<u64>,
+    /// When the latest answer that says it's fixed was made.
+    fixed_at: Option<u64>,
 }
 
 impl Standing {
@@ -259,6 +264,9 @@ fn thread(
             Entry::Reply(reply) if ids.contains(&reply.on) => {
                 now.replied(reply.proposes, &reply.note);
                 now.answered = Some(reply.at);
+                if reply.proposes == Proposal::Fixed {
+                    now.fixed_at = Some(reply.at);
+                }
                 let did = format!("replied `{}`", reply.proposes.name());
                 say(&mut said, Who::Worker, did, &reply.note, reply.at, false);
             }
@@ -388,6 +396,7 @@ fn thread(
         asking: now.asking,
         unopened: now.unopened,
         said,
+        fixed_at: now.fixed_at,
         finding,
         comment: comment.cloned(),
     }

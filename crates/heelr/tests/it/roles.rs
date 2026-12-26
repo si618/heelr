@@ -342,6 +342,10 @@ fn review_decide_takes_the_engineers_words_from_the_drover_and_refuses_every_oth
         "{error}"
     );
 
+    let other = herd.terminal(&[("herdr.space", "sp-other"), ("heelr.role", "drover")]);
+    let error = refusal(decide(Some(&other), &["--leave", "--note", "y"]));
+    assert!(error.contains("sp-other"), "{error}");
+
     let recorded = decide(
         Some(&drover),
         &["--fix", "--note", "y, fix F1", "--passed-on"],

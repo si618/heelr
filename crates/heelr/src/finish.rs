@@ -43,6 +43,8 @@ pub struct Item {
     pub place: String,
     /// What the engineer adds, or what to stop raising.
     pub note: Option<String>,
+    /// Whether the drover recorded it, so `note` is its quote of the engineer.
+    pub relayed: bool,
 }
 
 /// The threads with one destination.
@@ -191,6 +193,10 @@ pub(crate) fn list(
         claim: one_line(&thread.claim),
         place: thread.place(),
         note,
+        relayed: thread
+            .decision
+            .as_ref()
+            .is_some_and(|made| made.made.relayed.is_some()),
     };
     let mut fixes = 0;
     let mut sends = Vec::new();
@@ -211,20 +217,11 @@ pub(crate) fn list(
         let kind = kind.map(|kind| format!("don't raise this kind again: {kind}"));
         let note: Vec<String> = note.into_iter().chain(kind).collect();
         let note = (!note.is_empty()).then(|| one_line(&note.join("; ")));
-        let relayed = thread
-            .decision
-            .as_ref()
-            .is_some_and(|made| made.made.relayed.is_some());
-        let through = if relayed {
-            ", recorded by the drover"
-        } else {
-            ""
-        };
-        sends.push(item(
-            thread,
-            format!("{}{through}", change.does(action)),
-            note,
-        ));
+        let mut goes = item(thread, change.does(action).to_string(), note);
+        if goes.relayed {
+            goes.what.push_str(", recorded by the drover");
+        }
+        sends.push(goes);
     }
     let left: Vec<Item> = threads
         .iter()

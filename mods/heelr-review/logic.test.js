@@ -4179,9 +4179,19 @@ test("fileRows splits a path and counts its lines and the threads that aren't ov
 });
 
 test("finishRows offers to take back what goes, and to open or leave what doesn't", () => {
-  const item = (id) => ({ id, what: "", claim: "", place: "", note: null });
+  const item = (id, note = null, relayed = false) => ({
+    id,
+    what: "",
+    claim: "",
+    place: "",
+    note,
+    relayed,
+  });
   const list = finishList();
-  list.groups[0].items = [item("F1"), item("C1")];
+  list.groups[0].items = [
+    item("F1", "y, fix F1", true),
+    item("C1", "and this"),
+  ];
   list.groups[1].items = [item("F2"), item("C2"), item("F9")];
   list.groups[1].items[0].claim = "**Fails:** on `x`";
   const threads = [
@@ -4197,6 +4207,10 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
   const buttons = (group) =>
     group.items.map((it) => it.buttons.map((button) => button.label).join());
   assert.deepEqual(buttons(goes), ["Undo", "Remove"]);
+  assert.deepEqual(
+    [...goes.items, stays.items[0]].map((it) => it.adds),
+    ["The drover quotes you: y, fix F1", "You add: and this", null],
+  );
   assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
   assert.equal(stays.items[0].claim, "Fails: on x");
   assert.equal(finishLabel(list), "Finish review · 2");

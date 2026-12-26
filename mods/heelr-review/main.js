@@ -3090,8 +3090,8 @@ export default class HeelrReview extends View {
                         .min_w(0)
                         .child(div().truncate().child(item.claim))
                         .child(small(`${item.what} · ${item.place}`))
-                        .when(item.note !== null, (el) =>
-                          el.child(small(`You add: ${item.note}`)),
+                        .when(item.adds !== null, (el) =>
+                          el.child(small(item.adds ?? "")),
                         ),
                     )
                     .children(

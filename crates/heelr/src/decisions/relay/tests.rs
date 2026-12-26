@@ -71,6 +71,7 @@ fn relay_that_waits_goes_with_the_review_and_says_who_recorded_it() {
     );
     assert_eq!(item.what, "Fix it, recorded by the drover");
     assert_eq!(item.note.as_deref(), Some(WORDS));
+    assert!(item.relayed);
     let thread = listed(&space, &repo).remove(0);
     assert_eq!(thread.said[0].who, Who::Drover);
     assert!(
@@ -217,15 +218,6 @@ fn relay_takes_the_same_decision_once_and_a_new_one_in_its_place() {
         10,
     )
     .unwrap();
-    // The drover couldn't reach the worker, so the review has to send it.
-    let not_passed = relay(
-        &space,
-        repo.path(),
-        "F1",
-        &says(Action::Fix, "and call it total", false),
-        11,
-    )
-    .unwrap();
 
     assert_eq!(
         again.to_text(),
@@ -236,8 +228,77 @@ fn relay_takes_the_same_decision_once_and_a_new_one_in_its_place() {
         more.to_text(),
         "F1 is `Fix it`, recorded as passed on, so the review won't send it. The worker already had it to fix, so pass on only what the engineer added"
     );
-    assert!(not_passed.decision.is_some());
-    assert_eq!(to_send(&space, &repo), ["F1"]);
+    assert_eq!(to_send(&space, &repo), Vec::<String>::new());
+}
+
+#[test]
+fn relay_takes_back_a_decision_whose_send_failed() {
+    let (_state, repo, space) = found(Severity::Must);
+    pass_on(&space, &repo, "F1", 8);
+
+    let failed = relay(
+        &space,
+        repo.path(),
+        "F1",
+        &says(Action::Fix, WORDS, false),
+        9,
+    )
+    .unwrap();
+    let sends = to_send(&space, &repo);
+    decide(&space, repo.path(), "F1", None, 10).unwrap();
+
+    assert_eq!(
+        failed.to_text(),
+        "F1 is `Fix it`, and goes when the engineer finishes the review, so don't pass it on"
+    );
+    assert!(!failed.worker_has_it);
+    assert_eq!(sends, ["F1"]);
+    let undone = listed(&space, &repo).remove(0);
+    assert_eq!((undone.group, undone.decision), (Group::Decide, None));
+    assert_eq!(undone.said, []);
+}
+
+#[test]
+fn relay_whose_send_failed_keeps_what_the_worker_was_given_before_it() {
+    let (_state, repo, space) = found(Severity::Must);
+    pass_on(&space, &repo, "F1", 8);
+    let more = |passed_on| says(Action::Fix, "and call it total", passed_on);
+    relay(&space, repo.path(), "F1", &more(true), 9).unwrap();
+
+    let failed = relay(&space, repo.path(), "F1", &more(false), 10).unwrap();
+    decide(&space, repo.path(), "F1", None, 11).unwrap();
+
+    assert_eq!(
+        failed.to_text(),
+        "F1 is `Fix it`, and goes when the engineer finishes the review, so don't pass it on. The worker already had it to fix, and gets this with the review"
+    );
+    assert!(failed.worker_has_it);
+    let thread = listed(&space, &repo).remove(0);
+    assert_eq!(thread.group, Group::Waiting);
+    assert_eq!(thread.decision.unwrap().made.note.as_deref(), Some(WORDS));
+}
+
+#[test]
+fn relay_keeps_a_decision_the_worker_answered() {
+    let (_state, repo, space) = found(Severity::Must);
+    pass_on(&space, &repo, "F1", 8);
+    reply(&space, &repo, "F1", Proposal::WillChange);
+
+    relay(
+        &space,
+        repo.path(),
+        "F1",
+        &says(Action::Fix, WORDS, false),
+        9,
+    )
+    .unwrap();
+
+    let said: Vec<Who> = listed(&space, &repo)[0]
+        .said
+        .iter()
+        .map(|it| it.who)
+        .collect();
+    assert_eq!(said, [Who::Drover, Who::Worker, Who::Drover]);
 }
 
 #[test]

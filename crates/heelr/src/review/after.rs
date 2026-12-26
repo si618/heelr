@@ -6,7 +6,7 @@ use serde::Serialize;
 use super::Round;
 use crate::findings::joined;
 use crate::git;
-use crate::threads::{self, Thread, Who};
+use crate::threads::{self, Thread};
 
 /// What came after round `round`, the review's latest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -33,10 +33,7 @@ pub(crate) fn of(round: &Round, threads: &[Thread]) -> anyhow::Result<Option<Aft
     let fixed: Vec<String> = threads
         .iter()
         .filter(|thread| thread.state == threads::FIXED)
-        .filter(|thread| {
-            let answer = thread.said.iter().rfind(|said| said.who == Who::Worker);
-            answer.is_some_and(|answer| answer.at > round.at)
-        })
+        .filter(|thread| thread.fixed_at.is_some_and(|at| at > round.at))
         .map(|thread| thread.id.clone())
         .collect();
     Ok((commits > 0 || !fixed.is_empty()).then_some(After {
@@ -69,7 +66,7 @@ mod tests {
     use crate::findings::{Proposal, Severity};
     use crate::git::fixture::commit_file;
     use crate::review::{Review, show};
-    use crate::threads::fixture::{found, reply};
+    use crate::threads::fixture::{found, log, reply};
 
     fn shown(space: &crate::state::Space, repo: &tempfile::TempDir) -> Review {
         show(space, "sp1", repo.path()).unwrap()
@@ -122,6 +119,29 @@ mod tests {
             after.map(|after| after.to_line()),
             Some("since round 2: 1 commit".to_string())
         );
+    }
+
+    #[test]
+    fn show_leaves_out_an_answer_about_a_fix_the_latest_round_read() {
+        let (_state, repo, space) = found(Severity::Must);
+        reply(&space, &repo, "F1", Proposal::Fixed);
+        crate::review::start(&space, "sp1", repo.path(), None, 20).unwrap();
+        log(
+            &space,
+            &repo,
+            &[
+                r#"{"record":"question","on":"F1","at":21,"body":"why?","asked":true}"#,
+                r#"{"record":"reply","on":"F1","at":22,"proposes":"answered","note":"it was wrong"}"#,
+            ],
+        );
+
+        let after = shown(&space, &repo).after;
+
+        assert_eq!(
+            crate::threads::fixture::listed(&space, &repo)[0].state,
+            threads::FIXED
+        );
+        assert_eq!(after, None);
     }
 
     #[test]

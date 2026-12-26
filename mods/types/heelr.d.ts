@@ -1416,7 +1416,11 @@ claim: string, place: string,
 /**
  * What the engineer adds, or what to stop raising.
  */
-note: string | null, };
+note: string | null, 
+/**
+ * Whether the drover recorded it, so `note` is its quote of the engineer.
+ */
+relayed: boolean, };
 
 export type FinishButton = { 
 /**

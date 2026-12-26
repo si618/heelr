@@ -1265,7 +1265,8 @@ export function finishLabel(list) {
 /**
  * The finish list as the pane draws it: each group with what it says when it's empty, and
  * each thread with its buttons. What goes can be taken back. What doesn't can be opened,
- * and one you haven't decided can be left as it is.
+ * and one you haven't decided can be left as it is. `adds` is the words that go with it, and
+ * says whose they are.
  * @param {ReviewDiff} diff
  * @param {FinishList} list
  */
@@ -1292,7 +1293,9 @@ export function finishRows(diff, list) {
                 : []),
               { name: "open", label: "Open" },
             ];
-      return { ...item, claim: unmarked(item.claim), buttons };
+      const by = item.relayed ? "The drover quotes you" : "You add";
+      const adds = item.note === null ? null : `${by}: ${item.note}`;
+      return { ...item, claim: unmarked(item.claim), adds, buttons };
     }),
   }));
 }

@@ -57,7 +57,8 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         | ReviewCommand::Verify { space, json }
         | ReviewCommand::Show { space, json } => (space.as_deref(), *json),
     };
-    let space_id = heelr::hc::space_of(hc, space)?;
+    let named_space = space;
+    let space_id = heelr::hc::space_of(hc, named_space)?;
     let space = state::Space::new(&root, &space_id)?.with_settings(settings::file_from_env());
     // The engineer's command needs the space, whose demo's fake drover stands in for them.
     let engineers = match &command {
@@ -83,6 +84,10 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         Some(engineers) => roles::check(hc, engineers, space.demo())?.is_some(),
         None => false,
     };
+    // The drover records in its own space's reviews alone.
+    if relays {
+        heelr::hc::own_space_of(hc, named_space, Checked::ReviewDecide.name())?;
+    }
     let named = "clap should offer only the names the library reads";
     let reviewed = match command {
         ReviewCommand::Start { base, read, .. } => {
