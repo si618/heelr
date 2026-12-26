@@ -2,8 +2,9 @@
 //! without touching the index, the branch, or `HEAD`, so a worker can keep committing
 //! while its work is read. [`worktree`] makes a run's worktree.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +65,11 @@ fn try_git(folder: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned()))
 }
 
+/// Whether `git <args>` succeeds in `folder`.
+fn is_success(folder: &Path, args: &[&str]) -> anyhow::Result<bool> {
+    Ok(output(folder, args, None)?.status.success())
+}
+
 /// What `git <args>` printed in `folder`. A git that fails is an error that says why.
 fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<String> {
     printed(folder, args, output(folder, args, index)?)
@@ -79,7 +85,30 @@ fn run_with(folder: &Path, args: &[&str], variables: &[(&str, &str)]) -> anyhow:
     printed(folder, args, output)
 }
 
+/// [`git`] that reads `input` on its standard input.
+fn git_fed(folder: &Path, args: &[&str], index: &Path, input: &[u8]) -> anyhow::Result<String> {
+    let not_started = |source| Error::GitNotStarted { source };
+    let mut child = command(folder, args)
+        .env("GIT_INDEX_FILE", index)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(not_started)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A git that ends before it reads all of this says why itself.
+        let _ = stdin.write_all(input);
+    }
+    printed(folder, args, child.wait_with_output().map_err(not_started)?)
+}
+
 fn printed(folder: &Path, args: &[&str], output: Output) -> anyhow::Result<String> {
+    let printed = printed_bytes(folder, args, output)?;
+    Ok(String::from_utf8_lossy(&printed).into_owned())
+}
+
+/// What git printed, for a list of paths that needn't be UTF-8.
+fn printed_bytes(folder: &Path, args: &[&str], output: Output) -> anyhow::Result<Vec<u8>> {
     if !output.status.success() {
         return Err(Error::Git {
             args: args.iter().map(ToString::to_string).collect(),
@@ -88,7 +117,7 @@ fn printed(folder: &Path, args: &[&str], output: Output) -> anyhow::Result<Strin
         }
         .into());
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(output.stdout)
 }
 
 /// The top folder of the working tree that `folder` is in.
@@ -174,6 +203,21 @@ pub fn commit(root: &Path, revision: &str) -> anyhow::Result<Option<String>> {
         .filter(|sha| !sha.is_empty()))
 }
 
+/// The branch that `origin/HEAD` names in the repository `folder` is in. `None` when it names
+/// none, or `folder` isn't in a repository.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
+pub fn default_branch(folder: &Path) -> anyhow::Result<Option<String>> {
+    let remote = "refs/remotes/origin/";
+    let named = try_git(
+        folder,
+        &["symbolic-ref", "--quiet", &format!("{remote}HEAD")],
+    )?;
+    Ok(named.and_then(|named| named.trim().strip_prefix(remote).map(str::to_string)))
+}
+
 /// The commit `HEAD` is at. A repository with no commit yet has none.
 ///
 /// # Errors
@@ -247,11 +291,17 @@ pub fn branch_point(root: &Path, head: Option<&str>) -> anyhow::Result<String> {
     Ok(commit(root, &format!("{oldest}^"))?.unwrap_or_else(|| head.to_string()))
 }
 
-/// Freezes the working tree at `root` as a commit, and gives its id. The commit holds
-/// every tracked and untracked file that `.gitignore` doesn't leave out, and its parent
-/// is `head`, the commit `HEAD` is at. It's built in the index file at `index`, which is removed afterwards, so
-/// the repository's own index, its branch, and `HEAD` stay as they were. No ref names the
-/// commit until [`name`] gives it one.
+/// What a freeze of a working tree gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frozen {
+    /// The commit [`freeze`] made, or the tree [`tree`] did.
+    pub id: String,
+    /// The new files it left out.
+    pub held_back: Vec<HeldBack>,
+}
+
+/// Freezes the working tree at `root` as a commit whose parent is `head`, through an index file
+/// of its own at `index`. It holds back what [`held_back`] says, apart from `included`.
 ///
 /// # Errors
 ///
@@ -262,8 +312,9 @@ pub fn freeze(
     head: Option<&str>,
     index: &Path,
     message: &str,
-) -> anyhow::Result<String> {
-    let frozen = try_freeze(root, head, index, message);
+    included: &[String],
+) -> anyhow::Result<Frozen> {
+    let frozen = try_freeze(root, head, index, message, included);
     let _ = std::fs::remove_file(index);
     frozen
 }
@@ -273,36 +324,91 @@ fn try_freeze(
     head: Option<&str>,
     index: &Path,
     message: &str,
-) -> anyhow::Result<String> {
-    let tree = write_tree(root, head, index)?;
-    let mut args = vec!["commit-tree", &tree, "-m", message];
+    included: &[String],
+) -> anyhow::Result<Frozen> {
+    let tree = write_tree(root, head, index, included)?;
+    let mut args = vec!["commit-tree", &tree.id, "-m", message];
     if let Some(head) = head {
         args.extend(["-p", head]);
     }
-    Ok(git(root, &args, Some(index))?.trim().to_string())
+    Ok(Frozen {
+        id: git(root, &args, Some(index))?.trim().to_string(),
+        held_back: tree.held_back,
+    })
 }
 
-/// The tree of the working tree at `root`: every tracked and untracked file that
-/// `.gitignore` doesn't leave out, as [`freeze`] holds them. Two calls give the same id
-/// while no file changes. It's built in the index file at `index`, which is removed
-/// afterwards.
+/// The tree of the working tree at `root`, with the files [`freeze`] holds for the same
+/// `included`. Two calls give the same id while none of those files changes. It's built in
+/// the index file at `index`, which is removed afterwards.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Git`] when git can't build the tree, and [`Error::GitNotStarted`] when git
 /// can't start.
-pub fn tree(root: &Path, index: &Path) -> anyhow::Result<String> {
-    let tree = head(root).and_then(|head| write_tree(root, head.as_deref(), index));
+pub fn tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Frozen> {
+    let tree = head(root).and_then(|head| write_tree(root, head.as_deref(), index, included));
     let _ = std::fs::remove_file(index);
     tree
 }
 
-fn write_tree(root: &Path, head: Option<&str>, index: &Path) -> anyhow::Result<String> {
+/// Adds the new files in `found` to the index file at `index`, and nothing else. `git add` would
+/// read a folder again, and take a file that was made since the new files were listed.
+fn add_found(root: &Path, index: &Path, found: &held_back::Found) -> anyhow::Result<()> {
+    // The paths go through standard input, because Windows limits a command's length. Each is
+    // a name and no pattern, and `--remove` passes over one that's gone since.
+    let args = ["update-index", "--add", "--remove", "-z", "--stdin"];
+    git_fed(root, &args, index, &found.new)?;
+    Ok(())
+}
+
+fn write_tree(
+    root: &Path,
+    head: Option<&str>,
+    index: &Path,
+    included: &[String],
+) -> anyhow::Result<Frozen> {
     if let Some(head) = head {
         git(root, &["read-tree", head], Some(index))?;
     }
-    git(root, &["add", "--all", "."], Some(index))?;
-    Ok(git(root, &["write-tree"], Some(index))?.trim().to_string())
+    // This takes edits and deletions of the files `head` holds, and no new file.
+    git(root, &["add", "--update"], Some(index))?;
+    let found = held_back::find(root, index, included)?;
+    add_found(root, index, &found)?;
+    Ok(Frozen {
+        id: git(root, &["write-tree"], Some(index))?.trim().to_string(),
+        held_back: found.held_back,
+    })
+}
+
+/// The path git gives the file at `path` in `folder`, from the top of the working tree. `None`
+/// when it's gone, a folder, or left out by `.gitignore`.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `path` is outside the repository, and [`Error::GitNotStarted`] when
+/// git can't start.
+pub fn addable(folder: &Path, path: &Path) -> anyhow::Result<Option<String>> {
+    if !folder.join(path).is_file() {
+        return Ok(None);
+    }
+    let path = path.to_string_lossy();
+    let args = [
+        "--literal-pathspecs",
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--full-name",
+        "-z",
+        "--",
+        &path,
+    ];
+    let printed = git(folder, &args, None)?;
+    Ok(printed
+        .split('\0')
+        .next()
+        .filter(|path| !path.is_empty())
+        .map(String::from))
 }
 
 /// The lines of the file at `path` in `commit`, without their line endings, or `None`
@@ -551,10 +657,13 @@ pub fn parse_changes(printed: &str) -> Vec<Change> {
 
 #[cfg(test)]
 pub(crate) mod fixture;
+pub mod held_back;
+pub mod lent;
 pub mod merges;
 pub mod pull;
 pub mod worktree;
 
+pub use held_back::HeldBack;
 pub use merges::{base_branches, branch, holds_each, merge_bases, merged_in};
 
 pub use worktree::{
@@ -774,8 +883,10 @@ mod tests {
             head(repo.path()).unwrap().as_deref(),
             &index_in(&repo),
             "a snapshot",
+            &[],
         )
-        .unwrap();
+        .unwrap()
+        .id;
 
         let files = run(repo.path(), &["ls-tree", "-r", "--name-only", &frozen]);
         assert_eq!(files, "kept.txt\nnew.txt\n");
@@ -794,8 +905,8 @@ mod tests {
         let repo = repository();
         fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
 
-        let first = tree(repo.path(), &index_in(&repo)).unwrap();
-        let second = tree(repo.path(), &index_in(&repo)).unwrap();
+        let first = tree(repo.path(), &index_in(&repo), &[]).unwrap().id;
+        let second = tree(repo.path(), &index_in(&repo), &[]).unwrap().id;
 
         assert_eq!(first, second);
         let files = run(repo.path(), &["ls-tree", "-r", "--name-only", &first]);
@@ -808,10 +919,10 @@ mod tests {
     #[test]
     fn tree_changes_when_a_file_does() {
         let repo = repository();
-        let before = tree(repo.path(), &index_in(&repo)).unwrap();
+        let before = tree(repo.path(), &index_in(&repo), &[]).unwrap();
         fs::write(repo.path().join("kept.txt"), "one\ntwo\nthree\n").unwrap();
 
-        let after = tree(repo.path(), &index_in(&repo)).unwrap();
+        let after = tree(repo.path(), &index_in(&repo), &[]).unwrap();
 
         assert_ne!(after, before);
     }
@@ -827,8 +938,10 @@ mod tests {
             head(repo.path()).unwrap().as_deref(),
             &index_in(&repo),
             "a snapshot",
+            &[],
         )
-        .unwrap();
+        .unwrap()
+        .id;
 
         let files = run(repo.path(), &["ls-tree", "-r", "--name-only", &frozen]);
         assert_eq!(files, ".gitignore\nkept.txt\n");
@@ -848,8 +961,10 @@ mod tests {
             head(folder.path()).unwrap().as_deref(),
             &index_in(&folder),
             "a snapshot",
+            &[],
         )
-        .unwrap();
+        .unwrap()
+        .id;
 
         let changed = changes(folder.path(), EMPTY_TREE, &frozen).unwrap();
         assert_eq!(changed.len(), 1);
@@ -883,8 +998,10 @@ mod tests {
             head(repo.path()).unwrap().as_deref(),
             &index_in(&repo),
             "a snapshot",
+            &[],
         )
-        .unwrap();
+        .unwrap()
+        .id;
 
         name(repo.path(), "refs/heelr/sp1/repo/round-1", &frozen).unwrap();
 
@@ -903,8 +1020,10 @@ mod tests {
             head(repo.path()).unwrap().as_deref(),
             &index_in(&repo),
             "a snapshot",
+            &[],
         )
-        .unwrap();
+        .unwrap()
+        .id;
 
         let changed = changes(repo.path(), &before, &frozen).unwrap();
 

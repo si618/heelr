@@ -180,6 +180,8 @@ pub enum Error {
     NoWorkTree { folder: PathBuf },
     /// A review's base names no commit in the repository.
     NoCommit { revision: String, folder: PathBuf },
+    /// A file a review was asked to include is one git would add nothing for.
+    NotAddable { path: PathBuf, folder: PathBuf },
     /// The space already reviews another worktree whose folder has this name.
     ReviewElsewhere { worktree: String, root: PathBuf },
     /// A base was given for a review that already has a round, and so a base.
@@ -227,13 +229,6 @@ pub enum Error {
     AskNobody { worktree: String },
     /// A round was asked for of a pull request's checkout, which holds its base branch.
     PullRound { worktree: String },
-    /// No open space works in a clone of a pull request's repository, or the one named doesn't.
-    NoClone {
-        repository: String,
-        space: Option<String>,
-    },
-    /// A clone's history is cut short, so it might lack where a pull request left its base.
-    ShallowClone { folder: PathBuf },
     /// A pull request has no change that its base branch lacks.
     PullUnchanged { base: String },
     /// A worker asked for a question the review doesn't hold, or one with no file.
@@ -274,6 +269,8 @@ pub enum Error {
     /// The drover ran `heelr review decide` with an option that's the engineer's, or without
     /// the engineer's words.
     RelayOptions,
+    /// The drover ran `heelr review decide` in the folder of a pull request's review.
+    RelayPull,
     /// The engineer ran `heelr review decide --passed-on`, which is the drover's.
     PassedOn,
     /// A repository's `.heelr.json` couldn't be read, or doesn't hold checks.
@@ -339,6 +336,20 @@ pub enum Error {
     },
     /// `heelr learn` found no state of the space it was given or runs in.
     NoSpaceState { space: String },
+    /// A command needs the drover route, and the space has none.
+    NoRoute { space: String },
+    /// The space's `route.md` isn't a route, from `line` on. Nothing writes over it.
+    RouteUnreadable {
+        path: PathBuf,
+        line: usize,
+        why: String,
+    },
+    /// A command named a step the route doesn't hold.
+    NoRouteStep { step: String },
+    /// `heelr route done` or `remove` named a step whose run isn't done.
+    RouteRun { step: String, run: String },
+    /// A `heelr route` command asked for what the route can't hold.
+    RouteRefused { why: String },
     /// `heelr learn` was given what learning `id` already records, from the same role, run,
     /// review, round, and reviewer, and no reflection has read `id`. `by` names whose it
     /// was: a run, a reviewer or a verifier with its review and round, a role, or the
@@ -586,6 +597,12 @@ impl Error {
             Self::NoCommit { revision, folder } => {
                 write!(f, "`{revision}` names no commit in {}", folder.display())
             }
+            Self::NotAddable { path, folder } => write!(
+                f,
+                "there's no file to include at `{}` in {}: it isn't there, it's a folder, or `.gitignore` leaves it out",
+                path.display(),
+                folder.display()
+            ),
             Self::ReviewElsewhere { worktree, root } => write!(
                 f,
                 "this space already reviews another worktree named {worktree}, at {}",
@@ -651,22 +668,6 @@ impl Error {
             Self::PullRound { worktree } => write!(
                 f,
                 "{worktree} is a pull request's checkout, which holds its base branch and not its change"
-            ),
-            Self::NoClone {
-                repository,
-                space: None,
-            } => write!(f, "no open space works in a clone of {repository}"),
-            Self::NoClone {
-                repository,
-                space: Some(space),
-            } => write!(
-                f,
-                "space `{space}` isn't open, or works in no clone of {repository}"
-            ),
-            Self::ShallowClone { folder } => write!(
-                f,
-                "{} is a shallow clone, which might lack the commit where the pull request left its base",
-                folder.display()
             ),
             Self::PullUnchanged { base } => {
                 write!(f, "the pull request changes nothing that isn't in `{base}`")
@@ -741,6 +742,10 @@ impl Error {
             Self::RelayOptions => write!(
                 f,
                 "in the drover's terminal, `heelr review decide` takes `--fix` or `--leave`, the engineer's own words in `--note`, and `--passed-on`, and nothing else"
+            ),
+            Self::RelayPull => write!(
+                f,
+                "a pull request's review is in no space, so only the engineer decides in it, and nothing was recorded"
             ),
             Self::PassedOn => write!(
                 f,
@@ -884,6 +889,17 @@ impl Error {
                 f,
                 "space {space} has no Heelr state: check the id, or start the space's drover with `heelr up`"
             ),
+            Self::NoRoute { space } => write!(f, "space {space} has no drover route"),
+            Self::RouteUnreadable { path, line, why } => write!(
+                f,
+                "couldn't read the drover route, and left it as it was: line {line} of {}: {why}",
+                path.display()
+            ),
+            Self::NoRouteStep { step } => write!(f, "the drover route has no step `{step}`"),
+            Self::RouteRun { step, run } => {
+                write!(f, "step `{step}` has the run `{run}`, which isn't done")
+            }
+            Self::RouteRefused { why } => write!(f, "the drover route didn't change: {why}"),
             Self::DuplicateLearning { space, id, by } => write!(
                 f,
                 "learning {id} in space {space} already records this for {by}, with the same `--helped`, so it isn't recorded again"
@@ -1031,6 +1047,11 @@ impl std::error::Error for Error {
             | Self::UnknownSpace { .. }
             | Self::Paused { .. }
             | Self::NoSpaceState { .. }
+            | Self::NoRoute { .. }
+            | Self::RouteUnreadable { .. }
+            | Self::NoRouteStep { .. }
+            | Self::RouteRun { .. }
+            | Self::RouteRefused { .. }
             | Self::DuplicateLearning { .. }
             | Self::NoReflection { .. }
             | Self::NoReflectionLabel
@@ -1079,6 +1100,7 @@ impl std::error::Error for Error {
             | Self::NotARepository { .. }
             | Self::NoWorkTree { .. }
             | Self::NoCommit { .. }
+            | Self::NotAddable { .. }
             | Self::ReviewElsewhere { .. }
             | Self::ReviewHasBase { .. }
             | Self::NoReview { .. }
@@ -1097,8 +1119,6 @@ impl std::error::Error for Error {
             | Self::SubmitEarly { .. }
             | Self::AskNobody { .. }
             | Self::PullRound { .. }
-            | Self::NoClone { .. }
-            | Self::ShallowClone { .. }
             | Self::PullUnchanged { .. }
             | Self::NoQuestion { .. }
             | Self::NoSubmission { .. }
@@ -1116,6 +1136,7 @@ impl std::error::Error for Error {
             | Self::CommentWaits { .. }
             | Self::NotDecided { .. }
             | Self::RelayOptions
+            | Self::RelayPull
             | Self::PassedOn
             | Self::Checks { .. }
             | Self::Settings { .. }

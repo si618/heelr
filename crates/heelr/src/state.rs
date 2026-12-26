@@ -190,7 +190,8 @@ pub(crate) fn try_lock_reflectors(root: &Path) -> Result<Option<ReflectorLock>, 
     Ok(file.map(|file| ReflectorLock { _file: file }))
 }
 
-/// One space's folder in the state folder, or the folder a demo that ended was kept in.
+/// One space's folder in the state folder, the folder a demo that ended was kept in, or a pull
+/// request's folder in Reavr's state folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Space {
     dir: PathBuf,
@@ -229,6 +230,18 @@ impl Space {
     pub(crate) fn of_demo(root: &Path) -> Self {
         Self {
             dir: demo_folder(root).join("state"),
+            demo: None,
+            stopped: None,
+            reads_settings: false,
+            user_settings: None,
+        }
+    }
+
+    /// The state of a pull request's review, in `dir`, its folder in Reavr's state folder. It
+    /// belongs to no space, so it has no demo.
+    pub(crate) fn of_pull(dir: PathBuf) -> Self {
+        Self {
+            dir,
             demo: None,
             stopped: None,
             reads_settings: false,
@@ -347,9 +360,19 @@ impl Space {
         &self.dir
     }
 
-    /// The space's plan.
+    /// The drover route, the space's plan. In a demo, it's the script the drover follows.
     pub fn route(&self) -> PathBuf {
         self.dir.join("route.md")
+    }
+
+    /// The file a command locks while it reads and writes [`Space::route`].
+    pub fn route_lock(&self) -> PathBuf {
+        self.dir.join("route.lock")
+    }
+
+    /// Each change to the route, and the drover's reasons.
+    pub fn journal(&self) -> Log {
+        Log::new(self.dir.join("journal.jsonl"))
     }
 
     /// The space's copy of the playbook its drover was started with.
@@ -501,7 +524,7 @@ impl Space {
     }
 
     /// The rounds of the review of `worktree`, which must already be a name that
-    /// [`crate::review::worktree_name`] made.
+    /// [`worktree_name`] made.
     pub fn review(&self, worktree: &str) -> Log {
         Log::new(self.reviews().join(format!("{worktree}.jsonl")))
     }
@@ -596,6 +619,30 @@ impl Space {
     pub fn unstarted(&self, worktree: &str, n: u32) -> PathBuf {
         self.reviews()
             .join(format!("{worktree}.round-{n}.unstarted"))
+    }
+
+    /// When the last delivery was made before findings of round `n` of the review of `worktree`
+    /// went to the worker, in milliseconds since the Unix epoch. A later one can fix them.
+    pub fn handed(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews().join(format!("{worktree}.round-{n}.handed"))
+    }
+
+    /// The new files held back by each start since round `n` of the review of `worktree` that
+    /// opened no round. The last line holds.
+    pub fn held_back(&self, worktree: &str, n: u32) -> Log {
+        Log::new(
+            self.reviews()
+                .join(format!("{worktree}.round-{n}.held-back")),
+        )
+    }
+
+    /// The files the review of `worktree` includes, by each `--include` since round `n` that
+    /// opened no round. The last line holds.
+    pub fn included(&self, worktree: &str, n: u32) -> Log {
+        Log::new(
+            self.reviews()
+                .join(format!("{worktree}.round-{n}.included")),
+        )
     }
 
     /// The folder that holds the brief each run started with.
@@ -1172,6 +1219,30 @@ fn parse_lines<T: DeserializeOwned>(bytes: &[u8]) -> Records<T> {
         }
     }
     Records { records, skipped }
+}
+
+/// The name a worktree's review goes by, which is also part of a ref and a file name: the
+/// folder's name, with anything but letters, digits, `.`, `-`, and `_` as `-`. A name git
+/// refuses in a ref, such as one that starts with a dot, gets `worktree-` in front.
+pub fn worktree_name(root: &Path) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    let name: String = root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if plain(c) { c } else { '-' })
+        .collect();
+    let refused = name.is_empty()
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.ends_with(".lock")
+        || name.contains("..");
+    if refused {
+        format!("worktree-{}", name.trim_matches('.').replace('.', "-"))
+    } else {
+        name
+    }
 }
 
 /// The names of the files in `folder`, sorted. A folder that doesn't exist holds none.

@@ -7,8 +7,8 @@ use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::roles::Command as Checked;
 use heelr::{
-    ask, comments, decisions, diff, findings, finish, fixes, review, reviewer, reviewing, roles,
-    run, settings, state, submit, verifier,
+    ask, comments, decisions, diff, findings, finish, fixes, pr, review, reviewer, reviewing,
+    roles, run, settings, state, submit, verifier,
 };
 
 use crate::args::ReviewCommand;
@@ -37,7 +37,6 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     if let Some(agent) = agent {
         roles::check(hc, agent, None)?;
     }
-    let root = state::root_from_env()?;
     let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
     let (space, json) = match &command {
         ReviewCommand::Start { space, json, .. }
@@ -57,11 +56,40 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         | ReviewCommand::Verify { space, json }
         | ReviewCommand::Show { space, json } => (space.as_deref(), *json),
     };
+    let named_folder = match &command {
+        ReviewCommand::Diff { folder, .. }
+        | ReviewCommand::Comment { folder, .. }
+        | ReviewCommand::Ask { folder, .. }
+        | ReviewCommand::Decide { folder, .. }
+        | ReviewCommand::Open { folder, .. }
+        | ReviewCommand::Finish { folder, .. }
+        | ReviewCommand::Send { folder, .. }
+        | ReviewCommand::Approve { folder, .. } => folder.as_deref(),
+        ReviewCommand::Start { .. }
+        | ReviewCommand::Finding { .. }
+        | ReviewCommand::Vote { .. }
+        | ReviewCommand::Done { .. }
+        | ReviewCommand::Reply { .. }
+        | ReviewCommand::Read { .. }
+        | ReviewCommand::Verify { .. }
+        | ReviewCommand::Show { .. } => None,
+    };
+    // A pull request's review is in Reavr's folder, whichever space this runs in or names.
     let named_space = space;
-    let space_id = heelr::hc::space_of(hc, named_space)?;
-    let space = state::Space::new(&root, &space_id)?.with_settings(settings::file_from_env());
+    let kept = pr::state_of(named_folder.unwrap_or(&folder))?;
+    let is_pull = kept.is_some();
+    let (space_id, space) = match kept {
+        Some(kept) => (pr::SPACE_ID.to_string(), kept),
+        None => {
+            let id = heelr::hc::space_of(hc, named_space)?;
+            let space = state::Space::new(&state::root_from_env()?, &id)?;
+            (id, space)
+        }
+    };
+    let space = space.with_settings(settings::file_from_env());
     // The engineer's command needs the space, whose demo's fake drover stands in for them.
     let engineers = match &command {
+        ReviewCommand::Start { include, .. } if !include.is_empty() => Some(Checked::ReviewInclude),
         ReviewCommand::Comment { .. } => Some(Checked::ReviewComment),
         ReviewCommand::Ask { .. } => Some(Checked::ReviewAsk),
         ReviewCommand::Decide { .. } => Some(Checked::ReviewDecide),
@@ -86,16 +114,31 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     };
     // The drover records in its own space's reviews alone.
     if relays {
+        if is_pull {
+            return Err(Error::RelayPull.into());
+        }
         heelr::hc::own_space_of(hc, named_space, Checked::ReviewDecide.name())?;
     }
     let named = "clap should offer only the names the library reads";
     let reviewed = match command {
-        ReviewCommand::Start { base, read, .. } => {
+        ReviewCommand::Start {
+            base,
+            include,
+            read,
+            ..
+        } => {
             // A reviewer that can't start is refused before the round opens.
             if read {
                 reviewer::check_can_read(hc, &space, &space_id, &folder)?;
             }
-            let review = review::start(&space, &space_id, &folder, base.as_deref(), run::now())?;
+            let review = review::start_with(
+                &space,
+                &space_id,
+                &folder,
+                base.as_deref(),
+                &include,
+                run::now(),
+            )?;
             // A worktree with nothing to review has no round for a reviewer to read.
             if !read || review.round.is_none() {
                 review

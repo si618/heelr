@@ -15,6 +15,7 @@ mod pr;
 mod reflect;
 mod report;
 mod review;
+mod route;
 mod run;
 mod settings;
 mod start;

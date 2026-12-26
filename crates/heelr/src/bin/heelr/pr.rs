@@ -2,9 +2,8 @@
 
 use std::env;
 
-use heelr::error::Error;
-use heelr::hc::HcCli;
-use heelr::{pr, roles, run, state};
+use heelr::hc::{CLI_LIMIT, HcCli};
+use heelr::{pr, roles, run};
 
 use crate::args::PrCommand;
 use crate::support::render;
@@ -13,11 +12,12 @@ use crate::support::render;
 pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> {
     match command {
         PrCommand::List { json } => Ok(render(&pr::list()?, json, pr::Listed::to_text)),
-        PrCommand::Review { url, space, json } => {
+        PrCommand::Review { url, json } => {
             roles::check(hc, roles::Command::PrReview, None)?;
-            let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
-            let root = state::root_from_env()?;
-            let opened = pr::review(hc, &root, space.as_deref(), &folder, &url, run::now())?;
+            // The folder only saves a download, so one that was removed is no reason to fail.
+            let folder = env::current_dir().ok();
+            let limited = HcCli::from_env().within(CLI_LIMIT);
+            let opened = pr::review(&limited, folder.as_deref(), &url, run::now())?;
             Ok(render(&opened, json, pr::Opened::to_text))
         }
     }

@@ -108,6 +108,7 @@ pub(super) fn reviewed_in(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::Path;
     use std::path::PathBuf;
 
     use tempfile::TempDir;
@@ -879,6 +880,97 @@ mod tests {
     }
 
     #[test]
+    fn of_run_stops_a_review_whose_worker_added_only_a_file_that_is_held_back() {
+        let (_state, repo, space, hc) = answered(Proposal::Fixed);
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the delivery after round 1 changed nothing a reviewer reads, and 1 new file is held back: `.env` (named like a secret). Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`"
+            )
+        );
+    }
+
+    /// How the review ends when the worker says it fixed F1, in a round that already held back
+    /// `local.env` and `notes.env`, and its delivery then does what `changes` does.
+    fn ends_after(changes: impl Fn(&Path)) -> Option<Closed> {
+        let (_state, repo, space) = reviewed();
+        for name in ["local.env", "notes.env"] {
+            fs::write(repo.path().join(name), "PORT=1\n").unwrap();
+        }
+        next_round(&space, &repo, 2);
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, a_finding(), 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 4).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 2), "brief").unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 5).unwrap();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        assert!(space.fixes(&name_of(&repo), 2).exists());
+        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+
+        changes(repo.path());
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 2);
+        said.closed
+    }
+
+    #[test]
+    fn of_run_blames_no_file_the_round_already_held_back() {
+        let nothing = ends_after(|_| {});
+        let one_removed = ends_after(|root| fs::remove_file(root.join("notes.env")).unwrap());
+
+        assert_eq!(nothing, None);
+        assert_eq!(one_removed, None);
+    }
+
+    #[test]
+    fn of_run_stops_and_names_only_the_files_held_back_since_the_round() {
+        let added = ends_after(|root| fs::write(root.join("new.key"), "key\n").unwrap());
+
+        assert_eq!(
+            added,
+            closed(
+                Close::Stopped,
+                "the delivery after round 2 changed nothing a reviewer reads, and 1 new file is held back: `new.key` (named like a secret). Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`"
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_names_a_file_held_back_after_the_last_round_when_the_run_is_ready() {
+        let (_state, repo, space, hc) = answered(Proposal::Wontfix);
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 has nothing left for its worker to fix, 1 finding still open, and 1 new file is held back: `.env` (named like a secret)"
+            )
+        );
+    }
+
+    #[test]
+    fn retry_keeps_a_review_open_while_its_worker_has_findings_and_a_file_is_held_back() {
+        let (_state, repo, space, hc) = answered(Proposal::Fixed);
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+        review::start(&space, "sp1", repo.path(), None, 11).unwrap();
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 12);
+
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
     fn of_run_keeps_a_review_open_while_one_finding_to_fix_is_not_declined() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
@@ -952,6 +1044,24 @@ mod tests {
             closed(
                 Close::Ready,
                 "it got no review: no file differs from the base"
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_says_what_was_held_back_when_nothing_else_differs_from_the_base() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+        deliver(&space, Some(repo.path()));
+
+        let said = of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "it got no review: no file differs from the base, and 1 new file is held back: `.env` (named like a secret)"
             )
         );
     }

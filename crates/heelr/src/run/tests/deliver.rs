@@ -2,6 +2,8 @@
 
 use std::assert_matches;
 
+use tempfile::TempDir;
+
 use super::*;
 use crate::error::error_of;
 
@@ -66,6 +68,7 @@ fn ready_says_how_many_checks_passed_and_where() {
             run: "fix-anchors".to_string(),
             checks: 2,
             folder: Some(repo.path().to_path_buf()),
+            held_back: Vec::new(),
         }
     );
 }
@@ -203,6 +206,7 @@ fn ready_passes_a_repository_that_declares_no_checks() {
             run: "fix-anchors".to_string(),
             checks: 0,
             folder: None,
+            held_back: Vec::new(),
         }
     );
     assert_eq!(records.len(), 1);
@@ -266,6 +270,7 @@ fn ready_to_text_says_how_many_checks_passed_and_where() {
         run: "fix-anchors".to_string(),
         checks,
         folder: folder.map(PathBuf::from),
+        held_back: Vec::new(),
     };
 
     let none = ready(0, None).to_text();
@@ -349,4 +354,155 @@ fn unchanged_cannot_say_for_a_record_with_no_tree() {
     };
 
     assert_eq!(unchanged(&space, &record), None);
+}
+
+#[test]
+fn deliver_names_the_new_files_a_review_holds_back_and_leaves_them_out_of_its_tree() {
+    let state = tempfile::tempdir().unwrap();
+    let repo = crate::git::fixture::repository();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let before = work_tree(&space, repo.path());
+    fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+
+    let ready = deliver(
+        &worker(),
+        state.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(0)),
+    )
+    .unwrap();
+
+    let records = space.progress().read::<Progress>().unwrap().records;
+    assert_eq!(ready.held_back.len(), 1);
+    assert_eq!(
+        ready.to_text(),
+        "run fix-anchors is ready: no `.heelr.json` declares checks for this folder\n\
+         no reviewer reads these new files, because they're large or named like a secret: \
+         `.env` (named like a secret). If the work needs one that holds no secret, commit it \
+         and deliver again. If you can't commit one it needs, say so when you end your turn: \
+         only the engineer can add it, with `heelr review start --include <path> --read`"
+    );
+    assert!(before.is_some());
+    assert_eq!(records[0].tree, before);
+}
+
+/// Delivers the work in `repo` at `at`, and gives what came of it with its record.
+fn delivered_at(state: &TempDir, repo: &TempDir, at: u64) -> (Delivered, Progress) {
+    let checks = |_: &Path, _: &[String]| Ok(Some(0));
+    let ready = deliver(&worker(), state.path(), repo.path(), None, || at, checks).unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let mut records = space.progress().read::<Progress>().unwrap().records;
+    (ready, records.pop().unwrap())
+}
+
+/// Opens a round at `at` with the file at `path` in it.
+fn include(state: &TempDir, repo: &TempDir, path: &str, at: u64) {
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let include = [PathBuf::from(path)];
+    crate::review::start_with(&space, "sp1", repo.path(), None, &include, at).unwrap();
+}
+
+#[test]
+fn deliver_leaves_out_of_its_list_a_file_the_review_includes() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    for name in ["one.key", "two.key"] {
+        fs::write(repo.path().join(name), "key\n").unwrap();
+    }
+    let listed = |ready: &Delivered| -> Vec<String> {
+        let files = ready.held_back.iter();
+        files.map(|file| file.path.clone()).collect()
+    };
+
+    let (before, _) = delivered_at(&state, &repo, 5);
+    include(&state, &repo, "one.key", 6);
+    let (after, _) = delivered_at(&state, &repo, 7);
+
+    assert_eq!(listed(&before), ["one.key", "two.key"]);
+    assert_eq!(listed(&after), ["two.key"]);
+}
+
+#[test]
+fn unchanged_sees_an_edit_to_an_included_file() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    let space = Space::new(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("one.key"), "key\n").unwrap();
+    include(&state, &repo, "one.key", 6);
+    let (_, delivered) = delivered_at(&state, &repo, 7);
+
+    let before = unchanged(&space, &delivered);
+    fs::write(repo.path().join("one.key"), "edited\n").unwrap();
+    let after = unchanged(&space, &delivered);
+
+    assert_eq!((before, after), (Some(true), Some(false)));
+}
+
+#[test]
+fn unchanged_sees_an_edit_to_a_file_included_after_the_delivery() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    let space = Space::new(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("one.key"), "key\n").unwrap();
+    let (_, delivered) = delivered_at(&state, &repo, 5);
+    include(&state, &repo, "one.key", 6);
+
+    let before = unchanged(&space, &delivered);
+    fs::write(repo.path().join("one.key"), "edited\n").unwrap();
+    let after = unchanged(&space, &delivered);
+
+    assert_eq!((before, after), (Some(true), Some(false)));
+}
+
+#[test]
+fn unchanged_sees_an_edit_that_a_round_with_a_newly_included_file_froze() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    let space = Space::new(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("one.key"), "key\n").unwrap();
+    let (_, delivered) = delivered_at(&state, &repo, 5);
+    fs::write(repo.path().join("kept.txt"), "edited\n").unwrap();
+    include(&state, &repo, "one.key", 6);
+
+    assert_eq!(unchanged(&space, &delivered), Some(false));
+}
+
+#[test]
+fn deliver_has_a_file_that_was_included_while_the_round_already_had_it() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    let space = Space::new(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("data.sql"), "small\n").unwrap();
+    let (_, small) = delivered_at(&state, &repo, 5);
+    crate::review::start(&space, "sp1", repo.path(), None, 6).unwrap();
+    include(&state, &repo, "data.sql", 7);
+
+    let before = unchanged(&space, &small);
+    let limit = usize::try_from(crate::git::held_back::LARGEST).unwrap();
+    fs::write(repo.path().join("data.sql"), vec![b'x'; limit + 1]).unwrap();
+    let grown = unchanged(&space, &small);
+    let (ready, large) = delivered_at(&state, &repo, 8);
+
+    assert_eq!((before, grown), (Some(true), Some(false)));
+    assert_eq!(ready.held_back, []);
+    assert_eq!(unchanged(&space, &large), Some(true));
+}
+
+#[test]
+fn unchanged_sees_an_edit_that_a_round_after_the_including_one_froze() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    let space = Space::new(state.path(), "sp1").unwrap();
+    for name in ["one.key", "two.key"] {
+        fs::write(repo.path().join(name), "key\n").unwrap();
+    }
+    let (_, delivered) = delivered_at(&state, &repo, 5);
+    include(&state, &repo, "one.key", 6);
+    include(&state, &repo, "two.key", 7);
+
+    let before = unchanged(&space, &delivered);
+    fs::write(repo.path().join("one.key"), "edited\n").unwrap();
+    crate::review::start(&space, "sp1", repo.path(), None, 8).unwrap();
+    let after = unchanged(&space, &delivered);
+    fs::write(repo.path().join("one.key"), "key\n").unwrap();
+    let undone = unchanged(&space, &delivered);
+
+    assert_eq!((before, after), (Some(true), Some(false)));
+    assert_eq!(undone, Some(true));
 }

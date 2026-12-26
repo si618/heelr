@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::error::Error;
 use crate::state::Space;
+use crate::text::size_text;
 
 use super::SCHEMA;
 
@@ -130,20 +131,6 @@ impl Opened {
             out.push(self.text.trim_end().to_string());
         }
         out.join("\n")
-    }
-}
-
-/// A size as the dialog words it: `812 B`, `256 KiB`, or `1.2 MiB`.
-pub(crate) fn size_text(bytes: u64) -> String {
-    const KIB: u64 = 1024;
-    const MIB: u64 = KIB * KIB;
-    if bytes < KIB {
-        format!("{bytes} B")
-    } else if bytes < MIB {
-        format!("{} KiB", bytes / KIB)
-    } else {
-        let tenths = bytes * 10 / MIB;
-        format!("{}.{} MiB", tenths / 10, tenths % 10)
     }
 }
 
@@ -689,15 +676,6 @@ mod tests {
 
         assert_eq!(opened.text, "{\"a\":1}\n{\"a\":2}");
         assert_eq!(opened.cut, None);
-    }
-
-    #[test]
-    fn size_text_words_bytes_kib_and_mib() {
-        assert_eq!(size_text(812), "812 B");
-        assert_eq!(size_text(1024), "1 KiB");
-        assert_eq!(size_text(MOST_BYTES), "256 KiB");
-        assert_eq!(size_text(1024 * 1024), "1.0 MiB");
-        assert_eq!(size_text(1024 * 1024 * 5 / 4), "1.2 MiB");
     }
 
     #[test]

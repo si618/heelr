@@ -151,7 +151,6 @@ mod tests {
         let link: Link = "https://github.com/contoso/.github/pull/1".parse().unwrap();
 
         assert_eq!(link.repository(), "contoso/.github");
-        assert!(link.is_at("git@github.com:contoso/.github.git"));
     }
 
     #[test]

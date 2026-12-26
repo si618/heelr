@@ -14,7 +14,7 @@ Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wiki
 
 ![Heelr architecture: the Herdr app and the agents in herdr-core terminals call the heelr CLI, which alone writes state and publishes the progress report](assets/architecture.svg)
 
-The drover, its workers, the inbox, the progress report, and the review of a run are built. Reviewing a pull request and the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
+The drover, its workers, the inbox, the progress report, and the review of a run are built. The drover route, the space's plan, is built as far as its file and `heelr route`. Reviewing a pull request and the rest of the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
 
 ## Trying it
 
@@ -113,6 +113,8 @@ When a worker delivers a run, the watcher starts its review, with no command fro
 2. A verifier tries to refute each finding, and votes.
 3. The confirmed findings of `should` or `must` go back to the worker.
 4. The worker fixes or declines each, and delivers again, which opens the next round.
+
+A round leaves out a new file over 1 MiB, or one named like a secret, such as `.env`, until it's committed. The review names each one, and `heelr review start --include <path> --read` opens a round with it in and has it read.
 
 The review ends when a round leaves nothing to fix, and the run is then ready for you. After three rounds in a row with findings, it stops and waits for you. `Fix it` and `Send` give the worker up to three more.
 

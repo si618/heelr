@@ -11,6 +11,22 @@ use crate::state::Demo;
 /// A command that runs only in a terminal of one kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    /// `heelr route set`, which makes the drover route, or changes its head.
+    RouteSet,
+    /// `heelr route add`, which adds a step to it.
+    RouteAdd,
+    /// `heelr route edit`, which changes a step's texts.
+    RouteEdit,
+    /// `heelr route move`, which reorders a step.
+    RouteMove,
+    /// `heelr route remove`, which removes one.
+    RouteRemove,
+    /// `heelr route next`, which says which step is next.
+    RouteNext,
+    /// `heelr route done`, which marks one done.
+    RouteDone,
+    /// `heelr route note`, which records a reason in its journal.
+    RouteNote,
     /// `heelr run status`, which a worker runs after each step.
     RunStatus,
     /// `heelr run deliver`, which a worker runs when its run is done.
@@ -23,6 +39,8 @@ pub enum Command {
     NewsRead,
     /// `heelr news wait`, which the drover keeps running to catch the news it hasn't read.
     NewsWait,
+    /// `heelr review start --include`, which puts a file held back in a round.
+    ReviewInclude,
     /// `heelr review finding`, which a round's reviewer runs for each defect.
     ReviewFinding,
     /// `heelr review vote`, which a verifier runs for each finding it judges.
@@ -99,16 +117,25 @@ const AGENTS: &[Role] = &[
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 37] = [
         Self::UpSet,
         Self::Pause,
         Self::Resume,
+        Self::RouteSet,
+        Self::RouteAdd,
+        Self::RouteEdit,
+        Self::RouteMove,
+        Self::RouteRemove,
+        Self::RouteNext,
+        Self::RouteDone,
+        Self::RouteNote,
         Self::RunStatus,
         Self::RunDeliver,
         Self::RunDone,
         Self::NewsRead,
         Self::NewsWait,
         Self::Start,
+        Self::ReviewInclude,
         Self::ReviewFinding,
         Self::ReviewVote,
         Self::ReviewDone,
@@ -133,12 +160,21 @@ impl Command {
     /// The command as a person types it.
     pub fn name(self) -> &'static str {
         match self {
+            Self::RouteSet => "heelr route set",
+            Self::RouteAdd => "heelr route add",
+            Self::RouteEdit => "heelr route edit",
+            Self::RouteMove => "heelr route move",
+            Self::RouteRemove => "heelr route remove",
+            Self::RouteNext => "heelr route next",
+            Self::RouteDone => "heelr route done",
+            Self::RouteNote => "heelr route note",
             Self::RunStatus => "heelr run status",
             Self::RunDeliver => "heelr run deliver",
             Self::RunDone => "heelr run done",
             Self::NewsRead => "heelr news read",
             Self::NewsWait => "heelr news wait",
             Self::Start => "heelr start",
+            Self::ReviewInclude => "heelr review start --include",
             Self::ReviewFinding => "heelr review finding",
             Self::ReviewVote => "heelr review vote",
             Self::ReviewDone => "heelr review done",
@@ -174,8 +210,19 @@ impl Command {
             Self::ReflectSuggest | Self::ReflectDone => Runs::In(REFLECTOR),
             Self::Start => Runs::In(AGENTS),
             Self::Watch => Runs::In(WATCH),
-            Self::Reflect | Self::ReflectShow | Self::ReviewDecide => Runs::EngineerOr(DROVER),
-            Self::ReviewComment
+            Self::Reflect
+            | Self::ReflectShow
+            | Self::RouteSet
+            | Self::RouteAdd
+            | Self::RouteEdit
+            | Self::RouteMove
+            | Self::RouteRemove
+            | Self::RouteNext
+            | Self::RouteDone
+            | Self::RouteNote
+            | Self::ReviewDecide => Runs::EngineerOr(DROVER),
+            Self::ReviewInclude
+            | Self::ReviewComment
             | Self::ReviewAsk
             | Self::ReviewOpen
             | Self::ReviewSend

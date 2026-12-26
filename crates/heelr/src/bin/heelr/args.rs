@@ -5,7 +5,7 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use clap::{ArgGroup, Parser, Subcommand};
+use clap::{ArgGroup, Args, Parser, Subcommand};
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
 use heelr::commands::Audience;
 use heelr::{findings, learn, playbook, settings};
@@ -36,7 +36,7 @@ pub(crate) struct Cli {
 
 /// Who runs each command, by its name. `heelr --commands` lists the engineer's, and a test
 /// fails when a command has no audience here, or has two.
-pub(crate) const AUDIENCE: [(&str, Audience); 25] = [
+pub(crate) const AUDIENCE: [(&str, Audience); 26] = [
     ("status", Audience::Both),
     ("inbox", Audience::Both),
     ("state", Audience::Both),
@@ -48,6 +48,7 @@ pub(crate) const AUDIENCE: [(&str, Audience); 25] = [
     ("down", Audience::Engineer),
     ("pause", Audience::Engineer),
     ("resume", Audience::Engineer),
+    ("route", Audience::Both),
     ("run", Audience::Agent),
     ("news", Audience::Agent),
     ("start", Audience::Agent),
@@ -237,6 +238,11 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show the drover route, the space's plan, and change it
+    Route {
+        #[command(subcommand)]
+        command: RouteCommand,
+    },
     /// Start workers, and report how far a run has got
     Run {
         #[command(subcommand)]
@@ -356,6 +362,133 @@ pub(crate) enum Command {
     },
 }
 
+/// What every `heelr route` command takes.
+#[derive(Debug, Args)]
+pub(crate) struct RouteOf {
+    /// The space whose route it is. Defaults to the space of the terminal this runs in
+    #[arg(long)]
+    pub(crate) space: Option<String>,
+    /// Print JSON instead of text
+    #[arg(long)]
+    pub(crate) json: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum RouteCommand {
+    /// Print how far the route has got, its steps, and which is next
+    Show {
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Make the route, or change its head. Each text is one line
+    #[command(group(ArgGroup::new("head").args(["title", "about", "base"]).required(true).multiple(true)))]
+    Set {
+        /// The route's title. A new route needs it
+        #[arg(long, allow_hyphen_values = true)]
+        title: Option<String>,
+        /// What the space is for. A new route needs it
+        #[arg(long, allow_hyphen_values = true)]
+        about: Option<String>,
+        /// The branch the work merges into. A new route takes the one `origin/HEAD` names
+        #[arg(long)]
+        base: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Add a step, at the end unless `--after` or `--first` says where
+    Add {
+        /// The step's id, in kebab-case, which every other command names it by
+        id: String,
+        /// The step's title, on one line
+        #[arg(allow_hyphen_values = true)]
+        title: String,
+        /// Put it after this step
+        #[arg(long, value_name = "ID", conflicts_with = "first")]
+        after: Option<String>,
+        /// Put it before every other step
+        #[arg(long)]
+        first: bool,
+        /// What has to be true for the engineer to approve it, on one line
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        done_when: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Change a step's title, or when it's done
+    #[command(group(ArgGroup::new("texts").args(["title", "done_when"]).required(true).multiple(true)))]
+    Edit {
+        /// The step's id
+        id: String,
+        /// Its new title, on one line
+        #[arg(long, allow_hyphen_values = true)]
+        title: Option<String>,
+        /// What has to be true for the engineer to approve it, on one line
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        done_when: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Put a step in another place
+    #[command(group(ArgGroup::new("place").args(["after", "first"]).required(true)))]
+    Move {
+        /// The step's id
+        id: String,
+        /// Put it after this step
+        #[arg(long, value_name = "ID")]
+        after: Option<String>,
+        /// Put it before every other step
+        #[arg(long)]
+        first: bool,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Remove a step. Refused while the run its `run` line names isn't done
+    Remove {
+        /// The step's id
+        id: String,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Say which step is next. Refused for a step that has a marker
+    #[command(group(ArgGroup::new("which").args(["id", "none"]).required(true)))]
+    Next {
+        /// The step's id
+        id: Option<String>,
+        /// Say that no step is next
+        #[arg(long)]
+        none: bool,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Mark a step done. Refused while the run its `run` line names isn't done
+    Done {
+        /// The step's id
+        id: String,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Record a reason in the route's journal, such as what the engineer chose and why. A
+    /// decision on a finding goes in `heelr review decide`
+    Note {
+        /// The reason
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+        /// The step it's about
+        #[arg(long, value_name = "ID")]
+        step: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Print the journal: each change to the route, and each reason
+    Journal {
+        /// Print only what's about this step, and each change that made it next
+        #[arg(long, value_name = "ID")]
+        step: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum DemoCommand {
     /// Say whether this machine runs a demo
@@ -426,15 +559,19 @@ pub(crate) enum ReflectCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ReviewCommand {
-    /// Open the next round for the worktree this runs in: freeze its files, uncommitted and untracked ones too
+    /// Open the next round for the worktree this runs in: freeze its files, uncommitted ones too. A new file over 1 MiB, or named like a secret, is held back and listed
     Start {
         /// The commit to compare with, for the first round. Defaults to where the branch started
         #[arg(long)]
         base: Option<String>,
+        /// A file to have in this round and every later one, though it would be held back. Repeat it for each. Only the engineer's terminal takes it
+        #[arg(long, value_name = "PATH")]
+        include: Vec<PathBuf>,
         /// Start the reviewer on the round: a fresh agent that records what it finds
         #[arg(long)]
         read: bool,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -473,7 +610,8 @@ pub(crate) enum ReviewCommand {
         /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
         reviewer: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -503,7 +641,8 @@ pub(crate) enum ReviewCommand {
         /// The earlier finding on its line that this one is the same defect as
         #[arg(long, value_name = "FINDING")]
         same_as: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -512,7 +651,8 @@ pub(crate) enum ReviewCommand {
     },
     /// Start the latest round's verifiers: fresh agents that each try to refute every finding
     Verify {
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -527,7 +667,8 @@ pub(crate) enum ReviewCommand {
         /// Why you couldn't read what you were given. The round then isn't clean
         #[arg(long)]
         not_reviewed: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -556,7 +697,8 @@ pub(crate) enum ReviewCommand {
         /// What you changed, or why you changed nothing
         #[arg(long, allow_hyphen_values = true)]
         note: String,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -576,7 +718,8 @@ pub(crate) enum ReviewCommand {
         /// or F1
         #[arg(long, conflicts_with_all = ["round", "submission"])]
         ask: Option<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -624,7 +767,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -667,7 +811,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -707,7 +852,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -726,7 +872,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -738,7 +885,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -754,7 +902,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -770,7 +919,8 @@ pub(crate) enum ReviewCommand {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -793,7 +943,8 @@ pub(crate) enum ReviewCommand {
         /// a large diff and marks each `held`. Give it once for each file
         #[arg(long, value_name = "PATH")]
         rows: Vec<String>,
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -802,7 +953,8 @@ pub(crate) enum ReviewCommand {
     },
     /// Show the latest round for the worktree this runs in, as it was frozen, and what each earlier one came to
     Show {
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in.
+        /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text
@@ -927,7 +1079,7 @@ pub(crate) enum RunCommand {
     /// `heelr session` by another name, for a worker template whose command is `claude $(heelr run session)`
     #[command(hide = true)]
     Session,
-    /// Hand in this terminal's run: it is ready once the checks in the repository's `.heelr.json` pass. It runs only in a worker's terminal
+    /// Hand in this terminal's run: it is ready once the checks in the repository's `.heelr.json` pass. It lists each new file a review would hold back. It runs only in a worker's terminal
     Deliver {
         /// One short line on what the run did
         text: Option<String>,
@@ -1251,14 +1403,10 @@ mod tests {
 pub(crate) enum PrCommand {
     /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
     ///
-    /// It needs a public repository, and an open space that works in a clone of it.
+    /// It needs a public repository. It downloads less when this folder or a terminal is in a clone
     Review {
         /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
         url: String,
-        /// The space to open it in, which has to work in a clone. Defaults to the one that holds
-        /// its review, else this terminal's, else the newest that does
-        #[arg(long)]
-        space: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

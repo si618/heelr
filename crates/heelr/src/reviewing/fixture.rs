@@ -30,9 +30,14 @@ pub(super) fn watcher() -> FakeHc {
 
 /// Records what `heelr run deliver` records for `fix-anchors`, delivered in `folder`.
 pub(super) fn deliver(space: &Space, folder: Option<&Path>) {
+    deliver_at(space, folder, 1);
+}
+
+/// [`deliver`], at `at`.
+pub(super) fn deliver_at(space: &Space, folder: Option<&Path>, at: u64) {
     let record = Progress {
         run: "fix-anchors".to_string(),
-        at: 1,
+        at,
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
@@ -202,6 +207,16 @@ pub(super) fn owed_of(repo: &TempDir) -> Owed {
 pub(super) fn next_round(space: &Space, repo: &TempDir, at: u64) {
     fs::write(repo.path().join("more.txt"), format!("round at {at}\n")).unwrap();
     review::start(space, "sp1", repo.path(), None, at).unwrap();
+}
+
+/// Adds a held-back file to the review of `repo`, which opens a round, and has the reviewer
+/// find nothing in it.
+pub(super) fn include_and_find_nothing(space: &Space, repo: &TempDir, at: u64) {
+    fs::write(repo.path().join("held.key"), "key\n").unwrap();
+    let include = ["held.key".into()];
+    let review = review::start_with(space, "sp1", repo.path(), None, &include, at).unwrap();
+    assert_eq!(review.outcome, review::Outcome::Opened);
+    findings::done(space, repo.path(), None, Reviewer::Standards, None, at).unwrap();
 }
 
 /// A review whose round 1 handed F1 back to the worker of `fix-anchors`, which then

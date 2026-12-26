@@ -169,7 +169,14 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
         1,
         9,
         (head.clone(), BaseFrom::Head),
-        (head.clone(), Some(head.clone())),
+        (
+            Frozen {
+                id: head.clone(),
+                held_back: Vec::new(),
+            },
+            Some(head.clone()),
+        ),
+        Vec::new(),
     );
 
     assert_matches!(error_of(&second), Some(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree);

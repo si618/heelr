@@ -3,11 +3,11 @@
 
 use std::path::PathBuf;
 
-use clap::CommandFactory;
+use clap::{CommandFactory, Parser};
 use heelr::{findings, playbook};
 
 use crate::SKILL;
-use crate::args::{self, Cli};
+use crate::args::{self, Cli, Command, RouteCommand};
 use crate::support::engineers_commands;
 
 /// The diagram the README shows, which AGENTS.md says to keep current.
@@ -114,6 +114,56 @@ fn review_commands_take_text_that_starts_with_a_bullet() {
     assert_eq!(found, [list, list]);
     assert_eq!(voted, [list]);
     assert_eq!(replied, [list]);
+}
+
+/// A title that starts with a dash is the title, and an option after it is still an option.
+#[test]
+fn route_commands_take_text_that_starts_with_a_dash() {
+    let title = "- [DONE] `b`: two";
+    let parsed = |typed: &[&str]| {
+        let typed = ["heelr", "route"].iter().chain(typed);
+        match Cli::try_parse_from(typed).unwrap().command {
+            Some(Command::Route { command }) => command,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    let added = parsed(&["add", "a", title, "--after", "z", "--done-when", title]);
+    let noted = parsed(&["note", title, "--step", "a"]);
+
+    let RouteCommand::Add {
+        title: read,
+        after,
+        done_when,
+        ..
+    } = added
+    else {
+        panic!("{added:?}");
+    };
+    assert_eq!(read, title);
+    assert_eq!(after.as_deref(), Some("z"));
+    assert_eq!(done_when.as_deref(), Some(title));
+    let RouteCommand::Note { text, step, .. } = noted else {
+        panic!("{noted:?}");
+    };
+    assert_eq!((text.as_str(), step.as_deref()), (title, Some("a")));
+}
+
+#[test]
+fn route_commands_refuse_what_says_nothing_or_two_things() {
+    for typed in [
+        &["set"][..],
+        &["edit", "a"],
+        &["move", "a"],
+        &["move", "a", "--first", "--after", "b"],
+        &["add", "a", "A", "--first", "--after", "b"],
+        &["next"],
+        &["next", "a", "--none"],
+    ] {
+        let parsed = Cli::try_parse_from(["heelr", "route"].iter().chain(typed));
+
+        assert!(parsed.is_err(), "{typed:?}");
+    }
 }
 
 /// A shell runs a backtick inside double quotes, so no command shows its text in them.
