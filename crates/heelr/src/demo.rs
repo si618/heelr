@@ -45,7 +45,7 @@ pub use options::Options;
 #[cfg(test)]
 pub(crate) use script::TASKS;
 pub(crate) use script::{fake_finder, fake_reading, fake_reflecting, fake_verifying};
-use script::{fake_route, route, works};
+use script::{fake_route, fake_scripts, route, works};
 
 /// The step that frees this machine for a new demo, for [`Error::DemoExists`].
 const END_DEMO: &str = "run `heelr demo end` first";
@@ -496,7 +496,11 @@ fn make(
     // From here every command reads the demo's state for this space.
     let space = Space::new(root, &demo.space)?;
     let route = if demo.fake {
-        fake_route(&demo.folder, &demo.folder.join("fake"))
+        let briefs = demo.folder.join("fake");
+        for (path, script) in fake_scripts(&demo.folder, &briefs) {
+            write_whole(&path, &script)?;
+        }
+        fake_route(&briefs)
     } else {
         route(
             &repo,

@@ -1,7 +1,7 @@
 //! What a demo's agents are told: the route a real drover follows, and the scenarios the
 //! fake agents play in a demo that needs no model.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
@@ -220,6 +220,9 @@ const FAKE_READ_MS: u64 = 2000;
 /// The runs a demo's drover starts.
 const RUNS: [&str; 2] = ["alpha", "beta"];
 
+/// The name of the fake drover's script.
+const DROVER_SCRIPT: &str = "drover";
+
 /// What the fake drover says on line 6 of a run's file, in the engineer's place.
 const ENGINEER_COMMENT: &str = "Add a seventh step after this one.";
 
@@ -227,21 +230,48 @@ const ENGINEER_COMMENT: &str = "Add a seventh step after this one.";
 const ENGINEER_BODY: &str =
     "A demo's drover stands in for the engineer here, so the demo shows an engineer's round.";
 
-/// The route of a demo with fake agents: the scenario its drover plays, as
-/// `heelr-fake-agent` reads one. It does what [`route`] asks of a real drover, and gives
+/// Where the fake demo keeps `name`'s script, in `briefs`: a run's, or [`DROVER_SCRIPT`]'s.
+fn script_file(briefs: &Path, name: &str) -> PathBuf {
+    briefs.join(format!("{name}.json"))
+}
+
+/// Each script the fake drover and its workers play, with the file in `briefs` it goes in.
+/// `folder` is the demo's folder.
+pub(super) fn fake_scripts(folder: &Path, briefs: &Path) -> Vec<(PathBuf, String)> {
+    let mut scripts = vec![(
+        script_file(briefs, DROVER_SCRIPT),
+        fake_drover(folder, briefs),
+    )];
+    scripts.extend(RUNS.map(|run| (script_file(briefs, run), fake_scenario(run))));
+    scripts
+}
+
+/// The route of a demo with fake agents, for a person who opens it. It names the drover's
+/// script in `briefs`, which `heelr-fake-agent` plays.
+pub(super) fn fake_route(briefs: &Path) -> String {
+    format!(
+        "# Route
+
+This space runs a Heelr demo with fake agents. The drover starts two runs, `alpha` and `beta`, each in a worktree of its own, and stands in for the engineer: it asks each run for one change, then approves it.
+
+Done: both runs are approved, and `alpha` is ended as if its work were merged.
+
+The fake drover plays this script in place of a model: `{}`
+",
+        script_file(briefs, DROVER_SCRIPT).display()
+    )
+}
+
+/// The scenario the fake drover plays. It does what [`route`] asks of a real drover, and gives
 /// each run a worktree of its own in `folder`, the demo's folder, because a review reads
-/// one worktree. The drover writes each worker's brief, which holds that worker's
-/// scenario, in `briefs`.
+/// one worktree. The drover writes each worker's brief in `briefs`.
 ///
 /// A demo has no engineer, so the drover then plays the engineer's round too. Once both
 /// runs are ready it adds a pending comment on each and asks for changes, and once both are ready
 /// again it approves each, and waits for the news that says so. Then it ends the first run
 /// with `heelr run done`, as a drover does once the engineer has merged a run's work. The
 /// workers' learnings stay unread, so `heelr demo end` starts a reflector on them.
-///
-/// The route is Markdown that holds the scenario in a fenced `json` block, as a brief is,
-/// so the `heelr-debug` dialog shows it as code.
-pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
+fn fake_drover(folder: &Path, briefs: &Path) -> String {
     let text = |path: &Path| {
         path.to_str()
             .expect("`start` should refuse a folder that isn't Unicode")
@@ -253,11 +283,10 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
         json!({ "say": "The route asks for two runs, alpha and beta." }),
     ];
     for run in RUNS {
-        // Markdown, as every brief is, so the `heelr-debug` dialog shows the scenario as code.
         let brief = text(&briefs.join(format!("{run}.md")));
         let worktree = text(&folder.join(run));
         steps.push(json!({ "run": ["git", "worktree", "add", "--quiet", "-b", run, worktree] }));
-        steps.push(json!({ "write": { "path": brief, "text": fake_brief(run) } }));
+        steps.push(json!({ "write": { "path": brief, "text": fake_brief(run, briefs) } }));
         // A worker starts in the folder `heelr run start` runs in.
         steps.push(json!({ "run_in": {
             "folder": worktree,
@@ -319,25 +348,29 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
                 folder.display()
             )
     }));
-    fenced(
-        "Route",
-        "The fake drover plays this scenario in place of a model.",
-        &scenario(&steps),
-    )
+    scenario(&steps)
 }
 
-/// Markdown with `heading` and `about`, then `scenario` in a fenced `json` block, which
-/// `heelr-fake-agent` reads.
-fn fenced(heading: &str, about: &str, scenario: &str) -> String {
-    format!("# {heading}\n\n{about}\n\n```json\n{scenario}\n```\n")
-}
+/// The brief of a fake worker on `run`, as a real one reads: what to build, when it's done,
+/// and what to report. It names the run's script in `briefs`, which the worker plays.
+fn fake_brief(run: &str, briefs: &Path) -> String {
+    format!(
+        "# Brief: {run}
 
-/// The brief of a fake worker on `run`: Markdown that holds its [`fake_scenario`].
-fn fake_brief(run: &str) -> String {
-    fenced(
-        &format!("Brief: {run}"),
-        "A fake worker plays this scenario in place of a model.",
-        &fake_scenario(run),
+Make the sample repository refuse work it can't do:
+
+- **Orders:** in `src/Orders/OrderService.cs` and `web/src/orders.ts`, refuse an order with no lines or more than 50. Remove `src/Orders/LegacyTotals.cs`, because nothing calls it.
+- **Ledger:** in `crates/ledger/src/`, make `post` refuse a posting that would overdraw an account.
+- **Notes:** say what changed in `docs/orders.md` and `docs/changelog.md`.
+
+Work in 5 steps, and add a line to `{run}.txt` for each.
+
+- **Done:** `{run}.txt` has a line for each step, and `heelr run deliver` passed.
+- **Report:** run `heelr run status` after each step. Make each change a review asks for, answer it with `heelr review reply`, and deliver again.
+
+A fake worker plays this script in place of a model: `{}`
+",
+        script_file(briefs, run).display()
     )
 }
 
@@ -856,7 +889,7 @@ mod tests {
 
     #[test]
     fn fake_route_leaves_the_reflector_to_the_demos_end() {
-        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+        let route = fake_drover(Path::new("/demo"), Path::new("/briefs"));
 
         let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
@@ -869,18 +902,11 @@ mod tests {
     }
 
     #[test]
-    fn a_fake_brief_holds_a_scenario_that_writes_five_steps_and_delivers() {
-        let folder = tempfile::tempdir().unwrap();
-        let brief = folder.path().join("beta.md");
-        fs::write(&brief, fake_brief("beta")).unwrap();
+    fn a_fake_workers_script_writes_five_steps_and_delivers() {
         let ready = ["heelr", "run", "deliver", "wrote 5 steps"].map(String::from);
         let third = ["heelr", "run", "status", "wrote step 3", "--done", "60"].map(String::from);
 
-        let scenario = heelr_fake_agent::scenario_in(
-            &format!("Read your brief at {}.", brief.display()),
-            Path::new("."),
-        )
-        .unwrap();
+        let scenario = heelr_fake_agent::scenario_of(&fake_scenario("beta")).unwrap();
 
         let appended: Vec<&Step> = scenario
             .steps
@@ -904,42 +930,63 @@ mod tests {
     }
 
     #[test]
-    fn fake_route_is_markdown_with_its_scenario_in_a_json_fence() {
-        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+    fn fake_route_and_each_fake_brief_read_as_prose_and_name_the_script_they_stand_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let scripts = fake_scripts(Path::new("/demo"), folder.path());
+        for (path, script) in &scripts {
+            fs::write(path, script).unwrap();
+        }
+        let documents = [
+            (fake_route(folder.path()), "space\u{a0}drover"),
+            (fake_brief("alpha", folder.path()), "alpha"),
+            (fake_brief("beta", folder.path()), "beta"),
+        ];
 
-        let (head, fence) = route.split_once("\n\n```json\n").unwrap();
-        let json = fence.strip_suffix("\n```\n").unwrap();
+        for (text, title) in documents {
+            let file = folder.path().join("read.md");
+            fs::write(&file, &text).unwrap();
+            let message = format!("Read {}.", file.display());
+            let played = heelr_fake_agent::scenario_in(&message, Path::new(".")).unwrap();
 
-        assert_eq!(
-            head,
-            "# Route\n\nThe fake drover plays this scenario in place of a model."
-        );
-        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(json).unwrap();
-        assert_eq!(
-            scenario.steps[0],
-            Step::Title("space\u{a0}drover".to_string())
-        );
+            assert_eq!(played.steps[0], Step::Title(title.to_string()));
+            assert!(text.contains("Done:"), "{text}");
+            assert!(!text.contains("```") && !text.contains("steps\""), "{text}");
+        }
+        assert_eq!(scripts.len(), 3);
     }
 
     #[test]
-    fn fake_route_writes_each_brief_as_markdown_with_its_scenario_in_a_json_fence() {
-        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+    fn a_fake_brief_names_only_files_its_script_changes() {
+        let briefs = Path::new("/briefs");
+        let script = script_file(briefs, "alpha").display().to_string();
 
-        let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
+        let brief = fake_brief("alpha", briefs);
 
-        let written = scenario.steps.iter().find_map(|step| match step {
-            Step::Write(file) => Some(file),
-            _ => None,
+        for path in brief.split('`').filter(|word| word.contains('/')) {
+            let known = path == script || sample::all().any(|sample| sample.path.starts_with(path));
+            assert!(known, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_fake_drover_writes_each_brief_it_starts_a_worker_with() {
+        let drover = fake_drover(Path::new("/demo"), Path::new("/briefs"));
+
+        let scenario = heelr_fake_agent::scenario_of(&drover).unwrap();
+
+        let written: Vec<&FileText> = scenario
+            .steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Write(file) => Some(file),
+                _ => None,
+            })
+            .collect();
+        let wanted = RUNS.map(|run| FileText {
+            path: Path::new("/briefs").join(format!("{run}.md")),
+            text: fake_brief(run, Path::new("/briefs")),
         });
-        let written = written.expect("the drover should write a brief");
-        assert_eq!(written.path, Path::new("/briefs").join("alpha.md"));
-        let fenced = format!("\n\n```json\n{}\n```\n", fake_scenario("alpha"));
-        assert!(
-            written.text.starts_with("# Brief: alpha\n"),
-            "{}",
-            written.text
-        );
-        assert!(written.text.ends_with(&fenced), "{}", written.text);
+        assert_eq!(written, wanted.iter().collect::<Vec<_>>());
     }
 
     #[test]
@@ -986,7 +1033,7 @@ mod tests {
 
     #[test]
     fn fake_route_ends_alpha_with_run_done_once_both_runs_are_approved() {
-        let route = fake_route(Path::new("demo"), Path::new("demo/fake"));
+        let route = fake_drover(Path::new("demo"), Path::new("demo/fake"));
 
         let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
@@ -1016,7 +1063,7 @@ mod tests {
             deleted: Some(0),
         };
         let scenarios = [
-            fake_route(Path::new("/repo"), Path::new("/briefs")),
+            fake_drover(Path::new("/repo"), Path::new("/briefs")),
             fake_scenario("alpha"),
             fake_reading("alpha", Reviewer::Security, &[change], true),
             fake_verifying("alpha", &["F1".to_string()]),
@@ -1144,7 +1191,7 @@ mod tests {
     #[test]
     fn the_fake_drover_waits_for_each_run_to_be_ready_twice_and_then_approved() {
         use crate::watch::Kind;
-        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+        let route = fake_drover(Path::new("/demo"), Path::new("/briefs"));
 
         let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
@@ -1176,7 +1223,7 @@ mod tests {
 
     #[test]
     fn the_fake_drover_asks_each_run_for_a_change_between_its_waits_and_then_approves_it() {
-        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+        let route = fake_drover(Path::new("/demo"), Path::new("/briefs"));
         let review = |run: &str, args: &[&str]| {
             Step::RunIn(heelr_fake_agent::RunIn {
                 folder: Path::new("/demo").join(run),

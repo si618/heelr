@@ -18,7 +18,7 @@ heelr route show
 - **The reader knows every line of the format,** `run`, `stage`, and `approved` included, and each marker. No command writes those three lines or a marker other than `[DONE]`. A command that changes the route keeps the ones it finds.
 - **It takes a hand edit** that adds blank lines, puts a step's lines in another order, or uses Windows line ends. The next change writes the file in its own form.
 - **A file it can't read is an error that names the line,** and the file stays as it was. That covers an unknown marker, an id used twice, and a `next` that names a step that's done or missing.
-- **A demo's `route.md` isn't a route.** It's the script that the demo's drover follows, so `heelr route` can't read it, says so, and leaves it: [Demo](demo.md). Step 2 moves the script to a file of its own.
+- **A demo's `route.md` isn't a route.** It's what the demo's drover follows, or with `--fake` a few lines that name its script, so `heelr route` can't read it, says so, and leaves it: [Demo](demo.md). Step 2 gives a demo a route that `heelr route` reads.
 
 ## The commands
 
