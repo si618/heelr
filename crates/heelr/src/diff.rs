@@ -122,8 +122,8 @@ pub struct Diff {
     pub worktree: String,
     /// The pull request the review is of. Null for a run's review.
     pub pull: Option<Pull>,
-    /// The brief of the run the round reviews. Null for a pull request's review, a round
-    /// opened before any run was delivered there, and a brief that's been cleaned up.
+    /// The brief of the run the round reviews. Null for a pull request's review, a round no
+    /// run was delivered for, and a brief that's gone or that a later start wrote over.
     pub brief: Option<RunBrief>,
     pub round: u32,
     /// Every round of the review, the oldest first.
@@ -332,7 +332,7 @@ fn read(
         worktree,
         pull: change.pull(&root)?,
         brief: match fixes::run_of(space, found)? {
-            Some(run) => run::brief_of(space, &run)?,
+            Some(run) => run::brief_of(space, &run, found.at)?,
             None => None,
         },
         round: found.n,

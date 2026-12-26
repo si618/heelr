@@ -558,19 +558,25 @@ pub struct RunBrief {
     pub started: Option<u64>,
 }
 
-/// The brief of `run` in `space`, or `None` when the space holds none.
-pub(crate) fn brief_of(space: &Space, run: &str) -> Result<Option<RunBrief>, Error> {
+/// The brief that `run` had when a round opened at `opened`, or `None` when the space holds
+/// none, or when the run has started since then, which wrote over it.
+pub(crate) fn brief_of(space: &Space, run: &str, opened: u64) -> Result<Option<RunBrief>, Error> {
     if !space.brief(run).is_file() {
         return Ok(None);
     }
     let records = space.progress().read::<Progress>()?.records;
+    let started = records
+        .iter()
+        .rfind(|record| record.starts && record.run == run)
+        .map(|record| record.at);
+    // A worker that Heelr starts again records no start, so its rounds keep their brief.
+    if started.is_some_and(|started| started > opened) {
+        return Ok(None);
+    }
     Ok(Some(RunBrief {
         run: run.to_string(),
         path: format!("briefs/{run}.md"),
-        started: records
-            .iter()
-            .rfind(|record| record.starts && record.run == run)
-            .map(|record| record.at),
+        started,
     }))
 }
 

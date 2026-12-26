@@ -1,6 +1,7 @@
 //! The brief of the run a round reviews.
 
 use super::*;
+use crate::fixes::{self, Parcel, fixture::without_worker};
 use crate::run::Progress;
 use crate::state::write_whole;
 
@@ -73,6 +74,54 @@ fn of_round_names_the_run_each_round_froze_when_two_were_delivered_in_one_folder
     let runs = [1, 2].map(|round| brief_in(&space, &repo, round).unwrap().run);
 
     assert_eq!(runs, ["fix-anchors", "add-totals"]);
+}
+
+#[test]
+fn of_round_has_no_brief_for_a_round_opened_before_its_run_last_started() {
+    let (_state, repo, space) = briefed();
+    record(&space, 0, None);
+    record(&space, 1, Some(repo.path()));
+    record(&space, 2, None);
+    record(&space, 3, Some(repo.path()));
+
+    let started = [1, 2].map(|round| brief_in(&space, &repo, round).map(|it| it.started));
+
+    assert_eq!(started, [None, Some(Some(2))]);
+}
+
+#[test]
+fn of_round_keeps_the_brief_when_the_worker_is_started_again() {
+    let (_state, repo, space) = briefed();
+    record(&space, 0, None);
+    record(&space, 1, Some(repo.path()));
+    let before = brief_in(&space, &repo, 1);
+    let worktree = name_of(&repo);
+    let round = review::rounds(&space, &worktree, repo.path())
+        .unwrap()
+        .remove(0);
+    let parcel = Parcel {
+        path: &space.fixes(&worktree, 1),
+        text: "Fix F1.",
+        pointer: "Read the findings.",
+    };
+
+    let hc = without_worker();
+    let run = "fix-anchors".to_string();
+    fixes::send(
+        &hc,
+        &space,
+        "sp1",
+        Vec::new(),
+        &worktree,
+        &round,
+        run,
+        &parcel,
+    )
+    .unwrap();
+
+    assert_eq!(hc.launched.borrow().len(), 1);
+    assert_eq!(before.as_ref().unwrap().started, Some(0));
+    assert_eq!(brief_in(&space, &repo, 1), before);
 }
 
 #[test]
