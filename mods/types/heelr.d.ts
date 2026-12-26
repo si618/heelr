@@ -157,6 +157,17 @@ folder?: string,
  */
 tree?: string, };
 
+export type RunBrief = { run: string, 
+/**
+ * The path `heelr state --file` takes for it.
+ */
+path: string, 
+/**
+ * When the run last started, in milliseconds since the Unix epoch, which is when the
+ * brief was copied. Null when the space no longer holds the record of it.
+ */
+started: number | null, };
+
 export type Notice = { 
 /**
  * When the demo started, in milliseconds since the Unix epoch.

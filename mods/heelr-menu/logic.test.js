@@ -89,6 +89,10 @@ import {
   downOutcome,
   downStart,
   isModal,
+  briefArgs,
+  briefLine,
+  opensLink,
+  parseBrief,
   HELP_SECTIONS,
   helpSection,
   keySections,
@@ -260,6 +264,52 @@ test("frame.js is a copy of heelr-settings's, so all six dialogs have one frame"
   );
 
   assert.equal(menu, settings);
+});
+
+test("briefArgs asks for the brief in the review's space", () => {
+  assert.deepEqual(briefArgs("sp1", "briefs/a.md"), [
+    ...["state", "--file", "briefs/a.md", "--json", "--space", "sp1"],
+  ]);
+});
+
+test("parseBrief reads the file, and says why it can't", () => {
+  const file = { schema: 1, text: "# Do it", cut: null };
+
+  assert.deepEqual(parseBrief(JSON.stringify(file)), { ok: true, value: file });
+  assert.deepEqual(parseBrief("no"), {
+    ok: false,
+    error: "heelr printed something that isn't JSON",
+  });
+  for (const other of [{ ...file, schema: 2 }, { schema: 1 }])
+    assert.equal(parseBrief(JSON.stringify(other)).ok, false);
+});
+
+test("briefLine says when the run started, and that later instructions aren't there", () => {
+  const ready = { busy: false, error: null, started: null, cut: null };
+  const later = "What it was sent later isn't here.";
+
+  assert.equal(briefLine({ ...ready, busy: true }), "Loading the brief");
+  assert.equal(briefLine({ ...ready, error: "gone" }), "Gone");
+  assert.equal(
+    briefLine({ ...ready, started: Date.UTC(2026, 11, 26, 4, 5, 6) }),
+    `The run started with this at 2026-12-26 04:05 UTC. ${later}`,
+  );
+  assert.equal(
+    briefLine({ ...ready, cut: "the first 256 KiB" }),
+    `The run started with this. ${later} This is the first 256 KiB.`,
+  );
+});
+
+test("opensLink opens a web page and nothing else", () => {
+  const opened = [
+    "https://a.b",
+    "HTTP://a.b",
+    "file:///a",
+    "#x",
+    "x https://a",
+  ];
+
+  assert.deepEqual(opened.map(opensLink), [true, true, false, false, false]);
 });
 
 test("isModal says of each dialog what the overlay that opens it does", () => {

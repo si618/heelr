@@ -1,9 +1,10 @@
 // The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for Space
-// Station, New Space, Demo, Doctor, Help, and Down. station.js draws the first, and forms.js the next two. The `heelr` mod opens each, with `props: { view }`, from its `overlay`, so they
-// open alike and from one place. Every decision is in logic.js; this file asks the CLI and
+// Station, New Space, Demo, Doctor, Help, Down, and a run's brief. station.js draws the first, and forms.js the
+// next two. The `heelr` mod opens each but the brief, which `heelr-review` opens, with
+// `props: { view }`. Every decision is in logic.js; this file asks the CLI and
 // builds elements.
 import { View, div, svg } from "gpui-kit";
-import { Scrollbar, h_flex, v_flex } from "gpui-base";
+import { Scrollbar, TextView, h_flex, v_flex } from "gpui-base";
 import {
   closeOverlay,
   exec,
@@ -27,6 +28,8 @@ import {
   SITE,
   answerAtLeastAfter,
   answerOf,
+  briefArgs,
+  briefLine,
   buttonSays,
   capitalised,
   demoForm,
@@ -44,6 +47,8 @@ import {
   keySections,
   letterPress,
   menuRows,
+  opensLink,
+  parseBrief,
   parseCommands,
   parseDoctor,
   rowDetail,
@@ -108,7 +113,7 @@ export default class HeelrMenu extends View {
    * @param {Context} cx
    */
   init(_props, cx) {
-    /** @type {"menu" | "station" | "space" | "demo" | "doctor" | "help" | "down"} */
+    /** @type {"menu" | "station" | "space" | "demo" | "doctor" | "help" | "down" | "brief"} */
     this.view = props()?.view ?? "menu";
     /** @type {any} */
     this.result = null;
@@ -196,6 +201,13 @@ export default class HeelrMenu extends View {
       this.ask(cx, ["doctor", "--json"], parseDoctor, DOCTOR_MS);
     if (this.view === "help")
       this.ask(cx, ["--commands", "--json"], parseCommands, HELP_MS);
+    if (this.view === "brief")
+      this.ask(
+        cx,
+        briefArgs(props()?.space, props()?.path),
+        parseBrief,
+        HELP_MS,
+      );
     if (this.view === "space") openSpace(this, cx);
     if (this.view === "demo") openDemo(this, cx);
     // The buttons on screen that a letter presses, from the last render.
@@ -222,7 +234,7 @@ export default class HeelrMenu extends View {
 
   /**
    * Runs the CLI on the machine the dialog was opened for: the space's machine for the Down
-   * dialog, and one whose heelr answered the signal for every other view. It gives what the
+   * and Brief dialogs, and one whose heelr answered the signal for every other view. It gives what the
    * program printed whatever its exit code, because `heelr doctor` exits 1 when a check
    * fails and still prints its report.
    * @param {string[]} args
@@ -303,7 +315,9 @@ export default class HeelrMenu extends View {
               ? demoPage(this, t, size)
               : this.view === "station"
                 ? stationPage(this, t, size.compact)
-                : this.down(t, cx);
+                : this.view === "brief"
+                  ? this.brief(t)
+                  : this.down(t, cx);
     const form = this.view === "space" || this.view === "demo";
     // New Space, Demo's form, and Help have sections.
     const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
@@ -804,6 +818,38 @@ export default class HeelrMenu extends View {
         ),
         this.closeButton(t),
       ],
+    };
+  }
+
+  /**
+   * The Brief dialog: what a run was asked to do, as a document. The review pane opens it.
+   * @param {Theme} t
+   */
+  brief(t) {
+    const file = /** @type {import("./logic.js").StateFile | null} */ (
+      this.result
+    );
+    const line = briefLine({
+      busy: this.busy === true,
+      error: this.error,
+      started: props()?.started ?? null,
+      cut: file?.cut ?? null,
+    });
+    return {
+      title: `Heelr Brief: ${props()?.run ?? ""}`,
+      line,
+      buttons: [this.closeButton(t)],
+      content: file
+        ? [
+            TextView.markdown("brief-text", file.text)
+              .selectable(true)
+              // A brief names things such as `<run>`, which are words and not HTML.
+              .raw_html(false)
+              .on_link_click((url, cx) => {
+                if (opensLink(url)) cx.open_url(url);
+              }),
+          ]
+        : [],
     };
   }
 

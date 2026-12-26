@@ -52,6 +52,7 @@ fn rendered() -> String {
         hc::AgentState,
         hc::Role,
         run::Progress,
+        run::RunBrief,
         demo::Notice,
         // `heelr demo status --json`
         demo::Status,
@@ -249,6 +250,7 @@ fn the_menu_reads_the_schemas_the_cli_prints() {
         Some(crate::settings::SCHEMA)
     );
     assert_eq!(constant(MENU, "DEMO_SCHEMA"), Some(crate::demo::SCHEMA));
+    assert_eq!(constant(MENU, "STATE_SCHEMA"), Some(space_state::SCHEMA));
 }
 
 #[test]

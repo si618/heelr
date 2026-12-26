@@ -52,6 +52,7 @@ import {
   splitPick,
   staleSuggestion,
   composerHint,
+  briefOverlay,
   dragEnd,
   dragPlace,
   dragAfter,
@@ -4997,6 +4998,22 @@ test("composerHint says more lines can be picked on a comment on a line, and on 
     "Esc closes",
     "Esc closes",
   ]);
+});
+
+test("briefOverlay opens the brief of the review's run on the space's machine", () => {
+  const brief = {
+    run: "fix-anchors",
+    path: "briefs/fix-anchors.md",
+    started: 7,
+  };
+
+  const spec = briefOverlay({ space: "sp1", machine: "ada" }, brief);
+
+  assert.deepEqual(spec, {
+    ...{ mod: "heelr-menu", kind: "dialog", frame: "none" },
+    ...{ width: 1, height: 1 },
+    props: { view: "brief", space: "sp1", machine: "ada", ...brief },
+  });
 });
 
 const REMOVED = { removed: true, added: false };

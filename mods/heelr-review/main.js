@@ -24,7 +24,16 @@ import {
   v_virtual_list,
   VirtualListScrollHandle,
 } from "gpui-base";
-import { exec, panes, props, settings, spaces, theme, window } from "herdr";
+import {
+  exec,
+  openOverlay,
+  panes,
+  props,
+  settings,
+  spaces,
+  theme,
+  window,
+} from "herdr";
 import {
   candidates,
   canExpand,
@@ -174,6 +183,7 @@ import {
   askedNote,
   BUTTON_GAP,
   boxOf,
+  briefOverlay,
   changeArgs,
   chipsOf,
   afterSend,
@@ -3485,13 +3495,7 @@ export default class HeelrReview extends View {
         .items_center()
         .border_b(1)
         .border_color(t.border)
-        .child(
-          div()
-            .flex_none()
-            .text_size(15)
-            .font_semibold()
-            .child(name || "Review"),
-        );
+        .child(this.runName(name || "Review", t));
     const message = (/** @type {string} */ text, /** @type {Color} */ colour) =>
       div().p(14).text_color(colour).child(text);
 
@@ -3979,6 +3983,36 @@ export default class HeelrReview extends View {
               .child(foot ?? ""),
           ),
         )
+    );
+  }
+
+  /**
+   * The name in the header, which opens the run's brief when Heelr has one.
+   * @param {string} name
+   * @param {Theme} t
+   */
+  runName(name, t) {
+    const where = target(props(), spaces());
+    const brief = this.diff?.brief;
+    const label = div()
+      .id("review-name")
+      .flex_none()
+      .text_size(15)
+      .font_semibold()
+      .child(name);
+    if (!where || !brief) return label;
+    return (
+      label
+        // The highlight is wider than the name, which stays where a plain one is.
+        .px(6)
+        .py(2)
+        .mx(-6)
+        .rounded(6)
+        .cursor_pointer()
+        .hover((el) => el.bg(t.hover))
+        .tooltip("Show the brief")
+        .accessibility_label(`${name}, show the brief`)
+        .on_click(() => openOverlay(briefOverlay(where, brief)))
     );
   }
 

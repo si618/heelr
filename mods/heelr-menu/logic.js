@@ -1,6 +1,7 @@
 // Everything the Heelr menu decides: the popup under the tab bar's Heelr button, and a
-// dialog each for Space Station, New Space, Demo, Doctor, Help, and Down. This file imports nothing from the app, so `node --test`
-// runs it. main.js only turns what these functions return into elements.
+// dialog each for Space Station, New Space, Demo, Doctor, Help, Down, and a run's brief.
+// This file imports nothing from the app, so `node --test` runs it. main.js only turns
+// what these functions return into elements.
 
 /** @typedef {import("../types/heelr").DoctorReport} DoctorReport */
 /** @typedef {import("../types/heelr").Commands} Commands */
@@ -420,6 +421,62 @@ export function doctorLine({ busy, error, headline, at }) {
   if (headline === null) return "";
   return when ? `${headline}, checked at ${when}` : headline;
 }
+
+/** The schema of `heelr state --json` this mod reads. */
+export const STATE_SCHEMA = 1;
+
+/** @typedef {import("../types/heelr").StateFile} StateFile */
+
+/**
+ * The arguments that print a run's brief, by the path the review's diff gave.
+ * @param {string} space
+ * @param {string} path
+ */
+export const briefArgs = (space, path) => [
+  "state",
+  "--file",
+  path,
+  "--json",
+  "--space",
+  space,
+];
+
+/**
+ * Reads a brief as `heelr state --file` printed it.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: StateFile } | { ok: false, error: string }}
+ */
+export function parseBrief(stdout) {
+  let value;
+  try {
+    value = JSON.parse(stdout);
+  } catch {
+    return { ok: false, error: "heelr printed something that isn't JSON" };
+  }
+  return value?.schema === STATE_SCHEMA && typeof value.text === "string"
+    ? { ok: true, value }
+    : {
+        ok: false,
+        error: `this mod reads state schema ${STATE_SCHEMA}, and heelr printed schema ${value?.schema}`,
+      };
+}
+
+/**
+ * The line under the Brief dialog's title: when the run started, because what it was sent
+ * after that isn't in its brief.
+ * @param {{ busy: boolean, error: string | null, started: number | null, cut: string | null }} state
+ */
+export function briefLine({ busy, error, started, cut }) {
+  if (error !== null) return capitalised(error);
+  if (busy) return "Loading the brief";
+  const at = started
+    ? `The run started with this at ${new Date(started).toISOString().slice(0, 16).replace("T", " ")} UTC`
+    : "The run started with this";
+  return `${at}. What it was sent later isn't here.${cut ? ` This is ${cut}.` : ""}`;
+}
+
+/** Whether a link in a document opens: only a web page does. @param {string} url */
+export const opensLink = (url) => /^https?:\/\//i.test(url);
 
 /** The page the help dialog links to. */
 export const SITE = "https://heelr.dev";

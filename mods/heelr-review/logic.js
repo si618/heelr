@@ -4272,6 +4272,23 @@ export function composerHint(mode, place, stale) {
     : "Esc closes · drag or click for more lines";
 }
 
+/** @typedef {import("../types/heelr").RunBrief} RunBrief */
+
+/**
+ * The dialog that shows a run's brief, as the app's `openOverlay` takes it. It's a view of
+ * `heelr-menu`, as Heelr's other dialogs are, and reads the brief where the space lives.
+ * @param {{ space: string, machine: string | null }} where
+ * @param {RunBrief} brief
+ */
+export const briefOverlay = ({ space, machine }, brief) => ({
+  mod: "heelr-menu",
+  props: { view: "brief", space, machine, ...brief },
+  kind: /** @type {const} */ ("dialog"),
+  width: 1,
+  height: 1,
+  frame: /** @type {const} */ ("none"),
+});
+
 // How wide the changes' part of the strip is, with a pixel of space at its right.
 const CHANGES = 8;
 
