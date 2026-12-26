@@ -8,9 +8,9 @@ use crate::error::Error;
 use crate::findings::{self, Entry, Proposal, Verdict};
 use crate::learn::Learning;
 use crate::review::{self, Round};
-use crate::run::{Progress, work_folders, worktree};
+use crate::run::{Progress, brief, work_folders, worktree};
 use crate::session::Session;
-use crate::state::{Space, names};
+use crate::state::Space;
 use crate::watch::{Kind, News};
 
 /// The kinds of news a digest counts: each says a run stopped, waited, or failed, or ended its turn.
@@ -79,10 +79,7 @@ pub struct NotReviewed {
 /// can't be read.
 pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Error> {
     let news: Vec<News> = space.news().read()?.records;
-    let mut runs: BTreeSet<String> = names(&space.briefs())?
-        .into_iter()
-        .filter_map(|name| name.strip_suffix(".md").map(str::to_string))
-        .collect();
+    let mut runs: BTreeSet<String> = brief::runs(space)?.into_iter().collect();
     runs.extend(worktree::recorded(space)?.into_iter().map(|made| made.run));
     runs.extend(
         news.iter()
@@ -636,5 +633,21 @@ mod tests {
         let digests = digest(&space, &[]).unwrap();
 
         assert_eq!(digests, []);
+    }
+
+    #[test]
+    fn digest_and_prompts_leave_out_a_brief_that_a_refused_start_kept() {
+        let (_state, space) = space();
+        for name in ["planned", "refused.7-12"] {
+            crate::state::write_whole(&space.brief(name), "the brief").unwrap();
+        }
+
+        let digests = digest(&space, &[]).unwrap();
+        let prompts =
+            super::super::prompts::prompts(&space, &super::super::Installed::default()).unwrap();
+
+        let runs: Vec<_> = digests.iter().map(|digest| digest.run.as_deref()).collect();
+        assert_eq!(runs, [Some("planned")]);
+        assert_eq!(prompts.briefs, [space.brief("planned")]);
     }
 }
