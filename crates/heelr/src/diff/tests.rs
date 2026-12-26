@@ -38,7 +38,7 @@ fn of_round_says_what_the_round_holds_back() {
     let second = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
 
     let note = "1 new file is held back: `.env` (named like a secret). No reviewer reads it. \
-                To add a file, run `heelr review start --include <path>` in the worktree.";
+                To add a file, run `heelr review start --include <path> --read` in the worktree.";
     assert_eq!(first.held_back_note, None);
     assert_eq!(second.held_back_note.as_deref(), Some(note));
     assert_eq!(second.to_text().lines().nth(1), Some(note));

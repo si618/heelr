@@ -126,7 +126,7 @@ impl Delivered {
             return ready;
         }
         for_terminal(&format!(
-            "{ready}\nno reviewer reads these new files, because they're large or named like a secret: {}. If the work needs one that holds no secret, commit it and deliver again. If you can't commit one it needs, say so when you end your turn: only the engineer can add it, with `heelr review start --include <path>`",
+            "{ready}\nno reviewer reads these new files, because they're large or named like a secret: {}. If the work needs one that holds no secret, commit it and deliver again. If you can't commit one it needs, say so when you end your turn: only the engineer can add it, with `heelr review start --include <path> --read`",
             listed(&self.held_back)
         ))
     }

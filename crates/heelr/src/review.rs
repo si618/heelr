@@ -440,7 +440,9 @@ pub fn start_with(
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
-    if git::changes(&root, from, &frozen.id)?.is_empty() {
+    // A round is where an included file is kept, so one opens for it with nothing else new.
+    let includes_more = last.is_some_and(|last| included.len() > last.included.len());
+    if !includes_more && git::changes(&root, from, &frozen.id)?.is_empty() {
         if last.is_none() {
             return Ok(report(Outcome::NoChanges, None, Vec::new(), None));
         }

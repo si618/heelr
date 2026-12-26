@@ -38,8 +38,8 @@ fn start_holds_back_a_secret_and_a_large_file_and_says_so() {
     assert_eq!(held(&review.round.as_ref().unwrap().held_back), both);
     assert_eq!(held(&shown.held_back), both);
     let note = "2 new files are held back: `.env` (named like a secret), `dump.sql` (1.0 MiB). \
-                No reviewer reads them. To add a file, run `heelr review start --include <path>` \
-                in the worktree.";
+                No reviewer reads them. To add a file, run \
+                `heelr review start --include <path> --read` in the worktree.";
     assert_eq!(review.to_text().lines().nth(2), Some(note));
     assert_eq!(shown.to_text().lines().nth(2), Some(note));
 }
@@ -89,6 +89,24 @@ fn an_included_file_stays_in_every_later_round() {
     assert_eq!(held(&third.held_back), [(".env", Why::Secret)]);
     assert_eq!(fourth.included, ["dump.sql"]);
     assert_eq!(held(&fourth.held_back), [(".env", Why::Secret)]);
+}
+
+#[test]
+fn a_file_included_with_nothing_else_new_stays_in_once_it_grows_past_the_limit() {
+    let (_state, repo, space) = with_files_to_hold_back();
+    let grown = fs::read(repo.path().join("dump.sql")).unwrap();
+    start(&space, "sp1", repo.path(), None, 7).unwrap();
+
+    let include = [PathBuf::from("new.txt")];
+    let second = start_with(&space, "sp1", repo.path(), None, &include, 8).unwrap();
+    let again = start_with(&space, "sp1", repo.path(), None, &include, 9).unwrap();
+    fs::write(repo.path().join("new.txt"), grown).unwrap();
+    let third = start(&space, "sp1", repo.path(), None, 10).unwrap();
+
+    assert_eq!(second.outcome, Outcome::Opened);
+    assert_eq!(again.outcome, Outcome::Unchanged);
+    assert_eq!(paths(&third.files), ["new.txt"]);
+    assert_eq!(held(&third.held_back).len(), 2);
 }
 
 #[test]

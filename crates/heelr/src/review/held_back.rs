@@ -54,7 +54,7 @@ pub(crate) fn note(held_back: &[HeldBack]) -> Option<String> {
     let said = said(held_back)?;
     let them = if held_back.len() == 1 { "it" } else { "them" };
     Some(format!(
-        "{said}. No reviewer reads {them}. To add a file, run `heelr review start --include <path>` in the worktree."
+        "{said}. No reviewer reads {them}. To add a file, run `heelr review start --include <path> --read` in the worktree."
     ))
 }
 

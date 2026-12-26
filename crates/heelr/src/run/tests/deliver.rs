@@ -382,7 +382,7 @@ fn deliver_names_the_new_files_a_review_holds_back_and_leaves_them_out_of_its_tr
          no reviewer reads these new files, because they're large or named like a secret: \
          `.env` (named like a secret). If the work needs one that holds no secret, commit it \
          and deliver again. If you can't commit one it needs, say so when you end your turn: \
-         only the engineer can add it, with `heelr review start --include <path>`"
+         only the engineer can add it, with `heelr review start --include <path> --read`"
     );
     assert!(before.is_some());
     assert_eq!(records[0].tree, before);
