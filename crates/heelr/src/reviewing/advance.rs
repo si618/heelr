@@ -1481,6 +1481,8 @@ mod tests {
         assert_eq!(said.owed, None);
     }
 
+    type Decides<'a> = &'a dyn Fn(&Space, &TempDir);
+
     #[test]
     fn a_clean_round_waits_for_a_passed_on_fix_whatever_was_decided_since_and_has_not_gone() {
         let again = |space: &Space, repo: &TempDir| {
@@ -1491,7 +1493,7 @@ mod tests {
             };
             crate::decisions::relay(space, repo.path(), "F2", &relay, 6).unwrap();
         };
-        let since: [&dyn Fn(&Space, &TempDir); 3] = [
+        let since: [Decides; 3] = [
             &again,
             &|space, repo| choose(space, repo, "F2", Action::Fix),
             &|space, repo| choose(space, repo, "F2", Action::Leave),
