@@ -378,7 +378,7 @@ A fake worker plays this script in place of a model: `{}`
 /// removes the [`sample`] files of one language, so its review has a diff of C#, Rust,
 /// Markdown, and TypeScript to show. Its review hands it one finding, [`fake_reading`]'s, so it then
 /// waits for the line that names it, adds a sixth step, answers the finding, records
-/// the correction with `heelr learn`, and delivers again. The engineer's round, which [`fake_route`] plays, then asks for a
+/// the correction with `heelr learn`, and delivers again. The engineer's round, which [`fake_drover`] plays, then asks for a
 /// seventh step in one comment, so it waits for that line, adds the step, answers the
 /// comment, commits its work, and delivers a third time.
 fn fake_scenario(run: &str) -> String {
@@ -888,7 +888,7 @@ mod tests {
     }
 
     #[test]
-    fn fake_route_leaves_the_reflector_to_the_demos_end() {
+    fn the_fake_drover_leaves_the_reflector_to_the_demos_end() {
         let route = fake_drover(Path::new("/demo"), Path::new("/briefs"));
 
         let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
@@ -1032,7 +1032,7 @@ mod tests {
     }
 
     #[test]
-    fn fake_route_ends_alpha_with_run_done_once_both_runs_are_approved() {
+    fn the_fake_drover_ends_alpha_with_run_done_once_both_runs_are_approved() {
         let route = fake_drover(Path::new("demo"), Path::new("demo/fake"));
 
         let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
