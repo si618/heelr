@@ -179,6 +179,10 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 - **With real agents,** it costs their model turns, and Claude Code asks once whether you trust the new repository. The drover asks you to review each run, and the demo is finished once you've approved them all. `--playbook` chooses a playbook, `--set` a model or a review setting, and `--task` what a run does, once for each of up to three.
 - **With `--fake`,** every agent is `heelr-fake-agent`, which plays a script. It costs nothing, takes a playbook's reviewers, and plays your part of the review too.
 
+## Privacy
+
+Heelr has no account and no usage telemetry, and it keeps what it stores in plain files on your machine. The programs it starts do send data: your coding agents send what they read to their provider, and `heelr pr review` asks GitHub. [docs/privacy.md](docs/privacy.md) says what's stored, what leaves your machine, and how to remove it.
+
 ## Repository layout
 
 | Path                       | Holds                                                                                                |
