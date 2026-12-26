@@ -15,7 +15,7 @@ use crate::reviewers;
 use crate::reviewing;
 use crate::state::Space;
 use crate::text::{for_terminal, one_line};
-use crate::threads::{self, Group, Thread};
+use crate::threads::{Group, Thread};
 
 /// Where a group of the list goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -86,13 +86,6 @@ pub struct List {
     pub stamp: String,
 }
 
-/// Whether `thread` is left as it is on the drover's word alone. Heelr can't check that the
-/// engineer said it.
-fn left_by_drover(thread: &Thread) -> bool {
-    let decided = thread.decision.as_ref();
-    thread.state == threads::LEFT && decided.is_some_and(|made| made.made.is_passed_on())
-}
-
 /// Why `thread` is in the list and isn't sent, if it's to be listed so.
 fn left_out(thread: &Thread) -> Option<String> {
     let mut why = Vec::new();
@@ -104,7 +97,7 @@ fn left_out(thread: &Thread) -> Option<String> {
     } else if thread.group == Group::Waiting {
         why.push(format!("no answer yet: {}", thread.state));
     }
-    if left_by_drover(thread) {
+    if thread.left_by_drover() {
         why.push("left as it is, recorded by the drover".to_string());
     }
     if thread.unopened {
@@ -187,7 +180,7 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
     }
     let left: Vec<String> = threads
         .iter()
-        .filter(|thread| left_by_drover(thread))
+        .filter(|thread| thread.left_by_drover())
         .map(|thread| thread.id.clone())
         .collect();
     if !left.is_empty() {
@@ -247,7 +240,7 @@ pub(crate) fn list(
     let left: Vec<Item> = threads
         .iter()
         .filter_map(|thread| {
-            let quote = thread.decision.as_ref().filter(|_| left_by_drover(thread));
+            let quote = thread.decision.as_ref().filter(|_| thread.left_by_drover());
             let quote = quote.and_then(|made| made.made.note.as_deref().map(one_line));
             Some(item(thread, left_out(thread)?, quote))
         })

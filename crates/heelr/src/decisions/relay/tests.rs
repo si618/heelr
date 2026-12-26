@@ -171,6 +171,34 @@ fn finish_list_names_what_the_drover_left_until_the_engineer_decides_it() {
 }
 
 #[test]
+fn later_round_shows_what_the_drover_left_until_the_engineer_decides_it() {
+    let (_state, repo, space) = found(Severity::Must);
+    let leave = says(Action::Leave, "y", true);
+    relay(&space, repo.path(), "F1", &leave, 8).unwrap();
+    crate::git::fixture::commit_file(repo.path(), "one.txt", "one");
+    review::start(&space, "sp1", repo.path(), None, 9).unwrap();
+    let shown = || -> Vec<String> {
+        let diff = crate::diff::of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+        assert_eq!(diff.round, 2);
+        diff.threads.into_iter().map(|thread| thread.id).collect()
+    };
+
+    let left = shown();
+    decide(
+        &space,
+        repo.path(),
+        "F1",
+        Some((Action::Leave, None, None)),
+        10,
+    )
+    .unwrap();
+    approve(&with_worker(), &space, repo.path(), 11).unwrap();
+
+    assert_eq!(left, ["F1"]);
+    assert_eq!(shown(), Vec::<String>::new());
+}
+
+#[test]
 fn finish_list_warns_of_no_fix_the_drover_passed_on() {
     let (_state, repo, space) = found(Severity::Must);
     pass_on(&space, &repo, "F1", 8);

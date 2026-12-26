@@ -421,9 +421,10 @@ pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
 }
 
 /// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
-/// that isn't over.
+/// that isn't over, or that the engineer hasn't decided.
 pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {
-    thread.round == n || (thread.round < n && (thread.group != Group::Settled || thread.unopened))
+    let over = thread.group == Group::Settled && !thread.unopened && !thread.left_by_drover();
+    thread.round == n || (thread.round < n && !over)
 }
 
 /// The ids of each thread that `entries` hold a latest decision in for which `is` is true.
@@ -460,6 +461,13 @@ impl Thread {
     pub(crate) fn has_read(&self, read: Option<u64>) -> bool {
         let latest = self.said.iter().rfind(|said| said.who == Who::Worker);
         is_latest(latest.map(|said| said.at), read)
+    }
+
+    /// Whether it's left as it is on the drover's word alone. Heelr can't check that the
+    /// engineer said it.
+    pub(crate) fn left_by_drover(&self) -> bool {
+        let decided = self.decision.as_ref();
+        self.state == LEFT && decided.is_some_and(|made| made.made.is_passed_on())
     }
 
     /// Whether the engineer's words in it that wait to be sent ask for a change. None when
