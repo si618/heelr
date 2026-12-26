@@ -168,12 +168,8 @@ pub fn now() -> u64 {
 /// What `heelr run start` records as a run's progress before its worker starts.
 const STARTED: &str = "started";
 
-/// Starts a worker for `run` in `space`, or in the space this runs in, with `brief`.
-/// The brief is copied into the state folder first, so the worker
-/// reads it there even if the original moves. When the run can't start, a brief from
-/// standard input is kept, and the error says where. With `worktree_from`, the drover's folder,
-/// it makes the run a worktree of the repository that folder is in, as
-/// [`worktree::make`] says, and starts the worker there. `settings` is the engineer's file.
+/// Starts a worker for `run` in `space`, or in this terminal's space, with a copy of `brief`.
+/// With `worktree_from`, it works in one that [`worktree::make`] makes from that folder's repository.
 ///
 /// # Errors
 ///

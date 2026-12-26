@@ -14,7 +14,7 @@ use crate::state::{Space, write_whole};
 #[derive(Debug, Clone, Copy)]
 pub enum Brief<'a> {
     File(&'a Path),
-    /// The text [`from_stdin`] read, which no file holds until the run starts.
+    /// The text [`from_stdin`] read. When the run can't start, it's kept and the error says where.
     Stdin(&'a str),
 }
 
