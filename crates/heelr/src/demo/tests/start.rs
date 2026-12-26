@@ -59,13 +59,13 @@ fn start_writes_a_route_that_gives_each_run_a_worktree_and_starts_its_worker_the
         folder.join("heelr-demo").display(),
         worktree.display()
     );
-    let enter = format!("`cd {}`", worktree.display());
-    let start = "`heelr run start <run> --brief -`";
+    let start = format!(
+        "`cd {} && heelr run start <run> --brief -`",
+        worktree.display()
+    );
     assert!(route.contains(&add), "{route}");
-    assert!(route.contains(&enter), "{route}");
-    assert!(route.contains(start), "{route}");
-    assert!(route.find(&add) < route.find(&enter), "{route}");
-    assert!(route.find(&enter) < route.find(start), "{route}");
+    assert!(route.contains(&start), "{route}");
+    assert!(route.find(&add) < route.find(&start), "{route}");
     assert!(
         route.contains(&format!(
             "Work in the folder you start in, `{}`.",

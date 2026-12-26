@@ -179,8 +179,7 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
 {stages}1. {start} in a worktree of its own, because Heelr reviews one worktree for each run.
 2. For each run, with its own name in place of `<run>`:
    - Make its worktree: `git -C {repo} worktree add -b <run> {worktree}`.
-   - Go to its worktree, because a worker starts in the folder the command runs in: `cd {worktree}`.
-   - Start it there with `heelr run start <run> --brief -`, and give it the brief from step 3 as your instructions show.
+   - Start it from its worktree, because a worker starts in the folder the command runs in: `cd {worktree} && heelr run start <run> --brief -`, with the brief from step 3 as its input, as your instructions show. Keep the `cd` in the same command, because your shell might not stay in that folder for the next one. In PowerShell, put it on a line above the brief.
 3. The brief of each run has three parts. It opens with these lines:
    - This is a Heelr demo.
    - Work in the folder you start in, `{worktree}`. Don't touch anything outside it.
