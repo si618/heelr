@@ -605,6 +605,58 @@ size: number,
  */
 written: number, };
 
+export type Route = { schema: number, space: string, title: string, 
+/**
+ * What the space is for.
+ */
+about: string, 
+/**
+ * The branch the space's work merges into.
+ */
+base: string, 
+/**
+ * The id of the step that's next.
+ */
+next: string | null, 
+/**
+ * How far the route has got, in plain English.
+ */
+position: string, steps: Array<RouteStep>, 
+/**
+ * Branch health, which isn't built.
+ */
+health: null, };
+
+export type RouteStep = { id: string, title: string, 
+/**
+ * Who moves the step next. `None` for one that hasn't started.
+ */
+marker: RouteMarker | null, 
+/**
+ * The run that works on it.
+ */
+run: string | null, 
+/**
+ * What has to be true for the engineer to approve it.
+ */
+done_when: string | null, 
+/**
+ * The stage of the playbook it belongs to.
+ */
+stage: string | null, approved: RouteApproved | null, };
+
+export type RouteMarker = "active" | "ready" | "blocked" | "done";
+
+export type RouteApproved = { 
+/**
+ * The git tree of the work.
+ */
+tree: string, 
+/**
+ * When it was written, in UTC, as `2026-12-11T04:12:09Z`.
+ */
+at: string, };
+
 export type SettingsShown = { schema: number, 
 /**
  * The engineer's settings file, whether or not it exists yet.

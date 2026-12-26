@@ -14,7 +14,7 @@ Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wiki
 
 ![Heelr architecture: the Herdr app and the agents in herdr-core terminals call the heelr CLI, which alone writes state and publishes the progress report](assets/architecture.svg)
 
-The drover, its workers, the inbox, the progress report, and the review of a run are built. Reviewing a pull request and the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
+The drover, its workers, the inbox, the progress report, and the review of a run are built. The drover route, the space's plan, is built as far as its file and `heelr route`. Reviewing a pull request and the rest of the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
 
 ## Trying it
 

@@ -12,7 +12,7 @@ use ts_rs::{Config, TS};
 use crate::doctor::mod_schema;
 use crate::{
     ask, clean, comments, demo, diff, findings, finish, fixes, hc, inbox, learn, pause, pr, record,
-    review, run, settings, space_state, status, submit, threads, up, waiting, watch,
+    review, route, run, settings, space_state, status, submit, threads, up, waiting, watch,
 };
 
 const HEADER: &str = "\
@@ -86,6 +86,11 @@ fn rendered() -> String {
         clean::items::SuggestionLeft,
         learn::About,
         clean::items::FileLeft,
+        // `heelr route show --json`, and each command that changes the route
+        route::Shown,
+        route::file::Step,
+        route::file::Marker,
+        route::file::Approved,
         // `heelr settings show --json`, and `set` and `unset`
         settings::Shown,
         settings::Setting,
