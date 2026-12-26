@@ -397,7 +397,7 @@ pub(crate) enum RouteCommand {
     },
     /// Add a step, at the end unless `--after` or `--first` says where
     Add {
-        /// The step's id, in kebab-case. It's the name of its run too, unless you give another
+        /// The step's id, in kebab-case, which every other command names it by
         id: String,
         /// The step's title, on one line
         #[arg(allow_hyphen_values = true)]
@@ -442,7 +442,7 @@ pub(crate) enum RouteCommand {
         #[command(flatten)]
         of: RouteOf,
     },
-    /// Remove a step. Refused while its run isn't done
+    /// Remove a step. Refused while the run its `run` line names isn't done
     Remove {
         /// The step's id
         id: String,
@@ -460,7 +460,7 @@ pub(crate) enum RouteCommand {
         #[command(flatten)]
         of: RouteOf,
     },
-    /// Mark a step done. Refused while its run isn't done
+    /// Mark a step done. Refused while the run its `run` line names isn't done
     Done {
         /// The step's id
         id: String,

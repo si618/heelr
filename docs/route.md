@@ -1,6 +1,6 @@
 # The drover route
 
-The drover route is a space's plan: what the space is for, its steps in order, a marker on each, and which is next. The drover keeps it in a file through `heelr route`, so a drover that's lost doesn't take the plan with it. It's step 1 of [PLAN.md: Building the route](../PLAN.md#building-the-route), built on 2026-12-26. [PLAN.md: The route](../PLAN.md#the-route) designs the rest.
+The drover route is a space's plan: what the space is for, its steps in order, a marker on each, and which is next. The drover keeps it in a file through `heelr route`, so a drover that's lost doesn't take the plan with it. It's step 1 of [PLAN.md: Building the route](../PLAN.md#building-the-route), built on 2026-12-26. [PLAN.md: The drover route](../PLAN.md#the-drover-route) designs the rest.
 
 ```sh
 heelr route set --title 'Anchors that follow their lines' --about 'Move an anchor with its line.'
@@ -18,7 +18,7 @@ heelr route show
 - **The reader knows every line of the format,** `run`, `stage`, and `approved` included, and each marker. No command writes those three lines or a marker other than `[DONE]`. A command that changes the route keeps the ones it finds.
 - **It takes a hand edit** that adds blank lines, puts a step's lines in another order, or uses Windows line ends. The next change writes the file in its own form.
 - **A file it can't read is an error that names the line,** and the file stays as it was. That covers an unknown marker, an id used twice, and a `next` that names a step that's done or missing.
-- **A demo's `route.md` isn't a route.** It's the script that the demo's drover follows, so `heelr route` can't read it, says so, and leaves it: [Demo](demo.md).
+- **A demo's `route.md` isn't a route.** It's the script that the demo's drover follows, so `heelr route` can't read it, says so, and leaves it: [Demo](demo.md). Step 2 moves the script to a file of its own.
 
 ## The commands
 
@@ -27,7 +27,7 @@ heelr route show
 - **`set` makes the route or changes its head.** A new route needs `--title` and `--about`. Without `--base`, it takes the branch that `origin/HEAD` names in the folder the command runs in, and asks for `--base` when there's none.
 - **`add` puts a step last,** unless `--after <id>` or `--first` says where. It doesn't set `next`. While steps wait and none is next, the output says how to set it.
 - **`edit` and `move` change a step.** `edit` takes `--title` and `--done-when`.
-- **`done` and `remove` refuse a step whose run isn't done.** A run is done once `heelr run done` recorded it. One that no live terminal, news, or progress names doesn't count, because `heelr clean` removed what was left of it, or it never started.
+- **`done` and `remove` refuse a step whose `run` line names a run that isn't done.** No command writes that line yet, and a run with the same name as the step's id doesn't count. So until step 2, neither command knows of a step's run. A run is done once `heelr run done` recorded it. One that no live terminal, news, or progress names doesn't count, because `heelr clean` removed what was left of it, or it never started.
 - **`next` moves on** when its step is done or removed: to the first step after it with no marker, then from the route's start, then to `none`.
 - **`note` records a reason in the journal.** It needs no route, and can hold line breaks.
 - **Each command that changes the route prints it as it then stands,** the position first, such as "2 of 4 steps done. `anchor-move` is active, and `docs` is next." The JSON also holds `health`, which is `null` until branch health is built.
