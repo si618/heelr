@@ -10,18 +10,18 @@ use super::{commit, common_dir, git, is_success, name, no_hooks};
 use crate::error::Error;
 use crate::state::move_folder;
 
-/// Makes a repository at `to` with the objects of the one `source` is in, and `reference` at the
-/// first of `tips` it holds. `false` when it holds no tip, or not every object itself.
+/// Replaces the empty repository at `to` with one that has the objects of `source`'s, and
+/// `reference` at the first of `tips` it holds. `false` when it lacks each tip, or any object.
 ///
 /// # Errors
 ///
 /// Returns [`Error::State`] when a folder can't be made or moved, [`Error::Git`] when git fails,
-/// and [`Error::GitNotStarted`] when git can't start. It leaves nothing at `to` then.
+/// and [`Error::GitNotStarted`] when git can't start. It leaves no half-made repository at `to` then.
 pub fn start(source: &Path, tips: &[&str], to: &Path, reference: &str) -> anyhow::Result<bool> {
     let Some(common) = common_dir(source) else {
         return Ok(false);
     };
-    if to.exists() || !stands_alone(source, &common)? {
+    if !stands_alone(source, &common)? {
         return Ok(false);
     }
     let mut held = None;
@@ -39,6 +39,7 @@ pub fn start(source: &Path, tips: &[&str], to: &Path, reference: &str) -> anyhow
     remove(&partial)?;
     let built = partial.join("clone");
     let made = fill(&common, &partial, &built, &tip, reference)
+        .and_then(|()| Ok(remove(to)?))
         .and_then(|()| Ok(move_folder(&built, to).map_err(|source| failed(to, source))?));
     let removed = remove(&partial);
     made?;
@@ -192,6 +193,20 @@ mod tests {
         let none = start(source.path(), &["gone"], &folder.path().join("clone"), LENT);
         assert!(!none.unwrap());
         assert!(!folder.path().join("clone").exists());
+    }
+
+    #[test]
+    fn start_takes_the_first_tip_the_source_holds() {
+        let (source, folder) = (repository(), TempDir::new().unwrap());
+        let main = super::super::head(source.path()).unwrap();
+        run(source.path(), &["checkout", "--quiet", "-b", "later"]);
+        commit_file(source.path(), "later.txt", "later\n");
+        let clone = folder.path().join("clone");
+
+        let is_started = start(source.path(), &["gone", "main", "later"], &clone, LENT);
+
+        assert!(is_started.unwrap());
+        assert_eq!(commit(&clone, LENT).unwrap(), main);
     }
 
     #[test]

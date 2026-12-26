@@ -105,8 +105,10 @@ impl Site {
                 .collect(),
             ..FakeHc::default()
         };
-        self.open_with(&self.link, |said, clone| lend(&hc, folder, said, clone))
-            .unwrap()
+        self.open_with(&self.link, |said, clone| {
+            lend(&hc, Some(folder), said, clone)
+        })
+        .unwrap()
     }
 
     /// A clone the engineer has, whose remote is GitHub, with a commit that was never pushed.
@@ -380,6 +382,60 @@ fn open_starts_from_the_clone_it_runs_in() {
     site.open_from(&engineers, &[]);
 
     assert!(git::commit(&site.clone(), &unpushed).unwrap().is_some());
+}
+
+#[test]
+fn open_starts_at_the_commit_github_names_when_a_remote_is_elsewhere_too() {
+    let github = "https://github.com/contoso/site.git";
+    let other = "https://example.com/contoso/site.git";
+    // A fetch from a mirror, and a push to a fork, each move the remote's base branch.
+    for (fetches, pushes) in [(other, github), (github, other)] {
+        let site = Site::new();
+        let (engineers, unpushed) = site.engineers();
+        git_run(&engineers, &["remote", "set-url", "origin", fetches]);
+        git_run(
+            &engineers,
+            &["remote", "set-url", "--push", "origin", pushes],
+        );
+        git_run(
+            &engineers,
+            &["update-ref", "refs/remotes/origin/main", &unpushed],
+        );
+
+        site.open_from(&engineers, &[]);
+
+        let lent = git::commit(&site.clone(), "refs/heelr/reavr/lent").unwrap();
+        let base = git_run(&site.bare(), &["rev-parse", "refs/heads/main"]);
+        assert_eq!(lent.as_deref(), Some(base.trim()), "fetches from {fetches}");
+    }
+}
+
+#[test]
+fn open_starts_from_a_clone_after_a_first_download_that_failed() {
+    let site = Site::new();
+    let (engineers, unpushed) = site.engineers();
+    let away = site.bare().with_file_name("away.git");
+    fs::rename(site.bare(), &away).unwrap();
+    site.try_open(&site.link).unwrap_err();
+    fs::rename(&away, site.bare()).unwrap();
+
+    let opened = site.open_from(&engineers, &[]);
+
+    assert!(git::commit(&site.clone(), &unpushed).unwrap().is_some());
+    assert_eq!(files(&diff_of(&opened))[0].0, "new.txt");
+}
+
+#[test]
+fn open_keeps_a_clone_that_holds_a_review() {
+    let site = Site::new();
+    let first = site.open();
+    let (engineers, unpushed) = site.engineers();
+
+    let again = site.open_from(&engineers, &[]);
+
+    assert_eq!(git::commit(&site.clone(), &unpushed).unwrap(), None);
+    assert_eq!(again.record.key, first.record.key);
+    assert!(!again.new_round);
 }
 
 #[test]

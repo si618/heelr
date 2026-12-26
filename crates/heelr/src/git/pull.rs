@@ -41,6 +41,17 @@ pub fn make(folder: &Path) -> anyhow::Result<()> {
     git(folder, &init, None).map(drop)
 }
 
+/// Whether the repository [`make`] made at `folder` has no ref, so no fetch into it has finished.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when git can't read the repository, and [`Error::GitNotStarted`] when
+/// git can't start.
+pub fn is_empty(folder: &Path) -> anyhow::Result<bool> {
+    let first = ["--git-dir=.git", "for-each-ref", "--count=1"];
+    Ok(git(folder, &first, None)?.is_empty())
+}
+
 /// What keeps git from signing in at `address`, as settings and as variables: no credential
 /// helper, no prompt, no header the engineer's config adds, and no rewrite of the address.
 fn signed_out(address: &str) -> ([String; 3], [(&'static str, &'static str); 3]) {

@@ -233,7 +233,7 @@ fn records(root: &Path) -> anyhow::Result<Vec<Record>> {
 /// Returns an error of [`reavr::Error`] when `link` names no public pull request, or GitHub can't
 /// be asked, and [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures
 /// of git and the state folder.
-pub fn review(hc: &impl Hc, folder: &Path, link: &str, now: u64) -> anyhow::Result<Opened> {
+pub fn review(hc: &impl Hc, folder: Option<&Path>, link: &str, now: u64) -> anyhow::Result<Opened> {
     let var = |name: &str| env::var_os(name);
     let reavr = root(Platform::current(), var)?;
     let link: Link = link.parse()?;
@@ -271,12 +271,14 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
 
 /// Starts `clone` from a clone of the pull request's repository on this machine, and says whether
 /// it did: the one `folder` is in, else one a live terminal is in.
-fn lend(hc: &impl Hc, folder: &Path, said: &PullRequest, clone: &Path) -> bool {
+fn lend(hc: &impl Hc, folder: Option<&Path>, said: &PullRequest, clone: &Path) -> bool {
     // It only saves a download, so an `hc` that doesn't answer is no reason to fail.
     let listed = iter::once_with(|| hc.live_terminals().unwrap_or_default()).flatten();
     let places = listed.filter_map(|terminal| terminal.cwd.map(PathBuf::from));
     let mut looked = HashSet::new();
-    iter::once(folder.to_path_buf())
+    folder
+        .map(Path::to_path_buf)
+        .into_iter()
         .chain(places)
         // A terminal on another machine is in a folder that isn't on this one.
         .filter(|folder| folder.is_dir() && looked.insert(folder.clone()))
@@ -286,12 +288,21 @@ fn lend(hc: &impl Hc, folder: &Path, said: &PullRequest, clone: &Path) -> bool {
 /// Starts `clone` from the clone `folder` is in, when that's of the pull request's repository.
 fn lend_from(folder: &Path, said: &PullRequest, clone: &Path) -> anyhow::Result<bool> {
     let remotes = pull::remotes(folder)?;
-    let Some((remote, _)) = remotes.iter().find(|(_, at)| said.link.is_at(at)) else {
+    let (ours, others): (Vec<_>, Vec<_>) = remotes.iter().partition(|(_, at)| said.link.is_at(at));
+    if ours.is_empty() {
         return Ok(false);
-    };
-    // GitHub has both of these, so the fetch tells it of no commit that was never pushed.
-    let pushed = format!("refs/remotes/{remote}/{}", said.base);
-    let tips = [pushed.as_str(), &said.base_commit];
+    }
+    // A fetch and a push each move a remote's branch, so one that's elsewhere too might hold a
+    // commit GitHub was never sent, and the fetch would tell GitHub of it.
+    let pushed = ours
+        .iter()
+        .find(|(name, _)| others.iter().all(|(other, _)| other != name))
+        .map(|(name, _)| format!("refs/remotes/{name}/{}", said.base));
+    let tips: Vec<&str> = pushed
+        .as_deref()
+        .into_iter()
+        .chain([said.base_commit.as_str()])
+        .collect();
     lent::start(folder, &tips, clone, &format!("refs/heelr/{SPACE_ID}/lent"))
 }
 
@@ -308,7 +319,9 @@ fn open(
     // One command at a time works in a clone, and other repositories' don't wait for it.
     let _lock = state::lock_file(&repository.join("lock"))?;
     let clone = repository.join("clone");
-    if clone.exists() || !lend(&said, &clone) {
+    pull::make(&clone)?;
+    // A first download that failed leaves an empty clone, which one of the engineer's can replace.
+    if pull::is_empty(&clone)? && !lend(&said, &clone) {
         pull::make(&clone)?;
     }
     let prs = reavr.join("prs");

@@ -176,3 +176,20 @@ fn what_needs_a_worker_or_an_agent_is_refused_in_a_pull_requests_folder() {
         assert!(refused.contains(why), "{args:?}: {refused}");
     }
 }
+
+#[test]
+fn a_pull_request_opens_from_a_folder_that_was_removed() {
+    let home = TempDir::new().unwrap();
+    pull_request(home.path());
+    let gone = home.path().join("gone");
+    fs::create_dir(&gone).unwrap();
+
+    // Only a program that's already in the folder can start another there once it's removed.
+    let output = command(home.path(), "sh", &gone)
+        .args(["-c", r#"rmdir "$PWD" && exec "$@""#, "sh", HEELR])
+        .args(["pr", "review", LINK])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+}
