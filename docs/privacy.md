@@ -1,6 +1,6 @@
 # Privacy
 
-Heelr has no account, no usage telemetry, and no server of its own. The `heelr` CLI opens no internet connection itself: it starts `hc`, `git`, `gh`, your repository's checks, and your coding agents, and some of those do.
+Heelr has no account, no usage telemetry, and no server of its own. Its website, heelr.dev, [counts visits](#the-heelrdev-site). The `heelr` CLI opens no internet connection itself: it starts `hc`, `git`, `gh`, your repository's checks, and your coding agents, and some of those do.
 
 Written on 2026-12-26 from the code at `103f881`. On that day `heelr demo --fake` ran under `strace` on Linux, and `heelr` and each `git` and `hc` it started connected to local sockets alone.
 
@@ -58,6 +58,8 @@ Heelr can't delete a published artifact, so delete that on claude.ai.
 
 ## The heelr.dev site
 
-On 2026-12-26, heelr.dev set no cookie and ran no analytics. Cloudflare serves the site, so it sees each visitor's IP address and request. It also asks the browser to report a failed connection.
+On 2026-12-26, heelr.dev set no cookie. Cloudflare serves the site, so it sees each visitor's IP address and request. It also asks the browser to report a failed connection.
+
+Cloudflare Web Analytics counts visits. Cloudflare adds its script, from `static.cloudflareinsights.com`, to the page it sends a browser, so the script isn't in this repository. It tells Cloudflare the page, the site that linked the visitor, their browser, operating system, and type of device, and how fast the page loaded. The maintainer can see those figures, and visits by country. Cloudflare says that it uses no cookies or local storage for them, and doesn't fingerprint visitors: [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/). A content blocker that blocks the script stops it.
 
 The page's header shows the repository's stars and forks, so the visitor's browser asks `api.github.com` for them, which gives GitHub their IP address. The browser keeps the answer for the session, and the page's light or dark theme until the visitor clears it.
