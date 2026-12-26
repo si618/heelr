@@ -331,7 +331,7 @@ fn read(
         space: space_id.to_string(),
         worktree,
         pull: change.pull(&root)?,
-        brief: match fixes::run_in(space, found)? {
+        brief: match fixes::run_of(space, found)? {
             Some(run) => run::brief_of(space, &run)?,
             None => None,
         },

@@ -6,8 +6,12 @@ use crate::state::write_whole;
 
 /// Records that `fix-anchors` started at `at`, or that it was delivered in `folder` then.
 fn record(space: &Space, at: u64, folder: Option<&Path>) {
+    record_run(space, "fix-anchors", at, folder);
+}
+
+fn record_run(space: &Space, run: &str, at: u64, folder: Option<&Path>) {
     let progress = Progress {
-        run: "fix-anchors".to_string(),
+        run: run.to_string(),
         at,
         text: String::new(),
         done: None,
@@ -57,6 +61,18 @@ fn of_round_has_no_brief_for_a_round_opened_before_a_run_was_delivered() {
     let brief = brief_in(&space, &repo, 1);
 
     assert_eq!(brief, None);
+}
+
+#[test]
+fn of_round_names_the_run_each_round_froze_when_two_were_delivered_in_one_folder() {
+    let (_state, repo, space) = briefed();
+    write_whole(&space.brief("add-totals"), "Add the totals.\n").unwrap();
+    record(&space, 1, Some(repo.path()));
+    record_run(&space, "add-totals", 2, Some(repo.path()));
+
+    let runs = [1, 2].map(|round| brief_in(&space, &repo, round).unwrap().run);
+
+    assert_eq!(runs, ["fix-anchors", "add-totals"]);
 }
 
 #[test]
