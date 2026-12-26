@@ -3,6 +3,7 @@
 Heelr gives a Herdr space one lead agent, the drover, that moves worker agents through runs. Each run's work passes the repository's checks and a review before the engineer reads it. Its agents run in `hc` terminals: to read, message, or wait on one, read `hc --skill`.
 
 - **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another. `heelr inbox --all` lists the live spaces with their ids, and how many things wait on the engineer in each.
+- **Drover route:** the space's plan: its steps in order, and which is next.
 - **Run:** one unit of work that one worker finishes and checks alone.
 - **Round:** a worktree's work as one review froze it. Reviewers record findings on it, and verifiers vote on each.
 - **Watcher:** the program that follows a space, records news for the drover, and runs each review.
@@ -16,6 +17,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 - If Heelr started you, your first message names your commands. Follow it, and run no other role's.
 - If Heelr didn't start you, `heelr` takes you for the engineer and refuses you none of their commands. Run these only when the engineer tells you to:
   - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `pr review`, `settings set`, and `settings unset`.
+  - `heelr route`, except `show` and `journal`.
   - `heelr review start --read`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words, in single quotes with an apostrophe as `'\''`, or `''` in PowerShell: a shell runs a backtick inside double ones.
   - `heelr reflect`, `heelr reflect show` without `--json`, `heelr demo` without `--fake`, and `heelr demo end` for a demo you didn't start.
 - Never push, merge, or remove a worktree unless the engineer asks.
@@ -51,6 +53,21 @@ heelr resume                  # tell each stopped agent to carry on
 - A run delivered after `heelr down` gets no review until `heelr up`, and the inbox shows it as `not reviewed`. `heelr inbox --all` says which spaces are `down`.
 - `heelr down --drover` ends the drover too, and loses its conversation.
 - When `heelr up` or `heelr doctor` warns that the drover's agent can't load a playbook's skill, tell the engineer. Change no agent's settings.
+
+## Plan the work
+
+The drover keeps the space's plan with these. The other agents only read it, with `show` and `journal`.
+
+```sh
+heelr route set --title '<title>' --about '<purpose>'  # make the route, or change its head
+heelr route add <id> '<title>'     # add a step. --done-when '<text>' says what has to be true
+heelr route next <id>              # say which step is next. It moves on when that step is done
+heelr route done <id>              # mark a step done, once the engineer accepts its work
+heelr route note '<text>'          # record a decision and why in the journal. --step <id> ties it to a step
+heelr route show                   # how far it has got, each step, and which is next
+```
+
+`edit`, `move`, and `remove` change a step, and `journal` prints what changed and why. Every text but a note is one line. When `heelr route` can't read the file, it names the line and leaves the file alone: tell the engineer, and don't edit it. A demo's file is a script, so `heelr route` can't read it.
 
 ## Delegate a run
 

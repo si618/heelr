@@ -5,7 +5,7 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use clap::{ArgGroup, Parser, Subcommand};
+use clap::{ArgGroup, Args, Parser, Subcommand};
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
 use heelr::commands::Audience;
 use heelr::{findings, learn, playbook, settings};
@@ -36,7 +36,7 @@ pub(crate) struct Cli {
 
 /// Who runs each command, by its name. `heelr --commands` lists the engineer's, and a test
 /// fails when a command has no audience here, or has two.
-pub(crate) const AUDIENCE: [(&str, Audience); 25] = [
+pub(crate) const AUDIENCE: [(&str, Audience); 26] = [
     ("status", Audience::Both),
     ("inbox", Audience::Both),
     ("state", Audience::Both),
@@ -48,6 +48,7 @@ pub(crate) const AUDIENCE: [(&str, Audience); 25] = [
     ("down", Audience::Engineer),
     ("pause", Audience::Engineer),
     ("resume", Audience::Engineer),
+    ("route", Audience::Both),
     ("run", Audience::Agent),
     ("news", Audience::Agent),
     ("start", Audience::Agent),
@@ -237,6 +238,11 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show the drover route, the space's plan, and change it
+    Route {
+        #[command(subcommand)]
+        command: RouteCommand,
+    },
     /// Start workers, and report how far a run has got
     Run {
         #[command(subcommand)]
@@ -353,6 +359,132 @@ pub(crate) enum Command {
         /// Also print each line of `hc events`, and what came of it
         #[arg(long)]
         debug: bool,
+    },
+}
+
+/// What every `heelr route` command takes.
+#[derive(Debug, Args)]
+pub(crate) struct RouteOf {
+    /// The space whose route it is. Defaults to the space of the terminal this runs in
+    #[arg(long)]
+    pub(crate) space: Option<String>,
+    /// Print JSON instead of text
+    #[arg(long)]
+    pub(crate) json: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum RouteCommand {
+    /// Print how far the route has got, its steps, and which is next
+    Show {
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Make the route, or change its head. Each text is one line
+    #[command(group(ArgGroup::new("head").args(["title", "about", "base"]).required(true).multiple(true)))]
+    Set {
+        /// The route's title. A new route needs it
+        #[arg(long, allow_hyphen_values = true)]
+        title: Option<String>,
+        /// What the space is for. A new route needs it
+        #[arg(long, allow_hyphen_values = true)]
+        about: Option<String>,
+        /// The branch the work merges into. A new route takes the one `origin/HEAD` names
+        #[arg(long)]
+        base: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Add a step, at the end unless `--after` or `--first` says where
+    Add {
+        /// The step's id, in kebab-case, which every other command names it by
+        id: String,
+        /// The step's title, on one line
+        #[arg(allow_hyphen_values = true)]
+        title: String,
+        /// Put it after this step
+        #[arg(long, value_name = "ID", conflicts_with = "first")]
+        after: Option<String>,
+        /// Put it before every other step
+        #[arg(long)]
+        first: bool,
+        /// What has to be true for the engineer to approve it, on one line
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        done_when: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Change a step's title, or when it's done
+    #[command(group(ArgGroup::new("texts").args(["title", "done_when"]).required(true).multiple(true)))]
+    Edit {
+        /// The step's id
+        id: String,
+        /// Its new title, on one line
+        #[arg(long, allow_hyphen_values = true)]
+        title: Option<String>,
+        /// What has to be true for the engineer to approve it, on one line
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        done_when: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Put a step in another place
+    #[command(group(ArgGroup::new("place").args(["after", "first"]).required(true)))]
+    Move {
+        /// The step's id
+        id: String,
+        /// Put it after this step
+        #[arg(long, value_name = "ID")]
+        after: Option<String>,
+        /// Put it before every other step
+        #[arg(long)]
+        first: bool,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Remove a step. Refused while the run its `run` line names isn't done
+    Remove {
+        /// The step's id
+        id: String,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Say which step is next. Refused for a step that has a marker
+    #[command(group(ArgGroup::new("which").args(["id", "none"]).required(true)))]
+    Next {
+        /// The step's id
+        id: Option<String>,
+        /// Say that no step is next
+        #[arg(long)]
+        none: bool,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Mark a step done. Refused while the run its `run` line names isn't done
+    Done {
+        /// The step's id
+        id: String,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Record a reason in the route's journal, such as what the engineer chose and why
+    Note {
+        /// The reason
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+        /// The step it's about
+        #[arg(long, value_name = "ID")]
+        step: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
+    },
+    /// Print the journal: each change to the route, and each reason
+    Journal {
+        /// Print only what's about this step, and each change that made it next
+        #[arg(long, value_name = "ID")]
+        step: Option<String>,
+        #[command(flatten)]
+        of: RouteOf,
     },
 }
 

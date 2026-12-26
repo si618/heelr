@@ -179,6 +179,21 @@ pub fn commit(root: &Path, revision: &str) -> anyhow::Result<Option<String>> {
         .filter(|sha| !sha.is_empty()))
 }
 
+/// The branch that `origin/HEAD` names in the repository `folder` is in. `None` when it names
+/// none, or `folder` isn't in a repository.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
+pub fn default_branch(folder: &Path) -> anyhow::Result<Option<String>> {
+    let remote = "refs/remotes/origin/";
+    let named = try_git(
+        folder,
+        &["symbolic-ref", "--quiet", &format!("{remote}HEAD")],
+    )?;
+    Ok(named.and_then(|named| named.trim().strip_prefix(remote).map(str::to_string)))
+}
+
 /// The commit `HEAD` is at. A repository with no commit yet has none.
 ///
 /// # Errors
