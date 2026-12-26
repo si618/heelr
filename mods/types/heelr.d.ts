@@ -916,7 +916,12 @@ worktree: string,
 /**
  * The pull request the review is of. Null for a run's review.
  */
-pull: PullRequest | null, round: number, 
+pull: PullRequest | null, 
+/**
+ * The brief of the run the round reviews. Null for a pull request's review, a round
+ * opened before any run was delivered there, and a brief that's been cleaned up.
+ */
+brief: RunBrief | null, round: number, 
 /**
  * Every round of the review, the oldest first.
  */

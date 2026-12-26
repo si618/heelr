@@ -546,6 +546,34 @@ pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Erro
         .collect())
 }
 
+/// The copy of a run's brief that its space holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RunBrief {
+    pub run: String,
+    /// The path `heelr state --file` takes for it.
+    pub path: String,
+    /// When the run last started, in milliseconds since the Unix epoch, which is when the
+    /// brief was copied. Null when the space no longer holds the record of it.
+    pub started: Option<u64>,
+}
+
+/// The brief of `run` in `space`, or `None` when the space holds none.
+pub(crate) fn brief_of(space: &Space, run: &str) -> Result<Option<RunBrief>, Error> {
+    if !space.brief(run).is_file() {
+        return Ok(None);
+    }
+    let records = space.progress().read::<Progress>()?.records;
+    Ok(Some(RunBrief {
+        run: run.to_string(),
+        path: format!("briefs/{run}.md"),
+        started: records
+            .iter()
+            .rfind(|record| record.starts && record.run == run)
+            .map(|record| record.at),
+    }))
+}
+
 /// The last time `heelr run deliver` ran for `run` in `space`, while that delivery stands.
 /// It stands when it's the run's last progress record. A status the worker reports after it
 /// leaves it standing when the work's tree is still the one the delivery recorded, and no
