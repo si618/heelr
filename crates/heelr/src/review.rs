@@ -11,7 +11,7 @@ use crate::change::Change as Kind;
 use crate::error::{Error, advice};
 use crate::findings::{self, Done, Reviewer};
 use crate::fixes;
-use crate::git::{self, Change};
+use crate::git::{self, Change, Frozen, HeldBack};
 use crate::reviewers;
 use crate::reviewing;
 use crate::run::{self, worktree};
@@ -62,6 +62,13 @@ pub struct Round {
     /// How large the run's own change is. A round written before Heelr recorded it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Size>,
+    /// The new files the round holds back, so no reviewer reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_back: Vec<HeldBack>,
+    /// The files `--include` named in this round or an earlier one, which no round after it
+    /// holds back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub included: Vec<String>,
 }
 
 /// What the review whose rounds are `rounds` reads.
@@ -137,6 +144,9 @@ pub struct Review {
     pub files: Vec<Change>,
     /// The files the run changed between the round before and this one. `None` in round 1.
     pub since_last: Option<Vec<Change>>,
+    /// The new files held back: from the latest round, or by a start that opened none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub held_back: Vec<HeldBack>,
     /// The round's own threads, and each earlier one that isn't over.
     pub threads: Vec<Thread>,
     /// The reviewers that said they finished the round.
@@ -157,11 +167,16 @@ pub struct Review {
 impl Review {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
+        let held_back = held_back::note(&self.held_back);
         let Some(round) = &self.round else {
-            return format!(
+            let mut text = format!(
                 "nothing to review in {}: no file differs from the base",
                 self.worktree
             );
+            if let Some(note) = held_back {
+                let _ = write!(text, "\n{note}");
+            }
+            return for_terminal(&text);
         };
         let mut text = match self.outcome {
             Outcome::Unchanged => format!(
@@ -190,6 +205,9 @@ impl Review {
             );
         }
         if let Some(note) = round.merged_note() {
+            let _ = write!(text, "\n{note}");
+        }
+        if let Some(note) = held_back {
             let _ = write!(text, "\n{note}");
         }
         for change in &self.files {
@@ -326,6 +344,17 @@ pub(crate) fn rounds(space: &Space, worktree: &str, root: &Path) -> Result<Vec<R
     Ok(rounds)
 }
 
+/// Takes from `held_back`, the files a delivery in `folder` holds back, those that the review
+/// there includes, so its reviewers do read them.
+pub fn drop_included(space: &Space, folder: &Path, held_back: &mut Vec<HeldBack>) {
+    if let Ok(root) = git::root(folder)
+        && let Ok(rounds) = rounds(space, &worktree_name(&root), &root)
+        && let Some(last) = rounds.last()
+    {
+        held_back.retain(|file| !last.included.contains(&file.path));
+    }
+}
+
 /// Every review in `space`, by its worktree's name, each with its rounds, the oldest first.
 pub(crate) fn all(space: &Space) -> Result<Vec<(String, Vec<Round>)>, Error> {
     let mut reviews = Vec::new();
@@ -360,6 +389,24 @@ pub fn start(
     base: Option<&str>,
     at: u64,
 ) -> anyhow::Result<Review> {
+    start_with(space, space_id, folder, base, &[], at)
+}
+
+/// [`start`], with the files at `include`, each a path from `folder`, in the round even when
+/// it would hold them back. Every later round of the review has them too.
+///
+/// # Errors
+///
+/// Returns [`Error::NotAddable`] when git would add no file at a path in `include`, and what
+/// [`start`] returns.
+pub fn start_with(
+    space: &Space,
+    space_id: &str,
+    folder: &Path,
+    base: Option<&str>,
+    include: &[PathBuf],
+    at: u64,
+) -> anyhow::Result<Review> {
     let root = git::root(folder)?;
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
@@ -368,6 +415,16 @@ pub fn start(
         return Err(Error::PullRound { worktree }.advise(
             "after a push to it, run `heelr pr review <url>` again, which opens the round",
         ));
+    }
+    let mut included = last.map_or_else(Vec::new, |last| last.included.clone());
+    for path in include {
+        let file = git::addable(folder, path)?.ok_or_else(|| Error::NotAddable {
+            path: path.clone(),
+            folder: folder.to_path_buf(),
+        })?;
+        if !included.contains(&file) {
+            included.push(file);
+        }
     }
     // Each git call costs a process, which is slow on Windows, so `HEAD` is read once.
     let head = git::head(&root)?;
@@ -399,7 +456,8 @@ pub fn start(
         source,
     })?;
     let message = format!("heelr review of {worktree} in {space_id}, round {n}");
-    let snapshot = git::freeze(&root, head.as_deref(), &index, &message)?;
+    let frozen = git::freeze(&root, head.as_deref(), &index, &message, &included)?;
+    let held_back = frozen.held_back.clone();
 
     let report = |outcome, round: Option<Round>, files, since_last| Review {
         schema: SCHEMA,
@@ -409,6 +467,7 @@ pub fn start(
         round,
         files,
         since_last,
+        held_back: held_back.clone(),
         threads: Vec::new(),
         reviewers: Vec::new(),
         read_by: Vec::new(),
@@ -418,12 +477,13 @@ pub fn start(
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
-    if git::changes(&root, from, &snapshot)?.is_empty() {
+    if git::changes(&root, from, &frozen.id)?.is_empty() {
         if last.is_none() {
             return Ok(report(Outcome::NoChanges, None, Vec::new(), None));
         }
         let mut unchanged = show(space, space_id, folder)?;
         unchanged.outcome = Outcome::Unchanged;
+        unchanged.held_back = frozen.held_back;
         return Ok(unchanged);
     }
     let (round, files) = open(
@@ -434,7 +494,8 @@ pub fn start(
         n,
         at,
         (base, base_from),
-        (snapshot, head),
+        (frozen, head),
+        included,
     )?;
     let since_last = last.map(|last| round.changed_since(last)).transpose()?;
     Ok(report(Outcome::Opened, Some(round), files, since_last))
@@ -463,8 +524,12 @@ pub(crate) fn start_pull(
         last => last.map_or(1, |last| last.n + 1),
     };
     let base = (base, BaseFrom::PullRequest);
-    let frozen = (head.clone(), Some(head));
-    open(space, space_id, &key, root, n, at, base, frozen)?;
+    let frozen = Frozen {
+        id: head.clone(),
+        held_back: Vec::new(),
+    };
+    let frozen = (frozen, Some(head));
+    open(space, space_id, &key, root, n, at, base, frozen, Vec::new())?;
     Ok((n, true))
 }
 
@@ -488,7 +553,7 @@ pub(crate) fn again(
         .reviews()
         .join(format!("{worktree}.index.{}", std::process::id()));
     let message = format!("heelr review of {worktree} in {space_id}, round {n}");
-    let snapshot = git::freeze(root, head.as_deref(), &index, &message)?;
+    let frozen = git::freeze(root, head.as_deref(), &index, &message, &last.included)?;
     open(
         space,
         space_id,
@@ -497,7 +562,8 @@ pub(crate) fn again(
         n,
         at,
         (last.base.clone(), last.base_from),
-        (snapshot, head),
+        (frozen, head),
+        last.included.clone(),
     )
     .map(|(round, _)| Some(round))
 }
@@ -516,8 +582,13 @@ fn open(
     n: u32,
     at: u64,
     (base, base_from): (String, BaseFrom),
-    (snapshot, head): (String, Option<String>),
+    (frozen, head): (Frozen, Option<String>),
+    included: Vec<String>,
 ) -> anyhow::Result<(Round, Vec<Change>)> {
+    let Frozen {
+        id: snapshot,
+        held_back,
+    } = frozen;
     let merges = if Kind::of(base_from).sorts_merges() {
         merged::of(space, root, &base, head.as_deref(), &snapshot)?
     } else {
@@ -541,6 +612,8 @@ fn open(
         own_from,
         left_out,
         size: None,
+        held_back,
+        included,
     };
     let files = round.own_changes()?;
     round.size = Some(Size::of(&files));
@@ -648,10 +721,12 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
         since_last: before
             .map(|before| last.changed_since(before))
             .transpose()?,
+        held_back: last.held_back.clone(),
         round: Some(last.clone()),
     })
 }
 
+pub(crate) mod held_back;
 pub mod merged;
 pub(crate) mod summary;
 #[cfg(test)]

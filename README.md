@@ -114,6 +114,8 @@ When a worker delivers a run, the watcher starts its review, with no command fro
 3. The confirmed findings of `should` or `must` go back to the worker.
 4. The worker fixes or declines each, and delivers again, which opens the next round.
 
+A round leaves out a new file over 1 MiB, or one named like a secret, such as `.env`, until it's committed. The review names each one, and `heelr review start --include <path>` opens a round with it in.
+
 The review ends when a round leaves nothing to fix, and the run is then ready for you. After three rounds in a row with findings, it stops and waits for you. `Fix it` and `Send` give the worker up to three more.
 
 You review a run in the Herdr app: click `review` on the run in the panel's inbox. The pane shows the round's files as a tree, and the file you choose as a diff, with each finding and comment under its line. The list on the left says what you still have to decide.

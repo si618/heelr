@@ -957,6 +957,24 @@ mod tests {
     }
 
     #[test]
+    fn of_run_says_what_was_held_back_when_nothing_else_differs_from_the_base() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+        deliver(&space, Some(repo.path()));
+
+        let said = of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "it got no review: no file differs from the base, and 1 new file is held back: `.env` (named like a secret)"
+            )
+        );
+    }
+
+    #[test]
     fn expected_is_so_for_a_delivery_in_a_repository_that_reviews() {
         let (_state, _repo, space) = delivered();
 

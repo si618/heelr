@@ -27,6 +27,23 @@ fn rows_of(patch: &str) -> Vec<(Kind, Option<u32>, Option<u32>, String)> {
         .collect()
 }
 
+#[test]
+fn of_round_says_what_the_round_holds_back() {
+    let (_state, repo, space) = reviewed();
+    fs::write(repo.path().join("work.txt"), "changed\n").unwrap();
+    fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+
+    let first = of_round(&space, "sp1", repo.path(), Some(1), &[]).unwrap();
+    let second = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+    let note = "1 new file is held back: `.env` (named like a secret). No reviewer reads it. \
+                To add a file, run `heelr review start --include <path>` in the worktree.";
+    assert_eq!(first.held_back_note, None);
+    assert_eq!(second.held_back_note.as_deref(), Some(note));
+    assert_eq!(second.to_text().lines().nth(1), Some(note));
+}
+
 const PATCH: &str = "\
 diff --git a/work.txt b/work.txt
 index 1111111..2222222 100644

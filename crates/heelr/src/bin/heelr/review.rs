@@ -83,12 +83,24 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     }
     let named = "clap should offer only the names the library reads";
     let reviewed = match command {
-        ReviewCommand::Start { base, read, .. } => {
+        ReviewCommand::Start {
+            base,
+            include,
+            read,
+            ..
+        } => {
             // A reviewer that can't start is refused before the round opens.
             if read {
                 reviewer::check_can_read(hc, &space, &space_id, &folder)?;
             }
-            let review = review::start(&space, &space_id, &folder, base.as_deref(), run::now())?;
+            let review = review::start_with(
+                &space,
+                &space_id,
+                &folder,
+                base.as_deref(),
+                &include,
+                run::now(),
+            )?;
             // A worktree with nothing to review has no round for a reviewer to read.
             if !read || review.round.is_none() {
                 review

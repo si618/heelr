@@ -4,7 +4,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 
 - **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another. `heelr inbox --all` lists the live spaces with their ids, and how many things wait on the engineer in each.
 - **Run:** one unit of work that one worker finishes and checks alone.
-- **Round:** a worktree's work as one review froze it. Reviewers record findings on it, and verifiers vote on each.
+- **Round:** a worktree's work as one review froze it, without a new file over 1 MiB or named like a secret. Reviewers record findings on it, and verifiers vote on each.
 - **Watcher:** the program that follows a space, records news for the drover, and runs each review.
 - **Ids:** in a review, `F1` is a finding, `C1` the engineer's comment or question, and `S1` what they sent when they finished a round.
 - **Engineer:** the person you work for. Only they approve a run.
@@ -16,7 +16,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 - If Heelr started you, your first message names your commands. Follow it, and run no other role's.
 - If Heelr didn't start you, `heelr` takes you for the engineer and refuses you none of their commands. Run these only when the engineer tells you to:
   - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `pr review`, `settings set`, and `settings unset`.
-  - `heelr review start --read`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words, in single quotes with an apostrophe as `'\''`, or `''` in PowerShell: a shell runs a backtick inside double ones.
+  - `heelr review start` with `--read` or `--include`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words, in single quotes with an apostrophe as `'\''`, or `''` in PowerShell: a shell runs a backtick inside double ones.
   - `heelr reflect`, `heelr reflect show` without `--json`, `heelr demo` without `--fake`, and `heelr demo end` for a demo you didn't start.
 - Never push, merge, or remove a worktree unless the engineer asks.
 - Change Heelr's state and settings only with `heelr`. Never edit a file in its state folder, a settings file, or a profile file in `agents/` in its config folder.
@@ -75,7 +75,7 @@ A run is ready when its worker ran `heelr run deliver`, the checks in `.heelr.js
 
 Only a drover's terminal can end a run, with `heelr run done <name>`, once the engineer says its work was accepted, merged, or dropped. It refuses uncommitted changes. When the engineer asks, `--worktree` also removes the run's own worktree and branch, and refuses while the branch has commits no remote holds. In a space with no drover, tell the engineer: the run stays in the inbox until they have you run `heelr up` and the new drover ends it.
 
-A worker's own commands are `heelr run status`, `heelr run deliver`, and `heelr review reply`.
+A worker's own commands are `heelr run status`, `heelr run deliver`, and `heelr review reply`. `deliver` lists the new files no reviewer will read: commit one the work needs, unless it holds a secret.
 
 ## Read a review
 
@@ -93,6 +93,8 @@ heelr review finish  # what finishing the review would send, and what it leaves 
 1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note '<their words>'`.
 2. Record each change they ask for that no finding covers: `heelr review comment --body '<their words>' --file <path> --line <n>`.
 3. Show them what `heelr review finish` prints. Once they agree, run the `send` or `approve` command on its last line. A review that stopped, `needs you` in the inbox, goes on the same way.
+
+When a round says that a new file is held back and the engineer wants it reviewed, run `heelr review start --include <path> --read`.
 
 The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer. The inbox never lists that round, so follow it with `heelr status`, which also starts the watcher it needs. In a space that's down it starts none, and findings stay `not verified`: tell the engineer the round needs `heelr up`. The round has ended when `heelr status` lists no reviewer or verifier, and `heelr review show` says `read by` and marks no finding `not verified`.
 

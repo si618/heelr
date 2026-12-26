@@ -180,6 +180,8 @@ pub enum Error {
     NoWorkTree { folder: PathBuf },
     /// A review's base names no commit in the repository.
     NoCommit { revision: String, folder: PathBuf },
+    /// A file a review was asked to include is one git would add nothing for.
+    NotAddable { path: PathBuf, folder: PathBuf },
     /// The space already reviews another worktree whose folder has this name.
     ReviewElsewhere { worktree: String, root: PathBuf },
     /// A base was given for a review that already has a round, and so a base.
@@ -581,6 +583,12 @@ impl Error {
             Self::NoCommit { revision, folder } => {
                 write!(f, "`{revision}` names no commit in {}", folder.display())
             }
+            Self::NotAddable { path, folder } => write!(
+                f,
+                "there's no file to include at `{}` in {}: it isn't there, it's a folder, or `.gitignore` leaves it out",
+                path.display(),
+                folder.display()
+            ),
             Self::ReviewElsewhere { worktree, root } => write!(
                 f,
                 "this space already reviews another worktree named {worktree}, at {}",
@@ -1066,6 +1074,7 @@ impl std::error::Error for Error {
             | Self::NotARepository { .. }
             | Self::NoWorkTree { .. }
             | Self::NoCommit { .. }
+            | Self::NotAddable { .. }
             | Self::ReviewElsewhere { .. }
             | Self::ReviewHasBase { .. }
             | Self::NoReview { .. }

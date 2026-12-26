@@ -66,6 +66,7 @@ fn ready_says_how_many_checks_passed_and_where() {
             run: "fix-anchors".to_string(),
             checks: 2,
             folder: Some(repo.path().to_path_buf()),
+            held_back: Vec::new(),
         }
     );
 }
@@ -203,6 +204,7 @@ fn ready_passes_a_repository_that_declares_no_checks() {
             run: "fix-anchors".to_string(),
             checks: 0,
             folder: None,
+            held_back: Vec::new(),
         }
     );
     assert_eq!(records.len(), 1);
@@ -266,6 +268,7 @@ fn ready_to_text_says_how_many_checks_passed_and_where() {
         run: "fix-anchors".to_string(),
         checks,
         folder: folder.map(PathBuf::from),
+        held_back: Vec::new(),
     };
 
     let none = ready(0, None).to_text();
@@ -349,4 +352,35 @@ fn unchanged_cannot_say_for_a_record_with_no_tree() {
     };
 
     assert_eq!(unchanged(&space, &record), None);
+}
+
+#[test]
+fn deliver_names_the_new_files_a_review_holds_back_and_leaves_them_out_of_its_tree() {
+    let state = tempfile::tempdir().unwrap();
+    let repo = crate::git::fixture::repository();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let before = work_tree(&space, repo.path());
+    fs::write(repo.path().join(".env"), "TOKEN=1\n").unwrap();
+
+    let ready = deliver(
+        &worker(),
+        state.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(0)),
+    )
+    .unwrap();
+
+    let records = space.progress().read::<Progress>().unwrap().records;
+    assert_eq!(ready.held_back.len(), 1);
+    assert_eq!(
+        ready.to_text(),
+        "run fix-anchors is ready: no `.heelr.json` declares checks for this folder\n\
+         no reviewer reads these new files, because they're large or named like a secret: \
+         `.env` (named like a secret). If the work needs one that holds no secret, commit it \
+         and deliver again"
+    );
+    assert!(before.is_some());
+    assert_eq!(records[0].tree, before);
 }

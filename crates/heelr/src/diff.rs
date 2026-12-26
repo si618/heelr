@@ -137,6 +137,8 @@ pub struct Diff {
     /// Why the diff can still hold work merged in from a base branch, and leave out a file the
     /// run put back. Null when it can't.
     pub merged_note: Option<String>,
+    /// Which new files the round holds back, and how to add one. Null when it holds none back.
+    pub held_back_note: Option<String>,
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,
     pub files: Vec<File>,
@@ -340,6 +342,7 @@ fn read(
         base: found.compared_with().to_string(),
         old_commit: found.own_from.clone(),
         merged_note: found.merged_note(),
+        held_back_note: review::held_back::note(&found.held_back),
         snapshot: found.snapshot.clone(),
         files,
         threads,
@@ -688,7 +691,10 @@ impl Diff {
         if let Some(error) = &self.settings_error {
             let _ = write!(text, "\n{error}");
         }
-        if let Some(note) = &self.merged_note {
+        for note in [&self.merged_note, &self.held_back_note]
+            .into_iter()
+            .flatten()
+        {
             let _ = write!(text, "\n{note}");
         }
         let listed = |text: &mut String, thread: &Thread| {

@@ -953,6 +953,10 @@ old_commit: string | null,
  */
 merged_note: string | null, 
 /**
+ * Which new files the round holds back, and how to add one. Null when it holds none back.
+ */
+held_back_note: string | null, 
+/**
  * The commit that holds the worktree as the round froze it.
  */
 snapshot: string, files: Array<DiffFile>, 

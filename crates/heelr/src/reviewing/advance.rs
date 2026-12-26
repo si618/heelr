@@ -19,7 +19,7 @@ use crate::fixes::{self, Reached};
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::record::Finish;
-use crate::review::{self, Outcome, Round, summary};
+use crate::review::{self, Outcome, Round, held_back, summary};
 use crate::reviewer::{self, reviewer_on};
 use crate::reviewers;
 use crate::state::Space;
@@ -264,7 +264,10 @@ pub(super) fn advance(
                         Ok(run.map(|run| Closed {
                             run,
                             close: Close::Ready,
-                            detail: super::NO_CHANGE.to_string(),
+                            detail: match held_back::said(&review.held_back) {
+                                Some(said) => format!("{}, and {said}", super::NO_CHANGE),
+                                None => super::NO_CHANGE.to_string(),
+                            },
                         }))
                     });
                 }

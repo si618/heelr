@@ -12,9 +12,10 @@ use serde::Serialize;
 #[cfg(doc)]
 use crate::error::Error;
 use crate::state::Space;
+use crate::text::size_text;
 
 use super::SCHEMA;
-use super::raw::{Entry, EntryKind, entries, failed, size_text, text_of};
+use super::raw::{Entry, EntryKind, entries, failed, text_of};
 
 /// The most matches `heelr state --search` returns. The dialog draws each, and a mod has 50
 /// ms to render.

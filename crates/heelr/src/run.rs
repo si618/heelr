@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::checks;
 use crate::demo;
 use crate::error::Error;
-use crate::git;
+use crate::git::held_back::listed;
+use crate::git::{self, Frozen, HeldBack};
 use crate::hc::{
     DEMO_LABEL, Hc, Launch, PROGRESS_LABEL, Parent, ROLE_LABEL, RUN_LABEL, Role, SESSION_LABEL,
     SPACE_LABEL, find_labelled, require_template, space_of, task_not_sent, terminal_name,
@@ -21,6 +22,7 @@ use crate::profile::Runs;
 use crate::session::Session;
 use crate::settings::{self, Key};
 use crate::state::{Space, write_whole};
+use crate::text::for_terminal;
 
 pub mod brief;
 #[cfg(test)]
@@ -94,12 +96,15 @@ pub struct Delivered {
     pub checks: usize,
     /// The folder whose `.heelr.json` declares the checks, when one does.
     pub folder: Option<PathBuf>,
+    /// The new files a review of the work holds back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub held_back: Vec<HeldBack>,
 }
 
 impl Delivered {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
-        match (&self.folder, self.checks) {
+        let ready = match (&self.folder, self.checks) {
             (None, _) => format!(
                 "run {} is ready: no `{}` declares checks for this folder",
                 self.run,
@@ -115,7 +120,14 @@ impl Delivered {
                 self.run,
                 folder.display()
             ),
+        };
+        if self.held_back.is_empty() {
+            return ready;
         }
+        for_terminal(&format!(
+            "{ready}\nno reviewer reads these new files, because they're large or named like a secret: {}. If the work needs one that holds no secret, commit it and deliver again",
+            listed(&self.held_back)
+        ))
     }
 }
 
@@ -361,7 +373,8 @@ pub fn report_progress(
     at: u64,
 ) -> anyhow::Result<Progress> {
     let worker = Worker::own(hc)?;
-    worker.record(hc, root, text, done, None, at)
+    let space = Space::new(root, &worker.space)?;
+    worker.record(hc, &space, text, done, None, at)
 }
 
 /// Says the run in this terminal is ready, once the checks that the repository declares
@@ -394,19 +407,24 @@ pub fn deliver(
 
     // The run is ready from when its checks passed, and they can take minutes. The watcher
     // sets the record's time against the news it made of the run meanwhile.
+    let at = now();
+    let space = Space::new(root, &worker.space)?;
+    let (tree, held_back) = freeze_work(&space, folder)
+        .map_or((None, Vec::new()), |work| (Some(work.id), work.held_back));
     let progress = worker.record(
         hc,
-        root,
+        &space,
         text.unwrap_or("ready"),
         Some(100),
-        Some(folder),
-        now(),
+        Some((folder, tree)),
+        at,
     )?;
 
     Ok(Delivered {
         run: progress.run,
         checks: passed,
         folder: declared.map(|declared| declared.folder),
+        held_back,
     })
 }
 
@@ -438,14 +456,14 @@ impl<'a> Worker<'a> {
     fn record(
         self,
         hc: &impl Hc,
-        root: &Path,
+        space: &Space,
         text: &str,
         done: Option<u8>,
-        delivered_in: Option<&Path>,
+        delivered: Option<(&Path, Option<String>)>,
         at: u64,
     ) -> anyhow::Result<Progress> {
-        let ready = delivered_in.is_some();
-        let space = Space::new(root, &self.space)?;
+        let ready = delivered.is_some();
+        let (folder, tree) = delivered.unzip();
         let progress = Progress {
             run: self.run,
             at,
@@ -453,8 +471,8 @@ impl<'a> Worker<'a> {
             done,
             ready,
             starts: false,
-            folder: delivered_in.map(Path::to_path_buf),
-            tree: delivered_in.and_then(|folder| work_tree(&space, folder)),
+            folder: folder.map(Path::to_path_buf),
+            tree: tree.flatten(),
         };
 
         space.progress().append(&progress)?;
@@ -471,8 +489,13 @@ impl<'a> Worker<'a> {
 }
 
 /// The git tree of the work in `folder`, as [`git::tree`] gives it. `None` when `folder`
-/// isn't in a repository, or git fails. Its index file goes in the space's folder.
+/// isn't in a repository, or git fails.
 pub(crate) fn work_tree(space: &Space, folder: &Path) -> Option<String> {
+    freeze_work(space, folder).map(|work| work.id)
+}
+
+/// [`work_tree`] with the new files it holds back. Its index file goes in the space's folder.
+fn freeze_work(space: &Space, folder: &Path) -> Option<Frozen> {
     let root = git::root(folder).ok()?;
     fs::create_dir_all(space.dir()).ok()?;
     let index = space

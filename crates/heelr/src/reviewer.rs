@@ -592,6 +592,8 @@ fn brief(slice: &Slice) -> String {
         );
     }
 
+    review::held_back::tell(&mut text, &round.held_back);
+
     let reads_for = slice.reads_for;
     text.push_str("\n## What to read for\n\n");
     text.push_str(reads_for);
