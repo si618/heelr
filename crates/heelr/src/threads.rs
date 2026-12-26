@@ -113,6 +113,15 @@ pub struct Thread {
     /// When the worker last said it fixed it.
     #[serde(skip)]
     pub(crate) fixed_at: Option<u64>,
+    /// When the drover last gave the worker the fix. `owed` and `fixed` say what came of it.
+    #[serde(skip)]
+    pub(crate) passed_on: Option<u64>,
+    /// Whether the worker has it to fix, whatever decision waits to be sent.
+    #[serde(skip)]
+    pub(crate) owed: bool,
+    /// Whether the worker's answer to the latest thing it was given is that it's fixed.
+    #[serde(skip)]
+    pub(crate) fixed: bool,
     /// The finding it starts with, with its verifiers' answers.
     pub finding: Option<Judged>,
     /// The comment it starts with.
@@ -140,6 +149,8 @@ struct Standing {
     answered: Option<u64>,
     /// When the latest answer that says it's fixed was made.
     fixed_at: Option<u64>,
+    /// When the drover last gave the worker the fix.
+    passed_on: Option<u64>,
 }
 
 impl Standing {
@@ -314,6 +325,9 @@ fn thread(
                 say(&mut said, who, did, &body, made.at, !passed_on);
                 if passed_on {
                     now.given(made.action);
+                    if made.action.is_fix() {
+                        now.passed_on = Some(made.at);
+                    }
                 }
                 now.decision = Some(Made {
                     made: made.clone(),
@@ -397,6 +411,9 @@ fn thread(
         unopened: now.unopened,
         said,
         fixed_at: now.fixed_at,
+        passed_on: now.passed_on,
+        owed: now.owed,
+        fixed: now.fixed,
         finding,
         comment: comment.cloned(),
     }

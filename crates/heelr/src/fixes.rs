@@ -417,9 +417,13 @@ pub(crate) fn delivery_of(space: &Space, round: &Round) -> Result<Option<Progres
 }
 
 /// When a run was last delivered in the worktree whose top folder is `root`.
-pub(crate) fn last_at(space: &Space, root: &Path) -> Result<Option<u64>, Error> {
-    let last = delivered_in(space, root)?.into_iter().next();
-    Ok(last.map(|progress| progress.at))
+fn last_at(space: &Space, root: &Path) -> Result<Option<u64>, Error> {
+    Ok(last_in(space, root)?.map(|progress| progress.at))
+}
+
+/// The last delivery in the worktree whose top folder is `root`.
+pub(crate) fn last_in(space: &Space, root: &Path) -> Result<Option<Progress>, Error> {
+    Ok(delivered_in(space, root)?.into_iter().next())
 }
 
 /// Whether the worker got findings of one of `rounds` of the review of `worktree`, at `root`,
