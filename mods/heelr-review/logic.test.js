@@ -1323,6 +1323,86 @@ test("detailRows tells the code between backticks from the words around it", () 
   assert.equal(spans("`a``b` is one"), "<a``b> is one");
 });
 
+/** A line's words, each with a letter for each look, and the address of a link. */
+const looks = (/** @type {string} */ text) => {
+  const part = saidIn(text, 400);
+  if (!part.said) return part.rows.join("");
+  return part.said[0].runs
+    .map(({ text, code, bold, italic, link }) => {
+      const look = `${bold ? "b" : ""}${italic ? "i" : ""}${code ? "c" : ""}${link ? `@${link}` : ""}`;
+      return look ? `<${look} ${text}>` : text;
+    })
+    .join("");
+};
+
+test("detailRows marks bold and italic words, and what's inside them", () => {
+  assert.equal(looks("**Why Weston:** it"), "<b Why Weston:> it");
+  assert.equal(looks("an *odd* _one_, (*so*)"), "an <i odd> <i one>, (<i so>)");
+  assert.equal(looks("***both*** and"), "<bi both> and");
+  assert.equal(looks("**a *b* `c*`**"), "<b a ><bi b><b  ><bc c*>");
+  assert.equal(looks("*a **b** c*"), "<i a ><bi b><i  c>");
+  assert.equal(looks("**a *b***"), "<b a ><bi b>");
+  assert.equal(looks("- **x** y"), "<b x> y");
+});
+
+test("detailRows leaves a mark that nothing closes, a name, and a sum as they're typed", () => {
+  for (const text of [
+    "**open and *open and _open",
+    "snake_case and _private and __init__",
+    "2 * 3 * 4 and 2*3*4",
+    "src/*.rs and lib/*.js",
+    "*.rs,*.js and **/*.rs,**/*.js",
+    "f(*args, **options) and int *a, *b",
+    "** a ** and * b *",
+    "\\*not\\* it",
+    `**${"x".repeat(501)}**`,
+  ])
+    assert.equal(looks(text), text);
+});
+
+test("detailRows links to a web page alone, and says where a link goes", () => {
+  const at = "https://example.com";
+
+  assert.equal(
+    looks(`[the *docs*](${at}/a_(b)) x`),
+    `<@${at}/a_(b) the ><i@${at}/a_(b) docs> x`,
+  );
+  assert.equal(looks(`See ${at}/a_b_c.`), `See <@${at}/a_b_c ${at}/a_b_c>.`);
+  assert.equal(looks(`(${at}:80?q=1)`), `(<@${at}:80?q=1 ${at}:80?q=1>)`);
+  assert.equal(looks(`<${at}>.`), `<@${at} ${at}>.`);
+  assert.equal(looks(`**${at}**`), `<b@${at} ${at}>`);
+  assert.equal(looks(`[http://a.com](${at})`), `<@${at} http://a.com>`);
+  for (const text of [
+    "[x](javascript:alert(1))",
+    "[x](file:///etc/passwd)",
+    "[x](/docs)",
+    "[x](https://example.com@fabrikam.com)",
+    "https://example.com@fabrikam.com",
+    "[x](https://ex\u0430mple.com)",
+    "https://",
+    "[x](https:// a)",
+  ])
+    assert.equal(looks(text), text);
+  assert.equal(looks(`\`${at}\``), `<c ${at}>`);
+});
+
+test("detailRows keeps a link that wraps a link on each of its rows", () => {
+  const link = "https://example.com/a";
+
+  const { said } = saidIn(`[${"word ".repeat(9).trim()}](${link})`, 20);
+
+  assert.equal(said.length, 3);
+  assert.ok(said.every(({ runs }) => runs.every((run) => run.link === link)));
+});
+
+test("detailRows reads a long line of marks that nothing closes in time", () => {
+  const from = performance.now();
+
+  saidIn("*a **b _c [d ".repeat(800), 100);
+
+  assert.ok(performance.now() - from < 1000);
+});
+
 test("detailRows draws the list after a line that starts with a span of backticks", () => {
   const part = saidIn(
     "```` ``` ```` is never escaped.\n- `a` reads it.\n````",
@@ -3584,6 +3664,25 @@ test("chipsOf says a verdict once when the thread's state is the same words", ()
   assert.deepEqual(texts, ["must", "not verified"]);
 });
 
+test("boxOf says what each kind of reply did in plain words", () => {
+  const label = (/** @type {string} */ did) =>
+    boxOf(thread("F1", { said: [turn("worker", did, "so", 1)] })).parts[1]
+      .label;
+
+  assert.deepEqual(
+    ["fixed", "wontfix", "answered", "will-change", "later"].map((name) =>
+      label(`replied \`${name}\``),
+    ),
+    [
+      "The worker fixed it",
+      "The worker won't fix it",
+      "The worker answered",
+      "The worker suggests a change",
+      "The worker replied later",
+    ],
+  );
+});
+
 test("boxOf shows the claim, the last two things said, and the suggestion, and folds the rest", () => {
   const f1 = thread(
     "F1",
@@ -3612,7 +3711,7 @@ test("boxOf shows the claim, the last two things said, and the suggestion, and f
   const said = (parts) => parts.map(({ label, text }) => `${label}: ${text}`);
   assert.deepEqual(said(parts), [
     "The standards reviewer · src/a.rs:2: two is never read",
-    "The worker replied `answered`: for speed",
+    "The worker answered: for speed",
     "You asked: and now?",
     "The worker suggests: return an error",
   ]);
@@ -3664,7 +3763,7 @@ test("boxOf shows what you add to a decision, and folds one that went", () => {
   assert.deepEqual(earlier.folds.at(-1), {
     name: "earlier",
     label: "Earlier in this thread · 1",
-    parts: [{ label: "You chose `Fix it`", text: "With no note" }],
+    parts: [{ label: "You chose Fix it", text: "With no note" }],
   });
 });
 
@@ -3724,6 +3823,14 @@ test("summaryOf puts what a thread says on one line, with what it suggests", () 
   assert.equal(
     summaryOf(thread("C1", { claim })),
     "use this suggests: let two = 2;",
+  );
+  assert.equal(
+    summaryOf(
+      thread("C1", {
+        claim: "**Fails:** on `x`,\nsee [it](https://example.com)",
+      }),
+    ),
+    "Fails: on x, see it",
   );
 });
 
@@ -3930,6 +4037,7 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
   const list = finishList();
   list.groups[0].items = [item("F1"), item("C1")];
   list.groups[1].items = [item("F2"), item("C2"), item("F9")];
+  list.groups[1].items[0].claim = "**Fails:** on `x`";
   const threads = [
     decided("fix"),
     comment("C1"),
@@ -3944,6 +4052,7 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
     group.items.map((it) => it.buttons.map((button) => button.label).join());
   assert.deepEqual(buttons(goes), ["Undo", "Remove"]);
   assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
+  assert.equal(stays.items[0].claim, "Fails: on x");
   assert.equal(finishLabel(list), "Finish review · 2");
   assert.equal(finishLabel(finishList()), "Finish review");
   assert.equal(none.empty, "No fix, and nothing to leave as it is");

@@ -962,16 +962,27 @@ export function chipsOf(diff, thread) {
 }
 
 /**
- * What a thread says on one line.
+ * What a thread says on one line, without the marks its box draws.
  * @param {Thread} thread
  */
 export const summaryOf = (thread) =>
   bodyParts(thread.claim)
     .map((part) =>
-      part.suggests ? `suggests: ${part.text.split("\n")[0]}` : part.text,
+      part.suggests
+        ? `suggests: ${part.text.split("\n")[0]}`
+        : part.text.split("\n").map(unmarked).join(" "),
     )
     .join(" ")
     .replace(/\s+/g, " ");
+
+// What each kind of reply says the worker did, for the line above its note.
+/** @type {Record<string, string>} */
+const REPLIED = {
+  "replied `fixed`": "fixed it",
+  "replied `wontfix`": "won't fix it",
+  "replied `answered`": "answered",
+  "replied `will-change`": "suggests a change",
+};
 
 /**
  * What a thread's box shows. `parts` are always there: what it says, the last two things
@@ -986,7 +997,7 @@ export function boxOf(thread) {
   const language = languageOf(thread.file);
   const mine = waitingDecision(thread);
   const turn = (/** @type {typeof said[number]} */ { who, did, body }) => ({
-    label: `${who === "worker" ? "The worker" : "You"} ${did}`,
+    label: `${who === "worker" ? "The worker" : "You"} ${REPLIED[did] ?? did.replaceAll("`", "")}`,
     text: body || "With no note",
   });
   // Your own decision shows on the buttons until it goes.
@@ -1245,7 +1256,7 @@ export function finishRows(diff, list) {
                 : []),
               { name: "open", label: "Open" },
             ];
-      return { ...item, buttons };
+      return { ...item, claim: unmarked(item.claim), buttons };
     }),
   }));
 }
@@ -3595,27 +3606,99 @@ const LETTER = 6.5;
 const CODE_LETTER = 7.7;
 
 /**
- * A row of text that holds a list or code. `hang` is the pixels before its text, and `indent`
- * the ones before the item's `mark`, which is empty on the rows its text wraps onto.
- * @typedef {{ mark: string, indent: number, hang: number, runs: { text: string, code: boolean }[] }} SaidRow
+ * A row of text that holds a list or something `saidRuns` marks. `hang` is the pixels
+ * before its text, and `indent` the ones before the item's `mark`, which is empty on the
+ * rows its text wraps onto.
+ * @typedef {{ mark: string, indent: number, hang: number, runs: SaidRun[] }} SaidRow
  */
 
 /**
- * A line's text cut at its backticks, which are left out. One that nothing closes is text.
- * @param {string} line
+ * Words of a part's text that are drawn alike. `link` is the address a click on them opens.
+ * @typedef {{ text: string, code: boolean, bold?: boolean, italic?: boolean, link?: string }} SaidRun
  */
-function codeSpans(line) {
+
+// Code between backticks, and what hides it while the marks around it are looked for.
+const SPAN = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
+const HIDDEN = "\uE000";
+
+// An address a link opens: `http` or `https`, a host with no user name before it, and
+// printable ASCII alone, so its tooltip shows the address as it is.
+const HOST =
+  /https?:\/\/[a-z\d](?:[a-z\d.-]*[a-z\d])?(?::\d{1,5})?(?![\w@:\u0080-\uffff-]|\.\w)/;
+const PATH = /(?:[/?#](?:[!#-'*-;=?-_a-~]|\([!#-'*-;=?-_a-~]*\))*)?/;
+const ADDRESS = HOST.source + PATH.source;
+
+// A mark opens after a space or a bracket, and closes before neither a word nor a path, so
+// `snake_case`, `2 * 3 * 4`, and `src/*.rs` stay as they are.
+const OPEN = /(?<![^\s([{"'])/.source;
+const SHUT = /(?![\w*_]|[./][\w*])/.source;
+
+// What a line can hold between its words. A pair of marks holds 500 characters at most, so
+// a line of marks that nothing closes is read in time.
+const INLINE = new RegExp(
+  [
+    `(?<code>${HIDDEN}+)`,
+    `\\[(?<words>[^\\[\\]]+)\\]\\((?<url>${ADDRESS})\\)`,
+    `<(?<angled>${ADDRESS})>`,
+    `(?<!\\w)(?<bare>${ADDRESS})`,
+    `${OPEN}\\*\\*\\*(?![\\s*])(?<both>.{1,500}?)(?<![\\s\\\\*])\\*\\*\\*${SHUT}`,
+    `${OPEN}\\*\\*(?![\\s*])(?<bold>.{1,500}?)(?<![\\s\\\\])\\*\\*${SHUT}`,
+    `${OPEN}\\*(?![\\s*])(?<star>.{1,500}?)(?<![\\s\\\\*])\\*${SHUT}`,
+    `${OPEN}_(?![\\s_])(?<under>.{1,500}?)(?<![\\s\\\\_])_${SHUT}`,
+  ].join("|"),
+  "gi",
+);
+
+/**
+ * A line's text cut at its code, its bold and italic words, and its links, without their
+ * marks. A mark that nothing closes is text, and so is a link to anything but a web page.
+ * @param {string} line
+ * @param {Partial<SaidRun>} [within] What the words around it already are.
+ * @returns {SaidRun[]}
+ */
+function saidRuns(line, within = {}) {
+  /** @type {SaidRun[]} */
   const runs = [];
+  const say = (/** @type {string} */ text, /** @type {object} */ look = {}) =>
+    runs.push({ text, code: false, ...within, ...look });
+  const shown = line.replace(SPAN, (span) => HIDDEN.repeat(span.length));
   let from = 0;
-  for (const span of line.matchAll(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g)) {
-    runs.push({ text: line.slice(from, span.index), code: false });
-    // A space at each end is there to hold a backtick apart from the ones around it.
-    runs.push({ text: span[2].replace(/^ (.*\S.*) $/, "$1"), code: true });
-    from = span.index + span[0].length;
+  for (const { 0: all, index, groups = {} } of shown.matchAll(INLINE)) {
+    const { code, words, bare, both, bold, star, under } = groups;
+    const url = groups.url ?? groups.angled;
+    say(line.slice(from, index));
+    from = index + all.length;
+    if (code) {
+      // A space at each end is there to hold a backtick apart from the ones around it.
+      const [, , text] = [...line.slice(index, from).matchAll(SPAN)][0];
+      say(text.replace(/^ (.*\S.*) $/, "$1"), { code: true });
+    } else if (bare) {
+      // What ends the sentence isn't the address's.
+      const link = bare.replace(/[.,;:!?'*_~\]]+$/, "");
+      from = index + link.length;
+      say(link, { link: within.link ?? link });
+    } else {
+      const inner = words ?? groups.angled ?? both ?? bold ?? star ?? under;
+      const at = index + all.indexOf(inner);
+      const look = {
+        ...(both || bold ? { bold: true } : {}),
+        ...(both || star || under ? { italic: true } : {}),
+        ...(url ? { link: within.link ?? url } : {}),
+      };
+      runs.push(
+        ...saidRuns(line.slice(at, at + inner.length), { ...within, ...look }),
+      );
+    }
   }
-  runs.push({ text: line.slice(from), code: false });
+  say(line.slice(from));
   return runs.filter((run) => run.text !== "");
 }
+
+// A line's words without their marks, for a place that draws words alone.
+const unmarked = (/** @type {string} */ line) =>
+  saidRuns(line)
+    .map((run) => run.text)
+    .join("");
 
 // What opens a fenced block, after an item's mark or none, and what can close one. A line
 // with a backtick after its first run holds code, and opens no block.
@@ -3663,7 +3746,7 @@ function saidRows(text, room) {
     const indent = item ? 4 * Math.min(item[1].length, 8) : 0;
     const hang = item ? indent + 6 + 8 * mark.length : 0;
     const said = item ? line.slice(item[0].length) : line;
-    const runs = plain ? [{ text: said, code: false }] : codeSpans(said);
+    const runs = plain ? [{ text: said, code: false }] : saidRuns(said);
     const wide = runs.flatMap((run) =>
       Array(run.text.length).fill(run.code ? CODE_LETTER / LETTER : 1),
     );
@@ -3684,7 +3767,7 @@ function saidRows(text, room) {
  * a line of the diff, so the box is exactly as high as [`detailHeight`] says. A row
  * holds as many characters as fit when each is wider than most are. A part of code is
  * cut for a font whose characters are each `mono` pixels wide, and has in `inked` each
- * row's runs of colour. Any other part that holds a list or code has each row in `said`.
+ * row's runs of colour. Any other part that holds a list, code, bold, italics, or a link has each row in `said`.
  * @template {{ text: string, code?: string, language?: string | null }} Part
  * @param {Part[]} parts
  * @param {number} width
@@ -3698,7 +3781,11 @@ export function detailRows(parts, width, mono = 7.5) {
       const said = saidRows(part.text, room);
       const rows = said.map((row) => row.runs.map((run) => run.text).join(""));
       const plain = said.every(
-        (row) => row.hang === 0 && row.runs.every((run) => !run.code),
+        (row) =>
+          row.hang === 0 &&
+          row.runs.every(
+            (run) => !run.code && !run.bold && !run.italic && !run.link,
+          ),
       );
       return plain ? { ...part, rows } : { ...part, rows, said };
     }

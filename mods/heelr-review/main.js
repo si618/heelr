@@ -15,6 +15,7 @@ import {
   h_resizable,
   resizable_panel,
   Input,
+  Link,
   InputState,
   Textarea,
   TextareaState,
@@ -1988,14 +1989,15 @@ export default class HeelrReview extends View {
    * The labelled paragraphs of a thread's box, already cut into rows, so they're as high
    * as their row of the list.
    * @param {(import("./logic.js").DetailPart & ReturnType<typeof detailRows>[number])[]} parts
+   * @param {string} key What tells its links from another box's.
    * @param {Theme} t
    */
-  parts(parts, t) {
+  parts(parts, key, t) {
     return v_flex()
       .size_full()
       .gap(DETAIL.gap)
       .children(
-        parts.map((part) =>
+        parts.map((part, n) =>
           v_flex()
             .flex_none()
             .child(
@@ -2012,7 +2014,7 @@ export default class HeelrReview extends View {
                 part.inked
                   ? this.codeRow(part.inked[at], part.code === "added", t)
                   : part.said
-                    ? this.saidRow(part.said[at])
+                    ? this.saidRow(part.said[at], `${key}-${n}-${at}`, t)
                     : div()
                         .h(DETAIL.row)
                         .flex_none()
@@ -2025,24 +2027,64 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * A row of text that holds a list or code: its item's mark, then its words, with the code
-   * among them in the font of code.
+   * A row of text that holds a list, code, or other marked words: its item's mark, then its
+   * words, each in its look.
    * @param {import("./logic.js").SaidRow} row
+   * @param {string} key What tells its links from another row's.
+   * @param {Theme} t
    */
-  saidRow({ mark, indent, hang, runs }) {
+  saidRow({ mark, indent, hang, runs }, key, t) {
     return h_flex()
       .h(DETAIL.row)
       .flex_none()
       .whitespace_nowrap()
       .child(div().w(hang).pl(indent).flex_none().child(mark))
       .children(
-        runs.map(({ text, code }) =>
-          div()
+        runs.map(({ text, code, bold, italic, link }, at) => {
+          const words = div()
+            .relative()
             .flex_none()
             .when(code, (el) => el.font_family(codeFont()).text_size(12))
-            .child(text),
-        ),
+            .when(italic === true, (el) => el.italic())
+            .child(text)
+            // The app's text font has one weight, so the words are drawn twice to be bolder.
+            .when(bold === true, (el) =>
+              el.child(div().absolute().top(0).left(0.6).child(text)),
+            );
+          return link ? this.webLink(link, `${key}-${at}`, t, [words]) : words;
+        }),
       );
+  }
+
+  /**
+   * Words that open a web page, and say its address on hover. The app opens it itself,
+   * because a row of the list takes no handler. An address it refuses is drawn as text.
+   * @param {string} link
+   * @param {string} key
+   * @param {Theme} t
+   * @param {any[]} words
+   */
+  webLink(link, key, t, words) {
+    try {
+      return (
+        div()
+          .id(`said-tip-${key}`)
+          .flex_none()
+          // The app gives a `Link` no tooltip of its own.
+          .tooltip(link)
+          .child(
+            Link.new(`said-link-${key}`)
+              .href(link)
+              .tab_stop(false)
+              .cursor_pointer()
+              .underline()
+              .text_color(t.accent)
+              .children(words),
+          )
+      );
+    } catch {
+      return div().flex_none().children(words);
+    }
   }
 
   /**
@@ -2633,7 +2675,7 @@ export default class HeelrReview extends View {
             detailHeight(body),
             at,
             t,
-            this.parts(body, t),
+            this.parts(body, key, t),
           );
         },
         click: mark,
@@ -2712,7 +2754,7 @@ export default class HeelrReview extends View {
             detailHeight(told),
             at,
             t,
-            this.parts(told, t),
+            this.parts(told, name, t),
           ),
       });
     }
