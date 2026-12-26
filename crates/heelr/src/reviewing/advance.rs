@@ -1253,6 +1253,17 @@ mod tests {
     }
 
     #[test]
+    fn a_fix_passed_on_as_the_rounds_run_out_does_not_stop_the_review() {
+        let (_state, repo, space) = third_round_confirmed();
+        pass_on(&space, &repo, "F2", Action::Fix);
+
+        let said = turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(said.closed, None);
+        assert!(!space.fixes(&name_of(&repo), 3).exists());
+    }
+
+    #[test]
     fn a_fix_passed_on_after_the_rounds_ran_out_starts_their_count_again() {
         let (rounds, handed) = after(|_, space, folder| {
             let relay = crate::decisions::Relay {
