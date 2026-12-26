@@ -600,6 +600,20 @@ mod tests {
     }
 
     #[test]
+    fn commits_since_counts_a_merge_as_one_commit() {
+        let repo = repository();
+        let from = head(repo.path()).unwrap().unwrap();
+        run(repo.path(), &["checkout", "--quiet", "-b", "side"]);
+        commit_file(repo.path(), "one.txt", "one");
+        commit_file(repo.path(), "two.txt", "two");
+        run(repo.path(), &["checkout", "--quiet", "main"]);
+        run(repo.path(), &["merge", "--quiet", "--no-ff", "side"]);
+
+        assert_eq!(commits_since(repo.path(), Some(&from)).unwrap(), 1);
+        assert_eq!(commits_since(repo.path(), None).unwrap(), 2);
+    }
+
+    #[test]
     fn commits_past_counts_the_commits_to_has_and_from_does_not() {
         let repo = repository();
         let first = head(repo.path()).unwrap().unwrap();

@@ -135,6 +135,41 @@ fn relay_to_leave_that_was_passed_on_settles_the_thread() {
 }
 
 #[test]
+fn finish_list_names_what_the_drover_left_until_the_engineer_decides_it() {
+    let (_state, repo, space) = found(Severity::Must);
+    let before = finish::of(&space, repo.path()).unwrap();
+    let leave = says(Action::Leave, "y", true);
+    relay(&space, repo.path(), "F1", &leave, 8).unwrap();
+
+    let left = finish::of(&space, repo.path()).unwrap();
+    decide(
+        &space,
+        repo.path(),
+        "F1",
+        Some((Action::Leave, None, None)),
+        9,
+    )
+    .unwrap();
+    let decided = finish::of(&space, repo.path()).unwrap();
+
+    let item = &left.groups[1].items[0];
+    assert_eq!(item.what, "left as it is, recorded by the drover");
+    assert_eq!((item.note.as_deref(), item.relayed), (Some("y"), true));
+    assert_eq!(
+        left.warnings,
+        ["the drover recorded `Leave it` on F1, and you haven't decided it in the review"]
+    );
+    assert_ne!(
+        before.stamp, left.stamp,
+        "a list read before it can't approve"
+    );
+    assert_eq!(
+        (decided.groups[1].items.len(), decided.warnings.len()),
+        (0, 0)
+    );
+}
+
+#[test]
 fn relay_changes_nothing_where_the_engineer_decided_in_the_review() {
     let (_state, repo, space) = found(Severity::Must);
     let leave = Some((Action::Leave, None, None));
@@ -190,6 +225,20 @@ fn relay_says_the_watcher_gives_a_blocked_worker_what_the_engineer_sent() {
         relayed.to_text(),
         "F1 is unchanged: the engineer already sent `Fix it` in S1, which the watcher gives the worker once it isn't blocked, so don't pass it on"
     );
+    assert!(!relayed.worker_has_it);
+}
+
+#[test]
+fn relay_says_the_watcher_gives_a_blocked_worker_a_comment() {
+    let (_state, repo, space) = delivered();
+    comment(&space, &repo, "name this");
+    let mut hc = with_worker();
+    hc.terminals.last_mut().unwrap().status = Some(reported("blocked"));
+    send(&hc, &space, repo.path(), 8).unwrap();
+
+    let relayed = pass_on(&space, &repo, "C1", 9);
+
+    assert!(relayed.to_text().contains("in S1, which the watcher gives"));
     assert!(!relayed.worker_has_it);
 }
 
@@ -298,6 +347,20 @@ fn relay_that_adds_to_a_decision_passed_on_keeps_it() {
 
     assert!(added.worker_has_it);
     assert_eq!(listed(&space, &repo)[0].said.len(), 2);
+}
+
+#[test]
+fn relay_takes_back_a_failed_send_after_an_earlier_answer() {
+    let (_state, repo, space) = found(Severity::Must);
+    reply(&space, &repo, "F1", Proposal::WillChange);
+    pass_on(&space, &repo, "F1", 8);
+
+    let failed = fix(&space, &repo, WORDS, false, 9);
+    decide(&space, repo.path(), "F1", None, 10).unwrap();
+
+    assert!(!failed.worker_has_it);
+    let undone = listed(&space, &repo).remove(0);
+    assert_eq!((undone.group, undone.decision), (Group::Decide, None));
 }
 
 #[test]

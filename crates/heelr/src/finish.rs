@@ -15,7 +15,7 @@ use crate::reviewers;
 use crate::reviewing;
 use crate::state::Space;
 use crate::text::{for_terminal, one_line};
-use crate::threads::{Group, Thread};
+use crate::threads::{self, Group, Thread};
 
 /// Where a group of the list goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -86,6 +86,13 @@ pub struct List {
     pub stamp: String,
 }
 
+/// Whether `thread` is left as it is on the drover's word alone. Heelr can't check that the
+/// engineer said it.
+fn left_by_drover(thread: &Thread) -> bool {
+    let decided = thread.decision.as_ref();
+    thread.state == threads::LEFT && decided.is_some_and(|made| made.made.is_passed_on())
+}
+
 /// Why `thread` is in the list and isn't sent, if it's to be listed so.
 fn left_out(thread: &Thread) -> Option<String> {
     let mut why = Vec::new();
@@ -96,6 +103,9 @@ fn left_out(thread: &Thread) -> Option<String> {
         why.push("your question has no answer yet".to_string());
     } else if thread.group == Group::Waiting {
         why.push(format!("no answer yet: {}", thread.state));
+    }
+    if left_by_drover(thread) {
+        why.push("left as it is, recorded by the drover".to_string());
     }
     if thread.unopened {
         why.push("you haven't opened the answer".to_string());
@@ -136,7 +146,7 @@ pub(crate) fn still_reading(
 }
 
 /// What isn't over in a review with `threads`, whose latest round `reading` still read: who
-/// hasn't finished, what isn't verified, and what's confirmed and not decided.
+/// hasn't finished, what isn't verified, what's confirmed and not decided, and what the drover left.
 fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
     let ids = |wanted: fn(&Judged) -> bool| -> Vec<String> {
         threads
@@ -173,6 +183,17 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
             "{} {} confirmed and not decided",
             findings::joined(&confirmed),
             be(confirmed.len())
+        ));
+    }
+    let left: Vec<String> = threads
+        .iter()
+        .filter(|thread| left_by_drover(thread))
+        .map(|thread| thread.id.clone())
+        .collect();
+    if !left.is_empty() {
+        warnings.push(format!(
+            "the drover recorded `Leave it` on {}, and you haven't decided it in the review",
+            findings::joined(&left)
         ));
     }
     warnings
@@ -225,7 +246,11 @@ pub(crate) fn list(
     }
     let left: Vec<Item> = threads
         .iter()
-        .filter_map(|thread| Some(item(thread, left_out(thread)?, None)))
+        .filter_map(|thread| {
+            let quote = thread.decision.as_ref().filter(|_| left_by_drover(thread));
+            let quote = quote.and_then(|made| made.made.note.as_deref().map(one_line));
+            Some(item(thread, left_out(thread)?, quote))
+        })
         .collect();
     let nothing_new = sends.is_empty();
     let (to, title) = change.destination();

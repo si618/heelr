@@ -55,32 +55,36 @@ struct Stands {
 
 /// The decision in `thread` that stands against `relay`, unless the thread is the engineer's to
 /// decide again. `held` are the submissions a blocked worker hasn't been sent.
-fn standing(thread: &Thread, relay: &Relay, held: &[String]) -> Option<Stands> {
+fn standing(entries: &[Entry], thread: &Thread, relay: &Relay, held: &[String]) -> Option<Stands> {
     if thread.group == Group::Decide {
         return None;
     }
-    let sent = |name: &str| Stands {
-        why: format!(
-            "the engineer already sent `{name}` in the review, so don't pass it on: {}",
-            thread.state
-        ),
-        worker_has_it: true,
+    let sent = |name: &str, submission: Option<&String>| match submission {
+        Some(id) if held.contains(id) => Stands {
+            why: format!(
+                "the engineer already sent `{name}` in {id}, which the watcher gives the worker once it isn't blocked, so don't pass it on"
+            ),
+            worker_has_it: false,
+        },
+        _ => Stands {
+            why: format!(
+                "the engineer already sent `{name}` in the review, so don't pass it on: {}",
+                thread.state
+            ),
+            worker_has_it: true,
+        },
     };
     let Some(made) = &thread.decision else {
         let comment = thread.comment.as_ref().filter(|comment| !comment.asked)?;
-        return Some(sent(comment.action.name()));
+        let submission = entries.iter().find_map(|entry| match entry {
+            Entry::Submission(sent) if sent.comments.contains(&comment.id) => Some(&sent.id),
+            _ => None,
+        });
+        return Some(sent(comment.action.name(), submission));
     };
     let name = made.made.action.name();
-    if let Some(id) = &made.sent {
-        if held.contains(id) {
-            return Some(Stands {
-                why: format!(
-                    "the engineer already sent `{name}` in {id}, which the watcher gives the worker once it isn't blocked, so don't pass it on"
-                ),
-                worker_has_it: false,
-            });
-        }
-        return Some(sent(name));
+    if made.sent.is_some() {
+        return Some(sent(name, made.sent.as_ref()));
     }
     if made.made.relayed.is_none() {
         return Some(Stands {
@@ -157,7 +161,7 @@ pub fn relay(
             let threads = threads::all(entries, &handed);
             let thread = takes_a_decision(threads::find_among(threads, id, &worktree)?)?;
             let failed = never_sent(entries, &thread, relay);
-            if let Some(stands) = standing(&thread, relay, &held) {
+            if let Some(stands) = standing(entries, &thread, relay, &held) {
                 let taken_back = failed.map_or("", |_| {
                     ". What you recorded as passed on is taken back"
                 });
