@@ -6,7 +6,7 @@ Written on 2026-12-26 from the code at `103f881`. On that day `heelr demo --fake
 
 ## What leaves your machine
 
-Heelr starts each of these. The program or service that receives your data has its own privacy terms.
+Your data can leave through the programs Heelr starts, in the ways below. Whoever receives it has their own privacy terms.
 
 - **Your coding agents send what they read to their provider.** Claude Code is the one agent Heelr starts, and it sends prompts, code, and output to the provider you've set it up with: [Claude Code: Data usage](https://code.claude.com/docs/en/data-usage). Besides the ones you start by name, such as with `heelr demo` or `heelr reflect --read`, Heelr starts agents at three points:
   - **`heelr up`** starts the drover, which starts workers.
