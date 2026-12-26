@@ -194,9 +194,8 @@ pub fn show(hc: &impl Hc, root: &Path, named: Option<&str>) -> anyhow::Result<Sh
     }
 }
 
-/// Makes `change` to the drover route of the space `named`, or of the space this runs in, and
-/// records it in the journal at `at`. `folder` is where the command runs, whose repository
-/// gives a new route its base branch. A change that leaves the route as it was writes nothing.
+/// Makes `change` to the drover route of the space `named`, or of this terminal's, at `at`.
+/// The repository `folder` is in gives a new route its base branch.
 ///
 /// # Errors
 ///

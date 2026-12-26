@@ -11,6 +11,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | File                                             | What it holds                                                                         |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | [docs/drover.md](docs/drover.md)                 | The drover, its workers, news, the inbox, checks, and worktrees                       |
+| [docs/route.md](docs/route.md)                   | The drover route: its file, its journal, and `heelr route`                            |
 | [docs/playbooks.md](docs/playbooks.md)           | Playbooks and reviewers: the ones Heelr ships, using and writing them                 |
 | [docs/review.md](docs/review.md)                 | The reviewer's design, and each review command as built                               |
 | [docs/pull-requests.md](docs/pull-requests.md)   | `heelr pr`: reading a pull request from GitHub                                        |
@@ -48,7 +49,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Drover**     | The lead agent for a space                                                                                                                    |
 | **Herd**       | The worker and reviewer agents the drover started in that space                                                                               |
-| **Route**      | The space's plan: an ordered list of steps with a marker each and one `next` pointer                                                          |
+| **Route**      | The drover route, the space's plan: an ordered list of steps with a marker each and one `next` pointer                                        |
 | **Playbook**   | A file that says which stages a drover moves a space's work through                                                                           |
 | **Reviewer**   | An agent that reads a review's round for one thing, named for the file that says what                                                         |
 | **Inbox**      | Everything in the space that is waiting on the engineer                                                                                       |
@@ -124,8 +125,8 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
 
 - **Per space:** the state directory has a folder for each space, `spaces/<space-id>/`. Opening a session reads `route.md`, and nothing else is mandatory. The folder holds:
   - `route.md`, `inbox.jsonl`, `news.jsonl`, and `progress.jsonl`
-  - `route.lock`: locked by a command while it writes `route.md`, and by `heelr run start --step` from its check until `hc` has started the worker, so two starts take turns. A command that needs both locks takes `watcher.lock` first. Phase 4, not built
-  - `journal.jsonl`: the route's changes and the drover's reasons for them, which no session reads on open: [The route file](#the-route-file). Phase 4, not built
+  - `route.lock`: locked by a command while it writes `route.md`, and by `heelr run start --step` from its check until `hc` has started the worker, so two starts take turns. A command that needs both locks takes `watcher.lock` first. `heelr run start --step` isn't built
+  - `journal.jsonl`: the route's changes and the drover's reasons for them, which no session reads on open: [docs/route.md](docs/route.md#the-journal)
   - `playbook.md`: the space's copy of its playbook
   - `reviewers/<name>.md`: its copy of each reviewer the playbook names
   - `watch.jsonl`: what the watcher wrote
@@ -706,13 +707,13 @@ Each step is a pull request, and the leak check comes before any code that talks
 
 Step 1 is built: [docs/leaks.md](docs/leaks.md). Steps 2 to 7 are the first design, and [The review refactor](#the-review-refactor) gives the order that replaces theirs. Of step 7, `gh` reading a public pull request is built: [docs/pull-requests.md](docs/pull-requests.md). `heelr pr open` and `reavr create` are Phase 4. The GitHub provider moved into Phase 3 as step 7 on 2026-12-12, decided by the engineer, so Reavr reviews a GitHub pull request as it does an Azure DevOps one. `assets/architecture.svg` draws Reavr since 2026-12-11: a box with its providers and its state. Since 2026-12-24 its box and the `pr` chip are drawn as built, and the pane's part as planned. `assets/reviews.svg` adds a review that ends in a hand-over, with `pr-open`, once step 6 builds it. `docs/demo.md` says the demo leaves PR review out, and steps 5 and 6 change it to describe `reavr demo` and the hand-over stage. The diagram doesn't draw the demo, so the demo leaves it as it is.
 
-## The route
+## The drover route
 
-A route is a space's plan: what the space is for, its steps in order, a marker on each, and one `next` pointer. It states the plan as it stands, and a journal keeps the reasons. Designed on 2026-12-11 for Phase 4, and nothing of it is built. [Building the route](#building-the-route) splits it into pull requests, and [The route and pull requests](#the-route-and-pull-requests) lists what's open.
+The drover route is a space's plan: what the space is for, its steps in order, a marker on each, and one `next` pointer. It states the plan as it stands, and a journal keeps the reasons. Designed on 2026-12-11 for Phase 4. Step 1, the file, the journal, and the commands, was built on 2026-12-26: [docs/route.md](docs/route.md). Its prose name is the drover route, so nobody takes it for a choice of models: decided by the engineer on 2026-12-26. After the first mention, it's the route. [Building the route](#building-the-route) splits it into pull requests, and [The route and pull requests](#the-route-and-pull-requests) lists what's open.
 
 - **Deliberately small:** a step is a line and a run, and the brief holds the detail. The route repeats nothing the inbox, the news, or a brief already holds.
 - **The drover plans in a selector dialogue, recommendation first.** It writes each step through `heelr route`, never into the file, as Principle 2 asks.
-- **It replaces the plan the drover keeps in its conversation.** Until Phase 4 the drover's template keeps the plan there, so a drover that's lost takes it with it: [heelr#76](https://github.com/si618/heelr/issues/76) part 6.
+- **It replaces the plan the drover kept in its conversation.** Until 2026-12-26 the drover's template kept the plan there, so a drover that was lost took it with it: [heelr#76](https://github.com/si618/heelr/issues/76) part 6.
 - **Position is said in plain English,** such as "2 of 4 steps done. `anchor-move` is active, and `docs` is next." The progress report shows the same.
 
 ### The route file
@@ -812,7 +813,7 @@ The drover changes the route only through these. Each prints the route as it sta
 
 - **Who runs them:** `show` and `journal` run anywhere, and a read in any terminal can write the markers it works out, and `next`, back to the file, as [How a marker follows its run](#how-a-marker-follows-its-run) says. The commands that write run in the drover's terminal and in the engineer's own, and refuse a worker, a reviewer, and a verifier, as Principle 8 asks: [Who writes the route](#who-writes-the-route).
 - **`--base` defaults** to the branch the repository's `origin/HEAD` names when `heelr route set` makes the route.
-- **The JSON a mod reads:** `title`, `about`, `base`, `next`, `position` as [The route](#the-route) words it, and `steps`, each with `id`, `title`, `done_when`, `stage`, `marker` as `null`, `active`, `ready`, `blocked`, or `done`, `run`, and `approved`, with its `tree` and `at`. `health` is `null` without `--health`. The types go in `mods/types/heelr.d.ts`.
+- **The JSON a mod reads:** `title`, `about`, `base`, `next`, `position` as [The route](#the-drover-route) words it, and `steps`, each with `id`, `title`, `done_when`, `stage`, `marker` as `null`, `active`, `ready`, `blocked`, or `done`, `run`, and `approved`, with its `tree` and `at`. `health` is `null` without `--health`. The types go in `mods/types/heelr.d.ts`.
 - **`heelr --skill` and the drover's template** name the commands, and leave their options to `--help`.
 
 ### A step's run
@@ -911,7 +912,7 @@ A step can name the playbook stage it belongs to, and the route doesn't copy sta
 
 ### Building the route
 
-Each step is a pull request. The first five touch none of the files [heelr#76](https://github.com/si618/heelr/issues/76) changes: `watch.rs`, `up/watcher.rs`, `up.rs`, the inbox, `status.rs`, `doctor`, the `heelr` panel, and the drover's task that `heelr up` writes.
+Each step is a pull request. Step 1 was built on 2026-12-26. The first five touch none of the files [heelr#76](https://github.com/si618/heelr/issues/76) changes: `watch.rs`, `up/watcher.rs`, `up.rs`, the inbox, `status.rs`, `doctor`, the `heelr` panel, and the drover's task that `heelr up` writes.
 
 | Step | Delivers                                                                                                                                                 | Waits for                          | Done when                                                                                                                                       |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1514,7 +1515,7 @@ Every round starts every reviewer its playbook names. Lauren Tan's review starts
 
 ### The route and pull requests
 
-[The route](#the-route) is designed and not built. Each choice it left open is here, recommendation first.
+[The drover route](#the-drover-route) left each of these choices open, recommendation first. Step 1 built the first option of [Who writes the route](#who-writes-the-route), [Whether next moves on its own](#whether-next-moves-on-its-own), and [A label for a route edit](#a-label-for-a-route-edit), on 2026-12-26. The engineer hasn't gone through the choices one by one.
 
 #### Where a marker comes from
 
@@ -1574,7 +1575,7 @@ A related question is a `.heelr.json` in the organisation's folder that applies 
 
 [Spaces](#spaces) lists three parts that aren't built, and none has a phase. What waits across spaces was the fourth, built on 2026-12-19 as the tab bar's Heelr button: its colour is the most urgent thing that waits in any space, and its popup lists each space's drover with what waits there, and shows it on a click.
 
-A question for the engineer: is `heelr new` built in Phase 4 or later? Phase 4 takes a piece of work from its first prompt, and `heelr new` would start that work in a space of its own. [The route](#the-route) doesn't depend on it.
+A question for the engineer: is `heelr new` built in Phase 4 or later? Phase 4 takes a piece of work from its first prompt, and `heelr new` would start that work in a space of its own. [The route](#the-drover-route) doesn't depend on it.
 
 1. **Recommended: later, once the route's steps are built.** It depends on a `tab.new` that left its tab at a shell prompt on 2026-12-01, which isn't explained.
 2. **In Phase 4,** so Phase 4's done-when starts from `heelr new` and not from a space the engineer opened.

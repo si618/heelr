@@ -14,7 +14,7 @@ use crate::roles::Command;
 use crate::text::for_terminal;
 
 /// What a command did to the route or its journal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Did {
     Set,
@@ -24,38 +24,39 @@ pub enum Did {
     Remove,
     Next,
     Done,
+    #[default]
     Note,
 }
 
 /// One line of `journal.jsonl`. It holds the new value of each thing the command changed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// When it was written, in milliseconds since the Unix epoch.
     pub at: u64,
     /// The terminal's `heelr.role`. The engineer's terminal has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<Role>,
     pub did: Did,
     /// The step it's about.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
     /// The new title of the step, or of the route when `did` is `set`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
     /// Where a step was put, counted from 1.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<usize>,
     /// The step that became next, or `none`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
     /// The reason `heelr route note` was given.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
@@ -66,13 +67,7 @@ impl Entry {
             role,
             did,
             step: step.map(str::to_string),
-            title: None,
-            about: None,
-            base: None,
-            done_when: None,
-            place: None,
-            next: None,
-            note: None,
+            ..Self::default()
         }
     }
 
