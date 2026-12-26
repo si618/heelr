@@ -131,7 +131,7 @@ pub(super) enum Advanced {
     /// `closed` says how the review ended, when no reviewer runs and no worker has findings.
     Done { closed: Option<Closed> },
     /// The review is tried again at each heartbeat: a reviewer still runs, an agent hasn't got its
-    /// task, or a worker has yet to take its findings or deliver a fix the drover passed on.
+    /// task, or a worker has yet to take its findings or deliver a fix it was given.
     Waiting { delivered: Option<PathBuf> },
 }
 
@@ -409,11 +409,11 @@ pub(super) fn advance(
             lines.push(format!("{}: opened", heading(worktree, n)));
         }
         let advanced = finished(&|| close_saying_held_back(space, worktree, &rounds, unchanged))?;
-        // No news comes of a worker that says a fix it was passed is in the work already.
+        // No news comes of a worker that says a fix it was given is in the work already.
         if matches!(advanced, Advanced::Done { closed: None })
             && !judging
             && let Some(last) = rounds.last()
-            && owes_a_passed_on_fix(space, worktree, &last.root)?
+            && owes_a_given_fix(space, worktree, &last.root)?
         {
             return Ok(Advanced::Waiting { delivered: None });
         }
@@ -468,12 +468,12 @@ fn to_fix<'a>(
     Ok(fixes)
 }
 
-/// The threads the drover gave the worker to fix, by id.
-fn passed_on(space: &Space, worktree: &str) -> anyhow::Result<BTreeSet<String>> {
+/// The threads whose fix the drover or a submission gave the worker, by id.
+fn given(space: &Space, worktree: &str) -> anyhow::Result<BTreeSet<String>> {
     let entries = findings::entries(space, worktree)?;
     Ok(threads::all(&entries, &BTreeSet::new())
         .into_iter()
-        .filter(|thread| thread.passed_on.is_some())
+        .filter(|thread| thread.given_at.is_some())
         .flat_map(|thread| thread.ids)
         .collect())
 }
@@ -560,7 +560,7 @@ fn hand_back(
         ..Handed::default()
     };
     let sent_on = sent_on(space, worktree)?;
-    let passed_on = passed_on(space, worktree)?;
+    let given = given(space, worktree)?;
     for round in rounds {
         let heading = heading(worktree, round.n);
         match unstarted::look(hc, space, worktree, round.n, at)? {
@@ -598,7 +598,7 @@ fn hand_back(
         // A finding that was confirmed after the round's others were written out goes too.
         let written = fixes::written(space, worktree, round.n)?;
         let mut fixes = to_fix(space, worktree, round.n, &threads)?;
-        fixes.retain(|thread| thread.is_in(&written) || !thread.is_in(&passed_on));
+        fixes.retain(|thread| thread.is_in(&written) || !thread.is_in(&given));
         let new: Vec<&Judged> = fixes
             .iter()
             .copied()
@@ -678,26 +678,26 @@ fn ran_out(space: &Space, worktree: &str, sent_on: &BTreeSet<u32>, n: u32, allow
     })
 }
 
-/// Whether the worker still has an earlier round's findings to fix, or a fix the drover passed
-/// on, and hasn't delivered since. The latest of `rounds` then doesn't say whether they're fixed.
+/// Whether the worker still has an earlier round's findings to fix, or a fix it was given
+/// since, and hasn't delivered. The latest of `rounds` then doesn't say whether they're fixed.
 fn worker_has_fixes(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<bool> {
     let Some((last, earlier)) = rounds.split_last() else {
         return Ok(false);
     };
     Ok(
         fixes::owes_a_delivery(space, worktree, &last.root, earlier)?
-            || owes_a_passed_on_fix(space, worktree, &last.root)?,
+            || owes_a_given_fix(space, worktree, &last.root)?,
     )
 }
 
-/// Whether the worker still has a fix the drover gave it since the last delivery at `root`, in any
+/// Whether the worker still has a fix the drover or a submission gave it since the last delivery at `root`, in any
 /// round. One it says is fixed is on its way only when the work changed since that delivery.
-fn owes_a_passed_on_fix(space: &Space, worktree: &str, root: &Path) -> anyhow::Result<bool> {
+fn owes_a_given_fix(space: &Space, worktree: &str, root: &Path) -> anyhow::Result<bool> {
     let last = fixes::last_in(space, root)?;
     let entries = findings::entries(space, worktree)?;
     let mut given = threads::all(&entries, &BTreeSet::new());
     given.retain(|thread| {
-        thread.passed_on.is_some() && last.as_ref().map(|it| it.at) <= thread.passed_on
+        thread.given_at.is_some() && last.as_ref().map(|it| it.at) <= thread.given_at
     });
     if given.iter().any(|thread| thread.owed) {
         return Ok(true);
@@ -836,9 +836,9 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         stopped = stopped.or(why);
     }
     let fixes = to_fix(space, worktree, n, &threads)?;
-    let passed_on = passed_on(space, worktree)?;
-    let all_passed_on = fixes.iter().all(|fix| fix.is_in(&passed_on));
-    let went = space.fixes(worktree, n).exists() || all_passed_on;
+    let given = given(space, worktree)?;
+    let all_given = fixes.iter().all(|fix| fix.is_in(&given));
+    let went = space.fixes(worktree, n).exists() || all_given;
     // The findings that aren't settled, in whatever round they were recorded. The worker might
     // have been given one and never answered it.
     let open = threads_of(space, worktree, rounds)?
@@ -866,8 +866,8 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
             Close::Ready,
             format!("round {n} has nothing left for its worker to fix{still_open}"),
         ),
-        // The drover gave the worker each of them, whatever number of rounds it has had.
-        None if all_passed_on => return Ok(None),
+        // The worker was given each of them, whatever number of rounds it has had.
+        None if all_given && has_fixes => return Ok(None),
         None if ran_out(space, worktree, &sent_on(space, worktree)?, n, allowed) => (
             Close::Stopped,
             format!(
@@ -1566,5 +1566,57 @@ mod tests {
         });
 
         assert_eq!(went, [true; 2]);
+    }
+
+    #[test]
+    fn hand_back_leaves_out_a_fix_a_submission_gave_the_worker() {
+        let before: [Decides; 2] = [&|_, _| {}, &|space, repo| {
+            pass_on(space, repo, "F1", Action::Fix);
+            pass_on(space, repo, "F1", Action::Leave);
+        }];
+
+        let went = before.map(|decides| {
+            let (_state, repo, space) = confirmed();
+            let hc = with_worker();
+            decides(&space, &repo);
+            choose(&space, &repo, "F1", Action::Fix);
+            submit::fixture::send(&hc, &space, repo.path(), 6).unwrap();
+            hc.sent.borrow_mut().clear();
+            say_fixed(&space, &repo, 7);
+            deliver_at(&space, Some(repo.path()), 8);
+            of_run(&hc, &space, "sp1", "fix-anchors", 9);
+            hc.sent.borrow().len()
+        });
+
+        assert_eq!(went, [0; 2]);
+    }
+
+    #[test]
+    fn a_clean_round_waits_for_a_fix_the_engineer_sent_until_the_next_delivery() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        let hc = with_worker();
+        choose(&space, &repo, "F2", Action::Fix);
+        submit::fixture::send(&hc, &space, repo.path(), 10).unwrap();
+        include_and_find_nothing(&space, &repo, 11);
+
+        let clean = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 12);
+        deliver_at(&space, Some(repo.path()), 13);
+        let delivered = of_run(&hc, &space, "sp1", "fix-anchors", 14);
+
+        assert_eq!(clean.closed, None);
+        assert_eq!(delivered.closed.map(|it| it.close), Some(Close::Ready));
+    }
+
+    #[test]
+    fn a_review_stops_again_when_the_delivery_after_a_sent_fix_changes_nothing() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        let hc = with_worker();
+        choose(&space, &repo, "F2", Action::Fix);
+        submit::fixture::send(&hc, &space, repo.path(), 10).unwrap();
+        deliver_at(&space, Some(repo.path()), 11);
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 12);
+
+        assert_eq!(said.closed.map(|it| it.close), Some(Close::Stopped));
     }
 }

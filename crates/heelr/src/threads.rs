@@ -113,9 +113,10 @@ pub struct Thread {
     /// When the worker last said it fixed it.
     #[serde(skip)]
     pub(crate) fixed_at: Option<u64>,
-    /// When the drover last gave the worker the fix, unless the worker was told since to leave it.
+    /// When the drover or a submission last gave the worker the fix. None once the worker is
+    /// told to leave it.
     #[serde(skip)]
-    pub(crate) passed_on: Option<u64>,
+    pub(crate) given_at: Option<u64>,
     /// Whether the worker has it to fix, whatever decision waits to be sent.
     #[serde(skip)]
     pub(crate) owed: bool,
@@ -149,8 +150,8 @@ struct Standing {
     answered: Option<u64>,
     /// When the latest answer that says it's fixed was made.
     fixed_at: Option<u64>,
-    /// When the drover last gave the worker the fix.
-    passed_on: Option<u64>,
+    /// When the worker was last given the fix. None once it's told to leave it.
+    given_at: Option<u64>,
 }
 
 impl Standing {
@@ -160,15 +161,15 @@ impl Standing {
         self.unopened = !is_latest(self.answered, read);
     }
 
-    /// The worker was given what the engineer decided.
-    fn given(&mut self, action: Action) {
+    /// The worker was given what the engineer decided at `at`.
+    fn given(&mut self, action: Action, at: u64) {
         let leaves = action == Action::Leave;
         (self.owed, self.left, self.fixed) = (!leaves, leaves, false);
         // A change the engineer turned down is no longer suggested.
         if leaves {
             self.last = None;
-            self.passed_on = None;
         }
+        self.given_at = (!leaves).then_some(at);
     }
 
     fn replied(&mut self, proposes: Proposal, note: &str) {
@@ -325,10 +326,7 @@ fn thread(
                 let passed_on = made.is_passed_on();
                 say(&mut said, who, did, &body, made.at, !passed_on);
                 if passed_on {
-                    now.given(made.action);
-                    if made.action.is_fix() {
-                        now.passed_on = Some(made.at);
-                    }
+                    now.given(made.action, made.at);
                 }
                 now.decision = Some(Made {
                     made: made.clone(),
@@ -359,7 +357,7 @@ fn thread(
                 {
                     made.sent = Some(sent.id.clone());
                     let action = made.made.action;
-                    now.given(action);
+                    now.given(action, sent.at);
                     said.iter_mut().for_each(|it| it.waits = false);
                 }
                 // A thumb up that went asked for the fix. Anything else asked for an answer.
@@ -412,7 +410,7 @@ fn thread(
         unopened: now.unopened,
         said,
         fixed_at: now.fixed_at,
-        passed_on: now.passed_on,
+        given_at: now.given_at,
         owed: now.owed,
         fixed: now.fixed,
         finding,
