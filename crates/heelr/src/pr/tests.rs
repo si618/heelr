@@ -385,6 +385,29 @@ fn open_starts_from_the_clone_it_runs_in() {
 }
 
 #[test]
+fn open_starts_at_the_remotes_own_branch_in_a_clone_older_than_the_base() {
+    let site = Site::new();
+    let (engineers, _) = site.engineers();
+    // A fork beside the repository is another remote, and says nothing of this one's branch.
+    let fork = "https://github.com/fabrikam/site.git";
+    git_run(&engineers, &["remote", "add", "fork", fork]);
+    let fetched = git::commit(&engineers, "refs/remotes/origin/main").unwrap();
+    git_run(&site.author(), &["checkout", "--quiet", "main"]);
+    let base = commit_file(&site.author(), "base.txt", "base\n");
+    git_run(&site.author(), &["checkout", "--quiet", "fix"]);
+    site.push();
+    site.says(|_| {});
+
+    let opened = site.open_from(&engineers, &[]);
+
+    assert_eq!(git::commit(&engineers, &base).unwrap(), None);
+    let lent = git::commit(&site.clone(), "refs/heelr/reavr/lent").unwrap();
+    assert!(lent.is_some());
+    assert_eq!(lent, fetched);
+    assert_eq!(files(&diff_of(&opened))[0].0, "new.txt");
+}
+
+#[test]
 fn open_starts_at_the_commit_github_names_when_a_remote_is_elsewhere_too() {
     let github = "https://github.com/contoso/site.git";
     let other = "https://example.com/contoso/site.git";
