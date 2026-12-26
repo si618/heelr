@@ -4,6 +4,8 @@ Heelr has no account, no usage telemetry, and no server of its own. Its website,
 
 Written on 2026-12-26 from the code at `103f881`. On that day `heelr demo --fake` ran under `strace` on Linux, and `heelr` and each `git` and `hc` it started connected to local sockets alone.
 
+**Review by 2027-01-27,** or when Heelr's crates are published if that's sooner, because that changes how Heelr is installed.
+
 ## What leaves your machine
 
 Your data can leave through the programs Heelr starts, in the ways below. Whoever receives it has their own privacy terms.
