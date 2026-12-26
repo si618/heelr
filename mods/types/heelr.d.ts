@@ -957,7 +957,8 @@ merged_note: string | null,
  */
 snapshot: string, files: Array<DiffFile>, 
 /**
- * The round's own threads, and each earlier one that isn't over.
+ * The round's own threads, and each earlier one that isn't over, or that the drover left and
+ * the engineer hasn't decided.
  */
 threads: Array<Thread>, 
 /**

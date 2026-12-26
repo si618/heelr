@@ -420,6 +420,10 @@ pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
         .collect()
 }
 
+/// The heading over the earlier threads that [`Thread::left_by_drover`] accepts.
+pub(crate) const LEFT_EARLIER: &str =
+    "left by the drover in an earlier round, and not decided in the review";
+
 /// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
 /// that isn't over, or that the engineer hasn't decided.
 pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {

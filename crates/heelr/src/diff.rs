@@ -140,7 +140,8 @@ pub struct Diff {
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,
     pub files: Vec<File>,
-    /// The round's own threads, and each earlier one that isn't over.
+    /// The round's own threads, and each earlier one that isn't over, or that the drover left and
+    /// the engineer hasn't decided.
     pub threads: Vec<Thread>,
     /// The reviewers Heelr started for the round that haven't said they're done, so the
     /// round's findings aren't all in yet. A reviewer that ended before it finished stays
@@ -766,16 +767,21 @@ impl Diff {
         for thread in self.unplaced.iter().filter_map(thread) {
             listed(&mut text, thread);
         }
-        let mut before = self
+        let (left, open): (Vec<&Thread>, Vec<&Thread>) = self
             .threads
             .iter()
             .filter(|it| it.round != self.round)
-            .peekable();
-        if before.peek().is_some() {
-            text.push_str("\nstill open from an earlier round");
-        }
-        for thread in before {
-            listed(&mut text, thread);
+            .partition(|it| it.left_by_drover());
+        for (threads, which) in [
+            (open, "still open from an earlier round"),
+            (left, threads::LEFT_EARLIER),
+        ] {
+            if !threads.is_empty() {
+                let _ = write!(text, "\n{which}");
+            }
+            for thread in threads {
+                listed(&mut text, thread);
+            }
         }
         for_terminal(&text)
     }

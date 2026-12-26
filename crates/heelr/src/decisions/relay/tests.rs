@@ -184,6 +184,11 @@ fn later_round_shows_what_the_drover_left_until_the_engineer_decides_it() {
     };
 
     let left = shown();
+    let diff = crate::diff::of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+    let texts = [
+        review::show(&space, "sp1", repo.path()).unwrap().to_text(),
+        diff.to_text(),
+    ];
     decide(
         &space,
         repo.path(),
@@ -195,6 +200,12 @@ fn later_round_shows_what_the_drover_left_until_the_engineer_decides_it() {
     approve(&with_worker(), &space, repo.path(), 11).unwrap();
 
     assert_eq!(left, ["F1"]);
+    for text in texts {
+        let heading =
+            "left by the drover in an earlier round, and not decided in the review\n  F1 ";
+        assert!(text.contains(heading), "{text}");
+        assert!(!text.contains("still open"), "{text}");
+    }
     assert_eq!(shown(), Vec::<String>::new());
 }
 

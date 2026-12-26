@@ -138,7 +138,8 @@ pub struct Review {
     pub files: Vec<Change>,
     /// The files the run changed between the round before and this one. `None` in round 1.
     pub since_last: Option<Vec<Change>>,
-    /// The round's own threads, and each earlier one that isn't over.
+    /// The round's own threads, and each earlier one that isn't over, or that the drover left and
+    /// the engineer hasn't decided.
     pub threads: Vec<Thread>,
     /// The reviewers that said they finished the round.
     pub reviewers: Vec<Done>,
@@ -211,9 +212,17 @@ impl Review {
             .threads
             .iter()
             .partition(|thread| thread.round == round.n);
-        for (threads, which) in [(own, ""), (before, " still open from an earlier round")] {
+        let (left, open): (Vec<&Thread>, Vec<&Thread>) = before
+            .into_iter()
+            .partition(|thread| thread.left_by_drover());
+        for (threads, which) in [
+            (own, ""),
+            (open, "still open from an earlier round"),
+            (left, threads::LEFT_EARLIER),
+        ] {
             if !threads.is_empty() {
-                let _ = write!(text, "\n{}{which}", counted_threads(threads.len()));
+                let count = counted_threads(threads.len());
+                let _ = write!(text, "\n{}", format!("{count} {which}").trim_end());
             }
             for thread in threads {
                 let _ = write!(text, "\n  {}", thread.to_lines());
