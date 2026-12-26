@@ -347,9 +347,19 @@ impl Space {
         &self.dir
     }
 
-    /// The space's plan.
+    /// The drover route, the space's plan. In a demo, it's the script the drover follows.
     pub fn route(&self) -> PathBuf {
         self.dir.join("route.md")
+    }
+
+    /// The file a command locks while it reads and writes [`Space::route`].
+    pub fn route_lock(&self) -> PathBuf {
+        self.dir.join("route.lock")
+    }
+
+    /// Each change to the route, and the drover's reasons.
+    pub fn journal(&self) -> Log {
+        Log::new(self.dir.join("journal.jsonl"))
     }
 
     /// The space's copy of the playbook its drover was started with.

@@ -12,6 +12,7 @@ mod herd;
 mod pause;
 mod review;
 mod roles;
+mod route;
 mod skill;
 mod start;
 mod watcher;
