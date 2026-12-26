@@ -42,6 +42,8 @@ Everything is in ordinary files on the machine the space lives on, apart from th
 
 **Check that `.gitignore` covers your secrets before a review.** A round's commit holds every file git doesn't ignore, untracked ones included, apart from the new files it holds back: one over 1 MiB, or one named like a secret, such as `.env` or `id_rsa`. A new file is one that no commit holds yet. Heelr goes by a file's name alone, so a password in `notes.txt` goes in. A file it holds back goes in once it's committed, or once you add it with `heelr review start --include <path> --read`, which refuses an agent's terminal: [Review: Rounds](review.md#rounds).
 
+**Git also keeps work that no round holds.** Delivering a run records its work, and showing a review compares your files with its latest round, which the open review pane does every 5 seconds. Each time, git stores a copy of each changed or new file in the repository's `.git/objects`, apart from the new files a round holds back. So a password you save in a file and take out again can stay there, in no ref, until git prunes it.
+
 An ordinary `git push` leaves `refs/heelr/` out, and `git push --mirror` sends it. Before 2026-12-26, Heelr held nothing back, so an older round can hold such a file until [you remove it](#remove-it).
 
 `hc` keeps each terminal's screen and history, and Claude Code keeps its own transcripts. Heelr removes neither.
@@ -50,14 +52,14 @@ An ordinary `git push` leaves `refs/heelr/` out, and `git push --mirror` sends i
 
 Besides its own files, Heelr reads your repositories. The first `heelr pr review` of a repository can copy the history of a clone you have open in a terminal, and never writes to that clone. Heelr gets each terminal's labels, status, and folder from `hc`. It also reads Herdr's settings and layouts, and looks in Claude Code's folders for the skills your playbook names, and in its `settings.json` and `settings.local.json` for whether those are turned off. Heelr reads no agent's transcript and no terminal's screen.
 
-Heelr doesn't look for passwords or tokens, but a file it reads can hold one. Claude Code's settings can hold a key under `env`, which Heelr neither uses nor stores. A review round stores what your files hold, as [What Heelr stores](#what-heelr-stores) says.
+Heelr doesn't look for passwords or tokens, but a file it reads can hold one. Claude Code's settings can hold a key under `env`, which Heelr neither uses nor stores. A review stores what your files hold, as [What Heelr stores](#what-heelr-stores) says.
 
 ## Remove it
 
 1. Run `heelr down --drover --no-reflect` in each space, and close the space in Herdr.
 2. Run `heelr clean --space <id>`, with the id of any space, to list what's left. Then add `--yes` to remove it: [Cleaning up](cleaning-up.md). It removes a closed space's folder and its rounds' refs. While a space stays open, its learnings and any review whose worktree still exists stay too.
 3. Remove any run's worktree you no longer need with `git worktree remove <folder>`, because `heelr clean` leaves them. `git worktree list` shows each one. Then delete each run's branch with `git branch -d <branch>`, which refuses to delete work that isn't merged. It also refuses a branch that was squash-merged, so check that one yourself.
-4. To remove any ref that's left, run `git for-each-ref --format='delete %(refname)' refs/heelr | git update-ref --stdin` in each repository. Git deletes the commits themselves when it next prunes, and `git gc --prune=now` does it at once, along with every other commit that nothing refers to.
+4. To remove any ref that's left, run `git for-each-ref --format='delete %(refname)' refs/heelr | git update-ref --stdin` in each repository. Git deletes the commits themselves, and the copies that no round holds, when it next prunes, and `git gc --prune=now` does it at once, along with every other commit that nothing refers to.
 5. Delete the state folder, the config folder, and `reavr/`. `heelr clean` never touches `reavr/`. On macOS the first two are one folder, so this step also deletes your settings and playbooks.
 6. Take Heelr out of the Herdr app:
    - Run `heelr undock`. If the app shows the layout `heelr`, switch to another, such as with `herdr-app do layout.switch --name main`, because `shared.json` names the layout the app shows. Then quit the app, because it writes these files while it runs.

@@ -62,19 +62,31 @@ fn work_since(space: &Space, round: &Round) -> anyhow::Result<Option<String>> {
     if unread.is_empty() {
         return Ok(None);
     }
-    let commits = match git::commits_since(root, round.head.as_deref())? {
-        0 => return Ok(Some("uncommitted changes".to_string())),
-        1 => "1 commit".to_string(),
-        commits => format!("{commits} commits"),
+    let head = git::head(root)?;
+    let head = head.as_deref().unwrap_or(git::EMPTY_TREE);
+    let read = round.head.as_deref().unwrap_or(git::EMPTY_TREE);
+    let commits = git::commits_since(root, round.head.as_deref())?;
+    let uncommitted = git::changes(root, head, &now)?;
+    let committed = git::changes(root, read, head)?;
+    let is_in =
+        |files: &[git::Change], file: &git::Change| files.iter().any(|it| it.path == file.path);
+    // A file that's as `HEAD` has it, and that no later commit changed, lost what the round read.
+    let is_undone = |file: &git::Change| {
+        !is_in(&uncommitted, file) && (commits == 0 || !is_in(&committed, file))
     };
-    let uncommitted = git::changes(root, "HEAD", &now)?;
-    let is_uncommitted = |file: &git::Change| uncommitted.iter().any(|it| it.path == file.path);
-    let and = if unread.iter().any(is_uncommitted) {
-        " and uncommitted changes"
-    } else {
-        ""
+
+    let mut work = match commits {
+        0 => Vec::new(),
+        1 => vec!["1 commit".to_string()],
+        commits => vec![format!("{commits} commits")],
     };
-    Ok(Some(format!("{commits}{and}")))
+    if unread.iter().any(|file| is_in(&uncommitted, file)) {
+        work.push("uncommitted changes".to_string());
+    }
+    if unread.iter().any(is_undone) {
+        work.push("undone work".to_string());
+    }
+    Ok(Some(joined(&work)))
 }
 
 impl After {
@@ -185,6 +197,45 @@ mod tests {
         let says = ["", "1 commit and "];
         let says = says.map(|says| Some(format!("since round 2: {says}uncommitted changes")));
         assert_eq!([edited, both], says);
+    }
+
+    #[test]
+    fn show_says_when_work_the_round_read_was_undone() {
+        let run = crate::git::fixture::run;
+        let discard = |root: &std::path::Path| std::fs::remove_file(root.join("read.txt")).unwrap();
+        let discarded = since(discard);
+        let and_edited = since(|root| {
+            discard(root);
+            write(root, "new.txt", "new", false);
+        });
+        let and_committed = since(|root| {
+            discard(root);
+            write(root, "new.txt", "new", true);
+        });
+        // The commit holds what the round read, and a file it doesn't touch is undone.
+        let after_a_commit = {
+            let (_state, repo, space) = found(Severity::Must);
+            write(repo.path(), "read.txt", "one", false);
+            write(repo.path(), "gone.txt", "gone", false);
+            crate::review::start(&space, "sp1", repo.path(), None, 20).unwrap();
+            write(repo.path(), "read.txt", "one", true);
+            let _ = std::fs::remove_file(repo.path().join("gone.txt"));
+            shown(&space, &repo).after.map(|after| after.work)
+        };
+        let moved_back = {
+            let (_state, repo, space) = found(Severity::Must);
+            write(repo.path(), "read.txt", "one", true);
+            crate::review::start(&space, "sp1", repo.path(), None, 20).unwrap();
+            run(repo.path(), &["reset", "--quiet", "--hard", "HEAD~1"]);
+            shown(&space, &repo).after.map(|after| after.work)
+        };
+
+        let line = |work: &str| Some(format!("since round 2: {work}"));
+        assert_eq!(discarded, line("undone work"));
+        assert_eq!(and_edited, line("uncommitted changes and undone work"));
+        assert_eq!(and_committed, line("1 commit and undone work"));
+        assert_eq!(after_a_commit.as_deref(), Some("1 commit and undone work"));
+        assert_eq!(moved_back.as_deref(), Some("undone work"));
     }
 
     #[test]

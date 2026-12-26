@@ -358,9 +358,12 @@ pub fn tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Fr
 ///
 /// Returns what [`tree`] does.
 pub(crate) fn quick_tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Frozen> {
-    let own = git(root, &["rev-parse", "--git-path", "index"], None)?;
-    // With no copy, `tree` reads every file and gives the same.
-    let _ = copy_with_time(&root.join(own.trim_end()), index);
+    // Before the first commit nothing takes a staged secret out of the copy, so there's none.
+    if head(root)?.is_some() {
+        let own = git(root, &["rev-parse", "--git-path", "index"], None)?;
+        // With no copy, `tree` reads every file and gives the same.
+        let _ = copy_with_time(&root.join(own.trim_end()), index);
+    }
     tree(root, index, included)
 }
 
@@ -969,6 +972,25 @@ mod tests {
             let quick = quick_tree(root, &index_in(&repo), &[]).unwrap();
             assert_eq!(quick, tree(root, &index_in(&repo), &[]).unwrap(), "{step}");
         }
+    }
+
+    #[test]
+    fn quick_tree_stores_no_staged_secret_before_the_first_commit() {
+        let folder = TempDir::new().unwrap();
+        let root = folder.path();
+        let secret = root.join(".env");
+        run(root, &["init", "--quiet"]);
+        fs::write(&secret, "TOKEN=1\n").unwrap();
+        run(root, &["add", ".env"]);
+        fs::write(&secret, "TOKEN=22\n").unwrap();
+
+        let quick = quick_tree(root, &index_in(&folder), &[]).unwrap();
+
+        let id = git(root, &["hash-object", ".env"], None).unwrap();
+        let stored = try_git(root, &["cat-file", "-e", id.trim()]).unwrap();
+        assert_eq!(quick.held_back.len(), 1);
+        assert_eq!(quick.id, EMPTY_TREE);
+        assert_eq!(stored, None);
     }
 
     #[test]
