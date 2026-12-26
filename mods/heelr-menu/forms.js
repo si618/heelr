@@ -28,6 +28,7 @@ import {
   COLUMNS,
   COUNT,
   DEMO_TASKS,
+  KEY_OPACITY,
   MOST_TASKS,
   NOT_BUILT,
   PULL_REQUEST,
@@ -546,7 +547,7 @@ function keyed(t, id, label, keys, main, act, why = null) {
       div()
         .text_size(11.5)
         .text_color(on ? t.accent_foreground : t.muted)
-        .when(on, (el) => el.opacity(0.7))
+        .when(on, (el) => el.opacity(KEY_OPACITY))
         .child(keys),
     );
   if (!act) return why ? base.tooltip(why) : base;

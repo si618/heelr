@@ -4374,6 +4374,10 @@ export function composerLine(mode, label, place, stale = false) {
   ].join(" · ");
 }
 
+// How strong the key on a filled button is beside its label: near the step on a plain one,
+// and 4.5 to 1 on the accent in each theme the app ships.
+export const KEY_OPACITY = { solid: 0.7, accent: 0.85 };
+
 /** @typedef {import("../types/heelr").RunBrief} RunBrief */
 
 /**

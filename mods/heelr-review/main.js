@@ -183,6 +183,7 @@ import {
   staleSuggestion,
   askedNote,
   BUTTON_GAP,
+  KEY_OPACITY,
   boxOf,
   briefOverlay,
   changeArgs,
@@ -4327,6 +4328,9 @@ export default class HeelrReview extends View {
           div()
             .text_size(11)
             .text_color(go ? ink : t.muted)
+            .when(go, (el) =>
+              el.opacity(next ? KEY_OPACITY.accent : KEY_OPACITY.solid),
+            )
             .child(key ?? ""),
         ),
       );

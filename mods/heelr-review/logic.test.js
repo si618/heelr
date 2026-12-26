@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { KEY_OPACITY as MENU_KEY_OPACITY } from "../heelr-menu/logic.js";
 import {
   bodyParts,
   candidates,
@@ -52,6 +53,7 @@ import {
   splitPick,
   staleSuggestion,
   composerLine,
+  KEY_OPACITY,
   briefOverlay,
   dragEnd,
   dragPlace,
@@ -5126,6 +5128,43 @@ test("composerLine warns that an edited suggestion replaces the lines picked now
     line,
     "Ctrl+Enter chooses Fix it · Esc closes · your suggestion replaces all of these lines · At",
   );
+});
+
+test("KEY_OPACITY keeps a key readable on each fill, in the app's own themes", () => {
+  // Each theme's `solid`, `solid_foreground`, `accent`, and `accent_foreground` at 3178841.
+  const themes = [
+    ["#eeeeef", "#111215", "#96b2d7", "#17191d"],
+    ["#eeeeef", "#0c1117", "#91b6ee", "#111720"],
+    ["#eeeeef", "#0f1412", "#99b9cd", "#151c19"],
+    ["#1b1b1e", "#ffffff", "#1f62d0", "#ffffff"],
+    ["#eeeeef", "#181b1f", "#61afef", "#21252b"],
+  ];
+  const channels = (/** @type {string} */ hex) =>
+    [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const light = (/** @type {number[]} */ rgb) =>
+    rgb
+      .map((v) => v / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, at) => sum + v * [0.2126, 0.7152, 0.0722][at], 0);
+  const contrast = (
+    /** @type {string} */ fill,
+    /** @type {string} */ ink,
+    /** @type {number} */ opacity,
+  ) => {
+    const under = channels(fill);
+    const over = channels(ink).map(
+      (v, at) => v * opacity + under[at] * (1 - opacity),
+    );
+    const [low, high] = [light(under), light(over)].sort((a, b) => a - b);
+    return (high + 0.05) / (low + 0.05);
+  };
+
+  for (const [solid, onSolid, accent, onAccent] of themes) {
+    assert.ok(contrast(solid, onSolid, KEY_OPACITY.solid) >= 4.5, solid);
+    assert.ok(contrast(accent, onAccent, KEY_OPACITY.accent) >= 4.5, accent);
+  }
+  assert.ok(KEY_OPACITY.solid < 1 && KEY_OPACITY.accent < 1);
+  assert.equal(MENU_KEY_OPACITY, KEY_OPACITY.accent);
 });
 
 test("briefOverlay opens the brief of the review's run on the space's machine", () => {

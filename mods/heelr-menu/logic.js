@@ -422,6 +422,9 @@ export function doctorLine({ busy, error, headline, at }) {
   return when ? `${headline}, checked at ${when}` : headline;
 }
 
+/** How strong the key on a button filled with the accent is, as the review pane has it. */
+export const KEY_OPACITY = 0.85;
+
 /** The schema of `heelr state --json` this mod reads. */
 export const STATE_SCHEMA = 1;
 
