@@ -52,9 +52,8 @@ struct Stands {
     worker_has_it: bool,
 }
 
-/// The decision in `thread` that stands against `relay`. One the worker has answered with a
-/// question for the engineer stands no longer. `held` are the submissions a blocked worker
-/// hasn't been sent.
+/// The decision in `thread` that stands against `relay`, unless the thread is the engineer's to
+/// decide again. `held` are the submissions a blocked worker hasn't been sent.
 fn standing(thread: &Thread, relay: &Relay, held: &[String]) -> Option<Stands> {
     if thread.group == Group::Decide {
         return None;

@@ -769,7 +769,11 @@ export function composerArgs(
   if (mode.kind !== "comment") {
     const made = thread?.decision;
     return made
-      ? decideArgs(target, thread, made.action, { ...made, [mode.kind]: body })
+      ? decideArgs(target, thread, made.action, {
+          kind: made.kind,
+          note: ownNote(thread),
+          [mode.kind]: body,
+        })
       : null;
   }
   const action = name === "ask" || name === "leave" ? name : "fix";
@@ -851,9 +855,23 @@ export const threadOf = (diff, id) =>
 export const isMine = (thread) =>
   thread.group === "sending" && thread.decision === null;
 
-// Your decision in a thread while it waits to be sent, or null.
-const waitingDecision = (/** @type {Thread} */ thread) =>
-  thread.decision && !thread.decision.sent ? thread.decision : null;
+/**
+ * What's decided in a thread while it waits to be sent, or null. One the drover passed on
+ * doesn't wait.
+ * @param {Thread} thread
+ */
+export const waitingDecision = ({ decision }) =>
+  decision && !decision.sent && !decision.relayed?.passed_on ? decision : null;
+
+/**
+ * What you added to a decision that waits, or null. The drover's quote of you isn't that, so
+ * a decision you make in its place doesn't take it on.
+ * @param {Thread} thread
+ */
+export function ownNote(thread) {
+  const waits = waitingDecision(thread);
+  return waits && !waits.relayed ? waits.note : null;
+}
 
 // What you want done about a thread and haven't sent, or null.
 const chosen = (/** @type {Thread} */ thread) =>
@@ -861,6 +879,14 @@ const chosen = (/** @type {Thread} */ thread) =>
   (isMine(thread) ? (thread.comment?.action ?? "fix") : null);
 
 const NAMES = { fix: "Fix it", leave: "Leave it" };
+
+// What's chosen in a thread and hasn't gone, and that the drover recorded it. "" for none.
+const choiceOf = (/** @type {Thread} */ thread) => {
+  const action = chosen(thread);
+  if (!action) return "";
+  const by = waitingDecision(thread)?.relayed ? " · drover" : "";
+  return `${NAMES[action]}${by}`;
+};
 
 /**
  * Where a thread is: `src/a.rs:12`, `src/a.rs:12 to 15`, `src/a.rs`, or `the whole
@@ -938,12 +964,9 @@ export const colourOf = (/** @type {Thread} */ thread) =>
 export function chipsOf(diff, thread) {
   const { finding, state } = thread;
   const verdict = finding ? VERDICTS[finding.verdict] : null;
-  const waits = chosen(thread);
-  const says = waits
-    ? NAMES[waits]
-    : state === verdict || state === "to decide"
-      ? null
-      : state;
+  const says =
+    choiceOf(thread) ||
+    (state === verdict || state === "to decide" ? null : state);
   return [
     ...(finding
       ? [
@@ -984,6 +1007,13 @@ const REPLIED = {
   "replied `will-change`": "suggests a change",
 };
 
+// Who said something in a thread, at the start of the line above it.
+const SPEAKERS = {
+  engineer: "You",
+  drover: "The drover",
+  worker: "The worker",
+};
+
 /**
  * What a thread's box shows. `parts` are always there: what it says, the last two things
  * said in it, the change the worker suggests, and what you add to your decision. `folds`
@@ -997,7 +1027,7 @@ export function boxOf(thread) {
   const language = languageOf(thread.file);
   const mine = waitingDecision(thread);
   const turn = (/** @type {typeof said[number]} */ { who, did, body }) => ({
-    label: `${who === "worker" ? "The worker" : "You"} ${REPLIED[did] ?? did.replaceAll("`", "")}`,
+    label: `${SPEAKERS[who]} ${REPLIED[did] ?? did.replaceAll("`", "")}${who === "drover" ? ", quoting you" : ""}`,
     text: body || "With no note",
   });
   // Your own decision shows on the buttons until it goes.
@@ -1059,7 +1089,7 @@ export function boxOf(thread) {
       })),
       ...latest.map(turn),
       { label: "The worker suggests", text: suggests },
-      { label: "You add", text: mine?.note },
+      { label: "You add", text: ownNote(thread) },
     ]),
     folds: folds.filter((fold) => fold.parts.length > 0),
   };
@@ -1104,12 +1134,16 @@ export function threadButtons(thread, removing = false) {
 }
 
 /**
- * What a thread's box says beside its buttons: when what you chose goes. The chips say
- * where any other thread stands.
+ * What a thread's box says beside its buttons: when what was chosen goes, and that the drover
+ * recorded it. The chips say where any other thread stands.
  * @param {Thread} thread
  */
-export const standsAt = (thread) =>
-  thread.group === "sending" ? "Sent when you finish the review" : "";
+export function standsAt(thread) {
+  if (thread.group !== "sending") return "";
+  return waitingDecision(thread)?.relayed
+    ? "Recorded by the drover · sent when you finish the review"
+    : "Sent when you finish the review";
+}
 
 /**
  * The tick under a decision to leave a thread as it is, or null for any other thread. With
@@ -1139,8 +1173,8 @@ export function rail(diff) {
     ["settled", "Settled"],
   ]);
   const right = (/** @type {Thread} */ thread) => {
-    const waits = chosen(thread);
-    if (waits) return NAMES[waits];
+    const waits = choiceOf(thread);
+    if (waits) return waits;
     if (thread.group === "waiting") return thread.asking ? "asked" : "to fix";
     return thread.unopened ? "new answer" : "";
   };
@@ -1340,7 +1374,7 @@ export function receiptLine({ space, worktree, round, result }, diff) {
 /**
  * What the header counts in a diff: "3 files · 2 to decide". While a reviewer of the round
  * hasn't finished, the count is the one "so far", and it names the reviewer, so no finding
- * yet doesn't read as a round that found nothing.
+ * yet doesn't read as a round that found nothing. Then comes what came after the last round.
  * @param {ReviewDiff} diff
  */
 export function headline(diff) {
@@ -1352,6 +1386,7 @@ export function headline(diff) {
     `${open} to decide${reading ? " so far" : ""}`,
     readBy(diff),
     reading,
+    sinceRound(diff.after),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -4134,19 +4169,39 @@ function stillReading(diff) {
 }
 
 /**
+ * Names as a list in a sentence: "a", "a and b", or "a, b, and c".
+ * @param {string[]} names
+ */
+const listed = (names) =>
+  names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")}${names.length > 2 ? "," : ""} and ${names.at(-1)}`;
+
+/**
  * The reviewers that read a round, as a clause: "read by security, adversary, and
  * standards". Empty when none has finished, or the CLI is one from before it said.
  * @param {ReviewDiff} diff
  */
 function readBy(diff) {
-  const names = [...(diff.read_by ?? [])];
-  if (names.length === 0) return "";
-  const last = names.pop();
-  const who =
-    names.length === 0
-      ? last
-      : `${names.join(", ")}${names.length > 1 ? "," : ""} and ${last}`;
-  return `read by ${who}`;
+  const names = diff.read_by ?? [];
+  return names.length === 0 ? "" : `read by ${listed(names)}`;
+}
+
+/**
+ * What came after the last round, as a clause: "since round 6: 2 commits, and the worker says
+ * it fixed F5". Empty when nothing did, or the CLI is one from before it said.
+ * @param {ReviewDiff["after"] | undefined} after
+ */
+function sinceRound(after) {
+  if (!after) return "";
+  const { round, commits, fixed } = after;
+  const made =
+    commits === 0
+      ? "no commit"
+      : `${commits} commit${commits === 1 ? "" : "s"}`;
+  const says =
+    fixed.length === 0 ? "" : `, and the worker says it fixed ${listed(fixed)}`;
+  return `since round ${round}: ${made}${says}`;
 }
 
 /**
