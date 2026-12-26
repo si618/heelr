@@ -7,6 +7,20 @@ use std::path::Path;
 use super::{common_dir, git, no_hooks, run_with, try_git};
 use crate::error::Error;
 
+/// The name and the address of each remote of the repository `folder` is in.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
+pub fn remotes(folder: &Path) -> anyhow::Result<Vec<(String, String)>> {
+    let printed = try_git(folder, &["remote", "--verbose"])?.unwrap_or_default();
+    let remote = |line: &str| {
+        let (name, rest) = line.split_once('\t')?;
+        Some((name.to_string(), rest.split(' ').next()?.to_string()))
+    };
+    Ok(printed.lines().filter_map(remote).collect())
+}
+
 /// Makes a repository with no commit at `folder`, unless one is there. It takes no template,
 /// whose hooks and settings are for the engineer's own repositories.
 ///

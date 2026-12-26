@@ -8,16 +8,18 @@
 //! git's own store.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{env, fs, iter};
 
 use reavr::{Link, Provider, PullRequest};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::git::{self, pull};
+use crate::git::{self, lent, pull};
+use crate::hc::Hc;
 use crate::review;
 use crate::state::{self, Platform, Space};
 
@@ -203,30 +205,42 @@ pub fn list() -> anyhow::Result<Listed> {
     })
 }
 
+/// Each folder in `folder`. A file there, such as the `.DS_Store` that Finder writes, isn't
+/// Reavr's.
+fn folders(folder: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let names = state::names(folder)?.into_iter();
+    Ok(names
+        .map(|name| folder.join(name))
+        .filter(|path| path.is_dir())
+        .collect())
+}
+
 fn records(root: &Path) -> anyhow::Result<Vec<Record>> {
     let folder = root.join("prs");
     let mut records = Vec::new();
-    for key in state::names(&folder)? {
-        records.extend(state::read_record::<Record>(
-            &folder.join(key).join("pr.json"),
-        )?);
+    for kept in folders(&folder)? {
+        records.extend(state::read_record::<Record>(&kept.join("pr.json"))?);
     }
     records.sort_by_key(|record| Reverse(record.at));
     Ok(records)
 }
 
-/// Opens the pull request `link` names, or fetches what was pushed to it.
+/// Opens the pull request `link` names, or fetches what was pushed to it. Its repository's first
+/// one starts the clone from one that `folder` or a live terminal is in, when there is one.
 ///
 /// # Errors
 ///
 /// Returns an error of [`reavr::Error`] when `link` names no public pull request, or GitHub can't
 /// be asked, and [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures
 /// of git and the state folder.
-pub fn review(link: &str, now: u64) -> anyhow::Result<Opened> {
+pub fn review(hc: &impl Hc, folder: &Path, link: &str, now: u64) -> anyhow::Result<Opened> {
     let var = |name: &str| env::var_os(name);
     let reavr = root(Platform::current(), var)?;
     let link: Link = link.parse()?;
-    open(&reavr, &Provider::from_env(var), &link, now)
+    let provider = Provider::from_env(var);
+    open(&reavr, &provider, &link, now, |said, clone| {
+        lend(hc, folder, said, clone)
+    })
 }
 
 /// A new key that starts with `prefix`. It's random, so a path names nothing of the work.
@@ -240,8 +254,7 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
     let repos = reavr.join("repos");
     // Two commands at once would each make a folder for the same repository.
     let _lock = state::lock_file(&reavr.join("repos.lock"))?;
-    for key in state::names(&repos)? {
-        let folder = repos.join(key);
+    for folder in folders(&repos)? {
         let kept = state::read_record::<Repository>(&folder.join("repo.json"))?;
         if kept.is_some_and(|kept| kept.repository.eq_ignore_ascii_case(repository)) {
             return Ok(folder);
@@ -256,14 +269,48 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
     Ok(folder)
 }
 
-fn open(reavr: &Path, provider: &Provider, link: &Link, now: u64) -> anyhow::Result<Opened> {
+/// Starts `clone` from a clone of the pull request's repository on this machine, and says whether
+/// it did: the one `folder` is in, else one a live terminal is in.
+fn lend(hc: &impl Hc, folder: &Path, said: &PullRequest, clone: &Path) -> bool {
+    // It only saves a download, so an `hc` that doesn't answer is no reason to fail.
+    let listed = iter::once_with(|| hc.live_terminals().unwrap_or_default()).flatten();
+    let places = listed.filter_map(|terminal| terminal.cwd.map(PathBuf::from));
+    let mut looked = HashSet::new();
+    iter::once(folder.to_path_buf())
+        .chain(places)
+        // A terminal on another machine is in a folder that isn't on this one.
+        .filter(|folder| folder.is_dir() && looked.insert(folder.clone()))
+        .any(|folder| lend_from(&folder, said, clone).unwrap_or(false))
+}
+
+/// Starts `clone` from the clone `folder` is in, when that's of the pull request's repository.
+fn lend_from(folder: &Path, said: &PullRequest, clone: &Path) -> anyhow::Result<bool> {
+    let remotes = pull::remotes(folder)?;
+    let Some((remote, _)) = remotes.iter().find(|(_, at)| said.link.is_at(at)) else {
+        return Ok(false);
+    };
+    // GitHub has both of these, so the fetch tells it of no commit that was never pushed.
+    let pushed = format!("refs/remotes/{remote}/{}", said.base);
+    let tips = [pushed.as_str(), &said.base_commit];
+    lent::start(folder, &tips, clone, &format!("refs/heelr/{SPACE_ID}/lent"))
+}
+
+fn open(
+    reavr: &Path,
+    provider: &Provider,
+    link: &Link,
+    now: u64,
+    lend: impl FnOnce(&PullRequest, &Path) -> bool,
+) -> anyhow::Result<Opened> {
     // GitHub is asked first, so nothing is written for a pull request that's refused.
     let said = provider.pull_request(link)?;
     let repository = repository_folder(reavr, &said.link.repository())?;
     // One command at a time works in a clone, and other repositories' don't wait for it.
     let _lock = state::lock_file(&repository.join("lock"))?;
     let clone = repository.join("clone");
-    pull::make(&clone)?;
+    if clone.exists() || !lend(&said, &clone) {
+        pull::make(&clone)?;
+    }
     let prs = reavr.join("prs");
     let fetch = |key: &str| fetch(&clone, provider, link, &said, key);
     let known = records(reavr)?

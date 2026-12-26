@@ -9,6 +9,7 @@ use crate::comments::{self, Said};
 use crate::diff::{self, Diff};
 use crate::finish;
 use crate::git::fixture::{commit_file, repository, run as git_run};
+use crate::hc::fake::{FakeHc, terminal};
 use crate::text::is_unseen;
 
 /// GitHub's stand-in, a folder the `fake` provider reads, with a folder where the pull
@@ -86,9 +87,49 @@ impl Site {
     }
 
     fn try_open(&self, link: &Link) -> anyhow::Result<Opened> {
+        self.open_with(link, |_, _| false)
+    }
+
+    /// Opens `link` from `folder`, with a live terminal in each of `places`.
+    fn open_from(&self, folder: &Path, places: &[&Path]) -> Opened {
+        let named: Vec<(String, &Path)> = places
+            .iter()
+            .enumerate()
+            .map(|(n, cwd)| (format!("t{n}"), *cwd))
+            .collect();
+        let hc = FakeHc {
+            terminals: named.iter().map(|(id, _)| terminal(id, &[])).collect(),
+            folders: named
+                .iter()
+                .map(|(id, cwd)| (id.clone(), cwd.to_string_lossy().into_owned()))
+                .collect(),
+            ..FakeHc::default()
+        };
+        self.open_with(&self.link, |said, clone| lend(&hc, folder, said, clone))
+            .unwrap()
+    }
+
+    /// A clone the engineer has, whose remote is GitHub, with a commit that was never pushed.
+    /// It gives that commit too.
+    fn engineers(&self) -> (PathBuf, String) {
+        let clone = self.folder.path().join("engineers");
+        let (from, to) = (self.bare(), clone.to_str().unwrap());
+        let args = ["clone", "--quiet", from.to_str().unwrap(), to];
+        git_run(self.folder.path(), &args);
+        let github = "https://github.com/Contoso/site.git";
+        git_run(&clone, &["remote", "set-url", "origin", github]);
+        let unpushed = commit_file(&clone, "mine.txt", "mine\n");
+        (clone, unpushed)
+    }
+
+    fn open_with(
+        &self,
+        link: &Link,
+        lend: impl FnOnce(&PullRequest, &Path) -> bool,
+    ) -> anyhow::Result<Opened> {
         let provider = Provider::Fake(self.folder.path().to_path_buf());
         let now = self.now.fetch_add(1, Ordering::Relaxed);
-        open(&self.reavr(), &provider, link, now)
+        open(&self.reavr(), &provider, link, now, lend)
     }
 
     fn open(&self) -> Opened {
@@ -304,6 +345,104 @@ fn another_repository_has_a_clone_of_its_own() {
             .to_string_lossy()
             .contains("fabrikam")
     );
+}
+
+#[test]
+fn open_starts_from_the_clone_of_a_live_terminal_and_takes_none_of_its_refs() {
+    let site = Site::new();
+    let (engineers, unpushed) = site.engineers();
+    let before = git_run(&engineers, &["for-each-ref"]);
+
+    let opened = site.open_from(site.folder.path(), &[&site.author(), &engineers]);
+
+    // Only a clone that began from the engineer's holds this commit, and no ref reaches it.
+    let clone = site.clone();
+    assert!(git::commit(&clone, &unpushed).unwrap().is_some());
+    let reached = git_run(&clone, &["rev-list", "--all"]);
+    assert!(!reached.contains(&unpushed), "{reached}");
+    let refs = git_run(&clone, &["for-each-ref", "--format=%(refname)"]);
+    assert!(
+        refs.lines().all(|it| it.starts_with("refs/heelr/reavr/")),
+        "{refs}"
+    );
+    assert_eq!(git_run(&engineers, &["for-each-ref"]), before);
+    assert_eq!(files(&diff_of(&opened))[0].0, "new.txt");
+    fs::remove_dir_all(&engineers).unwrap();
+    git_run(&clone, &["fsck", "--full", "--no-dangling"]);
+    assert_eq!(files(&diff_of(&site.open()))[0].0, "new.txt");
+}
+
+#[test]
+fn open_starts_from_the_clone_it_runs_in() {
+    let site = Site::new();
+    let (engineers, unpushed) = site.engineers();
+
+    site.open_from(&engineers, &[]);
+
+    assert!(git::commit(&site.clone(), &unpushed).unwrap().is_some());
+}
+
+#[test]
+fn open_downloads_when_a_clone_lends_nothing() {
+    let site = Site::new();
+    let (engineers, unpushed) = site.engineers();
+    let other = "https://github.com/fabrikam/site.git";
+    git_run(&engineers, &["remote", "set-url", "origin", other]);
+
+    let opened = site.open_from(&engineers, &[]);
+
+    assert_eq!(git::commit(&site.clone(), &unpushed).unwrap(), None);
+    assert_eq!(files(&diff_of(&opened))[0].0, "new.txt");
+}
+
+/// Git refuses to clone a repository on the disk whose objects hold a link.
+#[cfg(unix)]
+#[test]
+fn open_downloads_when_the_local_clone_fails_part_way() {
+    let site = Site::new();
+    let (engineers, unpushed) = site.engineers();
+    let link = engineers.join(".git").join("objects").join("link");
+    std::os::unix::fs::symlink("/nowhere", link).unwrap();
+
+    let opened = site.open_from(&engineers, &[]);
+
+    let clone = site.clone();
+    assert_eq!(git::commit(&clone, &unpushed).unwrap(), None);
+    assert_eq!(files(&diff_of(&opened))[0].0, "new.txt");
+    let kept = state::names(clone.parent().unwrap()).unwrap();
+    assert_eq!(kept, ["clone", "lock", "repo.json"]);
+}
+
+#[test]
+fn a_stray_file_beside_the_folders_stops_neither_an_open_nor_the_list() {
+    let site = Site::new();
+    let first = site.open();
+    for folder in ["repos", "prs"] {
+        fs::write(site.reavr().join(folder).join(".DS_Store"), "x").unwrap();
+    }
+
+    let kept = repository_folder(&site.reavr(), "contoso/site").map(|it| it.join("clone").exists());
+    let listed = records(&site.reavr()).map(|it| it.len());
+
+    assert!(kept.unwrap());
+    assert_eq!(listed.unwrap(), 1);
+    assert_eq!(site.open().record.key, first.record.key);
+}
+
+#[test]
+fn a_record_that_cannot_be_read_is_an_error() {
+    let site = Site::new();
+    let first = site.open();
+    let repository = site.clone().with_file_name("repo.json");
+    let pull = first.record.folder.with_file_name("pr.json");
+
+    fs::write(&pull, "{").unwrap();
+    let listed = records(&site.reavr()).unwrap_err();
+    fs::write(&repository, "{").unwrap();
+    let opened = site.try_open(&site.link).unwrap_err();
+
+    assert!(listed.to_string().contains("pr.json"), "{listed}");
+    assert!(opened.to_string().contains("repo.json"), "{opened}");
 }
 
 #[test]

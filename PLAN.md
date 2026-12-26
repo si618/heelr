@@ -350,7 +350,7 @@ What holds at both levels:
 - **Agents take their rules from the base,** and never from the pull request's own instruction files, settings, or hooks. Heelr runs none of the pull request's checks unasked.
 - **Reavr is a place of its own.** Decided by the engineer on 2026-12-26. It replaces keeping a review in the space that works on the repository, and refusing when there's none.
   - **One place holds every pull request from outside,** in any repository, with many open at once.
-  - **Reavr keeps its own rounds, notes, viewed marks, and clones,** in its state folder. A Heelr space is needed only to build or test a pull request, which isn't built yet.
+  - **Reavr keeps its own rounds, notes, viewed marks, and clones,** in its state folder. When the engineer has a clone of the repository, Reavr's starts from it: it's read once, and never written to. A Heelr space is needed only to build or test a pull request, which isn't built yet.
   - **A `Reavr` button beside `Heelr` in the tab bar** opens a panel under Heelr's that lists them. It isn't built yet. The engineer tries it, and changes it once it's used.
   - **It's still one program,** with its commands under `heelr pr`.
 - **GitHub's public repositories come first.** Private ones and Azure DevOps wait until that has been used.
@@ -447,7 +447,7 @@ Reavr takes everything that touches a provider, and Heelr keeps everything that 
 | A run: its worker, brief, address, and rounds                       | Heelr                      | Reavr records no terminal. It reaches a worker through `heelr review` commands                                                                                                                                                                                       |
 
 - **Two programs that call each other's CLI:** `reavr` runs `heelr … --json`, and `heelr` runs `reavr … --json`, as Heelr runs `hc`. Neither crate depends on the other, and each is the single writer of its own state, so Principle 2 holds for both.
-- **Reavr works without a drover.** Replaced on 2026-12-26: [Reviewing any pull request](#reviewing-any-pull-request) needs no space and no clone of the engineer's. Someone else's pull request gets a space with a watcher and no drover, which `heelr up --watcher-only` starts, so the round's reviewers and verifier run. `reavr open` makes the worktree at the pull request's head in the clone the engineer names, opens the space, and starts the round.
+- **Reavr works without a drover.** Replaced on 2026-12-26: [Reviewing any pull request](#reviewing-any-pull-request) needs no space, and no clone of the engineer's. Someone else's pull request gets a space with a watcher and no drover, which `heelr up --watcher-only` starts, so the round's reviewers and verifier run. `reavr open` makes the worktree at the pull request's head in the clone the engineer names, opens the space, and starts the round.
 - **What Heelr drops:** `heelr pr <id-or-url>` from the first design, which `reavr open` replaces, and the `heelr-pr` mod.
 
 #### Reavr's state

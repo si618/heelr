@@ -1,6 +1,6 @@
 # Pull requests
 
-What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) has the design, and [Review](review.md) has the engine that both a run and a pull request use. Built on 2026-12-24. Since 2026-12-26 a pull request needs no Heelr space and no clone of yours: until then its review was in an open space that worked in a clone.
+What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) has the design, and [Review](review.md) has the engine that both a run and a pull request use. Built on 2026-12-24. Since 2026-12-26 a pull request needs no Heelr space, and no clone of yours: until then its review was in an open space that worked in a clone.
 
 `heelr pr review <url>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. Both take `--json`.
 
@@ -8,7 +8,7 @@ What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Re
 
 1. **`heelr` reads the link itself.** It takes `https://github.com/<owner>/<repository>/pull/<number>`, with or without a page of the pull request after it, and refuses any other. Letter case makes no difference to which pull request it is.
 2. **`gh api` gives what git can't:** the title, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
-3. **Reavr's own clone holds the commits.** The first pull request of a repository makes it, and each later one uses it. `heelr` neither reads nor writes a clone of yours. The first fetch takes the whole history, and prints nothing while it runs.
+3. **Reavr's own clone holds the commits.** The first pull request of a repository makes it, and each later one uses it. When you have a clone already, Reavr's [starts from it](#starting-from-a-clone-of-yours). Otherwise the first fetch downloads the whole history, and prints nothing while it runs.
 4. **Git fetches the change** into `refs/heelr/reavr/<key>/` in that clone.
 5. **The review engine starts round 1,** from where the pull request left its base branch to its latest commit.
 
@@ -47,6 +47,16 @@ A key is `repo-` or `pr-` and ten random characters, so no path names the work. 
 | `rust-lang/rust-clippy` | 6.5 s, 107 MB | 3.5 s, 45 MB  | Full prints it, and partial fails |
 
 A partial clone also fetches from whichever git command reads a missing file, without the settings that keep the fetch below from signing in as you.
+
+### Starting from a clone of yours
+
+Since 2026-12-26, the first pull request of a repository reads a clone of yours once, so only what it lacks is downloaded. `git/lent.rs` never writes to your clone, and Reavr's stands alone afterwards: you can move or delete yours.
+
+- **Which clone:** the one the command runs in, or else one that a live terminal on this machine is in, whatever its space. It needs a remote on the pull request's repository, and the base branch from that remote or the commit GitHub names as the base.
+- **What it costs:** git links the files on one disk, and copies them to another. For `rust-clippy`, linking took 0.01 s and 0.1 MB, against 6.5 s and 107 MB for the download.
+- **What it takes:** the objects alone, and one ref, `refs/heelr/reavr/lent`, at a commit GitHub has. None of your branches, tags, hooks, or settings come with them. The objects of a commit you never pushed do, with no ref that reaches them, and the fetch doesn't tell GitHub of them.
+- **What it passes over:** a shallow or partial clone, and one that borrows objects from another repository through `objects/info/alternates`.
+- **When there's none, or it fails:** Reavr downloads. That covers no space open, an `hc` that doesn't answer, and a local clone that fails part-way. It's built in `clone.partial/` and then moved, so a failure leaves no half-made clone.
 
 ## What a stranger's pull request can't do
 

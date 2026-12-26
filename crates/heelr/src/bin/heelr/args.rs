@@ -1263,7 +1263,7 @@ mod tests {
 pub(crate) enum PrCommand {
     /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
     ///
-    /// It needs a public repository, and no space or clone of yours.
+    /// It needs a public repository, and no space. It downloads less when you have a clone.
     Review {
         /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
         url: String,
