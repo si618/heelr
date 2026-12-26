@@ -7,8 +7,8 @@ use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::roles::Command as Checked;
 use heelr::{
-    ask, comments, decisions, diff, findings, finish, fixes, review, reviewer, reviewing, roles,
-    run, settings, state, submit, verifier,
+    ask, comments, decisions, diff, findings, finish, fixes, pr, review, reviewer, reviewing,
+    roles, run, settings, state, submit, verifier,
 };
 
 use crate::args::ReviewCommand;
@@ -37,7 +37,6 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     if let Some(agent) = agent {
         roles::check(hc, agent, None)?;
     }
-    let root = state::root_from_env()?;
     let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
     let (space, json) = match &command {
         ReviewCommand::Start { space, json, .. }
@@ -57,8 +56,34 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         | ReviewCommand::Verify { space, json }
         | ReviewCommand::Show { space, json } => (space.as_deref(), *json),
     };
-    let space_id = heelr::hc::space_of(hc, space)?;
-    let space = state::Space::new(&root, &space_id)?.with_settings(settings::file_from_env());
+    let named_folder = match &command {
+        ReviewCommand::Diff { folder, .. }
+        | ReviewCommand::Comment { folder, .. }
+        | ReviewCommand::Ask { folder, .. }
+        | ReviewCommand::Decide { folder, .. }
+        | ReviewCommand::Open { folder, .. }
+        | ReviewCommand::Finish { folder, .. }
+        | ReviewCommand::Send { folder, .. }
+        | ReviewCommand::Approve { folder, .. } => folder.as_deref(),
+        ReviewCommand::Start { .. }
+        | ReviewCommand::Finding { .. }
+        | ReviewCommand::Vote { .. }
+        | ReviewCommand::Done { .. }
+        | ReviewCommand::Reply { .. }
+        | ReviewCommand::Read { .. }
+        | ReviewCommand::Verify { .. }
+        | ReviewCommand::Show { .. } => None,
+    };
+    // A pull request's review is in Reavr's folder, whichever space this runs in or names.
+    let (space_id, space) = match pr::state_of(named_folder.unwrap_or(&folder))? {
+        Some(kept) => (pr::SPACE_ID.to_string(), kept),
+        None => {
+            let id = heelr::hc::space_of(hc, space)?;
+            let space = state::Space::new(&state::root_from_env()?, &id)?;
+            (id, space)
+        }
+    };
+    let space = space.with_settings(settings::file_from_env());
     // The engineer's command needs the space, whose demo's fake drover stands in for them.
     let engineers = match &command {
         ReviewCommand::Comment { .. } => Some(Checked::ReviewComment),

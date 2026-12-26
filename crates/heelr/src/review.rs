@@ -411,11 +411,7 @@ pub fn start_with(
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
     let last = rounds.last();
-    if !Kind::checked_out_at(&root)?.freezes_files() {
-        return Err(Error::PullRound { worktree }.advise(
-            "after a push to it, run `heelr pr review <url>` again, which opens the round",
-        ));
-    }
+    check_freezes(&root)?;
     let mut included = last.map_or_else(Vec::new, |last| last.included.clone());
     for path in include {
         let file = git::addable(folder, path)?.ok_or_else(|| Error::NotAddable {
@@ -499,6 +495,16 @@ pub fn start_with(
     )?;
     let since_last = last.map(|last| round.changed_since(last)).transpose()?;
     Ok(report(Outcome::Opened, Some(round), files, since_last))
+}
+
+/// Refuses the checkout of a pull request at `root`, whose rounds `heelr pr review` opens.
+pub(crate) fn check_freezes(root: &Path) -> anyhow::Result<()> {
+    if Kind::checked_out_at(root)?.freezes_files() {
+        return Ok(());
+    }
+    let worktree = worktree_name(root);
+    Err(Error::PullRound { worktree }
+        .advise("after a push to it, run `heelr pr review <url>` again, which opens the round"))
 }
 
 /// The latest round of the review of the pull request checked out at `root`, whose commit is

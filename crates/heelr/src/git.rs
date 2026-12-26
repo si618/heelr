@@ -65,6 +65,11 @@ fn try_git(folder: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned()))
 }
 
+/// Whether `git <args>` succeeds in `folder`.
+fn is_success(folder: &Path, args: &[&str]) -> anyhow::Result<bool> {
+    Ok(output(folder, args, None)?.status.success())
+}
+
 /// What `git <args>` printed in `folder`. A git that fails is an error that says why.
 fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<String> {
     printed(folder, args, output(folder, args, index)?)
@@ -196,6 +201,21 @@ pub fn commit(root: &Path, revision: &str) -> anyhow::Result<Option<String>> {
     Ok(printed
         .map(|sha| sha.trim().to_string())
         .filter(|sha| !sha.is_empty()))
+}
+
+/// The branch that `origin/HEAD` names in the repository `folder` is in. `None` when it names
+/// none, or `folder` isn't in a repository.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
+pub fn default_branch(folder: &Path) -> anyhow::Result<Option<String>> {
+    let remote = "refs/remotes/origin/";
+    let named = try_git(
+        folder,
+        &["symbolic-ref", "--quiet", &format!("{remote}HEAD")],
+    )?;
+    Ok(named.and_then(|named| named.trim().strip_prefix(remote).map(str::to_string)))
 }
 
 /// The commit `HEAD` is at. A repository with no commit yet has none.
@@ -613,6 +633,7 @@ pub fn parse_changes(printed: &str) -> Vec<Change> {
 #[cfg(test)]
 pub(crate) mod fixture;
 pub mod held_back;
+pub mod lent;
 pub mod merges;
 pub mod pull;
 pub mod worktree;

@@ -80,12 +80,14 @@ McKenna
 Menlo
 Miri
 mkfifo
+mktree
 msvc
 MSYS
 nameof
 natively
 netrc
 Neue
+nlink
 nocapture
 NOSYSTEM
 Noto
@@ -94,6 +96,7 @@ objectname
 Oliveira
 opusplan
 Osmani
+partialclone
 pathspec
 pathspecs
 peekable
@@ -101,6 +104,7 @@ pgpass
 Pocock
 POWERLEVEL
 prolog
+promisor
 proptest
 pullrequest
 pypi
@@ -150,6 +154,7 @@ unsandboxed
 unstarted
 untaken
 untasked
+uploadpack
 uptime
 urlmatch
 userns

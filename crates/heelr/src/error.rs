@@ -229,13 +229,6 @@ pub enum Error {
     AskNobody { worktree: String },
     /// A round was asked for of a pull request's checkout, which holds its base branch.
     PullRound { worktree: String },
-    /// No open space works in a clone of a pull request's repository, or the one named doesn't.
-    NoClone {
-        repository: String,
-        space: Option<String>,
-    },
-    /// A clone's history is cut short, so it might lack where a pull request left its base.
-    ShallowClone { folder: PathBuf },
     /// A pull request has no change that its base branch lacks.
     PullUnchanged { base: String },
     /// A worker asked for a question the review doesn't hold, or one with no file.
@@ -336,6 +329,20 @@ pub enum Error {
     },
     /// `heelr learn` found no state of the space it was given or runs in.
     NoSpaceState { space: String },
+    /// A command needs the drover route, and the space has none.
+    NoRoute { space: String },
+    /// The space's `route.md` isn't a route, from `line` on. Nothing writes over it.
+    RouteUnreadable {
+        path: PathBuf,
+        line: usize,
+        why: String,
+    },
+    /// A command named a step the route doesn't hold.
+    NoRouteStep { step: String },
+    /// `heelr route done` or `remove` named a step whose run isn't done.
+    RouteRun { step: String, run: String },
+    /// A `heelr route` command asked for what the route can't hold.
+    RouteRefused { why: String },
     /// `heelr learn` was given what learning `id` already records, from the same role, run,
     /// review, round, and reviewer, and no reflection has read `id`. `by` names whose it
     /// was: a run, a reviewer or a verifier with its review and round, a role, or the
@@ -655,22 +662,6 @@ impl Error {
                 f,
                 "{worktree} is a pull request's checkout, which holds its base branch and not its change"
             ),
-            Self::NoClone {
-                repository,
-                space: None,
-            } => write!(f, "no open space works in a clone of {repository}"),
-            Self::NoClone {
-                repository,
-                space: Some(space),
-            } => write!(
-                f,
-                "space `{space}` isn't open, or works in no clone of {repository}"
-            ),
-            Self::ShallowClone { folder } => write!(
-                f,
-                "{} is a shallow clone, which might lack the commit where the pull request left its base",
-                folder.display()
-            ),
             Self::PullUnchanged { base } => {
                 write!(f, "the pull request changes nothing that isn't in `{base}`")
             }
@@ -879,6 +870,17 @@ impl Error {
                 f,
                 "space {space} has no Heelr state: check the id, or start the space's drover with `heelr up`"
             ),
+            Self::NoRoute { space } => write!(f, "space {space} has no drover route"),
+            Self::RouteUnreadable { path, line, why } => write!(
+                f,
+                "couldn't read the drover route, and left it as it was: line {line} of {}: {why}",
+                path.display()
+            ),
+            Self::NoRouteStep { step } => write!(f, "the drover route has no step `{step}`"),
+            Self::RouteRun { step, run } => {
+                write!(f, "step `{step}` has the run `{run}`, which isn't done")
+            }
+            Self::RouteRefused { why } => write!(f, "the drover route didn't change: {why}"),
             Self::DuplicateLearning { space, id, by } => write!(
                 f,
                 "learning {id} in space {space} already records this for {by}, with the same `--helped`, so it isn't recorded again"
@@ -1026,6 +1028,11 @@ impl std::error::Error for Error {
             | Self::UnknownSpace { .. }
             | Self::Paused { .. }
             | Self::NoSpaceState { .. }
+            | Self::NoRoute { .. }
+            | Self::RouteUnreadable { .. }
+            | Self::NoRouteStep { .. }
+            | Self::RouteRun { .. }
+            | Self::RouteRefused { .. }
             | Self::DuplicateLearning { .. }
             | Self::NoReflection { .. }
             | Self::NoReflectionLabel
@@ -1093,8 +1100,6 @@ impl std::error::Error for Error {
             | Self::SubmitEarly { .. }
             | Self::AskNobody { .. }
             | Self::PullRound { .. }
-            | Self::NoClone { .. }
-            | Self::ShallowClone { .. }
             | Self::PullUnchanged { .. }
             | Self::NoQuestion { .. }
             | Self::NoSubmission { .. }

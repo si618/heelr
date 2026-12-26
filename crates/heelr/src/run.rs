@@ -541,6 +541,17 @@ pub(crate) fn done_at(space: &Space, run: &str) -> Result<Option<u64>, Error> {
     Ok((!reported_since).then_some(last.at))
 }
 
+/// Whether `run` has started in the space `id` and isn't done. One that no live terminal, news,
+/// or progress names isn't open: `heelr clean` removed what was left of it, or it never started.
+pub(crate) fn is_open(hc: &impl Hc, space: &Space, id: &str, run: &str) -> anyhow::Result<bool> {
+    if done_at(space, run)?.is_some() {
+        return Ok(false);
+    }
+    Ok(find_labelled(hc, id, RUN_LABEL, run)?.is_some()
+        || last_news(space)?.contains_key(run)
+        || latest_progress(space)?.contains_key(run))
+}
+
 /// The last news of each run in `space`, by run name, from one read of `news.jsonl`.
 fn last_news(space: &Space) -> Result<BTreeMap<String, Told>, Error> {
     let mut last = BTreeMap::new();

@@ -368,6 +368,9 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
                     resuming.exit_code(),
                 )
             }),
+        Command::Route { command } => {
+            crate::route::command(&hc, command).map(|output| (output, ExitCode::SUCCESS))
+        }
         Command::Run { command } => crate::run::command(&hc, command),
         Command::News { command } => crate::news::command(&hc, command),
         Command::Start => crate::start::command(&hc),

@@ -1,23 +1,25 @@
 //! `heelr pr`: a pull request, opened to read as a review. This module alone uses `reavr`,
 //! which reads GitHub. Git gives the diff, and the review engine reads it as it reads a run's.
 //!
-//! Each pull request has a folder in Reavr's state folder, `prs/<key>/`. It holds `pr.json`,
-//! and in `<key>/` a checkout of the base branch, which gives the review its name. No file of
-//! the pull request is written outside git's own store.
+//! Everything is in Reavr's state folder, and no Heelr space is needed. Each repository has one
+//! clone, `repos/<key>/clone/`, which all its pull requests share. Each pull request has a
+//! folder, `prs/<key>/`, that holds `pr.json`, its review, and in `<key>/` a checkout of the
+//! base branch, which gives the review its name. No file of the pull request is written outside
+//! git's own store.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{env, fs, iter};
 
 use reavr::{Link, Provider, PullRequest};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::git::{self, pull};
-use crate::hc::{Hc, SPACE_LABEL, is_not_found, space_id, space_of};
+use crate::git::{self, lent, pull};
+use crate::hc::Hc;
 use crate::review;
 use crate::state::{self, Platform, Space};
 
@@ -26,6 +28,9 @@ pub const SCHEMA: u32 = 1;
 
 /// The variable that names Reavr's state folder, in place of the platform's own.
 pub const STATE_VARIABLE: &str = "REAVR_STATE";
+
+/// What a pull request's review has in its refs and its JSON where a run's has its space's id.
+pub const SPACE_ID: &str = "reavr";
 
 /// What GitHub said of a pull request when it was last opened, for the pane's header. Each
 /// text a stranger wrote is one plain line.
@@ -51,14 +56,19 @@ pub struct Pull {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
     pub key: String,
-    /// The space its review is kept in.
-    pub space: String,
     /// The checkout, which is where its review is read.
     pub folder: PathBuf,
     /// When it was last opened, in milliseconds since the Unix epoch.
     pub at: u64,
     #[serde(flatten)]
     pub pull: Pull,
+}
+
+/// A repository with a clone, as its `repo.json` holds it.
+#[derive(Serialize, Deserialize)]
+struct Repository {
+    /// As `owner/repository`.
+    repository: String,
 }
 
 /// What `heelr pr review` did.
@@ -106,19 +116,14 @@ impl Pull {
 impl Opened {
     /// The result as the engineer reads it in a terminal.
     pub fn to_text(&self) -> String {
-        let Record {
-            pull,
-            space,
-            folder,
-            ..
-        } = &self.record;
+        let Record { pull, folder, .. } = &self.record;
         let round = if self.new_round {
             format!("round {} is new", self.round)
         } else {
             format!("round {} is the latest: nothing changed since", self.round)
         };
         format!(
-            "{}\n  {round}, in space {space}\n  {}\nto read it, run `heelr review diff --space {space}` in that folder",
+            "{}\n  {round}\n  {}\nto read it, run `heelr review diff` in that folder",
             pull.to_line(),
             folder.display()
         )
@@ -134,7 +139,7 @@ impl Listed {
         let mut text = String::new();
         for record in &self.pulls {
             let (line, folder) = (record.pull.to_line(), record.folder.display());
-            let _ = writeln!(text, "{line}\n  in space {}\n  {folder}", record.space);
+            let _ = writeln!(text, "{line}\n  {folder}");
         }
         text.trim_end().to_string()
     }
@@ -167,6 +172,25 @@ pub(crate) fn at(root: &Path) -> anyhow::Result<Option<Pull>> {
     Ok(record.map(|record| record.pull))
 }
 
+/// Where the review of the pull request whose checkout `folder` is in is kept. `None` when
+/// `folder` is in no pull request's checkout.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the pull request's `pr.json` can't be read.
+pub fn state_of(folder: &Path) -> anyhow::Result<Option<Space>> {
+    // Every `heelr review` command asks, so this starts no git.
+    let Ok(folder) = folder.canonicalize() else {
+        return Ok(None);
+    };
+    let Some(checkout) = git::top_on_disk(&folder) else {
+        return Ok(None);
+    };
+    let is_pull = at(checkout)?.is_some();
+    let kept = checkout.parent().filter(|_| is_pull);
+    Ok(kept.map(|kept| Space::of_pull(kept.to_path_buf())))
+}
+
 /// Every pull request opened on this machine, the latest first.
 ///
 /// # Errors
@@ -181,191 +205,160 @@ pub fn list() -> anyhow::Result<Listed> {
     })
 }
 
+/// Each folder in `folder`. A file there, such as the `.DS_Store` that Finder writes, isn't
+/// Reavr's.
+fn folders(folder: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let names = state::names(folder)?.into_iter();
+    Ok(names
+        .map(|name| folder.join(name))
+        .filter(|path| path.is_dir())
+        .collect())
+}
+
 fn records(root: &Path) -> anyhow::Result<Vec<Record>> {
     let folder = root.join("prs");
     let mut records = Vec::new();
-    for key in state::names(&folder)? {
-        records.extend(state::read_record::<Record>(
-            &folder.join(key).join("pr.json"),
-        )?);
+    for kept in folders(&folder)? {
+        records.extend(state::read_record::<Record>(&kept.join("pr.json"))?);
     }
     records.sort_by_key(|record| Reverse(record.at));
     Ok(records)
 }
 
-/// Opens the pull request `link` names, or fetches what was pushed to it, in the open space
-/// `space`. Without one, `docs/pull-requests.md`, "Opening one", says which space it takes.
+/// Opens the pull request `link` names, or fetches what was pushed to it. Its repository's first
+/// one starts the clone from one that `folder` or a live terminal is in, when there is one.
 ///
 /// # Errors
 ///
 /// Returns an error of [`reavr::Error`] when `link` names no public pull request, or GitHub can't
-/// be asked. Returns [`Error::ShallowClone`] when the clone's
-/// history is cut short, and [`Error::NoClone`] when no open space, or not `space`, works in a clone, and
-/// [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures of git, `hc`,
-/// and the state folders.
-pub fn review(
-    hc: &impl Hc,
-    heelr: &Path,
-    space: Option<&str>,
-    folder: &Path,
-    link: &str,
-    now: u64,
-) -> anyhow::Result<Opened> {
+/// be asked, and [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures
+/// of git and the state folder.
+pub fn review(hc: &impl Hc, folder: Option<&Path>, link: &str, now: u64) -> anyhow::Result<Opened> {
     let var = |name: &str| env::var_os(name);
-    let own = space_of(hc, None).ok();
-    let named = space.map(space_id);
     let reavr = root(Platform::current(), var)?;
     let link: Link = link.parse()?;
     let provider = Provider::from_env(var);
-    let clones = clones(hc, &link, named, own.as_deref(), folder)?;
-    open(heelr, &reavr, &provider, &link, named, &clones, now)
+    open(&reavr, &provider, &link, now, |said, clone| {
+        lend(hc, folder, said, clone)
+    })
 }
 
-/// Each open space that works in a clone of `link`'s repository, with the clone: `own` first,
-/// which `folder` is in, then the newest. With `named`, that space alone.
-fn clones(
-    hc: &impl Hc,
-    link: &Link,
-    named: Option<&str>,
-    own: Option<&str>,
-    folder: &Path,
-) -> anyhow::Result<Vec<(String, PathBuf)>> {
-    // Many terminals share a folder, and each look at one starts git.
-    let mut looked = HashMap::new();
-    let mut is_clone = |folder: &Path| -> anyhow::Result<bool> {
-        if let Some(known) = looked.get(folder) {
-            return Ok(*known);
+/// A new key that starts with `prefix`. It's random, so a path names nothing of the work.
+fn new_key(prefix: &str) -> String {
+    let random = uuid::Uuid::new_v4().simple().to_string();
+    format!("{prefix}-{}", random.chars().take(10).collect::<String>())
+}
+
+/// The folder of `repository`, `owner/repository` in any letter case, made when it has none.
+fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> {
+    let repos = reavr.join("repos");
+    // Two commands at once would each make a folder for the same repository.
+    let _lock = state::lock_file(&reavr.join("repos.lock"))?;
+    for folder in folders(&repos)? {
+        let kept = state::read_record::<Repository>(&folder.join("repo.json"))?;
+        if kept.is_some_and(|kept| kept.repository.eq_ignore_ascii_case(repository)) {
+            return Ok(folder);
         }
-        // A terminal on another machine is in a folder that isn't on this one.
-        let is_clone = folder.is_dir()
-            && pull::remotes(folder)?
-                .iter()
-                .any(|remote| link.is_at(remote));
-        looked.insert(folder.to_path_buf(), is_clone);
-        Ok(is_clone)
+    }
+    let folder = repos.join(new_key("repo"));
+    let kept = Repository {
+        repository: repository.to_string(),
     };
-    let is_wanted = |space: &str| named.is_none_or(|named| named == space);
-    let mut found = Vec::new();
-    if let Some(own) = own
-        && is_wanted(own)
-        && is_clone(folder)?
-    {
-        found.push((
-            Reverse(true),
-            Reverse(u64::MAX),
-            own.to_string(),
-            folder.to_path_buf(),
-        ));
-    }
-    for listed in hc.live_terminals()? {
-        let Some(cwd) = listed.cwd.map(PathBuf::from) else {
-            continue;
-        };
-        if !is_clone(&cwd)? {
-            continue;
-        }
-        let detail = match hc.terminal(&listed.address) {
-            Err(error) if is_not_found(&error) => continue,
-            read => read?,
-        };
-        if let Some(space) = detail.labels.get(SPACE_LABEL)
-            && is_wanted(space)
-        {
-            let started = detail.created_ms.unwrap_or_default();
-            let is_own = own == Some(space.as_str());
-            found.push((Reverse(is_own), Reverse(started), space.clone(), cwd));
-        }
-    }
-    found.sort();
-    Ok(found
+    let text = serde_json::to_string(&kept).expect("a repository should serialise as JSON");
+    state::write_whole(&folder.join("repo.json"), &text)?;
+    Ok(folder)
+}
+
+/// Starts `clone` from a clone of the pull request's repository on this machine, and says whether
+/// it did: the one `folder` is in, else one a live terminal is in.
+fn lend(hc: &impl Hc, folder: Option<&Path>, said: &PullRequest, clone: &Path) -> bool {
+    // It only saves a download, so an `hc` that doesn't answer is no reason to fail.
+    let listed = iter::once_with(|| hc.live_terminals().unwrap_or_default()).flatten();
+    let places = listed.filter_map(|terminal| terminal.cwd.map(PathBuf::from));
+    let mut looked = HashSet::new();
+    folder
+        .map(Path::to_path_buf)
         .into_iter()
-        .map(|(_, _, space, folder)| (space, folder))
-        .collect())
+        .chain(places)
+        // A terminal on another machine is in a folder that isn't on this one.
+        .filter(|folder| folder.is_dir() && looked.insert(folder.clone()))
+        .any(|folder| lend_from(&folder, said, clone).unwrap_or(false))
+}
+
+/// Starts `clone` from the clone `folder` is in, when that's of the pull request's repository.
+fn lend_from(folder: &Path, said: &PullRequest, clone: &Path) -> anyhow::Result<bool> {
+    let remotes = pull::remotes(folder)?;
+    let (ours, others): (Vec<_>, Vec<_>) = remotes.iter().partition(|(_, at)| said.link.is_at(at));
+    if ours.is_empty() {
+        return Ok(false);
+    }
+    // A fetch and a push each move a remote's branch, so one that's elsewhere too might hold a
+    // commit GitHub was never sent, and the fetch would tell GitHub of it.
+    let pushed = ours
+        .iter()
+        .find(|(name, _)| others.iter().all(|(other, _)| other != name))
+        .map(|(name, _)| format!("refs/remotes/{name}/{}", said.base));
+    let tips: Vec<&str> = pushed
+        .as_deref()
+        .into_iter()
+        .chain([said.base_commit.as_str()])
+        .collect();
+    lent::start(folder, &tips, clone, &format!("refs/heelr/{SPACE_ID}/lent"))
 }
 
 fn open(
-    heelr: &Path,
     reavr: &Path,
     provider: &Provider,
     link: &Link,
-    named: Option<&str>,
-    clones: &[(String, PathBuf)],
     now: u64,
+    lend: impl FnOnce(&PullRequest, &Path) -> bool,
 ) -> anyhow::Result<Opened> {
-    // GitHub is asked first, so nobody clones a repository whose pull request is refused.
+    // GitHub is asked first, so nothing is written for a pull request that's refused.
     let said = provider.pull_request(link)?;
-    let Some(best) = clones.first() else {
-        let clone = format!(
-            "open a space in a clone, which `git clone https://github.com/{}.git` makes",
-            link.repository()
-        );
-        return Err(Error::NoClone {
-            repository: link.repository(),
-            space: named.map(str::to_string),
-        }
-        .advise(clone));
-    };
+    let repository = repository_folder(reavr, &said.link.repository())?;
+    // One command at a time works in a clone, and other repositories' don't wait for it.
+    let _lock = state::lock_file(&repository.join("lock"))?;
+    let clone = repository.join("clone");
+    pull::make(&clone)?;
+    // A first download that failed leaves an empty clone, which one of the engineer's can replace.
+    if pull::is_empty(&clone)? && !lend(&said, &clone) {
+        pull::make(&clone)?;
+    }
     let prs = reavr.join("prs");
-    // Two commands at once would each start a review of the same pull request.
-    let _lock = state::lock_file(&reavr.join("prs.lock"))?;
-    let records = records(reavr)?;
-    let mut known = None;
-    'clones: for clone in clones {
-        for record in &records {
-            let is_same = record.space == clone.0 && link.is_page(&record.pull.url);
-            if is_same && goes_on(heelr, record, &clone.1)? {
-                known = Some((clone, record.key.clone()));
-                break 'clones;
-            }
-        }
+    let fetch = |key: &str| fetch(&clone, provider, link, &said, key);
+    let known = records(reavr)?
+        .into_iter()
+        .find(|record| link.is_page(&record.pull.url));
+    let mut key = known
+        .as_ref()
+        .map_or_else(|| new_key("pr"), |record| record.key.clone());
+    let mut refs = fetch(&key)?;
+    if let Some(record) = &known
+        && !goes_on(&Space::of_pull(prs.join(&key)), record, &clone)?
+    {
+        key = new_key("pr");
+        refs = fetch(&key)?;
     }
-    let ((space, clone), key) = known.unwrap_or_else(|| {
-        let random = uuid::Uuid::new_v4().simple().to_string();
-        (
-            best,
-            format!("pr-{}", random.chars().take(10).collect::<String>()),
-        )
-    });
-    let checkout = prs.join(&key).join(&key);
-    let repository = if checkout.exists() { &checkout } else { clone };
-    // A cut history can hide where the pull request left, and give an older commit instead.
-    if pull::is_shallow(repository)? {
-        return Err(Error::ShallowClone {
-            folder: repository.to_path_buf(),
-        }
-        .advise("run `git fetch --unshallow` there, which fetches the rest of its history"));
-    }
-    let kept = |name: &str| format!("refs/heelr/{space}/{key}/{name}");
-    let refs = [
-        (format!("refs/pull/{}/head", link.number()), kept("head")),
-        (format!("refs/heads/{}", said.base), kept("base")),
-    ];
-    let address = provider.address(link);
-    if let Err(failed) = pull::fetch(repository, &address, &refs) {
-        // A merged pull request's base branch might be deleted, and GitHub keeps its commit.
-        let [head, (_, base)] = refs.clone();
-        let by_commit = [head, (said.base_commit.clone(), base)];
-        pull::fetch(repository, &address, &by_commit).map_err(|_| failed)?;
-    }
-    let (base, head) = commits(repository, &said, &refs)?;
-    let tip = git::commit(repository, &refs[1].1)?.unwrap_or_else(|| base.clone());
-    fs::create_dir_all(prs.join(&key)).map_err(|source| Error::State {
-        path: prs.join(&key),
+    let (base, head) = commits(&clone, &said, &refs)?;
+    let tip = git::commit(&clone, &refs[1].1)?.unwrap_or_else(|| base.clone());
+    let kept = prs.join(&key);
+    let checkout = kept.join(&key);
+    fs::create_dir_all(&kept).map_err(|source| Error::State {
+        path: kept.clone(),
         source,
     })?;
-    pull::check_out(repository, &checkout, &tip)?;
+    pull::check_out(&clone, &checkout, &tip)?;
     let folder = git::root(&checkout)?;
     let record = Record {
-        key: key.clone(),
-        space: space.clone(),
+        key,
         folder: folder.clone(),
         at: now,
         pull: Pull::of(&said),
     };
     let text = serde_json::to_string(&record).expect("a record should serialise as JSON");
-    state::write_whole(&prs.join(&key).join("pr.json"), &text)?;
-    let state = Space::new(heelr, space)?;
-    let (round, new_round) = review::start_pull(&state, space, &folder, base, head, now)?;
+    state::write_whole(&kept.join("pr.json"), &text)?;
+    let state = Space::of_pull(kept);
+    let (round, new_round) = review::start_pull(&state, SPACE_ID, &folder, base, head, now)?;
     Ok(Opened {
         schema: SCHEMA,
         round,
@@ -374,14 +367,40 @@ fn open(
     })
 }
 
-/// Whether the review of `record` goes on, from its checkout or from `clone` when that's gone.
-/// `clone` then keeps each round's commit under a ref, and one that lacks any can't go on.
-fn goes_on(heelr: &Path, record: &Record, clone: &Path) -> anyhow::Result<bool> {
-    if record.folder.exists() {
-        return Ok(git::common_dir(&record.folder).is_some());
+/// Fetches the pull request's latest commit and its base branch into `clone`, under refs that
+/// carry `key`, and gives each with the ref it came from.
+fn fetch(
+    clone: &Path,
+    provider: &Provider,
+    link: &Link,
+    said: &PullRequest,
+    key: &str,
+) -> anyhow::Result<[(String, String); 2]> {
+    let kept = |name: &str| format!("refs/heelr/{SPACE_ID}/{key}/{name}");
+    let refs = [
+        (format!("refs/pull/{}/head", link.number()), kept("head")),
+        (format!("refs/heads/{}", said.base), kept("base")),
+    ];
+    let address = provider.address(link);
+    if let Err(failed) = pull::fetch(clone, &address, &refs) {
+        // A merged pull request's base branch might be deleted, and GitHub keeps its commit.
+        let [head, (_, base)] = refs.clone();
+        let by_commit = [head, (said.base_commit.clone(), base)];
+        pull::fetch(clone, &address, &by_commit).map_err(|_| failed)?;
     }
-    let space = Space::new(heelr, &record.space)?;
-    let rounds = review::rounds(&space, &record.key, &record.folder)?;
+    Ok(refs)
+}
+
+/// Whether the review of `record`, kept in `space`, goes on in `clone`. A clone that was made
+/// again lacks the rounds' refs, and gets each back when it holds every round's commits.
+fn goes_on(space: &Space, record: &Record, clone: &Path) -> anyhow::Result<bool> {
+    let rounds = review::rounds(space, &record.key, &record.folder)?;
+    let Some(last) = rounds.last() else {
+        return Ok(true);
+    };
+    if git::commit(clone, &last.reference)?.is_some() {
+        return Ok(true);
+    }
     for commit in rounds
         .iter()
         .flat_map(|round| [&round.base, &round.snapshot])

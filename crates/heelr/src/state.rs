@@ -190,7 +190,8 @@ pub(crate) fn try_lock_reflectors(root: &Path) -> Result<Option<ReflectorLock>, 
     Ok(file.map(|file| ReflectorLock { _file: file }))
 }
 
-/// One space's folder in the state folder, or the folder a demo that ended was kept in.
+/// One space's folder in the state folder, the folder a demo that ended was kept in, or a pull
+/// request's folder in Reavr's state folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Space {
     dir: PathBuf,
@@ -229,6 +230,18 @@ impl Space {
     pub(crate) fn of_demo(root: &Path) -> Self {
         Self {
             dir: demo_folder(root).join("state"),
+            demo: None,
+            stopped: None,
+            reads_settings: false,
+            user_settings: None,
+        }
+    }
+
+    /// The state of a pull request's review, in `dir`, its folder in Reavr's state folder. It
+    /// belongs to no space, so it has no demo.
+    pub(crate) fn of_pull(dir: PathBuf) -> Self {
+        Self {
+            dir,
             demo: None,
             stopped: None,
             reads_settings: false,
@@ -347,9 +360,19 @@ impl Space {
         &self.dir
     }
 
-    /// The space's plan.
+    /// The drover route, the space's plan. In a demo, it's the script the drover follows.
     pub fn route(&self) -> PathBuf {
         self.dir.join("route.md")
+    }
+
+    /// The file a command locks while it reads and writes [`Space::route`].
+    pub fn route_lock(&self) -> PathBuf {
+        self.dir.join("route.lock")
+    }
+
+    /// Each change to the route, and the drover's reasons.
+    pub fn journal(&self) -> Log {
+        Log::new(self.dir.join("journal.jsonl"))
     }
 
     /// The space's copy of the playbook its drover was started with.
