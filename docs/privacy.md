@@ -32,7 +32,7 @@ Everything is in ordinary files on the machine the space lives on, apart from th
 | Config folder: `~/.config/heelr/` on Linux, the state folder on macOS, `%APPDATA%\heelr\` on Windows                                | Your settings, a log of changes to them, playbooks, and reviewers                                                                                                                                                                            |
 | `reavr/` beside the state folder                                                                                                    | For each pull request you opened: its title, author, link, and branches, your notes, and a checkout of its base branch. For each repository, a full clone, which can hold commits you never pushed when it starts from a clone of yours      |
 | Your repository, under `refs/heelr/`                                                                                                | A commit of the worktree for each review round, without the new files it holds back. A run started with `--worktree` also gets a worktree and a branch                                                                                       |
-| The Herdr app home, `~/.config/herdr-app/`                                                                                          | The mods, their view state, such as which files you marked as viewed, and the panel's place in your layout                                                                                                                                   |
+| The Herdr app home, `~/.config/herdr-app/`                                                                                          | The mods, their view state, such as which files you marked as viewed, the panel's place in your layout, and in `shared.json`, what the mods last showed: your spaces' names, their runs, and what waits on you                               |
 
 `HEELR_STATE`, `HEELR_CONFIG`, `REAVR_STATE`, and `HERDR_APP_HOME` each name another folder, and so do `XDG_STATE_HOME` and `XDG_CONFIG_HOME` on Linux.
 
@@ -53,6 +53,9 @@ Besides its own files, Heelr reads your repositories. The first `heelr pr review
 3. Remove any run's worktree you no longer need with `git worktree remove <folder>`, because `heelr clean` leaves them. `git worktree list` shows each one.
 4. To remove any ref that's left, run `git for-each-ref --format='delete %(refname)' refs/heelr | git update-ref --stdin` in each repository. Git deletes the commits themselves when it next prunes, and `git gc --prune=now` does it at once, along with every other commit that nothing refers to.
 5. Delete the state folder, the config folder, and `reavr/`. `heelr clean` never touches `reavr/`. On macOS the first two are one folder, so this step also deletes your settings and playbooks.
+6. Take Heelr out of the Herdr app. Run `heelr undock`, and quit the app, because it writes these files while it runs. Then, in the app home:
+   - Delete the folders `heelr`, `heelr-clean`, `heelr-debug`, `heelr-menu`, `heelr-review`, and `heelr-settings` from `mods/`, and from `data/`, which holds what each mod saved.
+   - In `shared.json`, remove each entry whose name starts with `heelr-`. The rest of the file is the app's, and your other mods'.
 
 Heelr can't delete a published artifact, so delete that on claude.ai.
 
