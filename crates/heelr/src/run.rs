@@ -520,13 +520,20 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
     if freeze_with(space, &root, &then)?.id != *tree {
         return Some(false);
     }
-    // The delivery's tree lacks a file that was included after it, so the round has it.
-    let Some(since) = included::since(space, &root, &then) else {
+    // The delivery's tree lacks a file that was included after it. The first round that has the
+    // file says what it held, because a later round might hold an edit nobody delivered.
+    let since = included::since(space, &root, &then);
+    if since.is_empty() {
         return Some(true);
-    };
-    let now = freeze_with(space, &root, &since.included)?;
-    let changes = git::changes(&root, &since.snapshot, &now.id).ok()?;
-    Some(!changes.iter().any(|change| since.included_later(change)))
+    }
+    let now = freeze_with(space, &root, &included::by(space, &root, None))?;
+    for first in since {
+        let changes = git::changes(&root, &first.snapshot, &now.id).ok()?;
+        if changes.iter().any(|change| first.included(change)) {
+            return Some(false);
+        }
+    }
+    Some(true)
 }
 
 /// A line of `news.jsonl`, with only what [`done_times`] and [`last_delivery`] read of it. The watcher's own type

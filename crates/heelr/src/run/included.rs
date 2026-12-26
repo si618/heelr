@@ -59,39 +59,43 @@ pub(super) fn by(space: &Space, root: &Path, at: Option<u64>) -> Vec<String> {
     rounds(space, root)
         .into_iter()
         .rfind(|round| at.is_none_or(|at| round.at <= at))
-        .map_or_else(Vec::new, |round| {
-            let kept = kept(space, &worktree_name(root), round.n);
-            kept.ok().flatten().unwrap_or(round.included)
-        })
+        .map_or_else(Vec::new, |round| included_in(space, root, round))
 }
 
-/// The latest round of a review that includes a file it didn't at a delivery.
+/// The files the review of the worktree at `root` included while `round` was its latest.
+fn included_in(space: &Space, root: &Path, round: Round) -> Vec<String> {
+    let kept = kept(space, &worktree_name(root), round.n);
+    kept.ok().flatten().unwrap_or(round.included)
+}
+
+/// A round that was the first to include some files, all of them after a delivery.
 pub(super) struct Since {
-    /// Every file it includes.
-    pub(super) included: Vec<String>,
     pub(super) snapshot: String,
-    later: Vec<String>,
+    files: Vec<String>,
 }
 
 impl Since {
-    /// Whether `change` is to a file that was included after the delivery.
-    pub(super) fn included_later(&self, change: &Change) -> bool {
-        self.later
+    /// Whether `change` is to a file that the round was the first to include.
+    pub(super) fn included(&self, change: &Change) -> bool {
+        self.files
             .iter()
             .any(|file| *file == change.path || change.old_path.as_ref() == Some(file))
     }
 }
 
-/// The latest round of the review of the worktree at `root`, when it includes a file that
-/// isn't in `then`, what the review included at a delivery.
-pub(super) fn since(space: &Space, root: &Path, then: &[String]) -> Option<Since> {
-    let last = rounds(space, root).pop()?;
-    let included = by(space, root, None);
-    let mut later = included.clone();
-    later.retain(|file| !then.contains(file));
-    (!later.is_empty()).then_some(Since {
-        included,
-        snapshot: last.snapshot,
-        later,
-    })
+/// Each round of the review of the worktree at `root` that was the first to include a file, the
+/// oldest first. The files in `then`, which the review included at a delivery, don't count.
+pub(super) fn since(space: &Space, root: &Path, then: &[String]) -> Vec<Since> {
+    let mut seen = then.to_vec();
+    let mut firsts = Vec::new();
+    for round in rounds(space, root) {
+        let snapshot = round.snapshot.clone();
+        let mut files = included_in(space, root, round);
+        files.retain(|file| !seen.contains(file));
+        if !files.is_empty() {
+            seen.extend_from_slice(&files);
+            firsts.push(Since { snapshot, files });
+        }
+    }
+    firsts
 }

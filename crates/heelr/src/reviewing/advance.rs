@@ -640,23 +640,13 @@ fn ran_out(space: &Space, worktree: &str, sent_on: &BTreeSet<u32>, n: u32, allow
     })
 }
 
-/// Whether the worker still has an earlier round's findings to fix, and hasn't delivered since
-/// that round opened. The latest of `rounds` was then opened by hand, as `--include` opens one.
+/// Whether the worker still has an earlier round's findings to fix, because it hasn't delivered
+/// since it got them. The latest of `rounds` then doesn't say whether they're fixed.
 fn worker_has_fixes(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<bool> {
-    let earlier = rounds.split_last().map_or(&[][..], |(_, earlier)| earlier);
-    let written = |round: &&Round| space.fixes(worktree, round.n).exists();
-    let Some(round) = earlier.iter().rev().find(written) else {
+    let Some((last, earlier)) = rounds.split_last() else {
         return Ok(false);
     };
-    // A review that stopped kept the round's findings for the engineer.
-    let sent_on = sent_on(space, worktree)?;
-    Ok(!ran_out(
-        space,
-        worktree,
-        &sent_on,
-        round.n,
-        rounds_allowed(space, round)?,
-    ) && !fixes::delivered_since(space, &round.root, round.at)?)
+    fixes::wait_for_a_delivery(space, worktree, &last.root, earlier)
 }
 
 /// The rounds of the review of `worktree` that the engineer finished by choosing something

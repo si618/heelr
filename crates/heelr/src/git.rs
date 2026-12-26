@@ -351,6 +351,16 @@ pub fn tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Fr
     tree
 }
 
+/// Adds the new files in `found` to the index file at `index`, and nothing else. `git add` would
+/// read a folder again, and take a file that was made since the new files were listed.
+fn add_found(root: &Path, index: &Path, found: &held_back::Found) -> anyhow::Result<()> {
+    // The paths go through standard input, because Windows limits a command's length. Each is
+    // a name and no pattern, and `--remove` passes over one that's gone since.
+    let args = ["update-index", "--add", "--remove", "-z", "--stdin"];
+    git_fed(root, &args, index, &found.new)?;
+    Ok(())
+}
+
 fn write_tree(
     root: &Path,
     head: Option<&str>,
@@ -360,15 +370,10 @@ fn write_tree(
     if let Some(head) = head {
         git(root, &["read-tree", head], Some(index))?;
     }
+    // This takes edits and deletions of the files `head` holds, and no new file.
+    git(root, &["add", "--update"], Some(index))?;
     let found = held_back::find(root, index, included)?;
-    // The paths go through standard input, because Windows limits a command's length.
-    let args = [
-        "add",
-        "--all",
-        "--pathspec-from-file=-",
-        "--pathspec-file-nul",
-    ];
-    git_fed(root, &args, index, &found.pathspecs)?;
+    add_found(root, index, &found)?;
     Ok(Frozen {
         id: git(root, &["write-tree"], Some(index))?.trim().to_string(),
         held_back: found.held_back,

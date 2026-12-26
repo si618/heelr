@@ -1,6 +1,6 @@
 //! The new files a freeze holds back: each that's larger than [`LARGEST`] or named like a
-//! secret, and that no commit holds yet. `git add` writes a file's content into the
-//! repository before anything can drop it, so these are found first and never added.
+//! secret, and that no commit holds yet. Git writes a file's content into the repository when
+//! it adds the file, so these are found first, and only the other new files are added, by name.
 
 use std::cmp::Reverse;
 use std::fs;
@@ -36,11 +36,11 @@ pub enum Why {
     Large,
 }
 
-/// What a freeze leaves out, with what tells `git add` so.
+/// The new files of a freeze: the ones it leaves out, and the ones it takes.
 pub(super) struct Found {
     pub(super) held_back: Vec<HeldBack>,
-    /// The pathspecs of everything but the files held back, each ended by a NUL.
-    pub(super) pathspecs: Vec<u8>,
+    /// The path of each new file to take, ended by a NUL.
+    pub(super) new: Vec<u8>,
 }
 
 /// The files in the working tree at `root` that the index file at `index` lacks, that
@@ -50,14 +50,23 @@ pub(super) fn find(root: &Path, index: &Path, included: &[String]) -> anyhow::Re
     let args = ["ls-files", "--others", "--exclude-standard", "-z"];
     let printed = printed_bytes(root, &args, output(root, &args, Some(index))?)?;
     let mut held_back = Vec::new();
-    let mut pathspecs = b".\0".to_vec();
-    for name in printed.split(|byte| *byte == 0) {
+    let mut new = Vec::new();
+    let mut take = |name: &[u8]| {
+        // Git lists a repository inside this one as `name/`, and adds it by `name` alone.
+        new.extend(name.strip_suffix(b"/").unwrap_or(name));
+        new.push(0);
+    };
+    for name in printed
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+    {
         let path = String::from_utf8_lossy(name);
         // A link holds a path and no content, and a repository inside this one is only named.
         let Ok(meta) = fs::symlink_metadata(root.join(on_disk(name))) else {
             continue;
         };
         if !meta.is_file() || included.iter().any(|it| *it == path) {
+            take(name);
             continue;
         }
         let why = if is_secret(&path) {
@@ -65,11 +74,9 @@ pub(super) fn find(root: &Path, index: &Path, included: &[String]) -> anyhow::Re
         } else if meta.len() > LARGEST {
             Why::Large
         } else {
+            take(name);
             continue;
         };
-        pathspecs.extend(b":(top,exclude,literal)");
-        pathspecs.extend(name);
-        pathspecs.push(0);
         held_back.push(HeldBack {
             path: path.into_owned(),
             bytes: meta.len(),
@@ -77,10 +84,7 @@ pub(super) fn find(root: &Path, index: &Path, included: &[String]) -> anyhow::Re
         });
     }
     held_back.sort_by_key(|file| (file.why, Reverse(file.bytes)));
-    Ok(Found {
-        held_back,
-        pathspecs,
-    })
+    Ok(Found { held_back, new })
 }
 
 /// The path git printed as `name`, which on Unix can hold bytes that aren't UTF-8.
@@ -225,7 +229,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::super::fixture::*;
-    use super::super::{Frozen, freeze, head, tree};
+    use super::super::{Frozen, add_found, freeze, git, head, tree};
     use super::*;
 
     /// One byte over the limit.
@@ -303,6 +307,75 @@ mod tests {
         assert!(stored(&repo, "new.txt"), "a file that went in is stored");
         assert!(!stored(&repo, "deep/.env"));
         assert!(!stored(&repo, "dump.sql"));
+    }
+
+    #[test]
+    fn a_file_made_after_the_new_files_were_listed_is_never_stored() {
+        let repo = repository();
+        write(&repo, "new.txt", "fresh\n");
+        write(&repo, "gone.txt", "gone\n");
+        write(&repo, "swapped", "a file\n");
+        let index = repo.path().join(".git").join("heelr-test-index");
+        let found = find(repo.path(), &index, &[]).unwrap();
+
+        write(&repo, ".env", "TOKEN=1\n");
+        fs::remove_file(repo.path().join("gone.txt")).unwrap();
+        let added = add_found(repo.path(), &index, &found);
+        let listed = git(repo.path(), &["ls-files"], Some(&index)).unwrap();
+        fs::remove_file(repo.path().join("swapped")).unwrap();
+        write(&repo, "swapped/id_rsa", "key\n");
+        let _ = add_found(repo.path(), &index, &found);
+
+        added.unwrap();
+        assert_eq!(listed, "kept.txt\nnew.txt\nswapped\n");
+        assert!(!stored(&repo, ".env"));
+        assert!(!stored(&repo, "swapped/id_rsa"));
+    }
+
+    #[test]
+    fn freeze_takes_each_change_git_would_and_every_name_as_it_is() {
+        let repo = repository();
+        for path in ["edited.txt", "deleted.txt", "file", "folder/one.txt"] {
+            write(&repo, path, "before\n");
+        }
+        run(repo.path(), &["add", "."]);
+        run(repo.path(), &["commit", "--quiet", "--message", "before"]);
+        write(&repo, "edited.txt", "after\n");
+        fs::remove_file(repo.path().join("deleted.txt")).unwrap();
+        fs::remove_file(repo.path().join("file")).unwrap();
+        write(&repo, "file/two.txt", "a folder\n");
+        fs::remove_dir_all(repo.path().join("folder")).unwrap();
+        write(&repo, "folder", "a file\n");
+        write(&repo, "-dash [a] é.txt", "new\n");
+        write(&repo, "nested/in.txt", "in\n");
+        let nested = repo.path().join("nested");
+        run(&nested, &["init", "--quiet"]);
+        run(&nested, &["add", "."]);
+        let (name, email) = ("user.name=Ada Example", "user.email=ada@example.com");
+        let commit = ["commit", "--quiet", "--message", "in"];
+        run(&nested, &[&["-c", name, "-c", email], &commit[..]].concat());
+
+        let frozen = frozen(&repo, &[]);
+
+        let files = files(&repo, &frozen);
+        let new = [
+            "-dash [a] é.txt",
+            "edited.txt",
+            "file/two.txt",
+            "folder",
+            "nested",
+        ];
+        assert!(
+            new.iter().all(|path| files.iter().any(|it| it == path)),
+            "{files:?}"
+        );
+        assert!(
+            !files
+                .iter()
+                .any(|it| it == "deleted.txt" || it == "nested/in.txt")
+        );
+        let edited = run(repo.path(), &["show", &format!("{}:edited.txt", frozen.id)]);
+        assert_eq!(edited, "after\n");
     }
 
     #[test]

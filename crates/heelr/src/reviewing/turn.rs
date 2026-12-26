@@ -1403,6 +1403,47 @@ mod tests {
         );
     }
 
+    /// How the review ends once the reviewer of round 2 found nothing, and then once the worker
+    /// delivers again. `opens` opens round 2, before or after F1 of round 1 goes to the worker.
+    fn ends_with_a_delivery_from_before_the_findings_went(
+        opens: impl Fn(&FakeHc, &Space, &TempDir),
+    ) -> [Option<Close>; 2] {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        deliver_at(&space, Some(repo.path()), 5);
+        opens(&hc, &space, &repo);
+        assert_eq!(rounds_of(&space, &repo).len(), 2);
+        assert!(space.fixes(&name_of(&repo), 1).exists());
+
+        let clean = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 12);
+        deliver_at(&space, Some(repo.path()), 13);
+        let delivered = of_run(&hc, &space, "sp1", "fix-anchors", 14);
+
+        [clean, delivered].map(|said| said.closed.map(|closed| closed.close))
+    }
+
+    #[test]
+    fn turn_ended_counts_no_delivery_from_before_the_findings_went_as_their_fix() {
+        let hands_back = |hc: &FakeHc, space: &Space, repo: &TempDir| {
+            turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+        };
+
+        let included = ends_with_a_delivery_from_before_the_findings_went(|hc, space, repo| {
+            hands_back(hc, space, repo);
+            include_and_find_nothing(space, repo, 11);
+        });
+        let held = ends_with_a_delivery_from_before_the_findings_went(|hc, space, repo| {
+            next_round(space, repo, 6);
+            hands_back(hc, space, repo);
+            for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
+                findings::done(space, repo.path(), None, reviewer, None, 11).unwrap();
+            }
+        });
+
+        assert_eq!(included, [None, Some(Close::Ready)]);
+        assert_eq!(held, [None, Some(Close::Ready)]);
+    }
+
     #[test]
     fn turn_ended_ends_a_review_whose_included_round_follows_one_kept_for_the_engineer() {
         let (_state, repo, space) = third_round_confirmed();

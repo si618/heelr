@@ -155,6 +155,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
     - `<worktree>.round-<n>.reviewers`: the reviewers the round started with
     - `<worktree>.round-<n>.verifier.md`: the brief its verifier read
     - `<worktree>.round-<n>.fixes.md`: the findings a round handed back
+    - `<worktree>.round-<n>.handed`: when the last delivery was made before a round's findings went to the worker
     - `<worktree>.round-<n>.held-back`: the new files held back since a round opened, when no round opened after it
     - `<worktree>.round-<n>.included`: the files the review includes, when an `--include` since that round opened none
     - `<worktree>.submission-<id>.md`: each round the engineer submitted

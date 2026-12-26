@@ -484,3 +484,25 @@ fn deliver_has_a_file_that_was_included_while_the_round_already_had_it() {
     assert_eq!(ready.held_back, []);
     assert_eq!(unchanged(&space, &large), Some(true));
 }
+
+#[test]
+fn unchanged_sees_an_edit_that_a_round_after_the_including_one_froze() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    let space = Space::new(state.path(), "sp1").unwrap();
+    for name in ["one.key", "two.key"] {
+        fs::write(repo.path().join(name), "key\n").unwrap();
+    }
+    let (_, delivered) = delivered_at(&state, &repo, 5);
+    include(&state, &repo, "one.key", 6);
+    include(&state, &repo, "two.key", 7);
+
+    let before = unchanged(&space, &delivered);
+    fs::write(repo.path().join("one.key"), "edited\n").unwrap();
+    crate::review::start(&space, "sp1", repo.path(), None, 8).unwrap();
+    let after = unchanged(&space, &delivered);
+    fs::write(repo.path().join("one.key"), "key\n").unwrap();
+    let undone = unchanged(&space, &delivered);
+
+    assert_eq!((before, after), (Some(true), Some(false)));
+    assert_eq!(undone, Some(true));
+}
