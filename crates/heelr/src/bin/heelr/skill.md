@@ -111,7 +111,7 @@ heelr learn '<what happened>' --helped '<what would have helped>'
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can follow, and the reviewers a playbook can name. `show <name>` prints one.
-- **`heelr pr review <url>`:** opens a public GitHub pull request for the engineer to read, with private notes. It posts nothing and starts no agent. Run it again after a push. `heelr pr list` lists those opened.
+- **`heelr pr review <url>`:** opens a public GitHub pull request for the engineer to read, with private notes. It needs no space and no clone, posts nothing, and starts no agent. Run it again after a push. `heelr review diff` in the folder it names prints the change. `heelr pr list` lists those opened.
 - **`heelr settings show`:** the engineer's settings. `--folder <folder>` gives what a new space there would start with.
 - **`heelr report render`:** writes a page that shows the space's progress, and prints its path.
 - **`heelr clean`:** lists what a space still holds about runs that are over, and what's kept of closed spaces and ended demos.

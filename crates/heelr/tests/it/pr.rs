@@ -118,15 +118,12 @@ fn a_pull_request_is_read_and_noted_from_its_folder_with_no_space() {
         "Why not two?",
     ]);
     here(&["review", "open", "C1"]);
-    let decided = here(&["review", "decide", "C1", "--leave"]);
-    here(&["review", "decide", "C1", "--undo"]);
     let noted = here(&["review", "finish"]);
     here(&["review", "comment", "--remove", "C1"]);
     let after = here(&["review", "diff"]);
 
     assert_eq!(diff["files"][0]["path"], "new.txt");
     assert_eq!(shown["round"]["n"], 1);
-    assert_eq!(decided["id"], "C1");
     assert!(noted.to_string().contains("Why not two?"), "{noted}");
     assert_eq!(after["threads"], json!([]));
     // Nothing of it is in Heelr's own state.
@@ -153,6 +150,11 @@ fn a_pull_request_is_read_from_elsewhere_by_its_folder_whatever_space_is_named()
 #[test]
 fn what_needs_a_worker_or_an_agent_is_refused_in_a_pull_requests_folder() {
     let (home, folder) = opened();
+    json(
+        home.path(),
+        &folder,
+        &["review", "comment", "--body", "Why one?"],
+    );
     let stamp = json(home.path(), &folder, &["review", "finish"])["stamp"].clone();
     let stamp = stamp.as_str().unwrap();
 
@@ -160,6 +162,10 @@ fn what_needs_a_worker_or_an_agent_is_refused_in_a_pull_requests_folder() {
         (&["review", "start"][..], "heelr pr review <url>"),
         (&["review", "start", "--read"], "heelr pr review <url>"),
         (&["review", "ask", "--body", "Why?"], "nobody to ask"),
+        (
+            &["review", "decide", "C1", "--leave"],
+            "C1 is your own comment",
+        ),
         (&["review", "send", "--seen", stamp], "nothing was sent"),
         (&["review", "approve", "--seen", stamp], "nothing was sent"),
     ] {
