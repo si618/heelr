@@ -111,7 +111,7 @@ pub(super) fn keep(
     };
     match kept() {
         Ok(path) => error.context(format!(
-            "the brief is kept, so start the run again with `--brief '{}'`",
+            "to start the run again, pass `--brief` the file that kept its brief: {}",
             path.display()
         )),
         Err(why) => error.context(format!("the brief wasn't kept: {why:#}")),

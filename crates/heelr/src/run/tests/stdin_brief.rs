@@ -30,8 +30,8 @@ fn start_from_stdin(
 /// The file that the report of a refused start says to pass to `--brief`.
 fn kept_file(result: anyhow::Result<Started>) -> PathBuf {
     let report = format!("{:?}", result.unwrap_err());
-    let (_, rest) = report.split_once("--brief '").expect(&report);
-    PathBuf::from(rest.split_once('\'').unwrap().0)
+    let (_, rest) = report.split_once("kept its brief: ").expect(&report);
+    PathBuf::from(rest.lines().next().unwrap())
 }
 
 fn briefs_of(root: &Path) -> Vec<PathBuf> {
@@ -90,7 +90,7 @@ fn start_keeps_the_text_from_stdin_when_it_refuses_before_the_copy() {
     ];
 
     for (case, hc, run, worktree_from) in cases {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::Builder::new().prefix("it's ").tempdir().unwrap();
 
         let result = start_from_stdin(&hc, root.path(), run, worktree_from);
 

@@ -184,7 +184,7 @@ fn run_start_takes_a_brief_from_a_heredoc_and_keeps_one_it_refuses() {
     assert_eq!(fs::read_to_string(copy).unwrap(), brief);
     assert!(!refused.status.success(), "{refused:?}");
     let said = String::from_utf8(refused.stderr).unwrap();
-    let (_, kept) = said.split_once("--brief '").expect(&said);
-    let (kept, _) = kept.split_once('\'').unwrap();
+    let (_, kept) = said.split_once("kept its brief: ").expect(&said);
+    let kept = kept.lines().next().unwrap();
     assert_eq!(fs::read_to_string(kept).unwrap(), "Another brief.\n");
 }
