@@ -1380,6 +1380,13 @@ test("detailRows links to a web page alone, and says where a link goes", () => {
   assert.equal(looks(`<${at}>.`), `<@${at} ${at}>.`);
   assert.equal(looks(`**${at}**`), `<b@${at} ${at}>`);
   assert.equal(looks(`[http://a.com](${at})`), `<@${at} http://a.com>`);
+  const held = `${at}/aZ09-._~!$&'*+,;=:@/%2f?q=/?#h/?z`;
+  assert.equal(looks(`<${held}>`), `<@${held} ${held}>`);
+  for (const bad of [...'\\^[]{}|"<>`', "%", "%2", "%zz", "\u00e9"]) {
+    const cut = `<@${at}/a ${at}/a>${bad}`;
+    assert.equal(looks(`${at}/a${bad}`), cut);
+    assert.equal(looks(`[x](${at}/a${bad})`), `[x](${cut})`);
+  }
   for (const text of [
     "[x](javascript:alert(1))",
     "[x](file:///etc/passwd)",
@@ -5137,7 +5144,7 @@ test("composerLine warns that an edited suggestion replaces the lines picked now
 });
 
 test("KEY_OPACITY keeps a key readable on each fill, in the app's own themes", () => {
-  // Each theme's `solid`, `solid_foreground`, `accent`, and `accent_foreground` at 3178841.
+  // Each row lists `solid`, `solid_foreground`, `accent`, and `accent_foreground`, in that order.
   const themes = [
     ["#eeeeef", "#111215", "#96b2d7", "#17191d"],
     ["#eeeeef", "#0c1117", "#91b6ee", "#111720"],

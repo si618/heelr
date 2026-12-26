@@ -3625,8 +3625,11 @@ const HIDDEN = "\uE000";
 // printable ASCII alone, so its tooltip shows the address as it is.
 const HOST =
   /https?:\/\/[a-z\d](?:[a-z\d.-]*[a-z\d])?(?::\d{1,5})?(?![\w@:\u0080-\uffff-]|\.\w)/;
-const PATH = /(?:[/?#](?:[!#-'*-;=?-_a-~]|\([!#-'*-;=?-_a-~]*\))*)?/;
-const ADDRESS = HOST.source + PATH.source;
+// What the rest can hold as it is, with brackets only in pairs. An address has to have any
+// other character percent-encoded.
+const HELD = /(?:[a-z\d\-._~!$&'*+,;=:@/?#]|%[a-f\d]{2})/.source;
+const PATH = `(?:[/?#](?:${HELD}|\\(${HELD}*\\))*)?`;
+const ADDRESS = HOST.source + PATH;
 
 // A mark opens after a space or a bracket, and closes before neither a word nor a path, so
 // `snake_case`, `2 * 3 * 4`, and `src/*.rs` stay as they are.
@@ -3677,7 +3680,7 @@ function saidRuns(line, within = {}) {
       say(text.replace(/^ (.*\S.*) $/, "$1"), { code: true });
     } else if (bare) {
       // What ends the sentence isn't the address's.
-      const link = bare.replace(/[.,;:!?'*_~\]]+$/, "");
+      const link = bare.replace(/[.,;:!?'*_~]+$/, "");
       from = index + link.length;
       say(link, { link: within.link ?? link });
     } else {
