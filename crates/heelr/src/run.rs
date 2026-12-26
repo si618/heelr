@@ -27,7 +27,7 @@ use crate::text::for_terminal;
 pub mod brief;
 #[cfg(test)]
 pub(crate) mod fixture;
-mod included;
+pub(crate) mod included;
 pub mod worktree;
 
 use brief::Brief;

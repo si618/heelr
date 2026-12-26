@@ -414,6 +414,12 @@ pub(crate) fn delivery_of(space: &Space, round: &Round) -> Result<Option<Progres
         .find(|progress| progress.at <= round.at))
 }
 
+/// Whether a run was delivered in the worktree whose top folder is `root` after `at`.
+pub(crate) fn delivered_since(space: &Space, root: &Path, at: u64) -> anyhow::Result<bool> {
+    let last = delivered_in(space, root)?.into_iter().next();
+    Ok(last.is_some_and(|progress| progress.at > at))
+}
+
 /// The run last delivered in the worktree whose top folder is `root`.
 pub(crate) fn last_delivered(space: &Space, root: &Path) -> anyhow::Result<Option<String>> {
     Ok(delivered_in(space, root)?

@@ -14,7 +14,7 @@ use crate::fixes;
 use crate::git::{self, Change, Frozen, HeldBack};
 use crate::reviewers;
 use crate::reviewing;
-use crate::run::{self, worktree};
+use crate::run::{self, included, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
 use crate::text::for_terminal;
@@ -78,6 +78,13 @@ pub(crate) fn change_of(rounds: &[Round]) -> Kind {
 }
 
 impl Round {
+    /// The files the review includes while this is its latest round: `included`, and each that
+    /// an `--include` has named since and that was in the round already.
+    fn includes(&self, space: &Space, worktree: &str) -> anyhow::Result<Vec<String>> {
+        let kept = included::kept(space, worktree, self.n)?;
+        Ok(kept.unwrap_or_else(|| self.included.clone()))
+    }
+
     /// What the round froze.
     pub(crate) fn change(&self) -> Kind {
         Kind::of(self.base_from)
@@ -379,7 +386,8 @@ pub fn start_with(
     let rounds = rounds(space, &worktree, &root)?;
     let last = rounds.last();
     check_freezes(&root)?;
-    let mut included = last.map_or_else(Vec::new, |last| last.included.clone());
+    let before = last.map_or(Ok(Vec::new()), |last| last.includes(space, &worktree))?;
+    let mut included = before.clone();
     for path in include {
         let file = git::addable(folder, path)?.ok_or_else(|| Error::NotAddable {
             path: path.clone(),
@@ -440,14 +448,15 @@ pub fn start_with(
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
-    // A round is where an included file is kept, so one opens for it with nothing else new.
-    let includes_more = last.is_some_and(|last| included.len() > last.included.len());
-    if !includes_more && git::changes(&root, from, &frozen.id)?.is_empty() {
+    if git::changes(&root, from, &frozen.id)?.is_empty() {
         if last.is_none() {
             return Ok(report(Outcome::NoChanges, None, Vec::new(), None));
         }
         if let Some(last) = last {
             held_back::keep(space, &worktree, last, &frozen.held_back)?;
+            if included != before {
+                included::keep(space, &worktree, last.n, &included)?;
+            }
         }
         let mut unchanged = show(space, space_id, folder)?;
         unchanged.outcome = Outcome::Unchanged;
@@ -530,7 +539,8 @@ pub(crate) fn again(
         .reviews()
         .join(format!("{worktree}.index.{}", std::process::id()));
     let message = format!("heelr review of {worktree} in {space_id}, round {n}");
-    let frozen = git::freeze(root, head.as_deref(), &index, &message, &last.included)?;
+    let included = last.includes(space, &worktree)?;
+    let frozen = git::freeze(root, head.as_deref(), &index, &message, &included)?;
     open(
         space,
         space_id,
@@ -540,7 +550,7 @@ pub(crate) fn again(
         at,
         (last.base.clone(), last.base_from),
         (frozen, head),
-        last.included.clone(),
+        included,
     )
     .map(|(round, _)| Some(round))
 }

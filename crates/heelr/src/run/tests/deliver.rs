@@ -464,3 +464,23 @@ fn unchanged_sees_an_edit_that_a_round_with_a_newly_included_file_froze() {
 
     assert_eq!(unchanged(&space, &delivered), Some(false));
 }
+
+#[test]
+fn deliver_has_a_file_that_was_included_while_the_round_already_had_it() {
+    let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+    let space = Space::new(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("data.sql"), "small\n").unwrap();
+    let (_, small) = delivered_at(&state, &repo, 5);
+    crate::review::start(&space, "sp1", repo.path(), None, 6).unwrap();
+    include(&state, &repo, "data.sql", 7);
+
+    let before = unchanged(&space, &small);
+    let limit = usize::try_from(crate::git::held_back::LARGEST).unwrap();
+    fs::write(repo.path().join("data.sql"), vec![b'x'; limit + 1]).unwrap();
+    let grown = unchanged(&space, &small);
+    let (ready, large) = delivered_at(&state, &repo, 8);
+
+    assert_eq!((before, grown), (Some(true), Some(false)));
+    assert_eq!(ready.held_back, []);
+    assert_eq!(unchanged(&space, &large), Some(true));
+}

@@ -630,6 +630,15 @@ impl Space {
         )
     }
 
+    /// The files the review of `worktree` includes, by each `--include` since round `n` that
+    /// opened no round. The last line holds.
+    pub fn included(&self, worktree: &str, n: u32) -> Log {
+        Log::new(
+            self.reviews()
+                .join(format!("{worktree}.round-{n}.included")),
+        )
+    }
+
     /// The folder that holds the brief each run started with.
     pub fn briefs(&self) -> PathBuf {
         self.dir.join("briefs")

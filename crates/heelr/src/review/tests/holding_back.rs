@@ -92,21 +92,51 @@ fn an_included_file_stays_in_every_later_round() {
 }
 
 #[test]
-fn a_file_included_with_nothing_else_new_stays_in_once_it_grows_past_the_limit() {
+fn an_include_of_a_file_the_round_has_opens_no_round_and_keeps_it_in_once_it_grows() {
     let (_state, repo, space) = with_files_to_hold_back();
     let grown = fs::read(repo.path().join("dump.sql")).unwrap();
     start(&space, "sp1", repo.path(), None, 7).unwrap();
 
     let include = [PathBuf::from("new.txt")];
-    let second = start_with(&space, "sp1", repo.path(), None, &include, 8).unwrap();
-    let again = start_with(&space, "sp1", repo.path(), None, &include, 9).unwrap();
+    let included = start_with(&space, "sp1", repo.path(), None, &include, 8).unwrap();
     fs::write(repo.path().join("new.txt"), grown).unwrap();
-    let third = start(&space, "sp1", repo.path(), None, 10).unwrap();
+    let second = start(&space, "sp1", repo.path(), None, 9).unwrap();
 
-    assert_eq!(second.outcome, Outcome::Opened);
-    assert_eq!(again.outcome, Outcome::Unchanged);
-    assert_eq!(paths(&third.files), ["new.txt"]);
-    assert_eq!(held(&third.held_back).len(), 2);
+    assert_eq!(included.outcome, Outcome::Unchanged);
+    assert_eq!(included.round.unwrap().n, 1);
+    assert_eq!(paths(&second.files), ["new.txt"]);
+    assert_eq!(second.held_back.len(), 2);
+    assert_eq!(second.round.unwrap().included, ["new.txt"]);
+}
+
+#[test]
+fn again_has_a_file_that_an_include_named_without_opening_a_round() {
+    let (_state, repo, space) = with_files_to_hold_back();
+    let root = git::root(repo.path()).unwrap();
+    let grown = fs::read(repo.path().join("dump.sql")).unwrap();
+    start(&space, "sp1", repo.path(), None, 7).unwrap();
+    let include = [PathBuf::from("new.txt")];
+    start_with(&space, "sp1", repo.path(), None, &include, 8).unwrap();
+    fs::write(repo.path().join("new.txt"), grown).unwrap();
+
+    let round = again(&space, "sp1", &root, 9).unwrap().unwrap();
+
+    assert_eq!(round.included, ["new.txt"]);
+    assert_eq!(round.held_back.len(), 2);
+}
+
+#[test]
+fn an_include_of_a_committed_file_opens_no_round() {
+    let (_state, repo, space) = with_files_to_hold_back();
+    run(repo.path(), &["add", "dump.sql"]);
+    run(repo.path(), &["commit", "--quiet", "--message", "dump"]);
+    start(&space, "sp1", repo.path(), None, 7).unwrap();
+
+    let include = [PathBuf::from("dump.sql")];
+    let included = start_with(&space, "sp1", repo.path(), None, &include, 8).unwrap();
+
+    assert_eq!(included.outcome, Outcome::Unchanged);
+    assert_eq!(included.round.unwrap().n, 1);
 }
 
 #[test]

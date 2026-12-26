@@ -137,8 +137,8 @@ pub struct Diff {
     /// Why the diff can still hold work merged in from a base branch, and leave out a file the
     /// run put back. Null when it can't.
     pub merged_note: Option<String>,
-    /// Which new files are held back from the round, one made since included, and how to add
-    /// one. Null when none is.
+    /// The new files held back from the round or since it opened, and the command that adds one,
+    /// as one text. Null when none is held back.
     pub held_back_note: Option<String>,
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,

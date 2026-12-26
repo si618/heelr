@@ -99,7 +99,7 @@ fn on_disk(name: &[u8]) -> PathBuf {
 }
 
 /// Names that hold a password, a token, or a private key.
-const SECRET_NAMES: [&str; 16] = [
+const SECRET_NAMES: [&str; 12] = [
     ".dockercfg",
     ".envrc",
     ".git-credentials",
@@ -111,12 +111,11 @@ const SECRET_NAMES: [&str; 16] = [
     ".vault-token",
     "_netrc",
     "credentials",
-    "id_dsa",
-    "id_ecdsa",
-    "id_ed25519",
-    "id_rsa",
     "kubeconfig",
 ];
+
+/// What `ssh-keygen` names a private key, which a person often adds `_work` or `-work` to.
+const SSH_KEYS: [&str; 4] = ["id_dsa", "id_ecdsa", "id_ed25519", "id_rsa"];
 
 /// Endings of a file that holds a private key, or a store of them.
 const KEY_ENDINGS: [&str; 9] = [
@@ -150,12 +149,9 @@ const EXAMPLES: [&str; 5] = ["defaults", "dist", "example", "sample", "template"
 /// source file with a password in it still reaches the reviewers, who report the password.
 fn is_secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
-    let name = COPY_ENDINGS
-        .iter()
-        .find_map(|ending| name.strip_suffix(ending))
-        .unwrap_or(&name);
+    let name = copied(&name);
     let (stem, ending) = name.rsplit_once('.').unwrap_or((name, ""));
-    if KEY_ENDINGS.contains(&ending) {
+    if KEY_ENDINGS.contains(&ending) || is_ssh_key(name) {
         return true;
     }
     if name
@@ -172,6 +168,32 @@ fn is_secret(path: &str) -> bool {
         || VARIABLE_ENDINGS.contains(&ending)
         || (ending == "json" && stem.ends_with(".tfvars"))
         || (DATA_ENDINGS.contains(&ending) && first.is_some_and(|it| SECRET_STEMS.contains(&it)))
+}
+
+/// The name of the file that the one at `name` is a copy of, or `name` itself. A tool can add
+/// the time too, as Terraform does in `terraform.tfstate.1700000000.backup`.
+fn copied(mut name: &str) -> &str {
+    let is_time = |part: &str| {
+        part.starts_with(|c: char| c.is_ascii_digit())
+            && part.chars().all(|c| c.is_ascii_digit() || c == '-')
+    };
+    loop {
+        let copy = COPY_ENDINGS.iter().find_map(|end| name.strip_suffix(end));
+        let timed = || name.rsplit_once('.').filter(|(_, part)| is_time(part));
+        match copy.or_else(|| timed().map(|(of, _)| of)) {
+            Some(of) => name = of,
+            None => return name,
+        }
+    }
+}
+
+/// Whether `name` is one of [`SSH_KEYS`], with a suffix or none. One with a dot is another kind
+/// of file, such as the public key `id_rsa_work.pub` or the source file `id_rsa_test.go`.
+fn is_ssh_key(name: &str) -> bool {
+    let suffix = SSH_KEYS.iter().find_map(|key| name.strip_prefix(key));
+    suffix.is_some_and(|it| {
+        it.is_empty() || !it.starts_with(char::is_alphabetic) && !it.contains('.')
+    })
 }
 
 /// The files in `held_back` on one line, each with why it was held back.
@@ -450,6 +472,14 @@ mod tests {
             "dist.p12",
             "example.com.key",
             "template.pem.old",
+            ".ssh/id_ed25519_work",
+            "id_rsa-deploy",
+            "id_rsa2",
+            "id_ecdsa_sk",
+            "id_dsa_example",
+            "id_ed25519_work.bak",
+            "terraform.tfstate.1700000000.backup",
+            "terraform.tfstate.2026-12-26",
         ];
         let reviewed = [
             ".env.example",
@@ -466,6 +496,15 @@ mod tests {
             "server.pem.example",
             ".environment",
             "app.json.bak",
+            "id_ed25519_work.pub",
+            "id_ed25519_work.pub.bak",
+            "id_rsa_test.go",
+            "id_rsa.md",
+            "id_rsaTests",
+            "valid_rsa",
+            "report.1700000000.backup",
+            "notes.2026-12-26",
+            "tfstate.md",
         ];
 
         assert_eq!(secret.iter().find(|path| !is_secret(path)), None);

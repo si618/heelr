@@ -1005,8 +1005,8 @@ old_commit: string | null,
  */
 merged_note: string | null, 
 /**
- * Which new files are held back from the round, one made since included, and how to add
- * one. Null when none is.
+ * The new files held back from the round or since it opened, and the command that adds one,
+ * as one text. Null when none is held back.
  */
 held_back_note: string | null, 
 /**

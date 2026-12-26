@@ -459,6 +459,7 @@ fn read_again(
     if wanted <= 1
         || fixes::last_delivered(space, &last.root)?.is_none()
         || lacks_reviewer(space, worktree, last)?
+        || worker_has_fixes(space, worktree, rounds)?
     {
         return Ok(None);
     }
@@ -639,6 +640,25 @@ fn ran_out(space: &Space, worktree: &str, sent_on: &BTreeSet<u32>, n: u32, allow
     })
 }
 
+/// Whether the worker still has an earlier round's findings to fix, and hasn't delivered since
+/// that round opened. The latest of `rounds` was then opened by hand, as `--include` opens one.
+fn worker_has_fixes(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<bool> {
+    let earlier = rounds.split_last().map_or(&[][..], |(_, earlier)| earlier);
+    let written = |round: &&Round| space.fixes(worktree, round.n).exists();
+    let Some(round) = earlier.iter().rev().find(written) else {
+        return Ok(false);
+    };
+    // A review that stopped kept the round's findings for the engineer.
+    let sent_on = sent_on(space, worktree)?;
+    Ok(!ran_out(
+        space,
+        worktree,
+        &sent_on,
+        round.n,
+        rounds_allowed(space, round)?,
+    ) && !fixes::delivered_since(space, &round.root, round.at)?)
+}
+
 /// The rounds of the review of `worktree` that the engineer finished by choosing something
 /// to fix. A question, an approval, and `Leave it` alone send nothing to fix.
 fn sent_on(space: &Space, worktree: &str) -> anyhow::Result<BTreeSet<u32>> {
@@ -774,9 +794,12 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         open => format!(", {} still open", findings(open)),
     };
     let allowed = rounds_allowed(space, round)?;
+    let has_fixes = worker_has_fixes(space, worktree, rounds)?;
     let (close, detail) = match stopped {
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
+        // Its next delivery opens the round that says whether they're fixed.
+        None if has_fixes && fixes.iter().all(|fix| fix.declined()) => return Ok(None),
         None if fixes.is_empty() => (
             Close::Ready,
             format!("round {n} found nothing to fix{still_open}"),

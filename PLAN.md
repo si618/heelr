@@ -156,6 +156,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
     - `<worktree>.round-<n>.verifier.md`: the brief its verifier read
     - `<worktree>.round-<n>.fixes.md`: the findings a round handed back
     - `<worktree>.round-<n>.held-back`: the new files held back since a round opened, when no round opened after it
+    - `<worktree>.round-<n>.included`: the files the review includes, when an `--include` since that round opened none
     - `<worktree>.submission-<id>.md`: each round the engineer submitted
 - **Per demo that ended:** `demos/<started>/` holds what `heelr demo end` kept of a demo, with the files a space's folder has and the demo's `demo.json`. No space's id leads there: [Demo](docs/demo.md).
 - **For all of them:** `reflector.lock` is locked by a command from before it looks for a reflector that still reads until its own has started, so two at once start one. `heelr clean` locks it while it removes closed spaces and kept demos, so neither goes while a reflector for it is being started.

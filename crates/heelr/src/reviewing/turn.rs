@@ -1327,6 +1327,7 @@ mod tests {
     #[test]
     fn turn_ended_counts_a_finding_declined_in_an_earlier_round_as_open_when_the_run_is_ready() {
         let (_state, repo, space, hc) = answered(Proposal::Wontfix);
+        deliver_at(&space, Some(repo.path()), 11);
         next_round(&space, &repo, 11);
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 12).unwrap();
 
@@ -1346,6 +1347,7 @@ mod tests {
         let (_state, repo, space) = confirmed();
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        deliver_at(&space, Some(repo.path()), 11);
         next_round(&space, &repo, 11);
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 12).unwrap();
 
@@ -1365,6 +1367,7 @@ mod tests {
         let (_state, repo, space, hc) = answered(Proposal::Wontfix);
         let leave = Some((crate::decisions::Action::Leave, None, None));
         crate::decisions::decide(&space, repo.path(), "F1", leave, 11).unwrap();
+        deliver_at(&space, Some(repo.path()), 12);
         next_round(&space, &repo, 12);
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 13).unwrap();
 
@@ -1377,6 +1380,55 @@ mod tests {
                 "round 2 found nothing to fix, 1 finding still open"
             )
         );
+    }
+
+    #[test]
+    fn turn_ended_keeps_a_review_open_when_an_include_opened_its_round_before_the_fixes_came() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        include_and_find_nothing(&space, &repo, 11);
+
+        let waits = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 12);
+        deliver_at(&space, Some(repo.path()), 13);
+        let delivered = of_run(&hc, &space, "sp1", "fix-anchors", 14);
+
+        assert_eq!(waits.closed, None);
+        assert_eq!(
+            delivered.closed,
+            closed(
+                Close::Ready,
+                "round 2 found nothing to fix, 1 finding still open"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_ends_a_review_whose_included_round_follows_one_kept_for_the_engineer() {
+        let (_state, repo, space) = third_round_confirmed();
+        let hc = with_worker();
+        let stopped = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        include_and_find_nothing(&space, &repo, 11);
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 12);
+
+        assert_eq!(stopped.closed.map(|it| it.close), Some(Close::Stopped));
+        assert_eq!(said.closed.map(|it| it.close), Some(Close::Ready));
+    }
+
+    #[test]
+    fn turn_ended_reads_no_round_again_while_the_worker_still_has_findings_to_fix() {
+        let (state, repo, space) = confirmed();
+        let file = state.path().join("settings.json");
+        crate::settings::fixture::recorded(&file, r#"{"review": {"clean_rounds": 2}}"#);
+        let space = space.with_settings(Some(file));
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        include_and_find_nothing(&space, &repo, 11);
+
+        turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 12);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 2);
     }
 
     #[test]

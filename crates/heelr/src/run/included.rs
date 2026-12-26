@@ -11,11 +11,36 @@ use crate::state::{Space, worktree_name};
 /// What this reads of a round. The round's own type is in a module that depends on this one.
 #[derive(Deserialize)]
 struct Round {
+    n: u32,
     at: u64,
     root: PathBuf,
     snapshot: String,
     #[serde(default)]
     included: Vec<String>,
+}
+
+/// Keeps `included`, for an `--include` that opened no round after round `n`.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when the file can't be written.
+pub(crate) fn keep(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+    included: &[String],
+) -> anyhow::Result<()> {
+    space.included(worktree, n).append(&included)?;
+    Ok(())
+}
+
+/// What [`keep`] last kept since round `n`. `None` when it kept nothing.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when the file can't be read.
+pub(crate) fn kept(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Option<Vec<String>>> {
+    Ok(space.included(worktree, n).read()?.records.pop())
 }
 
 /// The rounds of the review of the worktree at `root`, the oldest first. A log that can't be
@@ -34,7 +59,10 @@ pub(super) fn by(space: &Space, root: &Path, at: Option<u64>) -> Vec<String> {
     rounds(space, root)
         .into_iter()
         .rfind(|round| at.is_none_or(|at| round.at <= at))
-        .map_or_else(Vec::new, |round| round.included)
+        .map_or_else(Vec::new, |round| {
+            let kept = kept(space, &worktree_name(root), round.n);
+            kept.ok().flatten().unwrap_or(round.included)
+        })
 }
 
 /// The latest round of a review that includes a file it didn't at a delivery.
@@ -58,10 +86,11 @@ impl Since {
 /// isn't in `then`, what the review included at a delivery.
 pub(super) fn since(space: &Space, root: &Path, then: &[String]) -> Option<Since> {
     let last = rounds(space, root).pop()?;
-    let mut later = last.included.clone();
+    let included = by(space, root, None);
+    let mut later = included.clone();
     later.retain(|file| !then.contains(file));
     (!later.is_empty()).then_some(Since {
-        included: last.included,
+        included,
         snapshot: last.snapshot,
         later,
     })
