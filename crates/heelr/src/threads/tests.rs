@@ -516,4 +516,21 @@ fn a_mark_on_a_finding_the_engineer_left_leaves_it_as_it_is() {
         (thread.group, thread.state.as_str(), thread.is_marked),
         (Group::Settled, LEFT, false)
     );
+    assert!(!thread.unopened);
+}
+
+#[test]
+fn a_mark_that_answers_a_question_on_a_finding_the_engineer_left_is_an_answer_to_open() {
+    let (_state, repo, space) = found(Severity::Must);
+    decide(&space, &repo, "F1", Action::Leave);
+    let (hc, folder) = (with_worker(), repo.path());
+    approve(&hc, &space, folder, 6).unwrap();
+    let on = Some(decisions::On::from("F1"));
+    ask::ask(&hc, &space, "sp1", folder, on, Words::default(), 7).unwrap();
+
+    reply(&space, &repo, "F1", Proposal::Fixed);
+
+    let thread = listed(&space, &repo).remove(0);
+    assert_eq!((thread.state.as_str(), thread.asking), (LEFT, false));
+    assert!(thread.unopened);
 }

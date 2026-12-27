@@ -459,7 +459,7 @@ A fix can cover a finding nobody asked the worker to fix. The worker says so, an
 - **A mark is the worker's claim, so it hides nothing.** The thread says `the worker marked it fixed`, with the commit when there is one, and stays in `Marked fixed by the worker` until the engineer decides it. The news and the line at the top count it apart.
 - **A mark changes nothing about what the worker owes.** `reviewing/debt.rs` reads what was sent to the worker, and a marked finding wasn't. A `must` kept for the engineer still stops the review after it's marked.
 - **The next round's reviewer checks it.** The brief of the reviewer that raised it lists the claim, and says to record the finding again when the code still has it. The new record is a finding of its own, with a verdict of its own.
-- **A mark on a finding the engineer left changes nothing.** It stays left as it is, and no later round is asked to check it.
+- **A mark on a finding the engineer left changes nothing.** It stays left as it is, the finish list doesn't have it, and no later round is asked to check it. When the engineer has asked a question in the thread, the reply is still an answer for them to open.
 - **A decision reopens it.** `Fix it` sends it to the worker, whose next `--fixed` settles it as any fix does. `Leave it` settles it.
 
 ## Where a review stands
