@@ -10,6 +10,7 @@ use super::advance::{advance, lacks_reviewer, said};
 use super::agents::named;
 use super::stuck::{self, Stopped, Stuck};
 use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
+use crate::clock::Clock;
 use crate::error::Error;
 use crate::findings::{self, Judged, Verdict};
 use crate::fixes;
@@ -25,9 +26,17 @@ pub fn turn_ended(
     space_id: &str,
     ended: &Ended,
     delivered: Option<&Path>,
-    at: u64,
+    clock: impl Clock,
 ) -> Said {
-    turn_ended_among(hc, space, space_id, ended, &BTreeSet::new(), delivered, at)
+    turn_ended_among(
+        hc,
+        space,
+        space_id,
+        ended,
+        &BTreeSet::new(),
+        delivered,
+        clock,
+    )
 }
 
 /// Acts on a review's agent whose turn ended, and says what came of it. A reviewer that
@@ -44,7 +53,7 @@ pub fn turn_ended_among(
     ended: &Ended,
     stopped: &BTreeSet<String>,
     delivered: Option<&Path>,
-    at: u64,
+    clock: impl Clock,
 ) -> Said {
     let worktree = &ended.worktree;
     let owed_still = || Owed {
@@ -165,7 +174,7 @@ pub fn turn_ended_among(
     }
     let mut news = None;
     let advanced = advance(
-        hc, space, space_id, worktree, delivered, at, &mut lines, &mut news,
+        hc, space, space_id, worktree, delivered, &clock, &mut lines, &mut news,
     );
     // The last of a round's reviewers to read has finished, and others of the round
     // stopped while it read, so the news of them that waited goes now.

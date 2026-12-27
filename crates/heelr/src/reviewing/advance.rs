@@ -14,6 +14,7 @@ use super::unstarted::{self, Look};
 use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
+use crate::clock::Clock;
 use crate::error::{Error, error_of};
 use crate::findings::{self, Entry, Judged, Reviewer};
 use crate::fixes::{self, Reached};
@@ -158,10 +159,11 @@ pub(super) fn advance(
     space_id: &str,
     worktree: &str,
     delivered: Option<&Path>,
-    at: u64,
+    clock: &impl Clock,
     lines: &mut Vec<String>,
     news: &mut Option<Closed>,
 ) -> Result<Advanced, (anyhow::Error, Option<PathBuf>)> {
+    let at = clock.now();
     let owed = || delivered.map(Path::to_path_buf);
     // Whether a reviewer's model was refused. The round holds the delivery then, and trying
     // again mustn't open another over what the worker does meanwhile.
@@ -217,7 +219,7 @@ pub(super) fn advance(
         let handed = if judging {
             Handed::default()
         } else {
-            hand_back(hc, space, space_id, worktree, &rounds, at, lines, news)?
+            hand_back(hc, space, space_id, worktree, &rounds, clock, lines, news)?
         };
         let handing_back = !judging && !handed.all_went;
         // A reviewer that runs, or findings a worker hasn't got yet, mean the review goes on.
@@ -550,7 +552,7 @@ fn hand_back(
     space_id: &str,
     worktree: &str,
     rounds: &[Round],
-    at: u64,
+    clock: &impl Clock,
     lines: &mut Vec<String>,
     news: &mut Option<Closed>,
 ) -> anyhow::Result<Handed> {
@@ -562,7 +564,7 @@ fn hand_back(
     let given = given(space, worktree)?;
     for round in rounds {
         let heading = heading(worktree, round.n);
-        match unstarted::look(hc, space, space_id, worktree, round.n, at)? {
+        match unstarted::look(hc, space, space_id, worktree, round.n, clock.now())? {
             Some(Look::Waiting) => handed.all_went = false,
             Some(Look::Taken(line)) => {
                 lines.push(format!(
@@ -611,12 +613,20 @@ fn hand_back(
         let going = new.iter().map(|thread| thread.finding.id.clone()).collect();
         let sent = match fixes::run_in(space, round)? {
             None => continue,
-            Some(run) => {
-                unstarted::expect(hc, space, space_id, worktree, round.n, (run, going), at)
-            }
+            Some(run) => unstarted::expect(
+                hc,
+                space,
+                space_id,
+                worktree,
+                round.n,
+                (run, going),
+                clock.now(),
+            ),
         }
         .and_then(|expected| {
-            let sent = fixes::hand_back(hc, space, space_id, worktree, round, &fixes, &written, at);
+            let sent = fixes::hand_back(
+                hc, space, space_id, worktree, round, &fixes, &written, clock,
+            );
             expected.undo();
             sent.map_err(Into::into)
         });
@@ -633,7 +643,7 @@ fn hand_back(
                 // that Heelr started again and that didn't take its task won't take it later.
                 let grace = !back.line_sent
                     && back.reached == Reached::Live
-                    && unstarted::note(space, worktree, round.n, &back, at).is_ok();
+                    && unstarted::note(space, worktree, round.n, &back, clock.now()).is_ok();
                 if grace {
                     line.push_str(
                         "\nits agent hasn't started a turn on the line yet, so the watcher looks again at each heartbeat",

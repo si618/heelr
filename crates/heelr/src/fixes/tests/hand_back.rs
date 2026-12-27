@@ -20,7 +20,7 @@ fn hand_back_writes_the_findings_and_sends_the_worker_one_line_that_names_them()
         &round,
         &to_fix(&threads),
         &BTreeSet::new(),
-        6,
+        &6,
     )
     .unwrap();
 
@@ -62,7 +62,7 @@ fn hand_back_goes_to_the_run_delivered_last_in_the_worktree() {
         &round_one(&space, &repo),
         &to_fix(&threads),
         &BTreeSet::new(),
-        6,
+        &6,
     )
     .unwrap()
     .unwrap();
@@ -87,7 +87,7 @@ fn hand_back_hands_nothing_back_when_no_run_was_delivered_in_the_worktree() {
         &round_one(&space, &repo),
         &to_fix(&threads),
         &BTreeSet::new(),
-        6,
+        &6,
     )
     .unwrap();
 
@@ -351,7 +351,7 @@ fn hand_back_removes_the_file_when_the_line_is_not_sent() {
         &round_one(&space, &repo),
         &to_fix(&threads),
         &BTreeSet::new(),
-        6,
+        &6,
     );
 
     assert_matches!(result, Err(Error::HcFailed { .. }));
@@ -383,7 +383,7 @@ fn hand_back_since(
         &round_one(space, repo),
         &to_fix(&threads),
         &written(space, &name_of(repo), 1).unwrap(),
-        6,
+        &6,
     )
 }
 

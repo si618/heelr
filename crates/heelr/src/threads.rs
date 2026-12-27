@@ -110,6 +110,9 @@ pub struct Thread {
     /// Whether the worker answered the engineer, who hasn't opened the answer.
     pub unopened: bool,
     pub said: Vec<Said>,
+    /// When the worker last answered.
+    #[serde(skip)]
+    pub(crate) answered_at: Option<u64>,
     /// When the worker last said it fixed it.
     #[serde(skip)]
     pub(crate) fixed_at: Option<u64>,
@@ -410,6 +413,7 @@ fn thread(
         asking: now.asking,
         unopened: now.unopened,
         said,
+        answered_at: now.answered,
         fixed_at: now.fixed_at,
         given_at: now.given_at,
         owed: now.owed,

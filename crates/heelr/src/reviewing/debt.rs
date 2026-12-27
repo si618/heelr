@@ -56,10 +56,8 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     let is_open = |went: &u64| delivered.iter().all(|it| it.began_at() <= *went);
     let mut handed = BTreeMap::new();
     for round in rounds {
-        if let Some(went) = fixes::handed_at(space, worktree, round.n).filter(is_open) {
-            let ids = fixes::written(space, worktree, round.n)?;
-            handed.extend(ids.into_iter().map(|id| (id, went)));
-        }
+        let went = fixes::handed_at(space, worktree, round.n)?;
+        handed.extend(went.into_iter().filter(|(_, went)| is_open(went)));
     }
     let entries = waiting::as_sent(space, worktree, findings::entries(space, worktree)?)?;
     let ids: BTreeSet<String> = handed.keys().cloned().collect();
@@ -67,10 +65,10 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     for thread in threads::all(&entries, &ids) {
         let given = thread.given_at.filter(is_open);
         let handed = thread.ids.iter().filter_map(|id| handed.get(id).copied());
-        let Some(went) = handed.chain(given).max() else {
+        if handed.chain(given).next().is_none() {
             continue;
-        };
-        match change(space, rounds, delivered.first(), &thread, went)? {
+        }
+        match change(space, rounds, delivered.first(), &thread)? {
             Change::Waits => {
                 debt.waits = true;
                 debt.is_watched |= given.is_some() || thread.round < last.n;
@@ -82,18 +80,18 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     Ok(debt)
 }
 
-/// Where the change that `thread` gave the worker at `went` stands. `last` is the last delivery.
+/// Where the change that `thread` gave the worker stands. `last` is the last delivery.
 fn change(
     space: &Space,
     rounds: &[Round],
     last: Option<&Progress>,
     thread: &Thread,
-    went: u64,
 ) -> anyhow::Result<Change> {
-    if thread.owed {
+    // An answer from before a submission that waited went isn't to what it asked for.
+    if thread.owed || thread.given_at > thread.answered_at {
         return Ok(Change::Waits);
     }
-    if !thread.fixed || thread.fixed_at < Some(went) {
+    if !thread.fixed {
         return Ok(Change::Settled);
     }
     let Some(last) = last.filter(|last| run::unchanged(space, last) == Some(true)) else {
@@ -369,18 +367,62 @@ mod tests {
         space.progress().append(&delivery).unwrap();
     }
 
-    #[test]
-    fn a_finding_fixed_before_a_later_one_of_its_round_went_is_not_claimed_again() {
+    /// What the worker owes once F1 went at 9 and was marked fixed, `then` ran, F2 of the same
+    /// round went at 13, and the worker turned F2 down.
+    fn owes_after_a_later_finding(then: impl Fn(&Space, &TempDir)) -> (Debt, Debt) {
         let (_state, repo, space, hc) = handed_back_with_one_not_judged();
         findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
-        deliver_tree(&space, &repo, 11);
+        then(&space, &repo);
         findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 12).unwrap();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 13);
         let has_the_second = debt_of(&space, &repo);
         findings::reply(&space, repo.path(), "F2", Proposal::Wontfix, "no", 14).unwrap();
+        (has_the_second, debt_of(&space, &repo))
+    }
 
-        assert!(has_the_second.is_owed());
-        assert_eq!(debt_of(&space, &repo), Debt::default());
+    #[test]
+    fn a_finding_delivered_before_a_later_one_of_its_round_went_is_not_owed_again() {
+        let (has_the_second, after) =
+            owes_after_a_later_finding(|space, repo| deliver_tree(space, repo, 11));
+
+        assert!(has_the_second.waits);
+        assert_eq!(after, Debt::default());
+    }
+
+    #[test]
+    fn a_finding_never_delivered_is_still_owed_once_a_later_one_of_its_round_went() {
+        let (_, after) = owes_after_a_later_finding(|space, repo| {
+            // The last delivery, so the work reads as unchanged since.
+            deliver_tree(space, repo, 8);
+        });
+
+        assert_eq!(after.claimed, ["F1"]);
+    }
+
+    #[test]
+    fn a_later_finding_goes_beside_a_record_from_before_heelr_was_updated() {
+        let (has_the_second, after) = owes_after_a_later_finding(|space, repo| {
+            fs::write(space.handed(&name_of(repo), 1), "1").unwrap();
+            deliver_tree(space, repo, 11);
+        });
+
+        assert!(has_the_second.waits);
+        assert_eq!(after, Debt::default());
+    }
+
+    #[test]
+    fn a_delivery_that_began_while_the_step_ran_is_not_the_fix_of_what_it_then_sent() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        deliver_at(&space, Some(repo.path()), 10);
+        // The step starts at 9, and it's 11 once it's about to type its line.
+        let going = space.unstarted(&name_of(&repo), 1);
+        let clock = || if going.exists() { 11 } else { 9 };
+
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, clock);
+
+        assert_eq!(hc.sent.borrow().len(), 1);
+        assert!(debt_of(&space, &repo).is_owed());
     }
 
     #[test]
@@ -532,5 +574,30 @@ mod tests {
         let ends = ends_by_hand(&hc, &space, &repo);
 
         assert_eq!(ends, [None, Some(Close::Ready)]);
+    }
+
+    /// The review of a comment whose submission, made at 6, went to a blocked worker at 9, after
+    /// the worker did what `meanwhile` does.
+    fn held(meanwhile: impl Fn(&Space, &TempDir)) -> Debt {
+        let (_state, repo, space, mut hc) = commented();
+        deliver_tree(&space, &repo, 5);
+        hc.terminals.last_mut().unwrap().status = Some(reported("blocked"));
+        submit::fixture::send(&hc, &space, repo.path(), 6).unwrap();
+        meanwhile(&space, &repo);
+        hc.terminals.last_mut().unwrap().status = Some(reported("working"));
+        crate::waiting::deliver(&hc, &space, "sp1", 9).unwrap();
+        debt_of(&space, &repo)
+    }
+
+    #[test]
+    fn an_answer_made_while_a_submission_waited_does_not_answer_it() {
+        let owes = [Proposal::Fixed, Proposal::Wontfix].map(|proposes| {
+            held(|space, repo| {
+                findings::reply(space, repo.path(), "C1", proposes, "x", 7).unwrap();
+            })
+            .waits
+        });
+
+        assert_eq!(owes, [true; 2]);
     }
 }

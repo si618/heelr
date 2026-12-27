@@ -7,6 +7,7 @@ use super::advance::{advance, said};
 use super::settings::reviews_on;
 use super::{Close, Closed, Said};
 use crate::checks;
+use crate::clock::Clock;
 use crate::git;
 use crate::hc::Hc;
 use crate::review;
@@ -17,7 +18,7 @@ use crate::state::Space;
 /// of it. A review that doesn't start never stops the watcher: the line says why, and
 /// what the review still owes is tried again later, so a run is never left unreviewed
 /// without a word.
-pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -> Said {
+pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, clock: impl Clock) -> Said {
     match reviewed_in(space, run) {
         Ok(Ok((folder, worktree))) => {
             let mut lines = Vec::new();
@@ -28,7 +29,7 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
                 space_id,
                 &worktree,
                 Some(&folder),
-                at,
+                &clock,
                 &mut lines,
                 &mut news,
             );

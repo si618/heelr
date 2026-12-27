@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Clock;
 use crate::error::{Error, advice};
 use crate::findings::{Judged, Severity, Verdict};
 use crate::git;
@@ -123,7 +124,7 @@ pub(crate) fn hand_back(
     round: &Round,
     fixes: &[&Judged],
     written: &BTreeSet<String>,
-    at: u64,
+    clock: &impl Clock,
 ) -> Result<Option<HandedBack>, Error> {
     let Some(run) = run_in(space, round)? else {
         return Ok(None);
@@ -160,8 +161,15 @@ pub(crate) fn hand_back(
         pointer: &pointer,
     };
     let live = live_terminals(hc, space_id)?;
-    // Written before the line goes, so a watcher that ends in between leaves the record.
-    let handed = Undo::write(space.handed(worktree, round.n), &at.to_string())?;
+    // Written before the line goes, so a watcher that ends in between leaves the record. The clock
+    // is asked here because a delivery that began earlier can't hold the fix.
+    let handed = Undo::of(space.handed(worktree, round.n));
+    let mut went = handed.before.clone().unwrap_or_default();
+    let at = clock.now();
+    for id in &findings {
+        let _ = write!(went, "\n{id} {at}");
+    }
+    write_whole(&handed.path, &went)?;
     let sent = send(hc, space, space_id, live, worktree, round, run, &parcel)
         .inspect_err(|_| handed.undo())?;
     Ok(Some(HandedBack {
@@ -186,12 +194,6 @@ impl Undo {
     pub(crate) fn of(path: PathBuf) -> Self {
         let before = fs::read_to_string(&path).ok();
         Self { path, before }
-    }
-
-    fn write(path: PathBuf, text: &str) -> Result<Self, Error> {
-        let undo = Self::of(path);
-        write_whole(&undo.path, text)?;
-        Ok(undo)
     }
 
     /// Puts back what the file held, or removes the file when there was none.
@@ -446,12 +448,26 @@ pub(crate) fn delivery_of(space: &Space, round: &Round) -> Result<Option<Progres
         .find(|progress| progress.at <= round.at))
 }
 
-/// When findings of round `n` of the review of `worktree` last went to the worker. `None` when
-/// none did, as in a round kept for the engineer. A file from before 2026-12-27 holds when the
-/// last delivery before them was made, and a later delivery is their fix by either time.
-pub(crate) fn handed_at(space: &Space, worktree: &str, n: u32) -> Option<u64> {
-    let handed = fs::read_to_string(space.handed(worktree, n)).ok()?;
-    handed.parse().ok()
+/// When each finding that round `n` of the review of `worktree` handed back went to the worker, by
+/// id. None did in a round kept for the engineer. docs/review.md: "The watcher's part as built".
+pub(crate) fn handed_at(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    let Ok(handed) = fs::read_to_string(space.handed(worktree, n)) else {
+        return Ok(BTreeMap::new());
+    };
+    // A file from before 2026-12-27 is one time, with no id: the last delivery before they went.
+    let of_all = handed.lines().find_map(|line| line.parse().ok());
+    let named = |id: &str| {
+        let mut lines = handed.lines().rev();
+        lines.find_map(|line| line.strip_prefix(id)?.strip_prefix(' ')?.parse().ok())
+    };
+    let written = written(space, worktree, n)?.into_iter();
+    Ok(written
+        .filter_map(|id| named(&id).or(of_all).map(|went| (id, went)))
+        .collect())
 }
 
 /// The top folder of the worktree `run` was last delivered in, when no other run was since.
