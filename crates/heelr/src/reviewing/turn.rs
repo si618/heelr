@@ -28,15 +28,8 @@ pub fn turn_ended(
     delivered: Option<&Path>,
     clock: impl Clock,
 ) -> Said {
-    turn_ended_among(
-        hc,
-        space,
-        space_id,
-        ended,
-        &BTreeSet::new(),
-        delivered,
-        clock,
-    )
+    let none = BTreeSet::new();
+    turn_ended_among(hc, space, space_id, ended, &none, delivered, clock)
 }
 
 /// Acts on a review's agent whose turn ended, and says what came of it. A reviewer that

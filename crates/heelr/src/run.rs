@@ -426,16 +426,17 @@ pub fn deliver(
     let space = Space::new(root, &worker.space)?;
     let (tree, held_back) = freeze_work(&space, folder)
         .map_or((None, Vec::new()), |work| (Some(work.id), work.held_back));
+    let work = Work {
+        folder,
+        tree,
+        began,
+    };
     let progress = worker.record(
         hc,
         &space,
         text.unwrap_or("ready"),
         Some(100),
-        Some(Work {
-            folder,
-            tree,
-            began,
-        }),
+        Some(work),
         at,
     )?;
 

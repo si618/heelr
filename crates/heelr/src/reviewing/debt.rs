@@ -2,7 +2,7 @@
 //! submission, or through the drover, until a delivery that began after it can hold it. The end of
 //! a round, a watcher that starts, and the end of the worker's turn all ask here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::findings;
 use crate::fixes;
@@ -10,7 +10,7 @@ use crate::git;
 use crate::review::{self, Round};
 use crate::run::{self, Progress};
 use crate::state::Space;
-use crate::threads::{self, Thread};
+use crate::threads::{self, Made, Thread};
 use crate::waiting;
 
 /// What the worker of a review was given and hasn't delivered.
@@ -54,21 +54,20 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     };
     let delivered = fixes::delivered_in(space, &last.root)?;
     let is_open = |went: &u64| delivered.iter().all(|it| it.began_at() <= *went);
-    let mut handed = BTreeMap::new();
+    let mut handed = BTreeSet::new();
     for round in rounds {
-        let went = fixes::handed_at(space, worktree, round.n)?;
-        handed.extend(went.into_iter().filter(|(_, went)| is_open(went)));
+        let went = fixes::handed_at(space, worktree, round.n)?.into_iter();
+        handed.extend(went.filter(|(_, went)| is_open(went)).map(|(id, _)| id));
     }
     let entries = waiting::as_sent(space, worktree, findings::entries(space, worktree)?)?;
-    let ids: BTreeSet<String> = handed.keys().cloned().collect();
     let mut debt = Debt::default();
-    for thread in threads::all(&entries, &ids) {
+    for thread in threads::all(&entries, &handed) {
         let given = thread.given_at.filter(is_open);
-        let handed = thread.ids.iter().filter_map(|id| handed.get(id).copied());
-        if handed.chain(given).next().is_none() {
+        let is_handed = thread.ids.iter().any(|id| handed.contains(id));
+        if !is_handed && given.is_none() {
             continue;
         }
-        match change(space, rounds, delivered.first(), &thread)? {
+        match change(space, rounds, delivered.first(), &thread, is_handed)? {
             Change::Waits => {
                 debt.waits = true;
                 debt.is_watched |= given.is_some() || thread.round < last.n;
@@ -86,6 +85,7 @@ fn change(
     rounds: &[Round],
     last: Option<&Progress>,
     thread: &Thread,
+    is_handed: bool,
 ) -> anyhow::Result<Change> {
     // An answer from before a submission that waited went isn't to what it asked for.
     if thread.owed || thread.given_at > thread.answered_at {
@@ -97,9 +97,11 @@ fn change(
     let Some(last) = last.filter(|last| run::unchanged(space, last) == Some(true)) else {
         return Ok(Change::Waits);
     };
-    // The drover can record a fix after the worker delivered it.
+    // Only a fix the drover passed on can be delivered before Heelr hears of it.
+    let passed_on = |made: &Made| !is_handed && made.made.is_passed_on();
     let read = rounds.iter().find(|round| round.n == thread.round);
     if let (Some(round), Some(tree)) = (read, &last.tree)
+        && thread.decision.as_ref().is_some_and(passed_on)
         && last.at > round.at
         && !git::changes(&round.root, &round.snapshot, tree)?.is_empty()
     {
@@ -110,10 +112,6 @@ fn change(
 
 /// Why the review of `run` stops when its worker's turn ends as the work stands: the worker says
 /// it fixed something, and changed and delivered nothing. `None` when it doesn't.
-///
-/// # Errors
-///
-/// As [`of`], and when the space's progress can't be read.
 pub(crate) fn claimed(space: &Space, run: &str) -> anyhow::Result<Option<String>> {
     let Some(root) = fixes::delivered_at(space, run)? else {
         return Ok(None);
@@ -143,7 +141,7 @@ mod tests {
     use super::*;
     use crate::ask::ask;
     use crate::comments::{self, Said as Words};
-    use crate::decisions::{On, Relay, relay as relay_to};
+    use crate::decisions::{On, Relay, decide, relay as relay_to};
     use crate::findings::{Proposal, Report, Reviewer, Severity};
     use crate::hc::fake::{FakeHc, reported};
     use crate::record::Action;
@@ -445,6 +443,56 @@ mod tests {
         assert!(debt_of(&space, &repo).is_owed());
     }
 
+    fn passed_on_fix() -> Relay {
+        Relay {
+            action: Action::Fix,
+            words: "y".to_string(),
+            passed_on: true,
+        }
+    }
+
+    /// What the worker owes once `gives` gave it F1, after a delivery of other work that began at 5
+    /// and ended at 10, when it then marks F1 fixed and changes nothing.
+    fn claimed_after_other_work(gives: impl Fn(&FakeHc, &Space, &TempDir)) -> Debt {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        fs::write(repo.path().join("other.txt"), "other\n").unwrap();
+        let delivery = Progress {
+            tree: run::work_tree(&space, repo.path()),
+            began: Some(5),
+            ..progress_at(repo.path(), 10)
+        };
+        space.progress().append(&delivery).unwrap();
+        gives(&hc, &space, &repo);
+        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 12).unwrap();
+        debt_of(&space, &repo)
+    }
+
+    #[test]
+    fn a_delivery_from_before_heelr_sent_a_change_is_not_its_fix_whatever_it_changed() {
+        let handed = claimed_after_other_work(|hc, space, repo| {
+            turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+        });
+        let sent = claimed_after_other_work(|hc, space, repo| {
+            decide(
+                space,
+                repo.path(),
+                "F1",
+                Some((Action::Fix, None, None)),
+                10,
+            )
+            .unwrap();
+            submit::fixture::send(hc, space, repo.path(), 11).unwrap();
+        });
+
+        let both = claimed_after_other_work(|hc, space, repo| {
+            turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+            relay_to(space, repo.path(), "F1", &passed_on_fix(), 11).unwrap();
+        });
+
+        assert_eq!([handed, sent, both].map(|debt| debt.claimed), [["F1"]; 3]);
+    }
+
     #[test]
     fn a_finding_marked_fixed_is_claimed_in_a_round_no_delivery_came_after() {
         let (_state, repo, space) = reviewed();
@@ -468,12 +516,7 @@ mod tests {
             include_and_find_nothing(space, repo, 11);
         };
         let passed_on = |_: &FakeHc, space: &Space, repo: &TempDir| {
-            let relay = Relay {
-                action: Action::Fix,
-                words: "y".to_string(),
-                passed_on: true,
-            };
-            relay_to(space, repo.path(), "F1", &relay, 9).unwrap();
+            relay_to(space, repo.path(), "F1", &passed_on_fix(), 9).unwrap();
         };
         type Gives<'a> = &'a dyn Fn(&FakeHc, &Space, &TempDir);
 

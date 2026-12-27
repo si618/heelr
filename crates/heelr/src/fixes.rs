@@ -199,11 +199,8 @@ impl Undo {
     /// Puts back what the file held, or removes the file when there was none.
     pub(crate) fn undo(&self) {
         let _ = match &self.before {
-            Some(before) => write_whole(&self.path, before),
-            None => fs::remove_file(&self.path).map_err(|source| Error::State {
-                path: self.path.clone(),
-                source,
-            }),
+            Some(before) => write_whole(&self.path, before).is_ok(),
+            None => fs::remove_file(&self.path).is_ok(),
         };
     }
 }

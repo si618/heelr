@@ -174,10 +174,6 @@ pub fn waited(space: &Space, worktree: &str) -> anyhow::Result<Vec<Waited>> {
 
 /// `entries`, the threads log of the review of `worktree`, with each submission that waited for a
 /// blocked worker at the time it went. One that still waits is after everything.
-///
-/// # Errors
-///
-/// Returns [`Error::State`] when the space's inbox log can't be read.
 pub(crate) fn as_sent(
     space: &Space,
     worktree: &str,
@@ -285,9 +281,8 @@ pub(crate) fn deliver(
             continue;
         }
         let id = &kept.submission;
-        let at = clock.now();
-        let line = match send(hc, space, space_id, &kept) {
-            Ok(sent) => {
+        let line = match send(hc, space, space_id, &kept, &clock) {
+            Ok((sent, at)) => {
                 space.inbox().append(&Record::Sent {
                     worktree: kept.worktree.clone(),
                     submission: id.clone(),
@@ -323,8 +318,15 @@ pub(crate) fn deliver(
     Ok(tried)
 }
 
-/// Sends the worker of the run that `kept` waits for the file `heelr review send` wrote.
-fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<Sent, Error> {
+/// Sends the worker of the run that `kept` waits for the file `heelr review send` wrote, and says
+/// when, as `clock` gave it just before the line.
+fn send(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    kept: &Waiting,
+    clock: &impl Clock,
+) -> Result<(Sent, u64), Error> {
     let rounds = review::rounds(space, &kept.worktree, &kept.root)?;
     let round = rounds
         .iter()
@@ -345,6 +347,7 @@ fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<S
     };
     // Each send lists the space again, because one before it might have started a worker.
     let live = live_terminals(hc, space_id)?;
+    let at = clock.now();
     fixes::send(
         hc,
         space,
@@ -355,6 +358,7 @@ fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<S
         kept.run.clone(),
         &parcel,
     )
+    .map(|sent| (sent, at))
 }
 
 #[cfg(test)]
@@ -528,12 +532,12 @@ mod tests {
         let (_state, _repo, space) = kept();
         let hc = with_worker();
 
-        // The time is how often the space was listed, which `deliver` does before it sends.
+        // The time is how often the space was listed, which each send does before its line.
         deliver(&hc, &space, "sp1", || u64::from(hc.listings.get())).unwrap();
 
         let log = fs::read_to_string(space.inbox().path()).unwrap();
         assert!(log.contains(r#""kind":"sent""#), "{log}");
-        assert!(log.lines().last().unwrap().contains(r#""at":1"#), "{log}");
+        assert!(log.lines().last().unwrap().contains(r#""at":2"#), "{log}");
     }
 
     #[test]
