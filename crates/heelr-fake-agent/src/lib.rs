@@ -55,8 +55,11 @@ pub enum Step {
     /// Finishes the review of the worktree in this folder, in the engineer's place: it reads
     /// the finish list, and does what the list's one button does.
     FinishReview(PathBuf),
-    /// Ends the turn, and waits for the next message, whatever it says.
+    /// Ends the turn, and waits for the next message. The engineer's question, or a submission
+    /// that asks for no fix, doesn't end the wait.
     WaitForMessage,
+    /// Answers each finding and comment the last message's submission names as fixed, with this note.
+    AnswerFixed(String),
     /// Ends the turn, and waits until each of these texts has arrived in a message. A
     /// message that holds none of them is passed over, so news of a run that failed
     /// doesn't count as news that it's ready.
@@ -445,6 +448,7 @@ pub fn play(world: &mut impl World, base: &Path) {
         world,
         base,
         state: String::new(),
+        fixes: no_submission(),
     };
     agent.world.print(PASTE_ON);
     agent.say(
@@ -481,6 +485,12 @@ struct Agent<'a, W: World> {
     base: &'a Path,
     /// The state it last reported.
     state: String,
+    /// The fixes that the message its scenario last waited for asks for, by id.
+    fixes: Result<Vec<String>, String>,
+}
+
+fn no_submission() -> Result<Vec<String>, String> {
+    Err("the last message names no submission".to_string())
 }
 
 impl<W: World> Agent<'_, W> {
@@ -522,6 +532,10 @@ impl<W: World> Agent<'_, W> {
                     }
                     Ok(())
                 }
+                Step::AnswerFixed(note) => self
+                    .fixes
+                    .clone()
+                    .and_then(|ids| self.answer(&ids, "--fixed", note)),
                 Step::WaitForAll(wanted) => {
                     let mut wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
                     while !wanted.is_empty() {
@@ -552,10 +566,8 @@ impl<W: World> Agent<'_, W> {
         true
     }
 
-    /// Ends the turn, waits for the next message, and starts work again. `None` when the
-    /// input ended first. A question of the engineer's is answered and
-    /// isn't the message the scenario waits for, because the engineer can send one at any
-    /// time. A nudge is read, and what `heelr news read` printed is the message.
+    /// Ends the turn and gives the message that ends the wait, or `None` when the input ended.
+    /// A question, or a submission that asks for no fix, is passed over. A nudge gives the news.
     fn wait(&mut self) -> Option<String> {
         loop {
             // A scenario that asks a question has already said it's blocked.
@@ -569,7 +581,18 @@ impl<W: World> Agent<'_, W> {
             }
             match asked_in(&message) {
                 Some(asked @ Asked::Question(_)) => self.apologise(&asked),
-                _ => return Some(message),
+                Some(asked) => {
+                    self.fixes = self.asked_of(&asked);
+                    // An approval that leaves a thread as it is names a submission too.
+                    if !self.fixes.as_ref().is_ok_and(Vec::is_empty) {
+                        return Some(message);
+                    }
+                    self.say("The engineer asks for no fix, so the work stays as it is.");
+                }
+                None => {
+                    self.fixes = no_submission();
+                    return Some(message);
+                }
             }
         }
     }
@@ -616,32 +639,33 @@ impl<W: World> Agent<'_, W> {
     /// Answers what the engineer sent with [`APOLOGY`], after [`APOLOGY_MS`]: a question,
     /// or each fix a submission asks for.
     fn apologise(&mut self, asked: &Asked) {
-        let heelr = |args: &[&str]| -> Vec<String> {
-            ["heelr", "review"]
-                .iter()
-                .chain(args)
-                .map(ToString::to_string)
-                .collect()
-        };
         self.say("The engineer wants an answer, and a fake agent has none to give.");
         self.world.sleep(APOLOGY_MS);
-        let ids = match asked {
-            Asked::Question(id) => Ok(vec![id.clone()]),
-            Asked::Submission(id) => self
-                .world
-                .output(&heelr(&["read", "--submission", id, "--json"]), self.base)
-                .and_then(|printed| to_answer(&printed)),
-        };
-        let answered = ids.and_then(|ids| {
-            ids.iter().try_for_each(|id| {
-                let reply = heelr(&["reply", id, "--answered", "--note", APOLOGY]);
-                self.world.run(&reply, self.base)
-            })
-        });
-        match answered {
+        let ids = self.asked_of(asked);
+        match ids.and_then(|ids| self.answer(&ids, "--answered", APOLOGY)) {
             Ok(()) => self.say("Answered with an apology."),
             Err(why) => self.say(&format!("couldn't answer the engineer: {why}")),
         }
+    }
+
+    /// The threads `asked` wants an answer in, by id.
+    fn asked_of(&mut self, asked: &Asked) -> Result<Vec<String>, String> {
+        match asked {
+            Asked::Question(id) => Ok(vec![id.clone()]),
+            Asked::Submission(id) => {
+                let read = ["heelr", "review", "read", "--submission", id, "--json"];
+                let printed = self.world.output(&read.map(String::from), self.base)?;
+                to_answer(&printed)
+            }
+        }
+    }
+
+    /// Replies to each of these threads, with `outcome`, an option of `heelr review reply`.
+    fn answer(&mut self, ids: &[String], outcome: &str, note: &str) -> Result<(), String> {
+        ids.iter().try_for_each(|id| {
+            let reply = ["heelr", "review", "reply", id, outcome, "--note", note];
+            self.world.run(&reply.map(String::from), self.base)
+        })
     }
 
     fn write(&self, file: &FileText, append: bool) -> Result<(), String> {

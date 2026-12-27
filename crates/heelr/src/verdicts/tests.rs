@@ -8,7 +8,7 @@ use crate::findings::Severity;
 use crate::fixes::fixture::with_worker;
 use crate::review;
 use crate::reviewer::fixture::{name_of, reviewed};
-use crate::submit::fixture::{approve, send};
+use crate::submit::fixture::{approve, approve_anyway, send};
 use crate::threads::fixture::{comment, decide, delivered, found};
 
 /// What the watcher would make of the one submission the space holds.
@@ -71,7 +71,7 @@ fn untold_lists_a_submission_until_it_was_told() {
     let (_state, repo, space) = delivered();
     comment(&space, &repo, "name this");
     send(&with_worker(), &space, repo.path(), 9).unwrap();
-    approve(&with_worker(), &space, repo.path(), 10).unwrap();
+    approve_anyway(&with_worker(), &space, repo.path(), 10).unwrap();
     let before = untold(&space).unwrap();
 
     told(&space, &before[0], 12, false).unwrap();

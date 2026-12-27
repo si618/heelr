@@ -374,13 +374,8 @@ A fake worker plays this script in place of a model: `{}`
     )
 }
 
-/// The scenario a fake worker on `run` plays, which does what a real worker's brief asks. At each of its first four steps it also changes, adds, and
-/// removes the [`sample`] files of one language, so its review has a diff of C#, Rust,
-/// Markdown, and TypeScript to show. Its review hands it one finding, [`fake_reading`]'s, so it then
-/// waits for the line that names it, adds a sixth step, answers the finding, records
-/// the correction with `heelr learn`, and delivers again. The engineer's round, which [`fake_drover`] plays, then asks for a
-/// seventh step in one comment, so it waits for that line, adds the step, answers the
-/// comment, commits its work, and delivers a third time.
+/// The scenario a fake worker on `run` plays: five steps, one for the review's finding, and one
+/// for each of three submissions, because a person can send a round back before the drover does.
 fn fake_scenario(run: &str) -> String {
     let file = format!("{run}.txt");
     let mut steps = vec![json!({ "title": run })];
@@ -411,21 +406,18 @@ fn fake_scenario(run: &str) -> String {
     ] }));
     steps.push(json!({ "run": ["heelr", "run", "deliver", "fixed what the review found"] }));
     steps.push(json!({ "say": format!("{file} holds 6 lines, and the review's finding is answered. Waiting for the engineer.") }));
-    steps.push(json!("wait_for_message"));
-    steps.push(json!({ "append": { "path": file, "text": "step 7\n" } }));
-    steps.push(json!({ "run": [
-        "heelr", "review", "reply", "C1", "--fixed", "--note", "added a seventh step",
-    ] }));
-    // A worker commits to its branch, so a run the engineer accepts has nothing
-    // uncommitted for `heelr run done` to refuse.
-    steps.push(json!({ "run": ["git", "add", "--all"] }));
-    steps.push(json!({ "run": ["git", "commit", "--quiet", "--message", format!("feat: {run} in seven steps")] }));
-    steps.push(
-        json!({ "run": ["heelr", "run", "deliver", "made the change the engineer asked for"] }),
-    );
-    steps.push(
-        json!({ "say": format!("{file} holds 7 lines, and the engineer's comment is answered.") }),
-    );
+    for (step, nth) in [(7, "seventh"), (8, "eighth"), (9, "ninth")] {
+        steps.extend([
+            json!("wait_for_message"),
+            json!({ "append": { "path": file, "text": format!("step {step}\n") } }),
+            json!({ "answer_fixed": format!("added a {nth} step") }),
+            // `heelr run done` refuses a run that has work it didn't commit.
+            json!({ "run": ["git", "add", "--all"] }),
+            json!({ "run": ["git", "commit", "--quiet", "--message", format!("feat: {run} in {step} steps")] }),
+            json!({ "run": ["heelr", "run", "deliver", "made the change the engineer asked for"] }),
+            json!({ "say": format!("{file} holds {step} lines, and what the engineer sent is answered.") }),
+        ]);
+    }
     scenario(&steps)
 }
 
@@ -913,7 +905,7 @@ mod tests {
             .iter()
             .filter(|step| matches!(step, Step::Append(_)))
             .collect();
-        assert_eq!(appended.len(), 7);
+        assert_eq!(appended.len(), 9);
         assert_eq!(
             appended[2],
             &Step::Append(FileText {
@@ -1021,7 +1013,11 @@ mod tests {
                 "wrote step 4",
                 "wrote step 5",
                 "git add --all",
-                "git commit --quiet --message feat: alpha in seven steps",
+                "git commit --quiet --message feat: alpha in 7 steps",
+                "git add --all",
+                "git commit --quiet --message feat: alpha in 8 steps",
+                "git add --all",
+                "git commit --quiet --message feat: alpha in 9 steps",
             ]
         );
         let written = scenario.steps.iter().find_map(|step| match step {
@@ -1132,47 +1128,42 @@ mod tests {
     }
 
     #[test]
-    fn a_fake_brief_waits_for_the_engineer_then_changes_answers_and_delivers_a_third_time() {
+    fn a_fake_brief_changes_answers_and_delivers_each_time_the_engineer_sends_work_back() {
         let brief = fake_scenario("beta");
 
         let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&brief).unwrap();
 
         let after_second_delivery = &scenario.steps[32..];
-        assert_eq!(
-            after_second_delivery,
+        let sent_back = |step: u8, nth: &str| {
+            let commit = format!("feat: beta in {step} steps");
             [
                 Step::WaitForMessage,
                 Step::Append(FileText {
                     path: PathBuf::from("beta.txt"),
-                    text: "step 7\n".to_string(),
+                    text: format!("step {step}\n"),
                 }),
-                ran(&[
-                    "heelr",
-                    "review",
-                    "reply",
-                    "C1",
-                    "--fixed",
-                    "--note",
-                    "added a seventh step"
-                ]),
+                Step::AnswerFixed(format!("added a {nth} step")),
                 ran(&["git", "add", "--all"]),
-                ran(&[
-                    "git",
-                    "commit",
-                    "--quiet",
-                    "--message",
-                    "feat: beta in seven steps"
-                ]),
+                ran(&["git", "commit", "--quiet", "--message", &commit]),
                 ran(&[
                     "heelr",
                     "run",
                     "deliver",
-                    "made the change the engineer asked for"
+                    "made the change the engineer asked for",
                 ]),
-                Step::Say(
-                    "beta.txt holds 7 lines, and the engineer's comment is answered.".to_string()
-                ),
+                Step::Say(format!(
+                    "beta.txt holds {step} lines, and what the engineer sent is answered."
+                )),
             ]
+        };
+        assert_eq!(
+            after_second_delivery,
+            [
+                sent_back(7, "seventh"),
+                sent_back(8, "eighth"),
+                sent_back(9, "ninth")
+            ]
+            .concat()
         );
     }
 

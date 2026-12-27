@@ -49,7 +49,7 @@ fn submit_refuses_a_list_that_changed_since_it_was_read() {
     let seen = finish::of(&space, repo.path()).unwrap().stamp;
     comment_on(&space, &repo, 1, "and this");
 
-    let refused = submit(&hc, &space, "sp1", repo.path(), false, &seen, 9).unwrap_err();
+    let refused = submit(&hc, &space, "sp1", repo.path(), Verdict::Send, &seen, 9).unwrap_err();
 
     assert_eq!(
         format!("{refused:#}"),
@@ -76,7 +76,15 @@ fn submit_refuses_a_list_whose_waiting_fix_got_another_suggestion() {
 
     suggest("delete it", 10);
     let now = finish::of(&space, repo.path()).unwrap();
-    let refused = submit(&hc, &space, "sp1", repo.path(), false, &seen.stamp, 11);
+    let refused = submit(
+        &hc,
+        &space,
+        "sp1",
+        repo.path(),
+        Verdict::Send,
+        &seen.stamp,
+        11,
+    );
 
     // Nothing the list shows says that the fix would send another suggestion.
     assert_eq!(now.groups, seen.groups);

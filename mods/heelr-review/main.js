@@ -6,7 +6,8 @@
 // `heelr review ask`. A click on a line opens the composer under it, for a comment or a
 // question of your own, and a click on another line while it's open makes it cover every
 // line between the two. `Finish review` in the header opens the finish list, whose one
-// button runs `heelr review send` or `heelr review approve`.
+// button runs `heelr review send` or `heelr review approve`. A status takes that button's place
+// while the worker has the next step.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, svg } from "gpui-kit";
 import {
@@ -79,8 +80,6 @@ import {
   leftOver,
   letterOf,
   markdownControl,
-  KEYS,
-  MOUSE,
   languageOf,
   listRow,
   markViewed,
@@ -155,6 +154,8 @@ import {
   typedHeight,
   stripOf,
   receipt,
+  lineFits,
+  receiptCloses,
   receiptLine,
   suggestion,
   target,
@@ -186,6 +187,7 @@ import {
   KEY_OPACITY,
   boxOf,
   briefOverlay,
+  helpOverlay,
   changeArgs,
   chipsOf,
   afterSend,
@@ -194,7 +196,9 @@ import {
   composerLabel,
   decideArgs,
   finishArgs,
-  finishLabel,
+  finishControl,
+  finishStep,
+  armedFor,
   finishRows,
   isMine,
   kindRow,
@@ -242,6 +246,9 @@ const colours = () => /** @type {Theme} */ (theme());
 
 // A round never changes, but its findings, votes, and replies arrive while it's open.
 const REFRESH_MS = 5000;
+
+// How long the line about a submission the worker has stays, before the header alone says it.
+const RECEIPT_MS = 6000;
 
 // How often the pane looks whether it's the focused one and has no keys yet.
 const FOCUS_MS = 300;
@@ -444,8 +451,6 @@ export default class HeelrReview extends View {
     // The comment of yours that a first click asked to remove.
     /** @type {string | null} */
     this.removing = null;
-    // Whether the box that lists the keys is open.
-    this.help = false;
     // Whether to scroll the composer's text onto the screen at the next render.
     this.showComposer = false;
     // The layout you picked in this pane, or null to open as `review.layout` says.
@@ -569,6 +574,9 @@ export default class HeelrReview extends View {
     // another one doesn't replace it, unless you made the change yourself.
     /** @type {import("../types/heelr").FinishList | null} */
     this.finish = null;
+    // Your first press of an approval that would leave the worker with a change to make.
+    /** @type {import("./logic.js").Armed | null} */
+    this.armed = null;
     this.adopt = false;
     // What the last action did, at the foot, until you click it away or open a bar.
     /** @type {string | null} */
@@ -577,6 +585,9 @@ export default class HeelrReview extends View {
     // stops being true or you dismiss it.
     /** @type {import("./logic.js").Receipt | null} */
     this.receipt = null;
+    // The one that closes itself, and when.
+    /** @type {{ receipt: import("./logic.js").Receipt, at: number } | null} */
+    this.closing = null;
     for (const input of [this.input, this.filter]) {
       input.on("focus", (_event, cx) => {
         this.typing = input;
@@ -594,6 +605,9 @@ export default class HeelrReview extends View {
     this.drawnText = "";
     /** @type {number} */
     this.paneWide = 0;
+    // The pane's width, which says whether the header has room for its line.
+    /** @type {number} */
+    this.headerWide = 0;
     /** @type {number} */
     this.typedText = 0;
     /** @type {number} */
@@ -678,6 +692,11 @@ export default class HeelrReview extends View {
     this.drawnAt = null;
     cx.timer.every(FOCUS_MS, (cx) => {
       if (visible()) this.tellRead(cx);
+      if (this.closing && Date.now() >= this.closing.at) {
+        if (this.receipt === this.closing.receipt) this.receipt = null;
+        this.closing = null;
+        cx.notify();
+      }
       if (!visible() || this.looking) return;
       const { keys, act } = keysStep(this.keys, {
         pane: focusedReview(panes()),
@@ -841,6 +860,7 @@ export default class HeelrReview extends View {
       this.lay(cx);
       if (this.receipt && this.diff && !receiptLine(this.receipt, this.diff))
         this.receipt = null;
+      this.closeReceipt();
       // A list being sent stays the one you pressed the button of.
       if (this.finish && adopt && this.diff && !this.sending)
         this.finish = this.diff.finish;
@@ -1763,10 +1783,19 @@ export default class HeelrReview extends View {
     this.placed = null;
     this.removing = null;
     this.finish = null;
+    this.armed = null;
     this.choosing = null;
     this.sendError = null;
     this.notice = null;
     this.input.set_value("");
+  }
+
+  // Has the pane's timer close the line about a submission, once the worker has it.
+  closeReceipt() {
+    const { receipt, diff } = this;
+    if (!receipt || !diff || this.closing?.receipt === receipt) return;
+    if (receiptCloses(receipt, diff))
+      this.closing = { receipt, at: Date.now() + RECEIPT_MS };
   }
 
   // Whether the finish list changed after you opened it, by an answer or a new round.
@@ -1785,9 +1814,17 @@ export default class HeelrReview extends View {
     if (this.stale()) {
       this.finish = this.diff.finish;
       this.sendError = null;
+      this.armed = null;
       return cx.notify();
     }
-    if (!list.button) return;
+    const now = Date.now();
+    const step = finishStep(list, this.diff.finish, this.armed, now);
+    if (!step || step.press === "wait") return;
+    if (step.press === "arm") {
+      this.armed = armedFor(list, this.diff.finish, now);
+      this.sendError = null;
+      return cx.notify();
+    }
     // The review it's sent in, taken now: the pane follows the active space, which can
     // change while the command runs.
     const { space, worktree } = this.diff;
@@ -1795,11 +1832,12 @@ export default class HeelrReview extends View {
     this.run(
       cx,
       where,
-      finishArgs(where, list),
+      finishArgs(where, list, step.press === "anyway"),
       (stdout, error) => {
         // You might have begun a comment while this ran.
         this.follow({ same: this.finish === list }, error);
         if (!error) this.receipt = receipt(stdout, review);
+        this.closeReceipt();
       },
       SUBMIT_TIMEOUT_MS,
     );
@@ -3044,7 +3082,9 @@ export default class HeelrReview extends View {
         if (row) this.open(row, cx);
       };
     };
-    const go = stale ? "Show it" : list.button?.label;
+    const step = finishStep(list, diff.finish, this.armed, Date.now());
+    const go = stale ? "Show it" : step?.label;
+    const why = stale ? null : (step?.why ?? null);
     return (
       v_flex()
         .id("review-finish")
@@ -3146,12 +3186,14 @@ export default class HeelrReview extends View {
                 .min_w(0)
                 .whitespace_normal()
                 .text_size(12)
-                .text_color(this.sendError || stale ? t.blocked : t.muted)
+                .text_color(
+                  this.sendError || stale ? t.blocked : why ? t.ansi3 : t.muted,
+                )
                 .child(
                   this.sendError ??
                     (stale
                       ? "The list changed after you opened it"
-                      : list.outcome),
+                      : (why ?? list.outcome)),
                 ),
             )
             .when(this.sending, (el) => el.child(spinner(t)))
@@ -3462,7 +3504,8 @@ export default class HeelrReview extends View {
           return;
         }
         if (event.key === "enter" && (control || platform) && this.finish) {
-          this.submit(cx);
+          // A held key repeats, and the second press is the one that approves.
+          if (!again) this.submit(cx);
           cx.stop_propagation();
           return;
         }
@@ -3774,42 +3817,69 @@ export default class HeelrReview extends View {
     }
     const foot = footText(this.notice, diff);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
+    const stands = headline(diff);
+    const finishing = finishControl(diff);
+    const words = [diff.worktree, finishing.status ?? finishing.label];
+    const fits = lineFits(stands.line, words, this.headerWide);
+    const headlineRow = div()
+      .id("headline")
+      .min_w(0)
+      .truncate()
+      .text_size(11)
+      .text_color(t.muted)
+      .tooltip(stands.tooltip)
+      .child(stands.line);
 
     return (
       root
         .child(
           header(diff.worktree)
+            .id("review-header")
+            .on_size_change((box, cx) => {
+              const wide = box.width / zoomOf();
+              if (Math.abs(wide - this.headerWide) < 1) return;
+              this.headerWide = wide;
+              cx.notify();
+            })
             .child(this.roundControl(t))
-            .child(
-              div()
-                .id("headline")
-                .flex_1()
-                .min_w(0)
-                .truncate()
-                .text_size(11)
-                .text_color(t.muted)
-                .tooltip(headline(diff))
-                .child(headline(diff)),
-            )
+            .child(fits ? headlineRow.flex_1() : div().flex_1())
             .child(this.layoutSwitch(t))
             .child(
-              this.push("?", t, (_event, cx) => {
-                this.help = !this.help;
-                cx.notify();
-              }),
+              this.push("?", t, () =>
+                openOverlay(helpOverlay(target(props(), spaces()))),
+              ),
             )
             .child(
-              this.push(
-                finishLabel(diff.finish),
-                t,
-                (_event, cx) => this.decide(cx),
-                {
-                  go: this.finish === null,
-                  // Nothing is left to decide, so this is what's next.
-                  next: diff.threads.every((it) => it.group !== "decide"),
-                },
-              ),
+              finishing.status === null
+                ? this.push(
+                    finishing.label,
+                    t,
+                    (_event, cx) => this.decide(cx),
+                    { go: this.finish === null, next: finishing.next },
+                  )
+                : // A click still opens the list, to read it or to approve all the same.
+                  div()
+                    .id("review-status")
+                    .flex_none()
+                    .cursor_pointer()
+                    .text_size(12)
+                    .text_color(t.muted)
+                    .hover((el) => el.text_color(t.foreground))
+                    .tooltip("Show the finish list")
+                    .on_click((_event, cx) => this.decide(cx))
+                    .child(finishing.status),
             ),
+        )
+        // In a narrow pane the line has a row of its own, so it isn't cut.
+        .when(!fits, (el) =>
+          el.child(
+            headlineRow
+              .flex_none()
+              .px(14)
+              .py(6)
+              .border_b(1)
+              .border_color(t.border),
+          ),
         )
         .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
         .when(this.finish !== null, (el) =>
@@ -3855,28 +3925,6 @@ export default class HeelrReview extends View {
                   this.receipt = null;
                   cx.notify();
                 }),
-              ),
-          ),
-        )
-        .when(this.help, (el) =>
-          el.child(
-            v_flex()
-              .id("review-help")
-              .flex_none()
-              .px(14)
-              .py(8)
-              .gap(2)
-              .border_b(1)
-              .border_color(t.border)
-              .bg(t.raised)
-              .text_size(11)
-              .children(
-                [...MOUSE, ...KEYS].map(([keys, does]) =>
-                  h_flex()
-                    .gap(10)
-                    .child(div().w(140).flex_none().child(keys))
-                    .child(div().flex_1().text_color(t.muted).child(does)),
-                ),
               ),
           ),
         )

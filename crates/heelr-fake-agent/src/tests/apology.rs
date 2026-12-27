@@ -72,6 +72,44 @@ fn play_answers_each_fix_a_submission_asks_for() {
     assert_eq!(world.slept, [APOLOGY_MS]);
 }
 
+/// Plays `steps` with `messages` to wait for, where the submission asks for `fixes`.
+fn play_submitted(steps: &str, messages: &[&str], fixes: &str) -> FakeWorld {
+    let folder = tempfile::tempdir().unwrap();
+    let scenario = folder.path().join("scenario.json");
+    fs::write(&scenario, format!(r#"{{"steps":{steps}}}"#)).unwrap();
+    let mut world = FakeWorld {
+        messages: [format!("Read your brief at {}.", scenario.display())].into(),
+        prints: format!(r#"{{"schema":1,"submission":"S2","fixes":{fixes},"text":"..."}}"#),
+        ..FakeWorld::default()
+    };
+    world
+        .messages
+        .extend(messages.iter().map(ToString::to_string));
+    play(&mut world, folder.path());
+    world
+}
+
+#[test]
+fn a_scenario_answers_each_finding_and_comment_a_submission_names_as_fixed() {
+    let steps = r#"["wait_for_message",{"answer_fixed":"more"}]"#;
+
+    let world = play_submitted(steps, &[SUBMITTED], r#"["F1","C4"]"#);
+
+    let fixed = |id| words(&["heelr", "review", "reply", id, "--fixed", "--note", "more"]);
+    assert_eq!(world.ran[1..], [fixed("F1"), fixed("C4")]);
+}
+
+#[test]
+fn a_scenario_keeps_waiting_when_a_submission_has_nothing_to_fix() {
+    let steps = r#"["wait_for_message",{"say":"one"},"wait_for_message",{"say":"two"}]"#;
+
+    let world = play_submitted(steps, &[SUBMITTED, "go on", SUBMITTED], "[]");
+
+    let nothing = "The engineer asks for no fix, so the work stays as it is.";
+    assert_eq!(world.said(), [nothing, "one", nothing]);
+    assert_eq!(world.states().last().map(String::as_str), Some("idle"));
+}
+
 #[test]
 fn play_says_why_when_it_cannot_answer_and_takes_the_next_message() {
     let mut world = FakeWorld {
@@ -114,7 +152,8 @@ fn a_scenario_that_waits_answers_a_question_and_keeps_waiting() {
 
     play(&mut world, folder.path());
 
-    assert_eq!(world.ran, [apology("C3"), apology("C3")]);
+    let read = words(&["heelr", "review", "read", "--submission", "S2", "--json"]);
+    assert_eq!(world.ran, [apology("C3"), apology("C3"), read]);
     assert_eq!(
         world.said(),
         [

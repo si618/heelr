@@ -149,7 +149,13 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 return Ok((output, ExitCode::SUCCESS));
             }
         }
-        ReviewCommand::Show { .. } => review::show(&space, &space_id, &folder)?,
+        ReviewCommand::Show { .. } => {
+            let mut review = review::show(&space, &space_id, &folder)?;
+            if let Some(standing) = &mut review.standing {
+                standing.ask(hc, &space_id, run::now());
+            }
+            review
+        }
         ReviewCommand::Finding {
             file,
             line,
@@ -356,17 +362,24 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             ..
         } => {
             let folder = named_folder.unwrap_or(folder);
-            let sent = submit::submit(hc, &space, &space_id, &folder, false, &seen, run::now)?;
+            let verdict = submit::Verdict::Send;
+            let sent = submit::submit(hc, &space, &space_id, &folder, verdict, &seen, run::now)?;
             let output = render(&sent, json, submit::Submitted::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
         ReviewCommand::Approve {
+            anyway,
             seen,
             folder: named_folder,
             ..
         } => {
             let folder = named_folder.unwrap_or(folder);
-            let sent = submit::submit(hc, &space, &space_id, &folder, true, &seen, run::now)?;
+            let verdict = if anyway {
+                submit::Verdict::ApproveAnyway
+            } else {
+                submit::Verdict::Approve
+            };
+            let sent = submit::submit(hc, &space, &space_id, &folder, verdict, &seen, run::now)?;
             let output = render(&sent, json, submit::Submitted::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
@@ -386,7 +399,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             let folder = named_folder.unwrap_or(folder);
             // A surface reads the JSON, and can't take a diff of any size. A person reads
             // the text, which leaves nothing out.
-            let diff = if json {
+            let mut diff = if json {
                 diff::of_round_held(
                     &space,
                     &space_id,
@@ -399,6 +412,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             } else {
                 diff::of_round(&space, &space_id, &folder, round, &expand)?
             };
+            diff.standing.ask(hc, &space_id, run::now());
             let output = render(&diff, json, diff::Diff::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

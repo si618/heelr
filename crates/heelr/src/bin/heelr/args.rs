@@ -910,9 +910,12 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Approve the latest round, when no fix waits to be sent. Only the engineer runs this: it
-    /// refuses an agent's terminal
+    /// Approve the latest round, when no fix waits to be sent and the worker has none to make.
+    /// Only the engineer runs this: it refuses an agent's terminal
     Approve {
+        /// Approve it even though the worker still has a change to make
+        #[arg(long)]
+        anyway: bool,
         /// The stamp `heelr review finish` gave the list. A list that changed since is refused
         #[arg(long, value_name = "STAMP")]
         seen: String,

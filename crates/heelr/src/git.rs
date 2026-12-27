@@ -153,6 +153,20 @@ pub(crate) fn top_on_disk(folder: &Path) -> Option<&Path> {
     folder.ancestors().find(|top| top.join(".git").exists())
 }
 
+/// Whether [`root`] gives `top`, itself a top folder git gave, for `folder`. The `.git` on disk
+/// says so without starting git, and git is asked about a folder that's gone or an odd `.git`.
+pub(crate) fn is_top_of(top: &Path, folder: &Path) -> bool {
+    let real = folder.canonicalize().ok();
+    let found = real.as_deref().and_then(top_on_disk).filter(|found| {
+        let mark = found.join(".git");
+        mark.is_file() || mark.join("HEAD").exists()
+    });
+    match (found, top.canonicalize()) {
+        (Some(found), Ok(top)) => found == top,
+        _ => root(folder).is_ok_and(|found| found == top),
+    }
+}
+
 /// Whether `folder` is in a repository but outside any of its working trees, as the top
 /// folder of a bare clone with its worktrees beside it is. Git says so itself, and exits 0.
 fn outside_work_tree(folder: &Path) -> anyhow::Result<bool> {
@@ -961,6 +975,47 @@ mod tests {
             fs::canonicalize(top).unwrap(),
             fs::canonicalize(repo.path()).unwrap()
         );
+    }
+
+    #[test]
+    fn is_top_of_gives_the_answer_git_does_for_each_kind_of_folder() {
+        let (clone, plain, outside) = (bare_clone(), repository(), TempDir::new().unwrap());
+        let main = clone.path().join("main");
+        let fix = run_worktree(&main);
+        for made in [
+            main.join("deep/er"),
+            fix.join("sub"),
+            plain.path().join("odd/.git"),
+        ] {
+            fs::create_dir_all(made).unwrap();
+        }
+        let mut folders = vec![
+            clone.path().to_path_buf(),
+            main.join("deep/er"),
+            main.join("gone"),
+            fix.join("sub"),
+            fix.join("gone"),
+            plain.path().join("odd"),
+            plain.path().join("gone"),
+            outside.path().to_path_buf(),
+            outside.path().join("gone"),
+        ];
+        #[cfg(unix)]
+        for (name, to) in [("top", &fix), ("inside", &fix.join("sub"))] {
+            let link = outside.path().join(name);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            folders.push(link);
+        }
+        let tops = [main.as_path(), &fix, plain.path()].map(|top| root(top).unwrap());
+        folders.extend(tops.clone());
+
+        for top in &tops {
+            for folder in &folders {
+                let by_git = root(folder).is_ok_and(|found| found == *top);
+
+                assert_eq!(is_top_of(top, folder), by_git, "{top:?} of {folder:?}");
+            }
+        }
     }
 
     #[test]

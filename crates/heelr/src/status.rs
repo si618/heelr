@@ -20,6 +20,7 @@ use crate::inbox::{self, Item};
 use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
 use crate::review;
+use crate::reviewing;
 use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
@@ -126,6 +127,9 @@ pub struct Entry {
     /// The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
     /// terminal of the run, and an `approved` one then counts only while its delivery stands.
     pub review_news: Option<Told>,
+    /// Where the review of a worker's run stands, as its pane's header says it. None without a
+    /// review, or when it can't be read. Only [`report`] sets it.
+    pub review_line: Option<String>,
     /// The run's last delivery, while it stands, as [`crate::run::last_delivery`] says. A
     /// worker that ended its turn is ready by it, as the watcher says.
     #[serde(skip)]
@@ -223,6 +227,7 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                 model: detail.labels.remove(MODEL_LABEL),
                 progress: None,
                 review_news: None,
+                review_line: None,
                 delivery: None,
                 own: false,
                 turns: detail.turn,
@@ -468,6 +473,16 @@ fn report_of(
     }
 
     let folder = Space::new(root, &space)?;
+    for entry in &mut terminals {
+        if entry.role == Some(Role::Worker)
+            && let Some(run) = &entry.run
+        {
+            // A review that can't be read costs the line that says where it stands, and no more.
+            let standing =
+                reviewing::standing_of_run(&folder, run, entry.status.as_ref(), at).unwrap_or(None);
+            entry.review_line = standing.map(|standing| standing.line);
+        }
+    }
     let leftovers = clean::leftovers(
         &folder,
         &clean::kept(&terminals, &inbox, &waiting, &news, at),
@@ -632,6 +647,7 @@ mod tests {
                 agent: Some("fake-agent".to_string()),
                 status: Some(AgentState::Working),
                 cwd: None,
+                state: None,
             },
             detail,
         };
@@ -650,6 +666,7 @@ mod tests {
                 agent: None,
                 status: Some(AgentState::Idle),
                 cwd: None,
+                state: None,
             },
             detail: terminal("t3", &[(SPACE_LABEL, "sp1")]),
         };
@@ -657,6 +674,31 @@ mod tests {
         let entries = entries(vec![seen]);
 
         assert_eq!(entries[0].status, Some(AgentState::Idle));
+    }
+
+    #[test]
+    fn report_gives_a_worker_the_line_of_its_review_by_what_it_reports() {
+        let (state, repo, space) = crate::threads::fixture::delivered();
+        crate::threads::fixture::comment(&space, &repo, "name this");
+        let hc = crate::fixes::fixture::with_worker();
+        crate::submit::fixture::send(&hc, &space, repo.path(), 9).unwrap();
+        let line = |at| {
+            let report = report(&hc, state.path(), Some("sp1"), 7, at).unwrap();
+            let mut terminals = report.terminals.into_iter();
+            let worker = terminals.find(|it| it.address == "t3").unwrap();
+            worker.review_line.unwrap()
+        };
+
+        let [just_sent, later] = [10, 99_999].map(line);
+
+        assert_eq!(
+            just_sent,
+            "the worker is fixing C1 · nothing for you to decide"
+        );
+        assert_eq!(
+            later,
+            "the worker ended its turn with C1 not fixed · nothing for you to decide"
+        );
     }
 
     #[test]

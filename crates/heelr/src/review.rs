@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use crate::change::Change as Kind;
 use crate::error::{Error, advice};
 use crate::findings::{self, Done, Reviewer};
+use crate::finish;
 use crate::fixes;
 use crate::git::{self, Change, Frozen, HeldBack};
 use crate::reviewers;
-use crate::reviewing;
+use crate::reviewing::{self, Standing};
 use crate::run::{self, included, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
@@ -175,6 +176,9 @@ pub struct Review {
     pub earlier: Option<String>,
     /// What came after the latest round. None when nothing did.
     pub after: Option<After>,
+    /// Where the review stands. None from a start, whose round nobody has read yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standing: Option<Standing>,
 }
 
 impl Review {
@@ -198,6 +202,9 @@ impl Review {
             ),
             _ => format!("round {} of the review of {}", round.n, self.worktree),
         };
+        if let Some(standing) = &self.standing {
+            let _ = write!(text, "\n{}", standing.line);
+        }
         let _ = write!(
             text,
             "\n{} since {} ({})",
@@ -461,6 +468,7 @@ pub fn start_with(
         waiting: Vec::new(),
         earlier: None,
         after: None,
+        standing: None,
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
@@ -706,12 +714,14 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     let (_, reviewers) = findings::threads(space, &worktree, last.n)?;
     let mut threads = reviewing::threads_of(space, &worktree, &rounds)?;
     let entries = findings::entries(space, &worktree)?;
+    let (_, standing) = finish::read(space, &worktree, &rounds)?;
     let submissions = submit::of_round(&entries, &threads, last.n);
     let earlier = reviewing::earlier(space, &worktree, &rounds, &threads)?;
     let after = after::of(space, last, &threads)?;
     threads.retain(|thread| threads::shown_in(thread, last.n));
     Ok(Review {
         after,
+        standing: Some(standing),
         earlier,
         threads,
         read_by: findings::read_by(&reviewers, &reviewers::of_round(space, &worktree, last.n)?),

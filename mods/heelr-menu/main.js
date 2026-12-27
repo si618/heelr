@@ -1,6 +1,6 @@
 // The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for Space
 // Station, New Space, Demo, Doctor, Help, Down, and a run's brief. station.js draws the first, and forms.js the
-// next two. The `heelr` mod opens each but the brief, which `heelr-review` opens, with
+// next two. The `heelr` mod opens each but the brief, which `heelr-review` opens as it does Help, with
 // `props: { view }`. Every decision is in logic.js; this file asks the CLI and
 // builds elements.
 import { View, div, svg } from "gpui-kit";
@@ -155,7 +155,7 @@ export default class HeelrMenu extends View {
     /** @type {Map<string, InputState>} */
     this.models = new Map();
     // The shown section, and the dropdown that's open in it.
-    this.section = "space";
+    this.section = props()?.section ?? "space";
     /** @type {string | null} */
     this.picking = null;
     // The open spaces' folders that are gone, which `Folder` doesn't list.

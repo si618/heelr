@@ -41,7 +41,7 @@ fn start_holds_back_a_secret_and_a_large_file_and_says_so() {
                 No reviewer reads them. To add a file, run \
                 `heelr review start --include <path> --read` in the worktree.";
     assert_eq!(review.to_text().lines().nth(2), Some(note));
-    assert_eq!(shown.to_text().lines().nth(2), Some(note));
+    assert_eq!(shown.to_text().lines().nth(3), Some(note));
 }
 
 #[test]

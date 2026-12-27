@@ -437,6 +437,14 @@ pub(crate) fn run_in(space: &Space, round: &Round) -> Result<Option<String>, Err
         .map(|progress| progress.run))
 }
 
+/// [`run_in`], unless `heelr run done` ended the run, which then takes nothing more.
+pub(crate) fn open_run(space: &Space, round: &Round) -> Result<Option<String>, Error> {
+    match run_in(space, round)? {
+        Some(run) if run::done_at(space, &run)?.is_some() => Ok(None),
+        run => Ok(run),
+    }
+}
+
 /// The delivery whose work `round` froze: the last one in its worktree by the time it
 /// opened. A run delivered there since then isn't in the round.
 pub(crate) fn delivery_of(space: &Space, round: &Round) -> Result<Option<Progress>, Error> {
@@ -506,17 +514,17 @@ pub(crate) fn last_folder(space: &Space, root: &Path) -> anyhow::Result<Option<P
 /// Each delivery made in the worktree whose top folder is `root`, the latest first.
 pub(crate) fn delivered_in(space: &Space, root: &Path) -> Result<Vec<Progress>, Error> {
     let records = space.progress().read::<Progress>()?.records;
-    let mut roots: BTreeMap<PathBuf, Option<PathBuf>> = BTreeMap::new();
+    let mut here: BTreeMap<PathBuf, bool> = BTreeMap::new();
     let mut delivered = Vec::new();
     for progress in records.into_iter().rev().filter(|progress| progress.ready) {
         let Some(folder) = progress.folder.clone() else {
             continue;
         };
         // A folder that's gone, or is no longer in a repository, isn't this worktree.
-        let top = roots
+        if *here
             .entry(folder)
-            .or_insert_with_key(|folder| git::root(folder).ok());
-        if top.as_deref() == Some(root) {
+            .or_insert_with_key(|folder| git::is_top_of(root, folder))
+        {
             delivered.push(progress);
         }
     }

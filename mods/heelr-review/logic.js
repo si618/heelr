@@ -726,18 +726,63 @@ export function afterSend({ same, left = null, says = null }, error) {
 }
 
 /**
- * The arguments that finish the review as the button of a finish list says. The stamp is
- * the list's you saw, so heelr refuses when the list has changed since.
+ * The arguments that finish the review as a finish list's button says. heelr refuses them when the
+ * list isn't the one its stamp names. `anyway` approves while the worker has a change to make.
  * @param {Target} target
  * @param {FinishList} list
+ * @param {boolean} [anyway]
  */
-export const finishArgs = (target, list) =>
+export const finishArgs = (target, list, anyway = false) =>
   reviewArgs(
     target,
     list.button?.approves ? "approve" : "send",
     "--seen",
     list.stamp,
+    ...(anyway ? ["--anyway"] : []),
   );
+
+// How soon after the first press a second one doesn't count, so a double click approves nothing.
+const ARMED_MS = 600;
+
+/**
+ * The first press of an approval: when it was, and the list and the reason it was given for.
+ * @typedef {{ at: number, stamp: string, owed: string | null | undefined }} Armed
+ */
+
+/**
+ * @param {FinishList} list The list you opened.
+ * @param {FinishList} latest The latest diff's.
+ * @param {number} at
+ * @returns {Armed}
+ */
+export const armedFor = (list, latest, at) => ({
+  at,
+  stamp: list.stamp,
+  owed: latest.button?.owed,
+});
+
+/**
+ * What the finish list's button says and does. While the worker has a change to make, an approval's
+ * first press only says so in `why`, and the button then names what the second does.
+ * @param {FinishList} list The list you opened.
+ * @param {FinishList} latest The latest diff's, which says what the worker still owes.
+ * @param {Armed | null} armed The first press, which counts only for the list it was given for.
+ * @param {number} now
+ * @returns {{ label: string, press: "go" | "arm" | "anyway" | "wait", why: string | null } | null}
+ */
+export function finishStep(list, latest, armed, now) {
+  if (!list.button) return null;
+  const { label, approves } = list.button;
+  const owed = approves ? latest.button?.owed : null;
+  if (!owed) return { label, press: "go", why: null };
+  if (armed?.stamp !== list.stamp || armed.owed !== owed)
+    return { label, press: "arm", why: null };
+  return {
+    label: "Approve anyway",
+    press: now - armed.at < ARMED_MS ? "wait" : "anyway",
+    why: `${owed[0].toUpperCase()}${owed.slice(1)}`,
+  };
+}
 
 /**
  * What the composer is open for: a new comment on a place, new text for a comment of
@@ -1265,6 +1310,23 @@ export function finishLabel(list) {
 }
 
 /**
+ * What the header has for finishing the review: the status that stands in the button's place, or
+ * the button's label. `next` says finishing is all that's left, so the button takes the accent.
+ * @param {ReviewDiff} diff
+ */
+export function finishControl(diff) {
+  const { finish, standing, threads } = diff;
+  return {
+    // An older heelr gives no standing.
+    status: standing?.status ?? null,
+    label: finishLabel(finish),
+    next:
+      threads.every((thread) => thread.group !== "decide") &&
+      !finish.button?.owed,
+  };
+}
+
+/**
  * The finish list as the pane draws it: each group with what it says when it's empty, and each
  * thread with its buttons. `adds` is the words that go with it, and says whose they are.
  * @param {ReviewDiff} diff
@@ -1377,24 +1439,46 @@ export function receiptLine({ space, worktree, round, result }, diff) {
 }
 
 /**
- * What the header counts in a diff: "3 files · 2 to decide". While a reviewer of the round
- * hasn't finished, the count is the one "so far", and it names the reviewer, so no finding
- * yet doesn't read as a round that found nothing. What came after the last round is before who read it.
+ * Whether the header has room for the text of `line` beside `others`, its other words, in a pane
+ * `wide` pixels wide. The widths are the most an average letter takes, so a line isn't cut.
+ * @param {string} line
+ * @param {string[]} others
+ * @param {number} wide
+ */
+export const lineFits = (line, others, wide) =>
+  wide >= 330 + 5 * line.length + 6 * others.join("").length;
+
+/**
+ * Whether the line about a submission closes itself: the worker has it, or there was nothing to
+ * send. One that couldn't be sent, or still waits, stays until you dismiss it.
+ * @param {Receipt} receipt
+ * @param {ReviewDiff} diff
+ */
+export function receiptCloses({ result }, diff) {
+  if (!result) return false;
+  const waited = (diff.waited ?? []).find(
+    (each) => each.submission === result.id,
+  );
+  const sent = result.sent ?? (result.waits ? waited?.sent : null);
+  return sent ? sent.line_sent : !result.waits;
+}
+
+/**
+ * What the header says: heelr's line of where the review stands, and in `tooltip` the round's
+ * size, what came after the last round, and who read it too.
  * @param {ReviewDiff} diff
  */
 export function headline(diff) {
   const files = diff.files.length;
-  const open = diff.threads.filter((it) => it.group === "decide").length;
-  const reading = stillReading(diff);
-  return [
+  const line = diff.standing?.line ?? "";
+  const tooltip = [
+    line,
     `${files} file${files === 1 ? "" : "s"}`,
-    `${open} to decide${reading ? " so far" : ""}`,
     sinceRound(diff.after),
     readBy(diff),
-    reading,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    stillReading(diff),
+  ];
+  return { line, tooltip: tooltip.filter(Boolean).join(" · ") };
 }
 
 /**
@@ -1427,14 +1511,14 @@ export function keyAction(key, held, again = false) {
   return key === "v" ? "viewed" : null;
 }
 
-/** What the mouse does on a line, above the keys in the box that lists them. */
+/** What the mouse does, which Heelr Help lists above the pane's keys. @type {[string, string][]} */
 export const MOUSE = [
   ["Drag", "Comment on the lines you drag over, on one side"],
   ["Click, click", "Comment on a line, then stretch the range to another"],
   ["Click a mark", "Go to the change or the thread it stands for"],
 ];
 
-/** What the `?` in the header shows: each key, and what it does. */
+/** Each key, and what it does, as Heelr Help lists it. */
 export const KEYS = [
   ["n / p", "The next thread, in whichever file, and the one before"],
   ["Shift+n", "The thread before, as p is"],
@@ -4444,20 +4528,27 @@ export const KEY_OPACITY = { solid: 0.7, accent: 0.85 };
 
 /** @typedef {import("../types/heelr").RunBrief} RunBrief */
 
-/**
- * The dialog that shows a run's brief, as the app's `openOverlay` takes it. It's a view of
- * `heelr-menu`, as Heelr's other dialogs are, and reads the brief where the space lives.
- * @param {{ space: string, machine: string | null }} where
- * @param {RunBrief} brief
- */
-export const briefOverlay = ({ space, machine }, brief) => ({
+/** A dialog of `heelr-menu`, as the app's `openOverlay` takes it. @param {Record<string, unknown>} props */
+const dialog = (props) => ({
   mod: "heelr-menu",
-  props: { view: "brief", space, machine, ...brief },
+  props,
   kind: /** @type {const} */ ("dialog"),
   width: 1,
   height: 1,
   frame: /** @type {const} */ ("none"),
 });
+
+/**
+ * The dialog that shows a run's brief, which it reads where the space lives.
+ * @param {{ space: string, machine: string | null }} where
+ * @param {RunBrief} brief
+ */
+export const briefOverlay = ({ space, machine }, brief) =>
+  dialog({ view: "brief", space, machine, ...brief });
+
+/** Heelr Help, at its keys. @param {{ machine: string | null } | null} where */
+export const helpOverlay = (where) =>
+  dialog({ view: "help", section: "keys", machine: where?.machine ?? null });
 
 // How wide the changes' part of the strip is, with a pixel of space at its right.
 const CHANGES = 8;

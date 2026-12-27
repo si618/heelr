@@ -59,7 +59,7 @@ fn submit_refuses_settings_heelr_cannot_read_and_sends_nothing() {
     let space = space.with_settings(Some(file));
     let hc = with_worker();
 
-    let submitted = submit(&hc, &space, "sp1", repo.path(), false, &seen, 9);
+    let submitted = submit(&hc, &space, "sp1", repo.path(), Verdict::Send, &seen, 9);
 
     assert_matches!(error_of(&submitted), Some(Error::Settings { .. }));
     assert_eq!(logged(&space, &repo), []);
@@ -74,7 +74,7 @@ fn submit_records_the_time_just_before_the_line_goes() {
     // The time is how often the space was listed, which finds the worker.
     let clock = || u64::from(hc.listings.get());
 
-    let sent = submit(&hc, &space, "sp1", repo.path(), false, &seen, clock).unwrap();
+    let sent = submit(&hc, &space, "sp1", repo.path(), Verdict::Send, &seen, clock).unwrap();
 
     assert_eq!(sent.submission.at, 1);
 }

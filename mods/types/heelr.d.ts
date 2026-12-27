@@ -100,6 +100,11 @@ progress: Progress | null,
  */
 review_news: Told | null, 
 /**
+ * Where the review of a worker's run stands, as its pane's header says it. None without a
+ * review, or when it can't be read. Only [`report`] sets it.
+ */
+review_line: string | null, 
+/**
  * Whether the command that made this report ran in this terminal. An agent that reads
  * the report then knows which line is its own. Only [`report`] sets it.
  */
@@ -1039,6 +1044,10 @@ unplaced: Array<string>,
  */
 after: AfterRound | null, 
 /**
+ * Where the review stands, whichever round this is.
+ */
+standing: ReviewStanding, 
+/**
  * What finishing the review now would send, whichever round this is.
  */
 finish: FinishList, 
@@ -1489,7 +1498,12 @@ export type FinishButton = {
 /**
  * Whether it approves the round. Otherwise it sends the fixes.
  */
-approves: boolean, label: string, };
+approves: boolean, label: string, 
+/**
+ * What the worker still has to do, when approving now takes `--anyway`. The stamp leaves it
+ * out, because `heelr review approve` asks again.
+ */
+owed: string | null, };
 
 export type Waited = { 
 /**

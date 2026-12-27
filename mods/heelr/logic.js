@@ -68,7 +68,7 @@ export function rows(report) {
         message,
         // What the row says last, in full. The panel cuts it to fit and shows all of it
         // on a hover.
-        line: [role, message].filter(Boolean).join("  "),
+        line: [role, ...saidLast(terminal)].filter(Boolean).join("  "),
       };
     })
     .sort((a, b) => rank(a.status) - rank(b.status));
@@ -94,6 +94,16 @@ function progressLine(progress) {
 /** What a terminal last said: its run's progress, or the line its agent gives. */
 const messageOf = (/** @type {Terminal} */ terminal) =>
   progressLine(terminal.progress) ?? terminal.message ?? "";
+
+/**
+ * What a row says last: what the terminal last said, and where its run's review stands. The
+ * review comes first once the worker's turn is over, because its last report is then an old one.
+ * @param {Terminal} terminal
+ */
+function saidLast(terminal) {
+  const said = [messageOf(terminal), terminal.review_line ?? ""];
+  return terminal.status === "working" ? said : said.reverse();
+}
 
 /**
  * How long ago `since` was, as the panel shows it: "now", "5 min", "3 h", or "2 d". Empty
@@ -655,8 +665,8 @@ export function footItems(clean) {
 }
 
 // The tab bar's Heelr button, the menu it opens, and the panel's label. A tab bar mod draws
-// the button from the shared value the docked signal writes. Every overlay Heelr opens is
-// specified in `overlay`, so each dialog opens alike and from one place.
+// the button from the shared value the docked signal writes. Every overlay this mod opens
+// is specified in `overlay`. `dialog` in `heelr-review` specifies the ones the review pane opens.
 
 /** The version of `heelr inbox --all --json` this mod reads. */
 export const ALL_SCHEMA = 1;
@@ -694,7 +704,7 @@ export const MENU_OPEN_KEY = "heelr-menu-open";
 
 /**
  * The shared value the `heelr-menu` popup sets to ask for a dialog, `{ view, at }`, because
- * the signal opens every overlay. It names the same key.
+ * the signal opens each one the popup asks for. It names the same key.
  */
 export const OPEN_KEY = "heelr-open";
 

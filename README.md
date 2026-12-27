@@ -122,8 +122,8 @@ You review a run in the Herdr app: click `review` on the run in the panel's inbo
 
 - **Decide:** `Fix it` asks for the change, `Leave it` asks for none, and `Ask` sends a question at once. No answer changes code until you choose `Fix it`.
 - **Comment:** click a line and type. A click on another line makes a range.
-- **Finish:** `Finish review` lists what goes to the worker, and what isn't included. Its one button is `Send 2 fixes`, or `Approve round 4` when there's nothing to fix.
-- **Keys:** `?` in the header lists them.
+- **Finish:** `Finish review` lists what goes to the worker, and what isn't included. Its one button is `Send 2 fixes`, or `Approve round 4` when there's nothing to fix. While the worker is still fixing something, approving takes a second press.
+- **Keys:** `?` in the header opens Heelr Help, which lists them.
 
 Every action is also a command, such as `heelr review show`, `heelr review decide`, and `heelr review finish`. `heelr review --help` lists them, and [docs/review.md](docs/review.md) says what each does.
 

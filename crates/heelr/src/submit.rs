@@ -31,6 +31,17 @@ use crate::threads::{self, Thread};
 use crate::verdicts;
 use crate::waiting::{self, Waiting};
 
+/// How the engineer finishes a round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Sends it back with fixes to make.
+    Send,
+    /// Approves it, unless its worker still has a change to make.
+    Approve,
+    /// Approves it whatever its worker still has to do.
+    ApproveAnyway,
+}
+
 /// What `heelr review send` or `heelr review approve` did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -135,7 +146,8 @@ pub(crate) fn started_again(reached: Reached) -> &'static str {
 ///
 /// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review,
 /// [`Error::ListChanged`] when `seen` isn't the list's stamp, and [`Error::NotThatFinish`] when the
-/// list's button does something else. It passes on failures to read or write the state folder,
+/// list's button does something else. Returns [`Error::StillOwed`] for a [`Verdict::Approve`] while
+/// the worker has a change to make. It passes on failures to read or write the state folder,
 /// list the space, or reach the worker.
 ///
 /// # Panics
@@ -147,7 +159,7 @@ pub fn submit(
     space: &Space,
     space_id: &str,
     folder: &Path,
-    approves: bool,
+    verdict: Verdict,
     seen: &str,
     clock: impl Clock,
 ) -> anyhow::Result<Submitted> {
@@ -155,6 +167,7 @@ pub fn submit(
     let round = rounds
         .last()
         .expect("`review_of` should refuse a review with no round");
+    let approves = verdict != Verdict::Send;
     let handed = reviewing::handed_back(space, &worktree, &rounds)?;
     let command = if approves {
         "heelr review approve"
@@ -183,6 +196,12 @@ pub fn submit(
                 }
                 .advise(advice::FINISH_LIST));
             }
+            if verdict == Verdict::Approve
+                && let Some(owed) =
+                    reviewing::owed(space, &worktree, &rounds, entries.clone(), &threads)?
+            {
+                return Err(Error::StillOwed { owed }.advise(advice::ANYWAY));
+            }
             let sends: Vec<Thread> = threads
                 .into_iter()
                 .filter(|thread| thread.sends_fix().is_some())
@@ -190,13 +209,9 @@ pub fn submit(
             let ids = |of: fn(&&Thread) -> bool| {
                 sends.iter().filter(of).map(|it| it.id.clone()).collect()
             };
-            // An approval with nothing to say tells a worker nothing it can act on. A run that
-            // `heelr run done` ended takes nothing more, as a review started by hand doesn't: the
-            // file is written, and no worker is sent it or started again.
-            let run = match fixes::run_in(space, round)? {
-                Some(run) if crate::run::done_at(space, &run)?.is_some() => None,
-                run => run,
-            };
+            // An approval with nothing to say tells a worker nothing it can act on. With no open
+            // run, the file is written, and no worker is sent it or started again.
+            let run = fixes::open_run(space, round)?;
             let live = match &run {
                 Some(_) if !sends.is_empty() => Some(live_terminals(hc, space_id)?),
                 _ => None,
