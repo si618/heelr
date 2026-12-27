@@ -55,7 +55,8 @@ pub enum Step {
     /// Finishes the review of the worktree in this folder, in the engineer's place: it reads
     /// the finish list, and does what the list's one button does.
     FinishReview(PathBuf),
-    /// Ends the turn, and waits for the next message, whatever it says.
+    /// Ends the turn, and waits for the next message. The engineer's question, or a submission
+    /// that asks for no fix, doesn't end the wait.
     WaitForMessage,
     /// Answers each finding and comment the last message's submission names as fixed, with this note.
     AnswerFixed(String),
@@ -565,10 +566,8 @@ impl<W: World> Agent<'_, W> {
         true
     }
 
-    /// Ends the turn, waits for the next message, and starts work again. `None` when the
-    /// input ended first. A question of the engineer's is answered and
-    /// isn't the message the scenario waits for, because the engineer can send one at any
-    /// time. A nudge is read, and what `heelr news read` printed is the message.
+    /// Ends the turn and gives the message that ends the wait, or `None` when the input ended.
+    /// A question, or a submission that asks for no fix, is passed over. A nudge gives the news.
     fn wait(&mut self) -> Option<String> {
         loop {
             // A scenario that asks a question has already said it's blocked.
