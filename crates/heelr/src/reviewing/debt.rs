@@ -411,6 +411,26 @@ mod tests {
     }
 
     #[test]
+    fn a_finding_that_went_is_owed_once_a_later_one_is_shown_in_its_place() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        findings::fixture::record_graver(&space, &repo, 5);
+        findings::record(&space, repo.path(), None, on_line(1), 5).unwrap();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        findings::fixture::vote_same(&space, &repo, "F2", "F1", true);
+        findings::fixture::vote(&space, repo.path(), "F3", true, "traced it", false, 12).unwrap();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 13);
+        findings::reply(&space, repo.path(), "F3", Proposal::Wontfix, "no", 14).unwrap();
+
+        // The file names the finding that's shown, and the record names the one that went.
+        let shown = fixes::written(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!(shown, ["F2", "F3"].map(str::to_string).into());
+        assert!(debt_of(&space, &repo).waits);
+        deliver_tree(&space, &repo, 15);
+        assert_eq!(debt_of(&space, &repo), Debt::default());
+    }
+
+    #[test]
     fn a_delivery_that_began_while_the_step_ran_is_not_the_fix_of_what_it_then_sent() {
         let (_state, repo, space) = confirmed();
         let hc = with_worker();

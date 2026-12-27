@@ -458,16 +458,17 @@ pub(crate) fn handed_at(
     let Ok(handed) = fs::read_to_string(space.handed(worktree, n)) else {
         return Ok(BTreeMap::new());
     };
-    // A file from before 2026-12-27 is one time, with no id: the last delivery before they went.
-    let of_all = handed.lines().find_map(|line| line.parse().ok());
-    let named = |id: &str| {
-        let mut lines = handed.lines().rev();
-        lines.find_map(|line| line.strip_prefix(id)?.strip_prefix(' ')?.parse().ok())
-    };
-    let written = written(space, worktree, n)?.into_iter();
-    Ok(written
-        .filter_map(|id| named(&id).or(of_all).map(|went| (id, went)))
-        .collect())
+    let mut went = BTreeMap::new();
+    for line in handed.lines() {
+        if let Some((id, at)) = line.split_once(' ') {
+            went.insert(id.to_string(), at.parse()?);
+        } else if let Ok(at) = line.parse() {
+            // From before 2026-12-27: when the last delivery before all of them was made.
+            let written = written(space, worktree, n)?.into_iter();
+            went.extend(written.map(|id| (id, at)));
+        }
+    }
+    Ok(went)
 }
 
 /// The top folder of the worktree `run` was last delivered in, when no other run was since.
