@@ -18,7 +18,7 @@ use crate::git::{self, Change};
 use crate::pr::Pull;
 use crate::review::{self, After, Summary, after, summary};
 use crate::reviewers;
-use crate::reviewing;
+use crate::reviewing::{self, Standing};
 use crate::run::{self, RunBrief};
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
@@ -158,6 +158,8 @@ pub struct Diff {
     pub unplaced: Vec<String>,
     /// What came after the review's latest round, whichever round this is. Null when nothing did.
     pub after: Option<After>,
+    /// Where the review stands, whichever round this is.
+    pub standing: Standing,
     /// What finishing the review now would send, whichever round this is.
     pub finish: finish::List,
     /// The submissions that wait for a blocked worker, by id. The space's watcher sends
@@ -306,13 +308,18 @@ fn read(
     let change = found.change();
     let mut threads = change.word(threads::all(&entries, &handed));
     let latest = rounds.last().map_or(found.n, |last| last.n);
-    let finish = finish::list(
-        change,
+    let still_reading = finish::still_reading(space, &worktree, latest)?;
+    let approved = finish::approved(&entries, latest);
+    let mut finish = finish::list(change, &threads, latest, approved, &still_reading);
+    let standing = reviewing::standing(
+        space,
+        &worktree,
+        &rounds,
+        entries,
         &threads,
-        latest,
-        finish::approved(&entries, latest),
-        &finish::still_reading(space, &worktree, latest)?,
-    );
+        &mut finish,
+        still_reading,
+    )?;
     let after = match rounds.last() {
         Some(last) => after::of(space, last, &threads)?,
         None => None,
@@ -360,6 +367,7 @@ fn read(
         read_by,
         unplaced,
         after,
+        standing,
         finish,
         waiting,
         waited,

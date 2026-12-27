@@ -543,7 +543,8 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
     let (folder, tree) = delivered.folder.as_ref().zip(delivered.tree.as_ref())?;
     let root = git::root(folder).ok()?;
     let then = included::by(space, &root, Some(delivered.at));
-    if freeze_with(space, &root, &then)?.id != *tree {
+    // A pane that refreshes asks this every few seconds, so git reads only what changed.
+    if git::quick_tree(&root, &space.compare(), &then).ok()?.id != *tree {
         return Some(false);
     }
     // The delivery's tree lacks a file that was included after it. The first round that has the

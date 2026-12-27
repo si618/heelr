@@ -222,6 +222,11 @@ pub enum Error {
         fits: Option<String>,
         outcome: String,
     },
+    /// The engineer approved a round whose worker still has a change to make.
+    StillOwed {
+        /// What the worker has to do, as a sentence with no capital or full stop.
+        owed: String,
+    },
     /// The worker of a run is still starting, and the engineer submitted a round to it
     /// or asked it a question.
     SubmitEarly { run: String },
@@ -661,6 +666,7 @@ impl Error {
             } => {
                 write!(f, "nothing was sent: {outcome}")
             }
+            Self::StillOwed { owed } => write!(f, "nothing was approved, because {owed}"),
             Self::SubmitEarly { run } => write!(
                 f,
                 "the worker of run `{run}` is still starting, so nothing was sent"
@@ -986,6 +992,8 @@ pub(crate) mod advice {
         "`heelr review read --submission <id>` prints the comments you were sent";
     /// For [`super::Error::ListChanged`] and [`super::Error::NotThatFinish`].
     pub(crate) const FINISH_LIST: &str = "read what goes with `heelr review finish`";
+    /// For [`super::Error::StillOwed`].
+    pub(crate) const ANYWAY: &str = "approve it all the same with `heelr review approve --anyway`";
     /// For [`super::Error::CommentWaits`].
     pub(crate) const COMMENT_WAITS: &str =
         "change it with `heelr review comment --edit`, or remove it with `--remove`";
@@ -1116,6 +1124,7 @@ impl std::error::Error for Error {
             | Self::WorkerShell { .. }
             | Self::ListChanged
             | Self::NotThatFinish { .. }
+            | Self::StillOwed { .. }
             | Self::SubmitEarly { .. }
             | Self::AskNobody { .. }
             | Self::PullRound { .. }

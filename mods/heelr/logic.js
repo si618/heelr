@@ -68,7 +68,7 @@ export function rows(report) {
         message,
         // What the row says last, in full. The panel cuts it to fit and shows all of it
         // on a hover.
-        line: [role, message].filter(Boolean).join("  "),
+        line: [role, ...saidLast(terminal)].filter(Boolean).join("  "),
       };
     })
     .sort((a, b) => rank(a.status) - rank(b.status));
@@ -94,6 +94,16 @@ function progressLine(progress) {
 /** What a terminal last said: its run's progress, or the line its agent gives. */
 const messageOf = (/** @type {Terminal} */ terminal) =>
   progressLine(terminal.progress) ?? terminal.message ?? "";
+
+/**
+ * What a row says last: what the terminal last said, and where its run's review stands. The
+ * review comes first once the worker's turn is over, because its last report is then an old one.
+ * @param {Terminal} terminal
+ */
+function saidLast(terminal) {
+  const said = [messageOf(terminal), terminal.review_line ?? ""];
+  return terminal.status === "working" ? said : said.reverse();
+}
 
 /**
  * How long ago `since` was, as the panel shows it: "now", "5 min", "3 h", or "2 d". Empty

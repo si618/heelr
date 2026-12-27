@@ -66,7 +66,8 @@ fn show_and_an_unchanged_round_list_the_findings_and_a_reviewer_that_could_not_r
     assert_eq!(unchanged.threads, shown.threads);
     assert_eq!(unchanged.reviewers, shown.reviewers);
     let text = shown.to_text();
-    let tail: Vec<&str> = text.lines().skip(3).collect();
+    assert_eq!(text.lines().nth(1), Some("1 for you to decide"));
+    let tail: Vec<&str> = text.lines().skip(4).collect();
     assert_eq!(
         tail,
         [
@@ -98,7 +99,7 @@ fn show_says_a_submission_waits_for_its_blocked_worker() {
     assert_eq!(shown.waiting.len(), 1);
     assert_eq!(shown.waiting[0].submission, "S1");
     let text = shown.to_text();
-    let tail: Vec<&str> = text.lines().skip(3).collect();
+    let tail: Vec<&str> = text.lines().skip(4).collect();
     assert_eq!(
         tail,
         [
@@ -140,7 +141,7 @@ fn show_gives_an_earlier_thread_that_is_not_over_apart_and_each_submission_on_th
     let sent: Vec<&str> = shown.submissions.iter().map(|it| it.id.as_str()).collect();
     assert_eq!(sent, ["S2"]);
     let text = shown.to_text();
-    let tail: Vec<&str> = text.lines().skip(4).collect();
+    let tail: Vec<&str> = text.lines().skip(5).collect();
     assert_eq!(
         tail,
         [

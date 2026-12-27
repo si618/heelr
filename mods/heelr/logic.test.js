@@ -2532,3 +2532,22 @@ test("stationKey changes with a status in any space, and not with a title", () =
   assert.equal(titled, before);
   assert.notEqual(moved, before);
 });
+
+test("rows gives where a worker's review stands, first once its turn is over", () => {
+  const says = {
+    message: "tests pass",
+    review_line: "1 fixed since round 1 · nothing for you to decide",
+  };
+  const line = (status, extra) =>
+    rows(report(terminal("t1", status, extra)))[0].line;
+
+  assert.equal(
+    line("working", says),
+    "tests pass  1 fixed since round 1 · nothing for you to decide",
+  );
+  assert.equal(
+    line("done", says),
+    "1 fixed since round 1 · nothing for you to decide  tests pass",
+  );
+  assert.equal(line("done", { message: "tests pass" }), "tests pass");
+});

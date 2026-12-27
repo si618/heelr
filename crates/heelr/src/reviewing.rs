@@ -20,6 +20,7 @@ mod late;
 mod resume;
 mod retry;
 mod settings;
+mod standing;
 mod stuck;
 mod turn;
 mod unstarted;
@@ -33,6 +34,8 @@ pub(crate) use late::{Late, confirmed_since, late_in};
 pub use resume::{at_start, owed_at_start};
 pub use retry::retry;
 pub use settings::verifiers_in;
+pub use standing::Standing;
+pub(crate) use standing::{owed, standing, standing_of_run};
 #[cfg(test)]
 pub use turn::turn_ended;
 pub use turn::turn_ended_among;

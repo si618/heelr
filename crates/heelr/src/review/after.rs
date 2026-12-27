@@ -43,17 +43,22 @@ pub(crate) fn of(
     let included = round.includes(space, &worktree)?;
     let work = work_since(round, &space.compare(), &included)
         .unwrap_or_else(|_| Some("work git can't read".to_string()));
-    let fixed: Vec<String> = threads
-        .iter()
-        .filter(|thread| thread.state == threads::FIXED)
-        .filter(|thread| thread.fixed_at.is_some_and(|at| at > round.at))
-        .map(|thread| thread.id.clone())
-        .collect();
+    let fixed = fixed_since(round, threads);
     Ok((work.is_some() || !fixed.is_empty()).then_some(After {
         round: round.n,
         work: work.unwrap_or_else(|| "no change".to_string()),
         fixed,
     }))
+}
+
+/// The ones of `threads` that the worker says it fixed since `round`, by id.
+pub(crate) fn fixed_since(round: &Round, threads: &[Thread]) -> Vec<String> {
+    threads
+        .iter()
+        .filter(|thread| thread.state == threads::FIXED)
+        .filter(|thread| thread.fixed_at.is_some_and(|at| at > round.at))
+        .map(|thread| thread.id.clone())
+        .collect()
 }
 
 /// The work that differs from what `round` froze, in words. None when the next delivery would

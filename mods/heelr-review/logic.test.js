@@ -142,6 +142,7 @@ import {
   followsText,
   typedHeight,
   receipt,
+  receiptCloses,
   receiptLine,
   suggestion,
   target,
@@ -166,7 +167,8 @@ import {
   finishArgs,
   lastAnswer,
   leftOver,
-  finishLabel,
+  finishControl,
+  finishStep,
   finishRows,
   isMine,
   kindRow,
@@ -291,6 +293,7 @@ const diff = (files = [changed], threads = [thread("F1")], unplaced = []) => ({
   files,
   threads,
   unplaced,
+  standing: { line: "1 for you to decide", status: null },
   finish: finishList(),
   waiting: [],
   waited: [],
@@ -3404,6 +3407,86 @@ test("finishArgs runs what the list's button says, with the stamp you saw", () =
     ...on("send"),
     ...["--seen", "ab12"],
   ]);
+  assert.deepEqual(finishArgs(where, finishList(), true), [
+    ...on("approve"),
+    ...["--seen", "ab12", "--anyway"],
+  ]);
+});
+
+// A list whose approval leaves the worker with a change to make.
+const owing = (extra = {}) =>
+  finishList({
+    button: {
+      approves: true,
+      label: "Approve round 2",
+      owed: "the worker still has F1 to fix",
+    },
+    ...extra,
+  });
+
+test("finishStep approves in one press when the worker has nothing to make", () => {
+  const go = { label: "Approve round 2", press: "go", why: null };
+
+  assert.deepEqual(finishStep(finishList(), finishList(), null, 5), go);
+  assert.deepEqual(finishStep(owing(), finishList(), 1, 5000), go);
+  assert.equal(
+    finishStep(finishList({ button: null }), owing(), null, 5),
+    null,
+  );
+});
+
+test("finishStep takes a second press, that names what it does, while the worker has a change to make", () => {
+  const why = "The worker still has F1 to fix";
+  const step = (armed, now) => finishStep(finishList(), owing(), armed, now);
+
+  assert.deepEqual(step(null, 1000), {
+    label: "Approve round 2",
+    press: "arm",
+    why: null,
+  });
+  // A double click's second press.
+  assert.deepEqual(step(1000, 1599), {
+    label: "Approve anyway",
+    press: "wait",
+    why,
+  });
+  assert.deepEqual(step(1000, 1600), {
+    label: "Approve anyway",
+    press: "anyway",
+    why,
+  });
+});
+
+test("finishStep sends fixes in one press, whatever the worker still has", () => {
+  const fixes = finishList({
+    button: { approves: false, label: "Send 1 fix" },
+  });
+
+  assert.deepEqual(finishStep(fixes, owing(), null, 5), {
+    label: "Send 1 fix",
+    press: "go",
+    why: null,
+  });
+});
+
+test("finishControl gives the status in the button's place, and the accent only when finishing is all that's left", () => {
+  const status = "Sent · waiting for round 3";
+  const settled = [thread("F1", { group: "settled" })];
+  const control = (threads, extra = {}) =>
+    finishControl({ ...diff([], threads), ...extra });
+
+  assert.deepEqual(control(settled), {
+    status: null,
+    label: "Finish review",
+    next: true,
+  });
+  assert.equal(control([thread("F1")]).next, false);
+  assert.equal(control(settled, { finish: owing() }).next, false);
+  assert.equal(
+    control(settled, { standing: { line: "", status } }).status,
+    status,
+  );
+  assert.equal(control(settled, { standing: undefined }).status, null);
 });
 
 test("openArgs names the answer you read, so a newer one stays new", () => {
@@ -3899,20 +3982,24 @@ test("a decision you make in place of the drover's doesn't take on its quote", (
   assert.equal(kind?.join(" ").includes("y, fix F1"), false);
 });
 
-test("headline says what came after the last round", () => {
+test("headline is heelr's line, and its tooltip says what came after the last round", () => {
   const since = (/** @type {string} */ work, /** @type {string[]} */ fixed) =>
     headline({ ...diff([], []), after: { round: 6, work, fixed } })
-      .split(" · ")
+      .tooltip.split(" · ")
       .at(-1);
 
   assert.equal(since("1 commit", []), "since round 6: 1 commit");
-  assert.equal(
+  assert.deepEqual(
     headline({
       ...diff([], []),
       read_by: ["security"],
       after: { round: 6, work: "1 commit", fixed: [] },
     }),
-    "0 files · 0 to decide · since round 6: 1 commit · read by security",
+    {
+      line: "1 for you to decide",
+      tooltip:
+        "1 for you to decide · 0 files · since round 6: 1 commit · read by security",
+    },
   );
   assert.equal(
     since("no change", ["F5"]),
@@ -4224,8 +4311,9 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
   );
   assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
   assert.equal(stays.items[0].claim, "Fails: on x");
-  assert.equal(finishLabel(list), "Finish review · 2");
-  assert.equal(finishLabel(finishList()), "Finish review");
+  const label = (finish) => finishControl({ ...diff(), finish }).label;
+  assert.equal(label(list), "Finish review · 2");
+  assert.equal(label(finishList()), "Finish review");
   assert.equal(none.empty, "No fix, and nothing to leave as it is");
   assert.equal(nothing.empty, "Nothing is left out");
 });
@@ -4350,22 +4438,43 @@ test("receiptLine says a review went when heelr didn't say where", () => {
   assert.match(said("{}"), /^Finished round 2/);
 });
 
-test("headline counts the files, what's to decide, and who has read the round", () => {
-  const says = (extra, threads = [thread("F1"), comment("C1")]) =>
-    headline({ ...diff([changed], threads), ...extra });
+test("receiptCloses once the worker has the submission, or there was nothing to send", () => {
+  const review = { space: "sp1", worktree: "work", round: 2 };
+  const closes = (result, over = {}) =>
+    receiptCloses({ ...review, result }, { ...diff(), ...over });
+  const sent = { run: "fix", address: "t3", line_sent: true };
+  const waits = { id: "S1", sent: null, waits: { run: "fix" } };
+  const waited = (sent) => ({ waited: [{ submission: "S1", sent }] });
 
-  assert.equal(says({}), "1 file · 1 to decide");
-  assert.equal(says({ files: [] }), "0 files · 1 to decide");
+  assert.equal(closes({ id: "S1", sent, waits: null }), true);
+  assert.equal(closes({ id: "S1", sent: null, waits: null }), true);
+  assert.equal(closes(waits, waited(sent)), true);
+  assert.equal(closes(waits), false);
+  assert.equal(closes(waits, { waited: undefined }), false);
+  assert.equal(closes(waits, waited(null)), false);
+  assert.equal(
+    closes({ id: "S1", sent: { ...sent, line_sent: false } }),
+    false,
+  );
+  assert.equal(closes(null), false);
+});
+
+test("headline's tooltip gives the files, and who has read the round", () => {
+  const says = (extra) =>
+    headline({ ...diff([changed]), standing: undefined, ...extra }).tooltip;
+
+  assert.equal(says({}), "1 file");
+  assert.equal(says({ files: [] }), "0 files");
   assert.equal(
     says({ read_by: ["security", "spec"], reading: ["standards"] }),
-    "1 file · 1 to decide so far · read by security and spec · the standards reviewer hasn't finished",
+    "1 file · read by security and spec · the standards reviewer hasn't finished",
   );
   assert.equal(
     says({
       read_by: ["a", "b", "c"],
       reading: ["security", "adversary", "constructor"],
     }),
-    "1 file · 1 to decide so far · read by a, b, and c · the security reviewer, the adversarial reviewer, and the `constructor` reviewer haven't finished",
+    "1 file · read by a, b, and c · the security reviewer, the adversarial reviewer, and the `constructor` reviewer haven't finished",
   );
 });
 

@@ -231,6 +231,7 @@ impl FakeHc {
                         .get(&detail.address)
                         .map_or_else(|| "/work".to_string(), Clone::clone),
                 ),
+                state: detail.state.clone(),
             })
             .collect()
     }

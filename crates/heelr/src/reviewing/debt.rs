@@ -5,7 +5,7 @@
 use std::cell::LazyCell;
 use std::collections::BTreeMap;
 
-use crate::findings;
+use crate::findings::{self, Entry};
 use crate::fixes;
 use crate::git;
 use crate::review::{self, Round};
@@ -26,12 +26,21 @@ pub(super) struct Debt {
     pub is_watched: bool,
     /// The threads owed by id, that the worker had before it began its last delivery.
     pub left: Vec<String>,
+    /// Whether the engineer sent any of it, themselves or through the drover.
+    pub is_given: bool,
+    /// When the worker last got any of it.
+    pub went_at: u64,
 }
 
 impl Debt {
     /// Whether the review can't end as ready.
     pub(super) const fn is_owed(&self) -> bool {
         !self.waits.is_empty() || !self.claimed.is_empty()
+    }
+
+    /// Whether the worker owes the change of the thread `id`.
+    pub(super) fn holds(&self, id: &String) -> bool {
+        self.waits.contains(id) || self.claimed.contains(id)
     }
 }
 
@@ -52,6 +61,28 @@ enum Change {
 /// Returns [`crate::error::Error::State`] when a log or a file of the review can't be read, and
 /// the error `git` reports when it can't compare the work.
 pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Debt> {
+    let entries = findings::entries(space, worktree)?;
+    read(space, worktree, rounds, entries, true)
+}
+
+/// [`of`], for a pane that refreshes and has read `entries`, the review's threads log. It reads no
+/// file of the work to tell a fix that was only claimed, so that one waits here.
+pub(super) fn at_a_glance(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+    entries: Vec<Entry>,
+) -> anyhow::Result<Debt> {
+    read(space, worktree, rounds, entries, false)
+}
+
+fn read(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+    entries: Vec<Entry>,
+    tells_claimed: bool,
+) -> anyhow::Result<Debt> {
     let Some(last) = rounds.last() else {
         return Ok(Debt::default());
     };
@@ -69,7 +100,7 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     for round in rounds {
         handed.extend(fixes::handed_at(space, worktree, round.n)?);
     }
-    let entries = waiting::as_sent(space, worktree, findings::entries(space, worktree)?)?;
+    let entries = waiting::as_sent(space, worktree, entries)?;
     let ids = handed.keys().cloned().collect();
     // Freezes the work, so it's asked at most once, and only for a thread marked fixed.
     let last_as_is = LazyCell::new(|| {
@@ -88,7 +119,16 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
         let Some(went) = handed.max(given) else {
             continue;
         };
-        let owed = match change(rounds, &last_as_is, &thread, handed.is_some())? {
+        // Only a fix the drover passed on can be delivered before Heelr hears of it.
+        let mut said = thread.said.iter();
+        let is_passed_on = handed.is_none()
+            && said.any(|it| it.who == Who::Drover && Some(it.at) == thread.given_at);
+        let change = if !tells_claimed && !is_passed_on {
+            asked(&thread).unwrap_or(Change::Waits)
+        } else {
+            change(rounds, &last_as_is, &thread, is_passed_on)?
+        };
+        let owed = match change {
             Change::Waits => {
                 debt.is_watched |= given.is_some() || thread.round < last.n;
                 &mut debt.waits
@@ -97,11 +137,23 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
             Change::Settled => continue,
         };
         owed.push(thread.id.clone());
+        debt.is_given |= given.is_some();
+        debt.went_at = debt.went_at.max(went);
         if all.first().is_some_and(|it| it.began_at() > went) {
             debt.left.push(thread.id);
         }
     }
     Ok(debt)
+}
+
+/// Where the change that `thread` gave the worker stands by its answer alone. `None` when the
+/// worker says it made it.
+fn asked(thread: &Thread) -> Option<Change> {
+    // An answer made before a held submission went doesn't answer what it asks for.
+    if thread.owed || thread.given_at > thread.answered_at {
+        return Some(Change::Waits);
+    }
+    (!thread.fixed).then_some(Change::Settled)
 }
 
 /// Where the change that `thread` gave the worker stands. `last` is the last
@@ -110,25 +162,17 @@ fn change<'a>(
     rounds: &[Round],
     last: &LazyCell<Option<&'a Progress>, impl FnOnce() -> Option<&'a Progress>>,
     thread: &Thread,
-    is_handed: bool,
+    is_passed_on: bool,
 ) -> anyhow::Result<Change> {
-    // An answer made before a held submission went doesn't answer what it asks for.
-    if thread.owed || thread.given_at > thread.answered_at {
-        return Ok(Change::Waits);
-    }
-    if !thread.fixed {
-        return Ok(Change::Settled);
+    if let Some(change) = asked(thread) {
+        return Ok(change);
     }
     let Some(last) = **last else {
         return Ok(Change::Waits);
     };
-    // Only a fix the drover passed on can be delivered before Heelr hears of it.
-    let mut said = thread.said.iter();
-    let passed_on = said.any(|it| it.who == Who::Drover && Some(it.at) == thread.given_at);
     let read = rounds.iter().find(|round| round.n == thread.round);
     if let (Some(round), Some(tree)) = (read, &last.tree)
-        && passed_on
-        && !is_handed
+        && is_passed_on
         && last.at > round.at
         && !git::changes(&round.root, &round.snapshot, tree)?.is_empty()
     {

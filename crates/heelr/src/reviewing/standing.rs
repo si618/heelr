@@ -1,0 +1,714 @@
+//! Where a review stands: what's done, what's left, and whose turn it is. The pane, the panel,
+//! and `heelr review show` each print what this gives, so they say the same.
+
+use serde::Serialize;
+
+use super::debt::{self, Debt};
+use super::unstarted::GRACE_MS;
+use crate::findings::{Entry, Reviewer, joined};
+use crate::finish::{self, Destination, List};
+use crate::fixes;
+use crate::git;
+use crate::hc::{AgentState, Hc, Role, SPACE_LABEL};
+use crate::review::{self, Round, after, worktree_name};
+use crate::state::Space;
+use crate::threads::{Group, Thread};
+
+/// The most threads the line names. It counts more than that.
+const NAMED: usize = 3;
+
+/// Where a review stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ReviewStanding"))]
+pub struct Standing {
+    /// What's done, what's left, and whose turn it is, such as `3 fixed since round 6 · nothing
+    /// for you to decide`.
+    pub line: String,
+    /// What a header has in place of `Finish review`, such as `Sent · waiting for round 5`. Null
+    /// when finishing the review is what's next.
+    pub status: Option<String>,
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    facts: Facts,
+}
+
+/// What the line is worked out from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Facts {
+    round: u32,
+    /// How many threads the worker fixed since the round.
+    fixed: usize,
+    /// How many of the engineer's decisions and comments wait to be sent.
+    to_send: usize,
+    undecided: usize,
+    /// How many of the engineer's questions have no answer.
+    asked: usize,
+    reading: Vec<Reviewer>,
+    is_approved: bool,
+    owed: Option<Owed>,
+    /// Whether the worker delivered work since the round, which the next round reads.
+    is_delivered: bool,
+}
+
+/// What the worker of a run still has to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Owed {
+    run: String,
+    /// The threads it hasn't said it fixed, by id. With none, it has the fixes to deliver.
+    to_fix: Vec<String>,
+    /// Whether the engineer sent any of it. Heelr sent the rest by itself.
+    is_given: bool,
+    went_at: u64,
+    worker: Worker,
+}
+
+/// What `hc` says of the worker that owes a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Worker {
+    /// It works, or `hc` wasn't asked.
+    Works,
+    Blocked,
+    /// It ended its turn.
+    Ended,
+    /// Its agent failed, or it has no live terminal.
+    Stopped,
+}
+
+impl Worker {
+    const fn of(status: Option<&AgentState>) -> Self {
+        match status {
+            Some(AgentState::Working | AgentState::Other(_)) => Self::Works,
+            Some(AgentState::Blocked) => Self::Blocked,
+            Some(AgentState::Idle | AgentState::Done) => Self::Ended,
+            Some(AgentState::Error) | None => Self::Stopped,
+        }
+    }
+}
+
+/// The ids, or how many there are when naming each would make the line long.
+fn named(ids: &[String]) -> String {
+    if ids.len() > NAMED {
+        format!("{} findings", ids.len())
+    } else {
+        joined(ids)
+    }
+}
+
+/// The ones of `threads` that the worker hasn't said it fixed, by id.
+fn to_fix<'a>(threads: impl IntoIterator<Item = &'a Thread>) -> Vec<String> {
+    let left = threads.into_iter().filter(|thread| !thread.fixed);
+    left.map(|thread| thread.id.clone()).collect()
+}
+
+/// Why an approval would leave the worker with a change to make, from its `debt` and all the
+/// review's `threads`. An approval sends each `Leave it` that waits, so that thread isn't owed.
+fn refusal(debt: &Debt, threads: &[Thread]) -> Option<String> {
+    let owed: Vec<&Thread> = threads
+        .iter()
+        .filter(|thread| debt.holds(&thread.id) && thread.sends_fix() != Some(false))
+        .collect();
+    if owed.is_empty() {
+        return None;
+    }
+    Some(match to_fix(owed).as_slice() {
+        [] => "the worker hasn't delivered its fixes yet".to_string(),
+        ids => format!("the worker still has {} to fix", named(ids)),
+    })
+}
+
+/// What the worker of the latest round's run owes, with that run. `None` with no open run, which
+/// has nobody to make a change.
+fn debt_of(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+    entries: Vec<Entry>,
+) -> anyhow::Result<Option<(String, Debt)>> {
+    let Some(last) = rounds.last() else {
+        return Ok(None);
+    };
+    let Some(run) = fixes::open_run(space, last)? else {
+        return Ok(None);
+    };
+    let debt = debt::at_a_glance(space, worktree, rounds, entries)?;
+    Ok(Some((run, debt)))
+}
+
+impl Owed {
+    /// What the worker of `run` owes, from its `debt` and all the review's `threads`.
+    fn of(run: String, debt: &Debt, threads: &[Thread]) -> Option<Self> {
+        debt.is_owed().then(|| Self {
+            run,
+            to_fix: to_fix(threads.iter().filter(|thread| debt.holds(&thread.id))),
+            is_given: debt.is_given,
+            went_at: debt.went_at,
+            worker: Worker::Works,
+        })
+    }
+
+    fn to_line(&self) -> String {
+        let ids = named(&self.to_fix);
+        match (self.worker, self.to_fix.is_empty()) {
+            (Worker::Works, false) => format!("the worker is fixing {ids}"),
+            (Worker::Works, true) => "the worker has its fixes to deliver".to_string(),
+            (Worker::Blocked, false) => format!("the worker is blocked, with {ids} to fix"),
+            (Worker::Blocked, true) => "the worker is blocked, with fixes to deliver".to_string(),
+            (Worker::Ended, false) => format!("the worker ended its turn with {ids} not fixed"),
+            (Worker::Ended, true) => "the worker ended its turn without delivering".to_string(),
+            (Worker::Stopped, false) => format!("the worker stopped with {ids} not fixed"),
+            (Worker::Stopped, true) => "the worker stopped without delivering".to_string(),
+        }
+    }
+}
+
+impl Facts {
+    fn to_line(&self) -> String {
+        let mut parts = Vec::new();
+        if self.fixed > 0 {
+            parts.push(format!("{} fixed since round {}", self.fixed, self.round));
+        }
+        if self.is_approved {
+            parts.push(format!("you approved round {}", self.round));
+        }
+        if let Some(owed) = &self.owed {
+            parts.push(owed.to_line());
+        } else if self.is_delivered {
+            parts.push("the worker delivered its work".to_string());
+        }
+        match self.reading.as_slice() {
+            [] => {}
+            [one] => parts.push(format!("the {} is still reading", one.title())),
+            many => parts.push(format!("{} reviewers are still reading", many.len())),
+        }
+        match self.asked {
+            0 => {}
+            1 => parts.push("your question has no answer yet".to_string()),
+            asked => parts.push(format!("{asked} of your questions have no answer yet")),
+        }
+        if self.to_send > 0 {
+            parts.push(format!("{} for you to send", self.to_send));
+        }
+        match self.undecided {
+            0 if self.is_approved || self.to_send > 0 => {}
+            0 => parts.push("nothing for you to decide".to_string()),
+            undecided if self.is_approved => parts.push(format!("{undecided} not decided")),
+            undecided => parts.push(format!("{undecided} for you to decide")),
+        }
+        parts.join(" · ")
+    }
+
+    fn to_status(&self) -> Option<String> {
+        if self.to_send > 0 {
+            return None;
+        }
+        if self.is_approved {
+            return Some("Approved".to_string());
+        }
+        let who = match &self.owed {
+            Some(owed) => match owed.worker {
+                Worker::Works if owed.is_given => "Sent",
+                Worker::Works => "Worker fixing",
+                Worker::Blocked => "Worker blocked",
+                Worker::Ended | Worker::Stopped => return None,
+            },
+            None if self.is_delivered => "Delivered",
+            None => return None,
+        };
+        Some(format!("{who} · waiting for round {}", self.round + 1))
+    }
+}
+
+impl Standing {
+    fn new(facts: Facts) -> Self {
+        Self {
+            line: facts.to_line(),
+            status: facts.to_status(),
+            facts,
+        }
+    }
+
+    /// Says what the worker does when it owes a change, from what `hc` says of the space with the
+    /// id `space` at `at`. The standing stays as it is when `hc` can't answer.
+    pub fn ask(&mut self, hc: &impl Hc, space: &str, at: u64) {
+        let Some(owed) = &self.facts.owed else {
+            return;
+        };
+        // One listing of the run and not of the space, because a pane asks every few seconds.
+        let Ok(listed) = hc.run_terminals(&owed.run) else {
+            return;
+        };
+        let mut status = None;
+        for listed in listed.iter().filter(|it| !it.is_finished()) {
+            let Ok(detail) = hc.terminal(&listed.address) else {
+                return;
+            };
+            if detail.has_role(&Role::Worker) && detail.has_label(SPACE_LABEL, space) {
+                status = detail.status.map(|reported| reported.state);
+            }
+        }
+        self.see(status.as_ref(), at);
+    }
+
+    /// [`Standing::ask`], for a caller that has the worker's `status`.
+    pub(crate) fn see(&mut self, status: Option<&AgentState>, at: u64) {
+        let Some(owed) = &mut self.facts.owed else {
+            return;
+        };
+        let worker = Worker::of(status);
+        // An agent takes a moment to start its turn on what it was just sent.
+        let is_fresh = at < owed.went_at.saturating_add(GRACE_MS);
+        if worker == Worker::Blocked || !is_fresh {
+            owed.worker = worker;
+        }
+        let facts = std::mem::take(&mut self.facts);
+        *self = Self::new(facts);
+    }
+}
+
+/// Where the review of `worktree` stands, whose `reading` still read its latest round. It also marks
+/// the button of `list`, its finish list, when an approval now would leave a change unmade.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when a log or a file of the review can't be read, and
+/// the error `git` reports when it can't compare the work.
+pub(crate) fn standing(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+    entries: Vec<Entry>,
+    threads: &[Thread],
+    list: &mut List,
+    reading: Vec<Reviewer>,
+) -> anyhow::Result<Standing> {
+    let Some(last) = rounds.last() else {
+        return Ok(Standing::new(Facts::default()));
+    };
+    let is_approved = finish::approved(&entries, last.n).is_some();
+    let debt = debt_of(space, worktree, rounds, entries)?;
+    if let Some(button) = &mut list.button
+        && button.approves
+    {
+        button.owed = debt.as_ref().and_then(|(_, debt)| refusal(debt, threads));
+    }
+    let owed = debt.and_then(|(run, debt)| Owed::of(run, &debt, threads));
+    let count = |is: fn(&Thread) -> bool| threads.iter().filter(|thread| is(thread)).count();
+    Ok(Standing::new(Facts {
+        round: last.n,
+        fixed: after::fixed_since(last, threads).len(),
+        to_send: list
+            .groups
+            .iter()
+            .filter(|group| group.to == Destination::Author)
+            .map(|group| group.items.len())
+            .sum(),
+        undecided: count(|it| it.group == Group::Decide),
+        asked: count(|it| it.asking),
+        reading,
+        is_approved,
+        is_delivered: owed.is_none() && has_unread_delivery(space, last)?,
+        owed,
+    }))
+}
+
+/// Where the review of the work that `run` last delivered stands, while its worker reports
+/// `status`. `None` when it has no review.
+///
+/// # Errors
+///
+/// Returns what [`standing`] does.
+pub(crate) fn standing_of_run(
+    space: &Space,
+    run: &str,
+    status: Option<&AgentState>,
+    at: u64,
+) -> anyhow::Result<Option<Standing>> {
+    let Some(root) = fixes::delivered_at(space, run)? else {
+        return Ok(None);
+    };
+    let worktree = worktree_name(&root);
+    let rounds = review::rounds(space, &worktree, &root)?;
+    if rounds.is_empty() {
+        return Ok(None);
+    }
+    let (_, mut standing) = finish::read(space, &worktree, &rounds)?;
+    standing.see(status, at);
+    Ok(Some(standing))
+}
+
+/// Why an approval of the latest of `rounds` would leave its worker with a change to make.
+/// `None` when it wouldn't. `entries` and `threads` are all the review's.
+///
+/// # Errors
+///
+/// Returns what [`standing`] does.
+pub(crate) fn owed(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+    entries: Vec<Entry>,
+    threads: &[Thread],
+) -> anyhow::Result<Option<String>> {
+    let debt = debt_of(space, worktree, rounds, entries)?;
+    Ok(debt.and_then(|(_, debt)| refusal(&debt, threads)))
+}
+
+/// Whether the last delivery came after `round` and holds work the round doesn't, so the next
+/// round opens once the worker ends its turn.
+fn has_unread_delivery(space: &Space, round: &Round) -> anyhow::Result<bool> {
+    if !round.change().sends() {
+        return Ok(false);
+    }
+    let delivered = fixes::delivered_in(space, &round.root)?;
+    let tree = delivered
+        .first()
+        .filter(|last| last.at > round.at)
+        .and_then(|last| last.tree.as_ref());
+    match tree {
+        Some(tree) => Ok(!git::changes(&round.root, &round.snapshot, tree)?.is_empty()),
+        None => Ok(false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::assert_matches;
+
+    use tempfile::TempDir;
+
+    use super::super::fixture::{
+        confirmed, deliver_a_fix, deliver_as, next_round, reviewer_done_first, rounds_of,
+        verifier_of, with_worker,
+    };
+    use super::super::turn_ended;
+    use super::*;
+    use crate::decisions::{Relay, relay};
+    use crate::error::{Error, error_of};
+    use crate::findings::{self, Proposal};
+    use crate::fixes::fixture::worker;
+    use crate::hc::fake::{FakeHc, reported};
+    use crate::record::Action;
+    use crate::reviewer::fixture::{name_of, reviewed};
+    use crate::submit::fixture::{approve, approve_anyway, send};
+    use crate::threads::fixture::{answered, comment, decide, delivered};
+
+    const FIXING: &str = "the worker is fixing F1 · nothing for you to decide";
+
+    fn standing_in(space: &Space, repo: &TempDir) -> Standing {
+        let rounds = rounds_of(space, repo);
+        finish::read(space, &name_of(repo), &rounds).unwrap().1
+    }
+
+    fn stands(space: &Space, repo: &TempDir) -> (String, Option<String>) {
+        let standing = standing_in(space, repo);
+        (standing.line, standing.status)
+    }
+
+    fn says(line: &str, status: Option<&str>) -> (String, Option<String>) {
+        (line.to_string(), status.map(str::to_string))
+    }
+
+    /// A review whose round 1 Heelr handed back to the worker by itself, at 9.
+    fn handed_back() -> (TempDir, TempDir, Space) {
+        let (state, repo, space) = confirmed();
+        turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 9);
+        (state, repo, space)
+    }
+
+    #[test]
+    fn findings_heelr_sent_are_the_workers_turn_and_no_approval_takes_them() {
+        let (_state, repo, space) = handed_back();
+
+        let fixing = stands(&space, &repo);
+        let refused = approve(&with_worker(), &space, repo.path(), 10);
+        let list = finish::of(&space, repo.path()).unwrap();
+
+        assert_eq!(
+            fixing,
+            says(FIXING, Some("Worker fixing · waiting for round 2"))
+        );
+        assert_matches!(
+            error_of(&refused),
+            Some(Error::StillOwed { owed }) if owed == "the worker still has F1 to fix"
+        );
+        assert!(
+            list.to_text().contains(&format!(
+                "\nthe worker still has F1 to fix\nApprove round 1: `heelr review approve --anyway --seen {}`",
+                list.stamp
+            )),
+            "{}",
+            list.to_text()
+        );
+        assert_eq!(
+            finish::approved(&findings::entries(&space, &name_of(&repo)).unwrap(), 1),
+            None
+        );
+    }
+
+    #[test]
+    fn an_approval_all_the_same_says_what_the_worker_still_has() {
+        let (_state, repo, space) = handed_back();
+
+        approve_anyway(&with_worker(), &space, repo.path(), 10).unwrap();
+
+        assert_eq!(
+            stands(&space, &repo),
+            says(
+                "you approved round 1 · the worker is fixing F1",
+                Some("Approved")
+            )
+        );
+    }
+
+    #[test]
+    fn a_submission_waits_for_the_next_round_until_there_is_more_to_send() {
+        let (_state, repo, space) = delivered();
+        comment(&space, &repo, "name this");
+        let before = stands(&space, &repo);
+
+        send(&with_worker(), &space, repo.path(), 9).unwrap();
+        let sent = stands(&space, &repo);
+        comment(&space, &repo, "and this");
+        let more = stands(&space, &repo);
+
+        assert_eq!(before, says("1 for you to send", None));
+        assert_eq!(
+            sent,
+            says(
+                "the worker is fixing C1 · nothing for you to decide",
+                Some("Sent · waiting for round 2")
+            )
+        );
+        assert_eq!(
+            more,
+            says("the worker is fixing C1 · 1 for you to send", None)
+        );
+    }
+
+    #[test]
+    fn a_fix_is_the_workers_to_deliver_and_then_waits_for_its_round() {
+        let (_state, repo, space) = handed_back();
+
+        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+        let fixed = stands(&space, &repo);
+        let refused = approve(&with_worker(), &space, repo.path(), 10);
+        deliver_a_fix(&space, &repo, 11);
+        let unread = stands(&space, &repo);
+        next_round(&space, &repo, 12);
+        let read = stands(&space, &repo);
+
+        assert_eq!(
+            fixed,
+            says(
+                "1 fixed since round 1 · the worker has its fixes to deliver · nothing for you to decide",
+                Some("Worker fixing · waiting for round 2")
+            )
+        );
+        assert_matches!(
+            error_of(&refused),
+            Some(Error::StillOwed { owed }) if owed == "the worker hasn't delivered its fixes yet"
+        );
+        assert_eq!(
+            unread,
+            says(
+                "1 fixed since round 1 · the worker delivered its work · nothing for you to decide",
+                Some("Delivered · waiting for round 2")
+            )
+        );
+        assert_eq!(read, says("nothing for you to decide", None));
+    }
+
+    #[test]
+    fn a_delivery_of_the_work_the_round_read_waits_for_no_round() {
+        let (_state, repo, space) = delivered();
+
+        deliver_as("fix-anchors", &space, &repo, 9);
+
+        assert_eq!(
+            stands(&space, &repo),
+            says("nothing for you to decide", None)
+        );
+    }
+
+    #[test]
+    fn a_fix_the_drover_passed_on_is_the_workers_turn() {
+        let (_state, repo, space) = answered(Proposal::WillChange);
+        let before = stands(&space, &repo);
+
+        let words = Relay {
+            action: Action::Fix,
+            words: "y, fix C1".to_string(),
+            passed_on: true,
+        };
+        relay(&space, repo.path(), "C1", &words, 9).unwrap();
+
+        assert_eq!(before, says("1 for you to decide", None));
+        assert_eq!(
+            stands(&space, &repo),
+            says(
+                "the worker is fixing C1 · nothing for you to decide",
+                Some("Sent · waiting for round 2")
+            )
+        );
+    }
+
+    #[test]
+    fn a_leave_it_that_waits_settles_what_an_approval_would_leave() {
+        let (_state, repo, space) = handed_back();
+        decide(&space, &repo, "F1", Action::Leave);
+
+        approve(&with_worker(), &space, repo.path(), 10).unwrap();
+
+        let status = stands(&space, &repo).1;
+        assert_eq!(status.as_deref(), Some("Approved"));
+    }
+
+    #[test]
+    fn a_review_with_no_open_run_has_nobody_to_wait_for() {
+        let (_state, repo, space) = reviewed();
+        comment(&space, &repo, "name this");
+        send(&with_worker(), &space, repo.path(), 9).unwrap();
+
+        let stands = stands(&space, &repo);
+        let approved = approve(&with_worker(), &space, repo.path(), 10);
+
+        assert_eq!(stands, says("nothing for you to decide", None));
+        assert!(approved.is_ok(), "{approved:?}");
+    }
+
+    #[test]
+    fn a_round_that_is_still_read_says_who_reads_it() {
+        let (_state, repo, space) = reviewer_done_first();
+
+        assert_eq!(
+            stands(&space, &repo),
+            says(
+                "the security reviewer is still reading · 1 for you to decide",
+                None
+            )
+        );
+    }
+
+    /// What the review says once its worker, given F1 at 9, reports `state` at `at`.
+    fn seen(state: Option<&str>, at: u64) -> (String, Option<String>) {
+        let (_state, repo, space) = handed_back();
+        let mut standing = standing_in(&space, &repo);
+        let state = state.map(|state| reported(state).state);
+        standing.see(state.as_ref(), at);
+        (standing.line, standing.status)
+    }
+
+    /// When a worker that got its work at 9 has had time to start.
+    const LATER: u64 = 9 + GRACE_MS;
+
+    #[test]
+    fn a_worker_that_stopped_gives_the_engineer_the_next_step_and_says_so() {
+        let line = |how: &str| {
+            says(
+                &format!("the worker {how} with F1 not fixed · nothing for you to decide"),
+                None,
+            )
+        };
+
+        assert_eq!(seen(Some("done"), LATER), line("ended its turn"));
+        assert_eq!(seen(Some("idle"), LATER), line("ended its turn"));
+        assert_eq!(seen(Some("error"), LATER), line("stopped"));
+        assert_eq!(seen(None, LATER), line("stopped"));
+    }
+
+    #[test]
+    fn a_worker_that_works_or_was_just_sent_its_work_keeps_its_turn() {
+        let fixing = says(FIXING, Some("Worker fixing · waiting for round 2"));
+
+        assert_eq!(seen(Some("working"), LATER), fixing);
+        assert_eq!(seen(Some("done"), LATER - 1), fixing);
+        assert_eq!(
+            seen(Some("blocked"), 10),
+            says(
+                "the worker is blocked, with F1 to fix · nothing for you to decide",
+                Some("Worker blocked · waiting for round 2")
+            )
+        );
+    }
+
+    /// The header's status once `hc`, which has `terminals`, is asked about the worker.
+    fn asked(change: impl Fn(&mut FakeHc)) -> Option<String> {
+        let (_state, repo, space) = handed_back();
+        let mut hc = with_worker();
+        hc.terminals.last_mut().unwrap().status = Some(reported("working"));
+        change(&mut hc);
+        let mut standing = standing_in(&space, &repo);
+        standing.ask(&hc, "sp1", LATER);
+        standing.status
+    }
+
+    #[test]
+    fn ask_reads_the_live_worker_of_this_space_alone() {
+        let waits = Some("Worker fixing · waiting for round 2".to_string());
+
+        let works = asked(|_| {});
+        let ended = asked(|hc| hc.terminals.last_mut().unwrap().status = Some(reported("done")));
+        let finished = asked(|hc| {
+            hc.terminals.last_mut().unwrap().state = Some("finished".to_string());
+        });
+        let elsewhere = asked(|hc| {
+            let worker = hc.terminals.last_mut().unwrap();
+            worker.labels.insert(SPACE_LABEL.into(), "sp2".into());
+        });
+        let beside_an_old_one = asked(|hc| {
+            let mut old = worker("t2", "fix-anchors");
+            old.state = Some("finished".to_string());
+            hc.terminals.push(old);
+        });
+        let unanswered = asked(|hc| hc.refuse_get.set(true));
+
+        assert_eq!(
+            [works, beside_an_old_one, unanswered],
+            [(); 3].map(|()| waits.clone())
+        );
+        assert_eq!([ended, finished, elsewhere], [None, None, None]);
+    }
+
+    #[test]
+    fn standing_of_run_gives_the_line_of_the_runs_own_review() {
+        let (_state, _repo, space) = handed_back();
+
+        let line = |run: &str| {
+            let state = reported("working").state;
+            let standing = standing_of_run(&space, run, Some(&state), LATER).unwrap();
+            standing.map(|standing| standing.line)
+        };
+
+        assert_eq!(line("fix-anchors").as_deref(), Some(FIXING));
+        assert_eq!(line("other-work"), None);
+    }
+
+    #[test]
+    fn the_line_counts_the_threads_when_there_are_many_and_the_readers_and_questions() {
+        let ids = |n: u32| (1..=n).map(|n| format!("F{n}")).collect::<Vec<_>>();
+        let facts = |facts: Facts| facts.to_line();
+
+        assert_eq!(named(&ids(3)), "F1, F2, and F3");
+        assert_eq!(named(&ids(4)), "4 findings");
+        assert_eq!(
+            facts(Facts {
+                reading: vec![Reviewer::Security, Reviewer::Standards],
+                asked: 1,
+                undecided: 2,
+                ..Facts::default()
+            }),
+            "2 reviewers are still reading · your question has no answer yet · 2 for you to decide"
+        );
+        assert_eq!(
+            facts(Facts {
+                round: 4,
+                asked: 2,
+                undecided: 1,
+                is_approved: true,
+                ..Facts::default()
+            }),
+            "you approved round 4 · 2 of your questions have no answer yet · 1 not decided"
+        );
+    }
+}

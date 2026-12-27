@@ -526,6 +526,7 @@ fn check_says_a_plugin_might_provide_a_skill_when_the_record_cant_be_read() {
 fn drover_folder_is_the_live_drovers_folder() {
     let entry = |role: &str, cwd: &str| Entry {
         review_news: None,
+        review_line: None,
         address: "t1".to_string(),
         agent: None,
         model: None,

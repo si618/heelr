@@ -726,18 +726,45 @@ export function afterSend({ same, left = null, says = null }, error) {
 }
 
 /**
- * The arguments that finish the review as the button of a finish list says. The stamp is
- * the list's you saw, so heelr refuses when the list has changed since.
+ * The arguments that finish the review as a finish list's button says. heelr refuses them when the
+ * list isn't the one its stamp names. `anyway` approves while the worker has a change to make.
  * @param {Target} target
  * @param {FinishList} list
+ * @param {boolean} [anyway]
  */
-export const finishArgs = (target, list) =>
+export const finishArgs = (target, list, anyway = false) =>
   reviewArgs(
     target,
     list.button?.approves ? "approve" : "send",
     "--seen",
     list.stamp,
+    ...(anyway ? ["--anyway"] : []),
   );
+
+// How soon after the first press a second one doesn't count, so a double click approves nothing.
+const ARMED_MS = 600;
+
+/**
+ * What the finish list's button says and does. While the worker has a change to make, an approval's
+ * first press, at `armed`, only says so in `why`, and the button then names what the second does.
+ * @param {FinishList} list The list you opened.
+ * @param {FinishList} latest The latest diff's, which says what the worker still owes.
+ * @param {number | null} armed
+ * @param {number} now
+ * @returns {{ label: string, press: "go" | "arm" | "anyway" | "wait", why: string | null } | null}
+ */
+export function finishStep(list, latest, armed, now) {
+  if (!list.button) return null;
+  const { label, approves } = list.button;
+  const owed = approves ? latest.button?.owed : null;
+  if (!owed) return { label, press: "go", why: null };
+  if (armed === null) return { label, press: "arm", why: null };
+  return {
+    label: "Approve anyway",
+    press: now - armed < ARMED_MS ? "wait" : "anyway",
+    why: `${owed[0].toUpperCase()}${owed.slice(1)}`,
+  };
+}
 
 /**
  * What the composer is open for: a new comment on a place, new text for a comment of
@@ -1265,6 +1292,23 @@ export function finishLabel(list) {
 }
 
 /**
+ * What the header has for finishing the review: the status that stands in the button's place, or
+ * the button's label. `next` says finishing is all that's left, so the button takes the accent.
+ * @param {ReviewDiff} diff
+ */
+export function finishControl(diff) {
+  const { finish, standing, threads } = diff;
+  return {
+    // An older heelr gives no standing.
+    status: standing?.status ?? null,
+    label: finishLabel(finish),
+    next:
+      threads.every((thread) => thread.group !== "decide") &&
+      !finish.button?.owed,
+  };
+}
+
+/**
  * The finish list as the pane draws it: each group with what it says when it's empty, and each
  * thread with its buttons. `adds` is the words that go with it, and says whose they are.
  * @param {ReviewDiff} diff
@@ -1377,24 +1421,36 @@ export function receiptLine({ space, worktree, round, result }, diff) {
 }
 
 /**
- * What the header counts in a diff: "3 files · 2 to decide". While a reviewer of the round
- * hasn't finished, the count is the one "so far", and it names the reviewer, so no finding
- * yet doesn't read as a round that found nothing. What came after the last round is before who read it.
+ * Whether the line about a submission closes itself: the worker has it, or there was nothing to
+ * send. One that couldn't be sent, or still waits, stays until you dismiss it.
+ * @param {Receipt} receipt
+ * @param {ReviewDiff} diff
+ */
+export function receiptCloses({ result }, diff) {
+  if (!result) return false;
+  const waited = (diff.waited ?? []).find(
+    (each) => each.submission === result.id,
+  );
+  const sent = result.sent ?? (result.waits ? waited?.sent : null);
+  return sent ? sent.line_sent : !result.waits;
+}
+
+/**
+ * What the header says: heelr's line of where the review stands, and in `tooltip` the round's
+ * size, what came after the last round, and who read it too.
  * @param {ReviewDiff} diff
  */
 export function headline(diff) {
   const files = diff.files.length;
-  const open = diff.threads.filter((it) => it.group === "decide").length;
-  const reading = stillReading(diff);
-  return [
+  const line = diff.standing?.line ?? "";
+  const tooltip = [
+    line,
     `${files} file${files === 1 ? "" : "s"}`,
-    `${open} to decide${reading ? " so far" : ""}`,
     sinceRound(diff.after),
     readBy(diff),
-    reading,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    stillReading(diff),
+  ];
+  return { line, tooltip: tooltip.filter(Boolean).join(" · ") };
 }
 
 /**

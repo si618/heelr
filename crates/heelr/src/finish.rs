@@ -10,9 +10,9 @@ use serde::Serialize;
 use crate::change::Change;
 use crate::findings::{self, Done, Entry, Judged, Reviewer, Verdict};
 use crate::record::Finish;
-use crate::review;
+use crate::review::{self, Round};
 use crate::reviewers;
-use crate::reviewing;
+use crate::reviewing::{self, Standing};
 use crate::state::Space;
 use crate::text::{for_terminal, one_line};
 use crate::threads::{Group, Thread};
@@ -65,6 +65,9 @@ pub struct Button {
     /// Whether it approves the round. Otherwise it sends the fixes.
     pub approves: bool,
     pub label: String,
+    /// What the worker still has to do, when approving now takes `--anyway`. The stamp leaves it
+    /// out, because `heelr review approve` asks again.
+    pub owed: Option<String>,
 }
 
 /// What finishing the review now would do.
@@ -267,6 +270,7 @@ pub(crate) fn list(
         button: change.button(fixes, n).map(|label| Button {
             approves: fixes == 0,
             label,
+            owed: None,
         }),
         outcome: change.outcome(fixes, n),
         stamp: String::new(),
@@ -327,12 +331,30 @@ pub(crate) fn approved(entries: &[Entry], n: u32) -> Option<&str> {
 /// [`crate::error::Error::State`] when its logs can't be read.
 pub fn of(space: &Space, folder: &Path) -> anyhow::Result<List> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
-    let entries = findings::entries(space, &worktree)?;
-    let threads = reviewing::threads_of(space, &worktree, &rounds)?;
+    Ok(read(space, &worktree, &rounds)?.0)
+}
+
+/// The finish list of the review of `worktree`, whose rounds are `rounds`, and where it stands.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when the review's logs can't be read, and the error
+/// `git` reports when it can't compare the work.
+pub(crate) fn read(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+) -> anyhow::Result<(List, Standing)> {
+    let entries = findings::entries(space, worktree)?;
+    let threads = reviewing::threads_of(space, worktree, rounds)?;
     let n = rounds.last().map_or(0, |round| round.n);
-    let reading = still_reading(space, &worktree, n)?;
-    let change = review::change_of(&rounds);
-    Ok(list(change, &threads, n, approved(&entries, n), &reading))
+    let reading = still_reading(space, worktree, n)?;
+    let approved = approved(&entries, n);
+    let mut list = list(review::change_of(rounds), &threads, n, approved, &reading);
+    let standing = reviewing::standing(
+        space, worktree, rounds, entries, &threads, &mut list, reading,
+    )?;
+    Ok((list, standing))
 }
 
 impl List {
@@ -357,7 +379,14 @@ impl List {
         }
         let _ = write!(text, "\n{}", self.outcome);
         if let Some(button) = &self.button {
-            let command = if button.approves { "approve" } else { "send" };
+            let command = match (button.approves, &button.owed) {
+                (true, Some(_)) => "approve --anyway",
+                (true, None) => "approve",
+                (false, _) => "send",
+            };
+            if let Some(owed) = &button.owed {
+                let _ = write!(text, "\n{owed}");
+            }
             let _ = write!(
                 text,
                 "\n{}: `heelr review {command} --seen {}`",

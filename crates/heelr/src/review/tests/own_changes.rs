@@ -83,7 +83,7 @@ fn start_after_a_merge_gives_the_files_and_counts_of_the_pull_request() {
         "2 files changed since {} (the commit of `main` the branch last merged), 1 file changed since round 1",
         &newest[..10]
     );
-    assert_eq!(text.lines().nth(1), Some(compared.as_str()));
+    assert_eq!(text.lines().nth(2), Some(compared.as_str()));
 }
 
 #[test]

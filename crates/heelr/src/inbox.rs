@@ -762,6 +762,7 @@ mod tests {
     fn entry(address: &str, status: Option<&str>, role: Option<&str>, run: Option<&str>) -> Entry {
         Entry {
             review_news: None,
+            review_line: None,
             address: address.to_string(),
             agent: Some("claude-code".to_string()),
             model: None,

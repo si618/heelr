@@ -163,6 +163,16 @@ pub struct Listed {
     pub status: Option<AgentState>,
     #[serde(default)]
     pub cwd: Option<String>,
+    /// `live`, or `finished` once its program has ended.
+    #[serde(default)]
+    pub state: Option<String>,
+}
+
+impl Listed {
+    /// Whether the terminal's program has ended.
+    pub fn is_finished(&self) -> bool {
+        self.state.as_deref() == Some("finished")
+    }
 }
 
 /// A terminal as `hc get <address> --json` describes it. It prints more fields than these.
