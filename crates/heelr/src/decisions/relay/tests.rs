@@ -515,22 +515,3 @@ fn worker_reads_a_relayed_decision_as_the_drovers_quote() {
     );
     assert_eq!(read.fixes, ["F1"]);
 }
-
-#[test]
-fn relay_decides_again_what_the_worker_marked_fixed_after_the_engineer_left_it() {
-    let (_state, repo, space) = found(Severity::Must);
-    decide(
-        &space,
-        repo.path(),
-        "F1",
-        Some((Action::Leave, None, None)),
-        5,
-    )
-    .unwrap();
-    approve(&with_worker(), &space, repo.path(), 6).unwrap();
-    reply(&space, &repo, "F1", Proposal::Fixed);
-
-    let relayed = fix(&space, &repo, WORDS, false, 9);
-
-    assert!(relayed.decision.is_some(), "{}", relayed.to_text());
-}

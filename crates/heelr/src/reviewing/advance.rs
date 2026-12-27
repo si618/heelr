@@ -687,7 +687,7 @@ fn hand_back(
 }
 
 /// The findings of the review of `worktree` that are still open and that `fixes` doesn't ask the
-/// worker for. A decision the engineer hasn't sent can change, so its thread is one of them.
+/// worker for. One it was given before is left out, because a `--fixed` on that settles it.
 fn also_open(
     space: &Space,
     worktree: &str,
@@ -697,6 +697,7 @@ fn also_open(
     let mut open = threads_of(space, worktree, rounds)?;
     open.retain(|thread| {
         thread.finding.is_some()
+            && !thread.was_given
             && matches!(thread.group, Group::Decide | Group::Sending)
             && !fixes.iter().any(|fix| fix.finding.id == thread.id)
     });
@@ -1857,6 +1858,19 @@ mod tests {
                 "round 2 found nothing to fix, 1 finding marked fixed by its worker"
             )
         );
+    }
+
+    #[test]
+    fn also_open_leaves_out_a_finding_the_worker_was_given_and_declined() {
+        let (_state, repo, space, _) = handed_back_beside_an_open_one();
+        let declines = findings::Proposal::Wontfix;
+        findings::reply(&space, repo.path(), "F1", declines, "it's read", 10).unwrap();
+
+        let rounds = rounds_of(&space, &repo);
+        let others = also_open(&space, &name_of(&repo), &rounds, &[]).unwrap();
+
+        let ids: Vec<&str> = others.iter().map(|thread| thread.id.as_str()).collect();
+        assert_eq!(ids, ["F2"]);
     }
 
     #[test]

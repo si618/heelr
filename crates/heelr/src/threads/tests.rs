@@ -502,3 +502,18 @@ fn a_fix_an_older_log_holds_with_nobody_asking_reads_as_it_did() {
 
     assert_eq!(stands(&space, &repo), state(Group::Settled, "fixed"));
 }
+
+#[test]
+fn a_mark_on_a_finding_the_engineer_left_leaves_it_as_it_is() {
+    let (_state, repo, space) = found(Severity::Must);
+    decide(&space, &repo, "F1", Action::Leave);
+    approve(&with_worker(), &space, repo.path(), 6).unwrap();
+
+    reply(&space, &repo, "F1", Proposal::Fixed);
+
+    let thread = listed(&space, &repo).remove(0);
+    assert_eq!(
+        (thread.group, thread.state.as_str(), thread.is_marked),
+        (Group::Settled, LEFT, false)
+    );
+}

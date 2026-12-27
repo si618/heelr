@@ -636,7 +636,7 @@ impl Replied {
         let reply = &self.reply;
         match reply.proposes {
             Proposal::Fixed if reply.unasked => format!(
-                "marked {} fixed: nobody asked you to fix it, so the next round checks it and the engineer still sees it",
+                "marked {} fixed, though nobody asked you to fix it: the next round checks it and the engineer still sees it, unless they left it as it is",
                 reply.on
             ),
             Proposal::Wontfix => format!(

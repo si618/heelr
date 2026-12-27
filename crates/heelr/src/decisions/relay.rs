@@ -56,7 +56,7 @@ struct Stands {
 /// The decision in `thread` that stands against `relay`, unless the thread is the engineer's to
 /// decide again. `held` are the submissions a blocked worker hasn't been sent.
 fn standing(entries: &[Entry], thread: &Thread, relay: &Relay, held: &[String]) -> Option<Stands> {
-    if matches!(thread.group, Group::Decide | Group::Marked) {
+    if thread.group == Group::Decide {
         return None;
     }
     let sent = |name: &str, submission: Option<&String>| match submission {

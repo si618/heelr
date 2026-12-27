@@ -192,7 +192,9 @@ impl Standing {
 
     fn replied(&mut self, reply: &Reply) {
         let proposes = reply.proposes;
-        self.marked = reply.unasked || (self.marked && proposes == Proposal::Answered);
+        // One the engineer left stays left: a mark on it asks nobody to look again.
+        let marks = reply.unasked && !self.left;
+        self.marked = marks || (self.marked && proposes == Proposal::Answered);
         // A mark answers nothing the worker was asked for.
         if !reply.unasked {
             self.answered_fix(proposes);
