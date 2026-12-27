@@ -244,10 +244,10 @@ impl Command {
 /// engineer or an agent refuses only a terminal with another role. Each error names the
 /// role it found.
 ///
-/// `demo` is the demo the space this acts on is running, if any. A demo with fake agents
-/// has no engineer, so its fake drover runs the engineer's commands in their place, and `None`
-/// says so for one the drover has a part of its own in. Only a drover's terminal in the demo's own space that carries that demo's `heelr.demo` label
-/// does: a terminal in a real space carries no such label.
+/// `demo` is the demo the space this acts on runs, if any. With fake agents, its fake drover
+/// stands in for the engineer, from a terminal in the demo's own space with its `heelr.demo`
+/// label. A command for the engineer or the drover then gives `None`. One for the engineer
+/// alone gives `Some(Role::Drover)`.
 ///
 /// # Errors
 ///

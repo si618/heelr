@@ -1352,10 +1352,12 @@ impl PrivateFolder {
             }
             lock.lock_shared()?;
             fs::create_dir_all(parent)?;
-            let mut private = tempfile::Builder::new();
+            let folder = TempDir::new_in(parent)?;
             #[cfg(unix)]
-            private.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-            let folder = private.tempdir_in(parent)?;
+            fs::set_permissions(
+                folder.path(),
+                std::os::unix::fs::PermissionsExt::from_mode(0o700),
+            )?;
             Ok(Self {
                 folder,
                 _lock: lock,
