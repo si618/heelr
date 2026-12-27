@@ -48,7 +48,7 @@ export const KEYS = [
 
 /**
  * The keys each of Heelr's mods handles, under its name, as the help dialog lists them. A
- * mod can't import another's file, so this is a copy of each mod's own `KEYS`, and a test
+ * mod can't import another's file, so this is a copy of each mod's own `KEYS`, after the review pane's `MOUSE`, and a test
  * fails when one differs. A mod that handles no key has an empty list, and no section.
  * @type {{ mod: string, title: string, keys: [string, string][] }[]}
  */
@@ -58,6 +58,9 @@ export const MOD_KEYS = [
     mod: "heelr-review",
     title: "The review pane",
     keys: [
+      ["Drag", "Comment on the lines you drag over, on one side"],
+      ["Click, click", "Comment on a line, then stretch the range to another"],
+      ["Click a mark", "Go to the change or the thread it stands for"],
       ["n / p", "The next thread, in whichever file, and the one before"],
       ["Shift+n", "The thread before, as p is"],
       ["f / l", "Fix it or leave it, then show the next thread to decide"],

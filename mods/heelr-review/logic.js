@@ -1493,14 +1493,14 @@ export function keyAction(key, held, again = false) {
   return key === "v" ? "viewed" : null;
 }
 
-/** What the mouse does on a line, above the keys in the box that lists them. */
+/** What the mouse does, which Heelr Help lists above the pane's keys. @type {[string, string][]} */
 export const MOUSE = [
   ["Drag", "Comment on the lines you drag over, on one side"],
   ["Click, click", "Comment on a line, then stretch the range to another"],
   ["Click a mark", "Go to the change or the thread it stands for"],
 ];
 
-/** What the `?` in the header shows: each key, and what it does. */
+/** Each key, and what it does, as Heelr Help lists it. */
 export const KEYS = [
   ["n / p", "The next thread, in whichever file, and the one before"],
   ["Shift+n", "The thread before, as p is"],
@@ -4510,20 +4510,27 @@ export const KEY_OPACITY = { solid: 0.7, accent: 0.85 };
 
 /** @typedef {import("../types/heelr").RunBrief} RunBrief */
 
-/**
- * The dialog that shows a run's brief, as the app's `openOverlay` takes it. It's a view of
- * `heelr-menu`, as Heelr's other dialogs are, and reads the brief where the space lives.
- * @param {{ space: string, machine: string | null }} where
- * @param {RunBrief} brief
- */
-export const briefOverlay = ({ space, machine }, brief) => ({
+/** A dialog of `heelr-menu`, as the app's `openOverlay` takes it. @param {Record<string, unknown>} props */
+const dialog = (props) => ({
   mod: "heelr-menu",
-  props: { view: "brief", space, machine, ...brief },
+  props,
   kind: /** @type {const} */ ("dialog"),
   width: 1,
   height: 1,
   frame: /** @type {const} */ ("none"),
 });
+
+/**
+ * The dialog that shows a run's brief, which it reads where the space lives.
+ * @param {{ space: string, machine: string | null }} where
+ * @param {RunBrief} brief
+ */
+export const briefOverlay = ({ space, machine }, brief) =>
+  dialog({ view: "brief", space, machine, ...brief });
+
+/** Heelr Help, at its keys. @param {{ machine: string | null } | null} where */
+export const helpOverlay = (where) =>
+  dialog({ view: "help", section: "keys", machine: where?.machine ?? null });
 
 // How wide the changes' part of the strip is, with a pixel of space at its right.
 const CHANGES = 8;

@@ -55,6 +55,7 @@ import {
   composerLine,
   KEY_OPACITY,
   briefOverlay,
+  helpOverlay,
   dragEnd,
   dragPlace,
   dragAfter,
@@ -5471,6 +5472,18 @@ test("briefOverlay opens the brief of the review's run on the space's machine", 
     ...{ width: 1, height: 1 },
     props: { view: "brief", space: "sp1", machine: "ada", ...brief },
   });
+});
+
+test("helpOverlay opens Heelr Help at its keys, in a review of no space too", () => {
+  const here = helpOverlay({ machine: "ada" });
+  const nowhere = helpOverlay(null);
+
+  const props = { view: "help", section: "keys", machine: "ada" };
+  assert.deepEqual(here, {
+    ...{ mod: "heelr-menu", kind: "dialog", frame: "none" },
+    ...{ width: 1, height: 1, props },
+  });
+  assert.deepEqual(nowhere.props, { ...props, machine: null });
 });
 
 const REMOVED = { removed: true, added: false };

@@ -80,8 +80,6 @@ import {
   leftOver,
   letterOf,
   markdownControl,
-  KEYS,
-  MOUSE,
   languageOf,
   listRow,
   markViewed,
@@ -189,6 +187,7 @@ import {
   KEY_OPACITY,
   boxOf,
   briefOverlay,
+  helpOverlay,
   changeArgs,
   chipsOf,
   afterSend,
@@ -452,7 +451,6 @@ export default class HeelrReview extends View {
     /** @type {string | null} */
     this.removing = null;
     // Whether the box that lists the keys is open.
-    this.help = false;
     // Whether to scroll the composer's text onto the screen at the next render.
     this.showComposer = false;
     // The layout you picked in this pane, or null to open as `review.layout` says.
@@ -3847,10 +3845,9 @@ export default class HeelrReview extends View {
             .child(fits ? headlineRow.flex_1() : div().flex_1())
             .child(this.layoutSwitch(t))
             .child(
-              this.push("?", t, (_event, cx) => {
-                this.help = !this.help;
-                cx.notify();
-              }),
+              this.push("?", t, () =>
+                openOverlay(helpOverlay(target(props(), spaces()))),
+              ),
             )
             .child(
               finishing.status === null
@@ -3928,28 +3925,6 @@ export default class HeelrReview extends View {
                   this.receipt = null;
                   cx.notify();
                 }),
-              ),
-          ),
-        )
-        .when(this.help, (el) =>
-          el.child(
-            v_flex()
-              .id("review-help")
-              .flex_none()
-              .px(14)
-              .py(8)
-              .gap(2)
-              .border_b(1)
-              .border_color(t.border)
-              .bg(t.raised)
-              .text_size(11)
-              .children(
-                [...MOUSE, ...KEYS].map(([keys, does]) =>
-                  h_flex()
-                    .gap(10)
-                    .child(div().w(140).flex_none().child(keys))
-                    .child(div().flex_1().text_color(t.muted).child(does)),
-                ),
               ),
           ),
         )

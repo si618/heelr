@@ -110,7 +110,7 @@ import {
   KEYS as debugKeys,
   dialogSize as debugSize,
 } from "../heelr-debug/logic.js";
-import { KEYS as reviewKeys } from "../heelr-review/logic.js";
+import { KEYS as reviewKeys, MOUSE } from "../heelr-review/logic.js";
 import {
   KEYS as settingsKeys,
   LOOK as settingsLook,
@@ -123,7 +123,7 @@ import { undeclared } from "../handled-keys.mjs";
 test("MOD_KEYS is a copy of the keys each of Heelr's mods declares", () => {
   const own = {
     heelr: heelr.KEYS,
-    "heelr-review": reviewKeys,
+    "heelr-review": [...MOUSE, ...reviewKeys],
     "heelr-debug": debugKeys,
     "heelr-settings": settingsKeys,
     "heelr-clean": cleanKeys,
