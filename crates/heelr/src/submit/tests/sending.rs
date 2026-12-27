@@ -67,6 +67,19 @@ fn submit_refuses_settings_heelr_cannot_read_and_sends_nothing() {
 }
 
 #[test]
+fn submit_records_the_time_just_before_the_line_goes() {
+    let (_state, repo, space) = commented();
+    let seen = finish::of(&space, repo.path()).unwrap().stamp;
+    let hc = with_worker();
+    // The time is how often the space was listed, which finds the worker.
+    let clock = || u64::from(hc.listings.get());
+
+    let sent = submit(&hc, &space, "sp1", repo.path(), false, &seen, clock).unwrap();
+
+    assert_eq!(sent.submission.at, 1);
+}
+
+#[test]
 fn submit_lists_the_space_once_to_reach_a_live_worker() {
     let (_state, repo, space) = commented();
     let hc = with_worker();

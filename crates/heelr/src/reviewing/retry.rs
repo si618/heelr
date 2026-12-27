@@ -2,11 +2,12 @@
 
 use super::advance::{advance, said};
 use super::{Owed, Said};
+use crate::clock::Clock;
 use crate::hc::Hc;
 use crate::state::Space;
 
 /// Tries again what the review `owed` still owes, and says what came of it.
-pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, at: u64) -> Said {
+pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, clock: impl Clock) -> Said {
     let mut lines = Vec::new();
     let mut news = None;
     let advanced = advance(
@@ -15,7 +16,7 @@ pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, at: u64) 
         space_id,
         &owed.worktree,
         owed.delivered.as_deref(),
-        at,
+        &clock,
         &mut lines,
         &mut news,
     );

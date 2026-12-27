@@ -628,8 +628,8 @@ impl Space {
             .join(format!("{worktree}.round-{n}.unstarted"))
     }
 
-    /// When the last delivery was made before findings of round `n` of the review of `worktree`
-    /// went to the worker, in milliseconds since the Unix epoch. A later one can fix them.
+    /// When each finding of round `n` of the review of `worktree` went to the worker, in
+    /// milliseconds since the Unix epoch. Only a delivery that began later can fix them.
     pub fn handed(&self, worktree: &str, n: u32) -> PathBuf {
         self.reviews().join(format!("{worktree}.round-{n}.handed"))
     }

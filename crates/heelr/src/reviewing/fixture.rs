@@ -36,16 +36,46 @@ pub(super) fn deliver(space: &Space, folder: Option<&Path>) {
 /// [`deliver`], at `at`.
 pub(super) fn deliver_at(space: &Space, folder: Option<&Path>, at: u64) {
     let record = Progress {
+        folder: folder.map(Path::to_path_buf),
+        ..progress_at(Path::new(""), at)
+    };
+    space.progress().append(&record).unwrap();
+}
+
+/// The record of a delivery of `fix-anchors` in `folder` at `at`, with no tree of the work.
+pub(crate) fn progress_at(folder: &Path, at: u64) -> Progress {
+    Progress {
         run: "fix-anchors".to_string(),
         at,
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
         starts: false,
-        folder: folder.map(Path::to_path_buf),
+        folder: Some(folder.to_path_buf()),
         tree: None,
+        began: None,
+    }
+}
+
+/// [`deliver_at`], with the tree of the work.
+pub(crate) fn deliver_tree(space: &Space, repo: &TempDir, at: u64) {
+    deliver_as("fix-anchors", space, repo, at);
+}
+
+/// Changes the work that round 1 read, and delivers it at `at`.
+pub(super) fn deliver_a_fix(space: &Space, repo: &TempDir, at: u64) {
+    fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+    deliver_tree(space, repo, at);
+}
+
+/// [`deliver_tree`], for the run `run`.
+pub(super) fn deliver_as(run: &str, space: &Space, repo: &TempDir, at: u64) {
+    let delivery = Progress {
+        run: run.to_string(),
+        tree: crate::run::work_tree(space, repo.path()),
+        ..progress_at(repo.path(), at)
     };
-    space.progress().append(&record).unwrap();
+    space.progress().append(&delivery).unwrap();
 }
 
 /// A space, and a repository with work in it that no round has frozen, which
@@ -141,7 +171,7 @@ pub(super) fn reviewer_of(repo: &TempDir) -> Ended {
     }
 }
 
-pub(super) fn verifier_of(repo: &TempDir) -> Ended {
+pub(crate) fn verifier_of(repo: &TempDir) -> Ended {
     Ended {
         role: ReviewRole::Verifier,
         address: "t6".to_string(),
@@ -151,7 +181,7 @@ pub(super) fn verifier_of(repo: &TempDir) -> Ended {
 }
 
 /// A review of the run `fix-anchors` whose round 1 has F1, which a verifier confirmed.
-pub(super) fn confirmed() -> (TempDir, TempDir, Space) {
+pub(crate) fn confirmed() -> (TempDir, TempDir, Space) {
     let (state, repo, space) = reviewed();
     deliver(&space, Some(repo.path()));
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();

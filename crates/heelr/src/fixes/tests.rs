@@ -59,6 +59,7 @@ fn hand_round_one_back(
         &round_one(space, repo),
         &to_fix(&threads),
         &BTreeSet::new(),
+        &6,
     )
 }
 
@@ -272,6 +273,7 @@ fn read_gives_the_latest_round_that_handed_findings_back() {
         &round_one(&space, &repo),
         &to_fix(&threads),
         &BTreeSet::new(),
+        &6,
     )
     .unwrap();
     fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();

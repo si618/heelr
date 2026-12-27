@@ -159,6 +159,10 @@ pub trait Runs {
     /// progress record, so an earlier run's `done` doesn't count for it.
     fn done(&mut self, run: &str) -> Option<u64>;
 
+    /// Why the review of `run` stops, when its worker says it fixed something and the work is
+    /// as it was delivered.
+    fn claimed(&mut self, run: &str) -> Option<String>;
+
     /// Whether the space is paused, and the last of the `turns` that the agent in `address`
     /// has ended is the one `heelr pause` stopped.
     fn stopped(&mut self, address: &str, turns: u64) -> bool;
@@ -740,6 +744,7 @@ impl Tracker {
             .recorded
             .get(&tracked.run)
             .map(|last| (last.kind, last.at));
+        let told = self.recorded.get(&tracked.run);
         if let Some(reported) = status
             && matches!(reported.state, AgentState::Done | AgentState::Idle)
             && (noted.is_some() || counted.is_some_and(|turns| latest.stopped(address, turns)))
@@ -761,6 +766,7 @@ impl Tracker {
         }
         let runs = Before {
             last,
+            detail: told.and_then(|told| told.detail.as_deref()),
             before: self.sent_over.get(&tracked.run),
             reach: self.reaches.get(&tracked.run),
         };
@@ -1235,6 +1241,8 @@ impl Tracker {
 struct Before<'a> {
     /// The kind of the run's last news, and when it was made.
     last: Option<(Kind, u64)>,
+    /// What that news said.
+    detail: Option<&'a str>,
     /// The news the run had when the engineer sent its worker work, while its last news
     /// says so.
     before: Option<&'a Recorded>,
@@ -1324,6 +1332,7 @@ fn report(
     };
     let Before {
         last,
+        detail,
         before,
         reach,
     } = runs;
@@ -1363,6 +1372,23 @@ fn report(
                 }
                 changed = delivered.and_then(|delivered| unchanged_since(latest, &delivered))
                     == Some(false);
+            }
+            // A worker that says it fixed something, with nothing changed or delivered, leaves
+            // the review waiting for a delivery that isn't coming.
+            if last.is_some_and(|(kind, _)| kind.is_open_to_the_worker())
+                && let Some(why) = latest.claimed(&tracked.run)
+                && detail != Some(why.as_str())
+                && !declared_ready(&tracked.run, tracked.progressed, last_news, &mut *latest)
+            {
+                tracked.phase = Some(Phase::Ready);
+                tracked.held = None;
+                return vec![News {
+                    at,
+                    kind: Kind::ReviewStopped,
+                    run: tracked.run.clone(),
+                    address: address.to_string(),
+                    detail: Some(why),
+                }];
             }
             // The turn ended once, however often the agent says so. A turn on work the
             // engineer sent that ended while no watcher followed it makes its news now.

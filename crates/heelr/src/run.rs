@@ -79,6 +79,17 @@ pub struct Progress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub tree: Option<String>,
+    /// When `heelr run deliver` began, before its checks ran. Older records have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(skip))]
+    pub began: Option<u64>,
+}
+
+impl Progress {
+    /// When the delivery began, so it can hold the fix only of what the worker had by then.
+    pub(crate) fn began_at(&self) -> u64 {
+        self.began.unwrap_or(self.at)
+    }
 }
 
 #[expect(
@@ -283,6 +294,7 @@ fn start_worker(
         starts: true,
         folder: None,
         tree: None,
+        began: None,
     })?;
     let started = match hc.start(&launch) {
         Ok(started) => started,
@@ -298,6 +310,7 @@ fn start_worker(
                 starts: false,
                 folder: None,
                 tree: None,
+                began: None,
             })?;
             return Err(error.into());
         }
@@ -382,7 +395,7 @@ pub fn report_progress(
 /// for `folder` pass. `run_check` runs one check in a folder and returns its exit code. A
 /// check that fails refuses the run, and nothing is recorded. A repository that declares no
 /// checks refuses nothing. `text` is the worker's one line on what the run did. `now` gives
-/// the time, and is asked once the checks have passed.
+/// the time, and is asked before the checks run and once they've passed.
 ///
 /// # Errors
 ///
@@ -395,9 +408,10 @@ pub fn deliver(
     root: &Path,
     folder: &Path,
     text: Option<&str>,
-    now: impl FnOnce() -> u64,
+    now: impl Fn() -> u64,
     run_check: impl FnMut(&Path, &[String]) -> io::Result<Option<i32>>,
 ) -> anyhow::Result<Delivered> {
+    let began = now();
     // A terminal without a run is refused before anything runs.
     let worker = Worker::own(hc)?;
     let declared = checks::find(folder)?;
@@ -412,12 +426,17 @@ pub fn deliver(
     let space = Space::new(root, &worker.space)?;
     let (tree, held_back) = freeze_work(&space, folder)
         .map_or((None, Vec::new()), |work| (Some(work.id), work.held_back));
+    let work = Work {
+        folder,
+        tree,
+        began,
+    };
     let progress = worker.record(
         hc,
         &space,
         text.unwrap_or("ready"),
         Some(100),
-        Some((folder, tree)),
+        Some(work),
         at,
     )?;
 
@@ -427,6 +446,13 @@ pub fn deliver(
         folder: declared.map(|declared| declared.folder),
         held_back,
     })
+}
+
+/// What a delivery records of its work.
+struct Work<'a> {
+    folder: &'a Path,
+    tree: Option<String>,
+    began: u64,
 }
 
 /// The worker in the terminal a command runs in.
@@ -460,11 +486,10 @@ impl<'a> Worker<'a> {
         space: &Space,
         text: &str,
         done: Option<u8>,
-        delivered: Option<(&Path, Option<String>)>,
+        delivered: Option<Work<'_>>,
         at: u64,
     ) -> anyhow::Result<Progress> {
         let ready = delivered.is_some();
-        let (folder, tree) = delivered.unzip();
         let progress = Progress {
             run: self.run,
             at,
@@ -472,8 +497,9 @@ impl<'a> Worker<'a> {
             done,
             ready,
             starts: false,
-            folder: folder.map(Path::to_path_buf),
-            tree: tree.flatten(),
+            folder: delivered.as_ref().map(|work| work.folder.to_path_buf()),
+            began: delivered.as_ref().map(|work| work.began),
+            tree: delivered.and_then(|work| work.tree),
         };
 
         space.progress().append(&progress)?;
@@ -527,13 +553,40 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
         return Some(true);
     }
     let now = freeze_with(space, &root, &included::by(space, &root, None))?;
+    holds_as_included(&root, &since, &now.id)
+}
+
+/// Whether `tree` holds each file in `since` as the first round that included it does.
+fn holds_as_included(root: &Path, since: &[included::Since], tree: &str) -> Option<bool> {
     for first in since {
-        let changes = git::changes(&root, &first.snapshot, &now.id).ok()?;
+        let changes = git::changes(root, &first.snapshot, tree).ok()?;
         if changes.iter().any(|change| first.included(change)) {
             return Some(false);
         }
     }
     Some(true)
+}
+
+/// Whether `after` delivers for the same run what `before` did, in the worktree at `root`. Files
+/// that the review included between the two aren't the worker's change.
+pub(crate) fn delivers_again(
+    space: &Space,
+    root: &Path,
+    before: &Progress,
+    after: &Progress,
+) -> bool {
+    let (Some(then), Some(now)) = (&before.tree, &after.tree) else {
+        return false;
+    };
+    if before.run != after.run {
+        return false;
+    }
+    let since = included::since(space, root, &included::by(space, root, Some(before.at)));
+    let is_included = |change: &git::Change| since.iter().any(|first| first.included(change));
+    then == now
+        || !since.is_empty()
+            && git::changes(root, then, now).is_ok_and(|changes| changes.iter().all(is_included))
+            && holds_as_included(root, &since, now) == Some(true)
 }
 
 /// A line of `news.jsonl`, with only what [`done_times`] and [`last_delivery`] read of it. The watcher's own type

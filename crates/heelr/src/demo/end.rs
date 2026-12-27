@@ -560,6 +560,7 @@ mod tests {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         };
         space.progress().append(&progress).unwrap();
     }

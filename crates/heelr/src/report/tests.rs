@@ -57,6 +57,7 @@ fn progress(run: &str, at: u64, text: &str, done: Option<u8>) -> Progress {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     }
 }
 

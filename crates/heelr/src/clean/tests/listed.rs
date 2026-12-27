@@ -57,6 +57,7 @@ fn clean_listed_removes_nothing_when_a_listed_run_has_a_new_line() {
                 starts: false,
                 folder: None,
                 tree: None,
+                began: None,
             })
             .unwrap();
     });

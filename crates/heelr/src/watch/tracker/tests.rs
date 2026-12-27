@@ -43,6 +43,7 @@ impl Runs for Space {
                 starts: false,
                 folder: None,
                 tree: None,
+                began: None,
             },
             unchanged: false,
         })
@@ -54,6 +55,10 @@ impl Runs for Space {
 
     fn done(&mut self, _: &str) -> Option<u64> {
         self.done_at
+    }
+
+    fn claimed(&mut self, _: &str) -> Option<String> {
+        None
     }
 
     fn stopped(&mut self, _: &str, turns: u64) -> bool {

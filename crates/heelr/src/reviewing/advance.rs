@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::agents::named;
+use super::debt;
 use super::late::late;
 use super::resume::owed_at_start;
 use super::settings::{clean_rounds, rounds as rounds_allowed, verifiers};
@@ -13,6 +14,7 @@ use super::unstarted::{self, Look};
 use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
+use crate::clock::Clock;
 use crate::error::{Error, error_of};
 use crate::findings::{self, Entry, Judged, Reviewer};
 use crate::fixes::{self, Reached};
@@ -22,7 +24,6 @@ use crate::record::{Action, Finish};
 use crate::review::{self, Outcome, Round, held_back, summary};
 use crate::reviewer::{self, reviewer_on};
 use crate::reviewers;
-use crate::run;
 use crate::state::Space;
 use crate::submit::started_again;
 use crate::threads::{self, Group, Thread};
@@ -158,10 +159,11 @@ pub(super) fn advance(
     space_id: &str,
     worktree: &str,
     delivered: Option<&Path>,
-    at: u64,
+    clock: &impl Clock,
     lines: &mut Vec<String>,
     news: &mut Option<Closed>,
 ) -> Result<Advanced, (anyhow::Error, Option<PathBuf>)> {
+    let at = clock.now();
     let owed = || delivered.map(Path::to_path_buf);
     // Whether a reviewer's model was refused. The round holds the delivery then, and trying
     // again mustn't open another over what the worker does meanwhile.
@@ -217,7 +219,7 @@ pub(super) fn advance(
         let handed = if judging {
             Handed::default()
         } else {
-            hand_back(hc, space, space_id, worktree, &rounds, at, lines, news)?
+            hand_back(hc, space, space_id, worktree, &rounds, clock, lines, news)?
         };
         let handing_back = !judging && !handed.all_went;
         // A reviewer that runs, or findings a worker hasn't got yet, mean the review goes on.
@@ -409,11 +411,10 @@ pub(super) fn advance(
             lines.push(format!("{}: opened", heading(worktree, n)));
         }
         let advanced = finished(&|| close_saying_held_back(space, worktree, &rounds, unchanged))?;
-        // No news comes of a worker that says a fix it was given is in the work already.
+        // No event says that the worker turned a change down, or had made it already.
         if matches!(advanced, Advanced::Done { closed: None })
             && !judging
-            && let Some(last) = rounds.last()
-            && owes_a_given_fix(space, worktree, &last.root)?
+            && debt::of(space, worktree, &rounds)?.is_watched
         {
             return Ok(Advanced::Waiting { delivered: None });
         }
@@ -495,7 +496,7 @@ fn read_again(
     if wanted <= 1
         || fixes::last_delivered(space, &last.root)?.is_none()
         || lacks_reviewer(space, worktree, last)?
-        || worker_has_fixes(space, worktree, rounds)?
+        || debt::of(space, worktree, rounds)?.is_owed()
     {
         return Ok(None);
     }
@@ -551,7 +552,7 @@ fn hand_back(
     space_id: &str,
     worktree: &str,
     rounds: &[Round],
-    at: u64,
+    clock: &impl Clock,
     lines: &mut Vec<String>,
     news: &mut Option<Closed>,
 ) -> anyhow::Result<Handed> {
@@ -563,7 +564,7 @@ fn hand_back(
     let given = given(space, worktree)?;
     for round in rounds {
         let heading = heading(worktree, round.n);
-        match unstarted::look(hc, space, worktree, round.n, at)? {
+        match unstarted::look(hc, space, space_id, worktree, round.n, clock.now())? {
             Some(Look::Waiting) => handed.all_went = false,
             Some(Look::Taken(line)) => {
                 lines.push(format!(
@@ -574,19 +575,9 @@ fn hand_back(
                 ));
             }
             Some(Look::NotTaken(line)) => {
-                lines.push(format!(
-                    "{heading}: run `{}` in terminal {} started no turn on the line that handed {} back\n{}",
-                    line.run,
-                    line.address,
-                    line.findings.join(", "),
-                    task_not_sent(&line.address, Some(fixes::NOT_STARTED))
-                ));
-                *news = Some(not_taken(
-                    line.run,
-                    &line.findings,
-                    round.n,
-                    Some(fixes::NOT_STARTED),
-                ));
+                lines.push(format!("{heading}: {}", line.not_taken()));
+                let why = line.why();
+                *news = Some(not_taken(line.run, &line.findings, round.n, Some(why)));
             }
             None => {}
         }
@@ -619,8 +610,36 @@ fn hand_back(
             }
             continue;
         }
-        match fixes::hand_back(hc, space, space_id, worktree, round, &fixes, &written) {
-            Ok(Some(back)) => {
+        let going = new.iter().map(|thread| thread.finding.id.clone()).collect();
+        let sent = match fixes::run_in(space, round)? {
+            None => continue,
+            Some(run) => unstarted::expect(
+                hc,
+                space,
+                space_id,
+                worktree,
+                round.n,
+                (run, going),
+                clock.now(),
+            ),
+        }
+        .and_then(|expected| {
+            let sent = fixes::hand_back(
+                hc, space, space_id, worktree, round, &fixes, &written, clock,
+            );
+            // A live worker might be slow to start its turn, so it gets the grace. One that
+            // Heelr started again and that didn't take its task won't take it later.
+            let grace = matches!(&sent, Ok(Some(back)) if !back.line_sent
+                && back.reached == Reached::Live
+                && unstarted::note(&expected, back, clock.now()).is_ok());
+            // Kept until its replacement stands, so a watcher that ends in between leaves one.
+            if !grace {
+                expected.undo();
+            }
+            Ok((sent?, grace))
+        });
+        match sent {
+            Ok((Some(back), grace)) => {
                 let how = started_again(back.reached);
                 let mut line = format!(
                     "{heading}: handed {} back to run `{}` in terminal {}{how}",
@@ -628,11 +647,6 @@ fn hand_back(
                     back.run,
                     back.address
                 );
-                // A live worker might be slow to start its turn, so it gets the grace. One
-                // that Heelr started again and that didn't take its task won't take it later.
-                let grace = !back.line_sent
-                    && back.reached == Reached::Live
-                    && unstarted::note(space, worktree, round.n, &back, at).is_ok();
                 if grace {
                     line.push_str(
                         "\nits agent hasn't started a turn on the line yet, so the watcher looks again at each heartbeat",
@@ -654,8 +668,8 @@ fn hand_back(
                 lines.push(line);
                 handed.any_went |= back.line_sent;
             }
-            Ok(None) => {}
-            Err(error @ Error::WorkerLeft { .. }) => {
+            Ok((None, _)) => {}
+            Err(error) if matches!(error.downcast_ref(), Some(Error::WorkerLeft { .. })) => {
                 lines.push(format!(
                     "{heading}: {error}: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take its findings"
                 ));
@@ -676,34 +690,6 @@ fn ran_out(space: &Space, worktree: &str, sent_on: &BTreeSet<u32>, n: u32, allow
     (1..allowed).all(|back| {
         n > back && !sent_on.contains(&(n - back)) && space.fixes(worktree, n - back).exists()
     })
-}
-
-/// Whether the worker still has an earlier round's findings to fix, or a fix it was given
-/// since, and hasn't delivered. The latest of `rounds` then doesn't say whether they're fixed.
-fn worker_has_fixes(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<bool> {
-    let Some((last, earlier)) = rounds.split_last() else {
-        return Ok(false);
-    };
-    Ok(
-        fixes::owes_a_delivery(space, worktree, &last.root, earlier)?
-            || owes_a_given_fix(space, worktree, &last.root)?,
-    )
-}
-
-/// Whether the worker still has a fix the drover or a submission gave it since the last delivery at `root`, in any
-/// round. One it says is fixed is on its way only when the work changed since that delivery.
-fn owes_a_given_fix(space: &Space, worktree: &str, root: &Path) -> anyhow::Result<bool> {
-    let last = fixes::last_in(space, root)?;
-    let entries = findings::entries(space, worktree)?;
-    let mut given = threads::all(&entries, &BTreeSet::new());
-    given.retain(|thread| {
-        thread.given_at.is_some() && last.as_ref().map(|it| it.at) <= thread.given_at
-    });
-    if given.iter().any(|thread| thread.owed) {
-        return Ok(true);
-    }
-    let changed = || last.is_none_or(|last| run::unchanged(space, &last) != Some(true));
-    Ok(given.iter().any(|thread| thread.fixed) && changed())
 }
 
 /// The rounds of the review of `worktree` that the engineer finished by choosing something
@@ -841,28 +827,34 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
     let went = space.fixes(worktree, n).exists() || all_given;
     // The findings that aren't settled, in whatever round they were recorded. The worker might
     // have been given one and never answered it.
-    let open = threads_of(space, worktree, rounds)?
-        .into_iter()
+    let all = threads_of(space, worktree, rounds)?;
+    let open = all
+        .iter()
         .filter(|thread| thread.finding.is_some() && thread.group != Group::Settled)
         .count();
     let still_open = match open {
         0 => String::new(),
         open => format!(", {} still open", findings(open)),
     };
+    // The worker turned each down, or was told to leave it.
+    let left = |id| {
+        all.iter()
+            .any(|it| it.state == threads::LEFT && it.ids.contains(id))
+    };
+    let mut each = fixes.iter();
+    let none_to_make = each.all(|fix| fix.declined() || left(&fix.finding.id));
     let allowed = rounds_allowed(space, round)?;
-    let has_fixes = worker_has_fixes(space, worktree, rounds)?;
+    let has_fixes = debt::of(space, worktree, rounds)?.is_owed();
     let (close, detail) = match stopped {
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
         // Its next delivery opens the round that says whether they're fixed.
-        None if has_fixes && fixes.iter().all(|fix| fix.declined()) => return Ok(None),
+        None if has_fixes && none_to_make => return Ok(None),
         None if fixes.is_empty() => (
             Close::Ready,
             format!("round {n} found nothing to fix{still_open}"),
         ),
-        // The worker answered every finding it was given with `wontfix`, so it has nothing
-        // to fix, and the engineer decides.
-        None if went && fixes.iter().all(|fix| fix.declined()) => (
+        None if went && none_to_make => (
             Close::Ready,
             format!("round {n} has nothing left for its worker to fix{still_open}"),
         ),
@@ -890,7 +882,8 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
 }
 
 /// What [`close`] gives, with the new files held back named. A delivery that was `unchanged`
-/// opens no round, so when it holds back a file the round didn't, the review stops.
+/// opens no round, so the review stops when it holds back a file the round didn't, or when its
+/// worker still has a change to make.
 fn close_saying_held_back(
     space: &Space,
     worktree: &str,
@@ -910,13 +903,24 @@ fn close_saying_held_back(
     }
     // One that the round held back too, and that's as it was, isn't the worker's fix.
     held_back.retain(|file| !round.held_back.contains(file));
-    let Some(said) = held_back::said(&held_back).filter(|_| unchanged) else {
-        return Ok(None);
+    let detail = match held_back::said(&held_back) {
+        _ if !unchanged => return Ok(None),
+        Some(said) => format!(
+            "the delivery after round {} changed nothing a reviewer reads, and {said}. Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`",
+            round.n
+        ),
+        None => {
+            let left = debt::of(space, worktree, rounds)?.left;
+            if left.is_empty() {
+                return Ok(None);
+            }
+            format!(
+                "the delivery after round {} changed nothing, and its worker still has {} to fix",
+                round.n,
+                findings::joined(&left)
+            )
+        }
     };
-    let detail = format!(
-        "the delivery after round {} changed nothing a reviewer reads, and {said}. Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`",
-        round.n
-    );
     Ok(
         fixes::last_delivered(space, &round.root)?.map(|run| Closed {
             run,
@@ -1425,30 +1429,36 @@ mod tests {
         assert_eq!(ends[0], Some(Close::Ready));
     }
 
-    /// Records what `heelr run deliver` does at `at`, with the tree of the work.
-    fn deliver_tree(space: &Space, repo: &TempDir, at: u64) {
-        deliver_at(space, Some(repo.path()), at);
-        // A temporary folder can be named another way than git names it.
-        let root = git::root(repo.path()).unwrap();
-        let mut delivery = fixes::last_in(space, &root).unwrap().unwrap();
-        delivery.tree = run::work_tree(space, repo.path());
-        assert!(delivery.tree.is_some());
-        space.progress().append(&delivery).unwrap();
-    }
-
     fn say_fixed(space: &Space, repo: &TempDir, at: u64) {
         findings::reply(space, repo.path(), "F1", Proposal::Fixed, "done", at).unwrap();
     }
 
     #[test]
     fn a_clean_round_waits_for_no_passed_on_fix_the_delivered_work_already_has() {
+        // Whatever the engineer has decided since and not sent, which changes nothing yet.
+        let ends = [None, Some(Action::Fix), Some(Action::Leave)].map(|unsent| {
+            ends_after(|_, space, repo| {
+                deliver_a_fix(space, repo, 4);
+                pass_on(space, repo, "F1", Action::Fix);
+                if let Some(action) = unsent {
+                    decide(space, repo.path(), "F1", Some((action, None, None)), 10).unwrap();
+                }
+                say_fixed(space, repo, 10);
+            })
+        });
+
+        assert_eq!(ends.map(|ends| ends[0]), [Some(Close::Ready); 3]);
+    }
+
+    #[test]
+    fn a_clean_round_does_not_end_on_a_fix_no_delivery_can_have() {
         let ends = ends_after(|_, space, repo| {
             deliver_tree(space, repo, 4);
             pass_on(space, repo, "F1", Action::Fix);
             say_fixed(space, repo, 10);
         });
 
-        assert_eq!(ends[0], Some(Close::Ready));
+        assert_eq!(ends, [None, Some(Close::Ready)]);
     }
 
     #[test]
@@ -1467,7 +1477,7 @@ mod tests {
     fn a_review_ends_at_a_heartbeat_once_the_worker_says_the_work_had_a_passed_on_fix() {
         let (_state, repo, space) = confirmed();
         let hc = with_worker();
-        deliver_tree(&space, &repo, 4);
+        deliver_a_fix(&space, &repo, 4);
         pass_on(&space, &repo, "F1", Action::Fix);
         include_and_find_nothing(&space, &repo, 11);
 

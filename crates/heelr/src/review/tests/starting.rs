@@ -472,6 +472,7 @@ fn rules_from_is_the_start_commit_when_the_worker_reports_that_it_started() {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
     space.progress().append(&status).unwrap();
     delivered(&space, "fix", &made.folder, 3);

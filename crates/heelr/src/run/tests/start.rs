@@ -87,6 +87,7 @@ fn start_records_a_fresh_start_in_the_progress_log() {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         })
         .unwrap();
 
@@ -114,6 +115,7 @@ fn start_records_a_fresh_start_in_the_progress_log() {
             starts: true,
             folder: None,
             tree: None,
+            began: None,
         }
     );
 }

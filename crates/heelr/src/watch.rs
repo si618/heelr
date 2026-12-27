@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::clean;
+use crate::clock::Clock;
 use crate::error::Error;
 use crate::hc::{
     DEMO_LABEL, Detail, Event, Hc, Line, RUN_LABEL, Role, SILENCE, SPACE_LABEL, live_terminals,
@@ -69,6 +70,13 @@ impl tracker::Runs for Runs<'_> {
     fn done(&mut self, run: &str) -> Option<u64> {
         run::done_at(self.space, run)
             .map_err(|error| self.unread = Some(error.into()))
+            .ok()
+            .flatten()
+    }
+
+    fn claimed(&mut self, run: &str) -> Option<String> {
+        reviewing::claimed(self.space, run)
+            .map_err(|error| self.unread = Some(error))
             .ok()
             .flatten()
     }
@@ -475,13 +483,13 @@ fn send_waiting(
     hc: &impl Hc,
     space: &Space,
     space_id: &str,
-    at: u64,
+    clock: impl Clock,
     troubles: &mut BTreeMap<String, Complaint>,
     journal: &mut Journal<'_, impl Write>,
 ) {
     // The trouble with reading what waits has no submission to name.
     let reading = String::new();
-    match waiting::deliver(hc, space, space_id, at) {
+    match waiting::deliver(hc, space, space_id, clock) {
         Ok(tried) => {
             troubles.remove(&reading);
             for Tried { key, line } in tried {
@@ -1399,7 +1407,7 @@ pub fn watch(
             };
             let now_delivered = news.iter().filter(delivered).filter(|_| !paused);
             for item in deliveries.iter().chain(now_delivered) {
-                let said = reviewing::of_run(hc, &folder, &space_id, &item.run, at);
+                let said = reviewing::of_run(hc, &folder, &space_id, &item.run, &now);
                 keep(&mut owed, said, None, at, &mut steps, &mut journal);
             }
             // A review's agent whose turn ends while paused might only have been stopped,
@@ -1424,13 +1432,13 @@ pub fn watch(
                     ended,
                     &agents.stopped(),
                     delivered.as_deref(),
-                    at,
+                    &now,
                 );
                 keep(&mut owed, said, before, at, &mut steps, &mut journal);
             }
             if (heartbeat && !paused) || resumed {
                 for before in std::mem::take(&mut owed).into_values() {
-                    let said = reviewing::retry(hc, &folder, &space_id, &before.owes, at);
+                    let said = reviewing::retry(hc, &folder, &space_id, &before.owes, &now);
                     keep(&mut owed, said, Some(before), at, &mut steps, &mut journal);
                 }
             }
@@ -1439,7 +1447,7 @@ pub fn watch(
                     hc,
                     &folder,
                     &space_id,
-                    at,
+                    &now,
                     &mut waiting_trouble,
                     &mut journal,
                 );

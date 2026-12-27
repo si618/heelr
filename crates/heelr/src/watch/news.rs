@@ -81,6 +81,12 @@ impl Kind {
         )
     }
 
+    /// Whether a run with this news can still wait on its worker. The engineer's approval, and the
+    /// run's end, settle what the worker said.
+    pub(crate) const fn is_open_to_the_worker(self) -> bool {
+        !matches!(self, Self::Approved | Self::ConfirmedLate | Self::Done)
+    }
+
     /// Whether the run's work is delivered, so a turn after this waits to end before it's news.
     /// One that changes nothing makes none, or after `WorkSent`, what the run was before.
     pub(crate) const fn outlasts_a_quiet_turn(self) -> bool {

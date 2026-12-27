@@ -608,6 +608,7 @@ mod tests {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         };
         RunLeft {
             run: name.to_string(),

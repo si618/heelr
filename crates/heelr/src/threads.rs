@@ -110,6 +110,9 @@ pub struct Thread {
     /// Whether the worker answered the engineer, who hasn't opened the answer.
     pub unopened: bool,
     pub said: Vec<Said>,
+    /// When the worker last answered.
+    #[serde(skip)]
+    pub(crate) answered_at: Option<u64>,
     /// When the worker last said it fixed it.
     #[serde(skip)]
     pub(crate) fixed_at: Option<u64>,
@@ -349,8 +352,9 @@ fn thread(
             Entry::Submission(sent) => {
                 let names = |listed: &[String]| listed.iter().any(|on| ids.contains(on));
                 if names(&sent.comments) {
-                    let leaves = comment.is_some_and(|comment| !comment.action.is_fix());
-                    (now.pending, now.owed, now.left) = (false, !leaves, leaves);
+                    now.pending = false;
+                    let action = comment.map_or(Action::Fix, |comment| comment.action);
+                    now.given(action, sent.at);
                 }
                 if names(&sent.decisions)
                     && let Some(made) = &mut now.decision
@@ -365,13 +369,13 @@ fn thread(
                     now.unsent = false;
                     said.iter_mut().for_each(|it| it.waits = false);
                     if marked_up && !names(&sent.follow_ups) {
-                        now.owed = true;
+                        (now.owed, now.given_at) = (true, Some(sent.at));
                     } else {
                         now.asking = true;
                     }
                 }
                 if names(&sent.agreed) && sent.finish == Finish::Send {
-                    (now.owed, now.last) = (true, None);
+                    (now.owed, now.last, now.given_at) = (true, None, Some(sent.at));
                 }
             }
             _ => {}
@@ -409,6 +413,7 @@ fn thread(
         asking: now.asking,
         unopened: now.unopened,
         said,
+        answered_at: now.answered,
         fixed_at: now.fixed_at,
         given_at: now.given_at,
         owed: now.owed,

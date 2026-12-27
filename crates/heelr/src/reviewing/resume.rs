@@ -93,6 +93,7 @@ mod tests {
             starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: crate::run::work_tree(&space, repo.path()),
+            began: None,
         };
         let status = Progress {
             at: 4,

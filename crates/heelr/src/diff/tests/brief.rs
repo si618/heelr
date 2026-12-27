@@ -20,6 +20,7 @@ fn record_run(space: &Space, run: &str, at: u64, folder: Option<&Path>) {
         starts: folder.is_none(),
         folder: folder.map(Path::to_path_buf),
         tree: None,
+        began: None,
     };
     space.progress().append(&progress).unwrap();
 }

@@ -3,12 +3,15 @@
 //! `inbox.jsonl` and sends nothing. The space's watcher sends the worker its line once the
 //! worker isn't blocked, and records that it went.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Clock;
 use crate::error::Error;
+use crate::findings::Entry;
 use crate::fixes::{self, Parcel, Sent};
 use crate::hc::{AgentState, Detail, Hc, RUN_LABEL, Role, live_terminals, task_not_sent};
 use crate::review;
@@ -169,6 +172,50 @@ pub fn waited(space: &Space, worktree: &str) -> anyhow::Result<Vec<Waited>> {
     Ok(waited)
 }
 
+/// `entries`, the threads log of the review of `worktree`, with each submission that waited for a
+/// blocked worker at the time it went. One that still waits is after everything.
+pub(crate) fn as_sent(
+    space: &Space,
+    worktree: &str,
+    mut entries: Vec<Entry>,
+) -> anyhow::Result<Vec<Entry>> {
+    let mut went = BTreeMap::new();
+    for record in space.inbox().read::<Record>()?.records {
+        match record {
+            Record::Waiting(new) if new.worktree == worktree => {
+                went.insert(new.submission, (new.at, u64::MAX));
+            }
+            Record::Sent {
+                worktree: of,
+                submission,
+                at,
+                ..
+            } if of == worktree => {
+                went.entry(submission).and_modify(|(_, went)| *went = at);
+            }
+            // Nobody was sent it, so any later delivery ends it, as for one with no worker.
+            Record::Ended {
+                worktree: of,
+                submission,
+                ..
+            } if of == worktree => {
+                went.remove(&submission);
+            }
+            _ => {}
+        }
+    }
+    for entry in &mut entries {
+        // A new review under the same name uses the ids again, so the time has to match too.
+        if let Entry::Submission(sent) = entry
+            && let Some((made, went)) = went.get(&sent.id)
+            && *made == sent.at
+        {
+            sent.at = *went;
+        }
+    }
+    Ok(entries)
+}
+
 /// The submissions of the review of `worktree` that still wait for a worker.
 ///
 /// # Errors
@@ -210,7 +257,7 @@ pub(crate) fn deliver(
     hc: &impl Hc,
     space: &Space,
     space_id: &str,
-    at: u64,
+    clock: impl Clock,
 ) -> anyhow::Result<Vec<Tried>> {
     let waiting = waiting(space)?;
     if waiting.is_empty() {
@@ -226,7 +273,7 @@ pub(crate) fn deliver(
                 worktree: kept.worktree,
                 submission: kept.submission,
                 run: kept.run,
-                at,
+                at: clock.now(),
             })?;
             continue;
         }
@@ -234,8 +281,8 @@ pub(crate) fn deliver(
             continue;
         }
         let id = &kept.submission;
-        let line = match send(hc, space, space_id, &kept) {
-            Ok(sent) => {
+        let line = match send(hc, space, space_id, &kept, &clock) {
+            Ok((sent, at)) => {
                 space.inbox().append(&Record::Sent {
                     worktree: kept.worktree.clone(),
                     submission: id.clone(),
@@ -271,8 +318,15 @@ pub(crate) fn deliver(
     Ok(tried)
 }
 
-/// Sends the worker of the run that `kept` waits for the file `heelr review send` wrote.
-fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<Sent, Error> {
+/// Sends the worker of the run that `kept` waits for the file `heelr review send` wrote, and says
+/// when, as `clock` gave it just before the line.
+fn send(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    kept: &Waiting,
+    clock: &impl Clock,
+) -> Result<(Sent, u64), Error> {
     let rounds = review::rounds(space, &kept.worktree, &kept.root)?;
     let round = rounds
         .iter()
@@ -293,6 +347,7 @@ fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<S
     };
     // Each send lists the space again, because one before it might have started a worker.
     let live = live_terminals(hc, space_id)?;
+    let at = clock.now();
     fixes::send(
         hc,
         space,
@@ -303,6 +358,7 @@ fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<S
         kept.run.clone(),
         &parcel,
     )
+    .map(|sent| (sent, at))
 }
 
 #[cfg(test)]
@@ -314,6 +370,7 @@ mod tests {
 
     use super::fixture::*;
     use super::*;
+    use crate::findings;
     use crate::fixes::fixture::{stopped, with_worker, without_worker, worker};
     use crate::hc::fake::reported;
     use crate::reviewer::fixture::{name_of, shell};
@@ -367,6 +424,43 @@ mod tests {
             [kept("heelr", "S2"), kept("herdr", "S1")]
         );
         assert_eq!(of_worktree(&space, "herdr").unwrap(), [kept("herdr", "S1")]);
+    }
+
+    /// The time [`as_sent`] gives submission `S1`, made at `made`, after `records`.
+    fn sent_at(made: u64, records: &[&str]) -> u64 {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        fs::create_dir_all(space.dir()).unwrap();
+        fs::write(space.inbox().path(), records.join("\n") + "\n").unwrap();
+        let line = format!(
+            r#"{{"record":"submission","id":"S1","round":1,"at":{made},"verdict":"request-changes","comments":[]}}"#
+        );
+        let entries = vec![serde_json::from_str(&line).unwrap()];
+
+        let sent = as_sent(&space, "heelr", entries).unwrap();
+        findings::submissions_in(&sent)[0].at
+    }
+
+    const WAITS_AT_9: &str = r#"{"kind":"waiting","worktree":"heelr","root":"work","submission":"S1","round":1,"run":"fix-anchors","pointer":"read it","at":9}"#;
+    const SENT_AT_12: &str = r#"{"kind":"sent","worktree":"heelr","submission":"S1","at":12}"#;
+
+    #[test]
+    fn as_sent_gives_a_submission_that_waited_the_time_it_went() {
+        assert_eq!(sent_at(9, &[WAITS_AT_9]), u64::MAX);
+        assert_eq!(sent_at(9, &[WAITS_AT_9, SENT_AT_12]), 12);
+    }
+
+    #[test]
+    fn as_sent_leaves_a_submission_whose_id_an_earlier_review_used() {
+        assert_eq!(sent_at(600, &[WAITS_AT_9, SENT_AT_12]), 600);
+    }
+
+    #[test]
+    fn as_sent_gives_a_submission_whose_run_ended_the_time_it_was_made() {
+        let ended =
+            r#"{"kind":"ended","worktree":"heelr","submission":"S1","run":"fix-anchors","at":12}"#;
+
+        assert_eq!(sent_at(9, &[WAITS_AT_9, ended]), 9);
     }
 
     #[test]
@@ -430,6 +524,18 @@ mod tests {
         assert_eq!(ids(&space), Vec::<String>::new());
         let file = fs::read_to_string(space.submission(&name_of(&repo), "S1")).unwrap();
         assert!(file.contains("### C1: `work.txt:2`"), "{file}");
+    }
+
+    #[test]
+    fn deliver_asks_the_time_as_the_line_goes() {
+        let (_state, _repo, space) = kept();
+        let hc = with_worker();
+
+        // The time is how often the space was listed, which each send does before its line.
+        deliver(&hc, &space, "sp1", || u64::from(hc.listings.get())).unwrap();
+
+        let log = fs::read_to_string(space.inbox().path()).unwrap();
+        assert!(log.lines().last().unwrap().contains(r#""at":2"#), "{log}");
     }
 
     #[test]

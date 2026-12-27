@@ -425,6 +425,7 @@ mod tests {
             starts,
             folder: None,
             tree: None,
+            began: None,
         }
     }
 
