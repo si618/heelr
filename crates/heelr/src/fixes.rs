@@ -185,8 +185,8 @@ pub(crate) fn hand_back(
 
 /// A file that was written before a line went, and what it held until then.
 pub(crate) struct Undo {
-    path: PathBuf,
-    before: Option<String>,
+    pub path: PathBuf,
+    pub before: Option<String>,
 }
 
 impl Undo {
@@ -460,7 +460,7 @@ pub(crate) fn handed_at(
         if let Some((id, at)) = line.split_once(' ') {
             went.insert(id.to_string(), at.parse()?);
         } else if let Ok(at) = line.parse() {
-            // From before 2026-12-27: when the last delivery before all of them was made.
+            // One time with no id is when the last delivery before all of them was made.
             let written = written(space, worktree, n)?.into_iter();
             went.extend(written.map(|id| (id, at)));
         }

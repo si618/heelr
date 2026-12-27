@@ -627,11 +627,19 @@ fn hand_back(
             let sent = fixes::hand_back(
                 hc, space, space_id, worktree, round, &fixes, &written, clock,
             );
-            expected.undo();
-            sent.map_err(Into::into)
+            // A live worker might be slow to start its turn, so it gets the grace. One that
+            // Heelr started again and that didn't take its task won't take it later.
+            let grace = matches!(&sent, Ok(Some(back)) if !back.line_sent
+                && back.reached == Reached::Live
+                && unstarted::note(&expected, back, clock.now()).is_ok());
+            // Kept until its replacement stands, so a watcher that ends in between leaves one.
+            if !grace {
+                expected.undo();
+            }
+            Ok((sent?, grace))
         });
         match sent {
-            Ok(Some(back)) => {
+            Ok((Some(back), grace)) => {
                 let how = started_again(back.reached);
                 let mut line = format!(
                     "{heading}: handed {} back to run `{}` in terminal {}{how}",
@@ -639,11 +647,6 @@ fn hand_back(
                     back.run,
                     back.address
                 );
-                // A live worker might be slow to start its turn, so it gets the grace. One
-                // that Heelr started again and that didn't take its task won't take it later.
-                let grace = !back.line_sent
-                    && back.reached == Reached::Live
-                    && unstarted::note(space, worktree, round.n, &back, clock.now()).is_ok();
                 if grace {
                     line.push_str(
                         "\nits agent hasn't started a turn on the line yet, so the watcher looks again at each heartbeat",
@@ -665,7 +668,7 @@ fn hand_back(
                 lines.push(line);
                 handed.any_went |= back.line_sent;
             }
-            Ok(None) => {}
+            Ok((None, _)) => {}
             Err(error) if matches!(error.downcast_ref(), Some(Error::WorkerLeft { .. })) => {
                 lines.push(format!(
                     "{heading}: {error}: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take its findings"

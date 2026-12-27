@@ -276,6 +276,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn findings_typed_and_not_taken_stop_the_review_when_the_watcher_ends_before_it_says_so() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        hc.not_started.set(true);
+        // The watcher ends the first time it asks the time once its line is typed.
+        let clock = || {
+            assert!(hc.sent.borrow().is_empty(), "the program ended");
+            9
+        };
+        let step = || turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, clock);
+        assert!(catch_unwind(AssertUnwindSafe(step)).is_err());
+
+        let stops = starts_again(&hc, &space, 9 + GRACE_MS);
+
+        assert_eq!(ended(&stops), Some(Close::Stopped));
+        assert_eq!(hc.sent.borrow().len(), 1);
+    }
+
     /// What a watcher that starts says, when the last ended as it started the worker again and
     /// `lives` says whether that worker lives.
     fn restarted_as_the_watcher_ended(lives: bool) -> Said {
@@ -347,7 +366,7 @@ mod tests {
         let (_state, repo, space) = confirmed();
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
-        // An older watcher wrote when the last delivery was made, which was at 1.
+        // One time with no id is when the last delivery before all of them was made.
         fs::write(space.handed(&name_of(&repo), 1), "1").unwrap();
 
         let ends = ends_by_hand(&hc, &space, &repo);

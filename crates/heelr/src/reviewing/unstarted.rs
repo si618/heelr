@@ -68,19 +68,13 @@ pub(super) enum Look {
 }
 
 /// Records that the worker didn't start a turn on the line that handed `back` to it, at
-/// `at`, from round `n` of the review of `worktree`. A line that still waits in the same
-/// terminal keeps its time and turn, and gets the findings of this one as well.
-pub(super) fn note(
-    space: &Space,
-    worktree: &str,
-    n: u32,
-    back: &HandedBack,
-    at: u64,
-) -> anyhow::Result<()> {
-    let path = space.unstarted(worktree, n);
-    let waiting = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Unstarted>(&text).ok())
+/// `at`, in place of what `was` holds. A line that still waited in the same terminal by then
+/// keeps its time and turn, and gets the findings of this one as well.
+pub(super) fn note(was: &Undo, back: &HandedBack, at: u64) -> anyhow::Result<()> {
+    let waiting = was
+        .before
+        .as_ref()
+        .and_then(|text| serde_json::from_str::<Unstarted>(text).ok())
         .filter(|waiting| waiting.address == back.address);
     let unstarted = match waiting {
         Some(mut waiting) => {
@@ -100,7 +94,7 @@ pub(super) fn note(
         },
     };
     let text = serde_json::to_string(&unstarted).expect("a record should always serialise");
-    Ok(write_whole(&path, &text)?)
+    Ok(write_whole(&was.path, &text)?)
 }
 
 /// Records, before findings `ids` of round `n` go to the worker of `run`, that they might not
@@ -125,7 +119,7 @@ pub(super) fn expect(
         turn: worker.as_ref().map_or(0, |worker| worker.turn),
         address: worker.map(|worker| worker.address).unwrap_or_default(),
     };
-    note(space, worktree, n, &going, at)?;
+    note(&undo, &going, at)?;
     Ok(undo)
 }
 
@@ -215,6 +209,11 @@ mod tests {
 
     /// Findings `ids` handed back to the worker in `t3`, whose turn was `turn` when the
     /// line was typed.
+    /// What the record of round 1 holds.
+    fn was(space: &Space) -> Undo {
+        Undo::of(space.unstarted("work", 1))
+    }
+
     fn handed(ids: &[&str], turn: u64) -> HandedBack {
         HandedBack {
             run: "fix-anchors".to_string(),
@@ -234,19 +233,41 @@ mod tests {
         let mut hc = with_worker();
         hc.terminals[1].turn = 2;
 
-        note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
+        note(&was(&space), &handed(&["F1"], 1), 7).unwrap();
         let look = look(&hc, &space, "sp1", "work", 1, 7 + GRACE_MS).unwrap();
 
         assert_matches!(look, Some(Look::Taken(_)));
     }
 
     #[test]
+    fn note_replaces_what_was_expected_and_keeps_a_line_that_waited_before_it() {
+        let replaced = |waits: bool| {
+            let (_state, _repo, space) = reviewed();
+            if waits {
+                note(&was(&space), &handed(&["F1"], 1), 7).unwrap();
+            }
+            let going = ("fix-anchors".to_string(), vec!["F2".to_string()]);
+            let expected = expect(&with_worker(), &space, "sp1", "work", 1, going, 20).unwrap();
+            note(&expected, &handed(&["F2"], 3), 25).unwrap();
+            let text = fs::read_to_string(space.unstarted("work", 1)).unwrap();
+            let left: Unstarted = serde_json::from_str(&text).unwrap();
+            (left.address, left.turn, left.at, left.findings.join(" "))
+        };
+
+        let records = [false, true].map(replaced);
+
+        let t3 = || "t3".to_string();
+        assert_eq!(records[0], (t3(), 3, 25, "F2".to_string()));
+        assert_eq!(records[1], (t3(), 1, 7, "F1 F2".to_string()));
+    }
+
+    #[test]
     fn note_adds_a_later_line_to_the_one_that_waits() {
         let (_state, _repo, space) = reviewed();
         let hc = with_worker();
-        note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
+        note(&was(&space), &handed(&["F1"], 1), 7).unwrap();
 
-        note(&space, "work", 1, &handed(&["F2"], 1), 20).unwrap();
+        note(&was(&space), &handed(&["F2"], 1), 20).unwrap();
         let look = look(&hc, &space, "sp1", "work", 1, 7 + GRACE_MS).unwrap();
 
         let expected = Unstarted {
@@ -267,9 +288,9 @@ mod tests {
             address: "t2".to_string(),
             ..handed(&["F1"], 4)
         };
-        note(&space, "work", 1, &elsewhere, 7).unwrap();
+        note(&was(&space), &elsewhere, 7).unwrap();
 
-        note(&space, "work", 1, &handed(&["F2"], 1), 20).unwrap();
+        note(&was(&space), &handed(&["F2"], 1), 20).unwrap();
         let look = look(&hc, &space, "sp1", "work", 1, 20 + GRACE_MS).unwrap();
 
         let expected = Unstarted {
@@ -287,7 +308,7 @@ mod tests {
         let (_state, _repo, space) = reviewed();
         let hc = with_worker();
 
-        note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
+        note(&was(&space), &handed(&["F1"], 1), 7).unwrap();
         let look = look(&hc, &space, "sp1", "work", 1, 7 + GRACE_MS).unwrap();
 
         let expected = Unstarted {
