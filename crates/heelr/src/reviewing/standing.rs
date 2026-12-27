@@ -89,7 +89,7 @@ impl Worker {
 /// The ids, or how many there are when naming each would make the line long.
 fn named(ids: &[String]) -> String {
     if ids.len() > NAMED {
-        format!("{} findings", ids.len())
+        format!("{} threads", ids.len())
     } else {
         joined(ids)
     }
@@ -690,7 +690,7 @@ mod tests {
         let facts = |facts: Facts| facts.to_line();
 
         assert_eq!(named(&ids(3)), "F1, F2, and F3");
-        assert_eq!(named(&ids(4)), "4 findings");
+        assert_eq!(named(&ids(4)), "4 threads");
         assert_eq!(
             facts(Facts {
                 reading: vec![Reviewer::Security, Reviewer::Standards],

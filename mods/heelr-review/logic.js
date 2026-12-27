@@ -1421,6 +1421,16 @@ export function receiptLine({ space, worktree, round, result }, diff) {
 }
 
 /**
+ * Whether the header has room for the text of `line` beside `others`, its other words, in a pane
+ * `wide` pixels wide. The widths are the most an average letter takes, so a line isn't cut.
+ * @param {string} line
+ * @param {string[]} others
+ * @param {number} wide
+ */
+export const lineFits = (line, others, wide) =>
+  wide >= 330 + 5 * line.length + 6 * others.join("").length;
+
+/**
  * Whether the line about a submission closes itself: the worker has it, or there was nothing to
  * send. One that couldn't be sent, or still waits, stays until you dismiss it.
  * @param {Receipt} receipt

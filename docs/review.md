@@ -453,7 +453,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 One line says what's done, what's left, and whose turn it is. `reviewing/standing.rs` works it out, and three places print it: the second line of `heelr review show`, the `review` pane's header, and the worker's row in the panel, from `review_line` in `heelr status --json`. Built on 2026-12-27.
 
 - **Its parts come in one order:** what was fixed since the round, that you approved it, what the worker does, who still reads the round, your questions with no answer, what waits for you to send, and what waits for you to decide. A part with nothing to say is left out.
-- **It names up to three findings,** such as `the worker is fixing F14 and F15`, and counts more than that.
+- **It names up to three threads,** such as `the worker is fixing F14 and F15`, and counts more than that.
 - **What the worker does comes from `hc`,** which is asked only while the worker owes a change. One that's blocked, stopped, or ended its turn without a delivery is said to be. For the first 30 seconds after its work was sent, a worker that hasn't started its turn still counts as fixing.
 - **A run that `heelr run done` ended has nobody to wait for,** and neither has a review no run was delivered in, so their lines say only what's yours.
 - **The pane's refresh costs what it did when nothing is owed.** `heelr review diff --json` took 165 ms before and 170 ms after, on 2026-12-27, for a review of 19 rounds and 50 files. While the worker owes a change it took 217 ms. In a repository of 60,000 files it took 118 ms before, 116 ms with nothing owed, and 164 ms with a change owed. One `hc ls` is about 46 ms of that, whatever the repository's size. The worktree is compared once, as before.

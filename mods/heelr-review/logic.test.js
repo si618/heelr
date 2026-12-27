@@ -142,6 +142,7 @@ import {
   followsText,
   typedHeight,
   receipt,
+  lineFits,
   receiptCloses,
   receiptLine,
   suggestion,
@@ -4436,6 +4437,17 @@ test("receiptLine says a review went when heelr didn't say where", () => {
 
   assert.match(said("not JSON"), /^Finished round 2/);
   assert.match(said("{}"), /^Finished round 2/);
+});
+
+test("lineFits says whether the header's other words leave the line room", () => {
+  const line = "1 fixed since round 1 · nothing for you to decide";
+  const fits = (wide, label = "Finish review") =>
+    lineFits(line, ["alpha", label], wide);
+
+  assert.equal(fits(683), true);
+  assert.equal(fits(682), false);
+  assert.equal(fits(683, "Sent · waiting for round 2"), false);
+  assert.equal(fits(0), false);
 });
 
 test("receiptCloses once the worker has the submission, or there was nothing to send", () => {
