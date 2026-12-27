@@ -59,7 +59,19 @@ pub(crate) fn progress_at(folder: &Path, at: u64) -> Progress {
 
 /// [`deliver_at`], with the tree of the work.
 pub(crate) fn deliver_tree(space: &Space, repo: &TempDir, at: u64) {
+    deliver_as("fix-anchors", space, repo, at);
+}
+
+/// Changes the work that round 1 read, and delivers it at `at`.
+pub(super) fn deliver_a_fix(space: &Space, repo: &TempDir, at: u64) {
+    fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+    deliver_tree(space, repo, at);
+}
+
+/// [`deliver_tree`], for the run `run`.
+pub(super) fn deliver_as(run: &str, space: &Space, repo: &TempDir, at: u64) {
     let delivery = Progress {
+        run: run.to_string(),
         tree: crate::run::work_tree(space, repo.path()),
         ..progress_at(repo.path(), at)
     };

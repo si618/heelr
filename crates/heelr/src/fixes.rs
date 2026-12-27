@@ -472,13 +472,11 @@ pub(crate) fn handed_at(
 pub(crate) fn delivered_at(space: &Space, run: &str) -> anyhow::Result<Option<PathBuf>> {
     let records = space.progress().read::<Progress>()?.records;
     let last = records.into_iter().rfind(|it| it.ready && it.run == run);
-    let root = last
-        .and_then(|it| it.folder)
-        .and_then(|folder| git::root(&folder).ok());
-    Ok(match root {
-        Some(root) if last_delivered(space, &root)?.as_deref() == Some(run) => Some(root),
-        _ => None,
-    })
+    let Some(root) = last.and_then(|it| git::root(&it.folder?).ok()) else {
+        return Ok(None);
+    };
+    let is_last = last_delivered(space, &root)?.as_deref() == Some(run);
+    Ok(is_last.then_some(root))
 }
 
 /// The run last delivered in the worktree whose top folder is `root`.

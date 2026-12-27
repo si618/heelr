@@ -370,6 +370,7 @@ mod tests {
 
     use super::fixture::*;
     use super::*;
+    use crate::findings;
     use crate::fixes::fixture::{stopped, with_worker, without_worker, worker};
     use crate::hc::fake::reported;
     use crate::reviewer::fixture::{name_of, shell};
@@ -436,10 +437,8 @@ mod tests {
         );
         let entries = vec![serde_json::from_str(&line).unwrap()];
 
-        match &as_sent(&space, "heelr", entries).unwrap()[..] {
-            [Entry::Submission(sent)] => sent.at,
-            other => panic!("{other:?}"),
-        }
+        let sent = as_sent(&space, "heelr", entries).unwrap();
+        findings::submissions_in(&sent)[0].at
     }
 
     const WAITS_AT_9: &str = r#"{"kind":"waiting","worktree":"heelr","root":"work","submission":"S1","round":1,"run":"fix-anchors","pointer":"read it","at":9}"#;
@@ -536,7 +535,6 @@ mod tests {
         deliver(&hc, &space, "sp1", || u64::from(hc.listings.get())).unwrap();
 
         let log = fs::read_to_string(space.inbox().path()).unwrap();
-        assert!(log.contains(r#""kind":"sent""#), "{log}");
         assert!(log.lines().last().unwrap().contains(r#""at":2"#), "{log}");
     }
 

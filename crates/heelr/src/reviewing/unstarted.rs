@@ -164,10 +164,9 @@ pub(super) fn look(
     let live = if unstarted.address.is_empty() {
         worker_of(hc, space_id, &unstarted.run)?
     } else {
-        hc.terminal(&unstarted.address)
-            .ok()
-            .filter(|detail| !detail.is_finished())
+        hc.terminal(&unstarted.address).ok()
     };
+    let live = live.filter(|detail| !detail.is_finished());
     let took = live.as_ref().is_some_and(|detail| {
         detail.turn > unstarted.turn
             || detail

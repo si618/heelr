@@ -873,7 +873,8 @@ mod tests {
 
     #[test]
     fn of_run_stops_a_review_whose_worker_says_it_fixed_a_finding_and_changed_nothing() {
-        let (_state, _repo, space, hc) = answered(Proposal::Fixed);
+        let (_state, repo, space, hc) = answered(Proposal::Fixed);
+        deliver_tree(&space, &repo, 11);
 
         let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
 
@@ -917,6 +918,7 @@ mod tests {
         findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
 
         changes(repo.path());
+        deliver_tree(&space, &repo, 11);
         let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
 
         assert_eq!(rounds_of(&space, &repo).len(), 2);
@@ -988,8 +990,7 @@ mod tests {
         let wontfix = Proposal::Wontfix;
         findings::reply(&space, repo.path(), "F1", wontfix, "main reads it", 10).unwrap();
 
-        // No tree to compare, so only the round says that nothing changed.
-        deliver_at(&space, Some(repo.path()), 11);
+        deliver_tree(&space, &repo, 11);
         let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
 
         let why = "the delivery after round 1 changed nothing, and its worker still has F2 to fix";

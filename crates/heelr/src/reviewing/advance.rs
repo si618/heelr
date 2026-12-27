@@ -824,28 +824,34 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
     let went = space.fixes(worktree, n).exists() || all_given;
     // The findings that aren't settled, in whatever round they were recorded. The worker might
     // have been given one and never answered it.
-    let open = threads_of(space, worktree, rounds)?
-        .into_iter()
+    let all = threads_of(space, worktree, rounds)?;
+    let open = all
+        .iter()
         .filter(|thread| thread.finding.is_some() && thread.group != Group::Settled)
         .count();
     let still_open = match open {
         0 => String::new(),
         open => format!(", {} still open", findings(open)),
     };
+    // The worker turned each down, or was told to leave it.
+    let left = |id| {
+        all.iter()
+            .any(|it| it.state == threads::LEFT && it.ids.contains(id))
+    };
+    let mut each = fixes.iter();
+    let none_to_make = each.all(|fix| fix.declined() || left(&fix.finding.id));
     let allowed = rounds_allowed(space, round)?;
     let has_fixes = debt::of(space, worktree, rounds)?.is_owed();
     let (close, detail) = match stopped {
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
         // Its next delivery opens the round that says whether they're fixed.
-        None if has_fixes && fixes.iter().all(|fix| fix.declined()) => return Ok(None),
+        None if has_fixes && none_to_make => return Ok(None),
         None if fixes.is_empty() => (
             Close::Ready,
             format!("round {n} found nothing to fix{still_open}"),
         ),
-        // The worker answered every finding it was given with `wontfix`, so it has nothing
-        // to fix, and the engineer decides.
-        None if went && fixes.iter().all(|fix| fix.declined()) => (
+        None if went && none_to_make => (
             Close::Ready,
             format!("round {n} has nothing left for its worker to fix{still_open}"),
         ),
@@ -901,21 +907,14 @@ fn close_saying_held_back(
             round.n
         ),
         None => {
-            let mut owed = debt::of(space, worktree, rounds)?.ids();
-            // Work that differs from the last delivery, and not from the round that found these.
-            if owed.is_empty() {
-                let (threads, _) = findings::threads(space, worktree, round.n)?;
-                let fixes = to_fix(space, worktree, round.n, &threads)?;
-                let left = fixes.iter().filter(|fix| !fix.declined());
-                owed.extend(left.map(|fix| fix.finding.id.clone()));
-            }
-            if owed.is_empty() {
+            let left = debt::of(space, worktree, rounds)?.left;
+            if left.is_empty() {
                 return Ok(None);
             }
             format!(
                 "the delivery after round {} changed nothing, and its worker still has {} to fix",
                 round.n,
-                findings::joined(&owed)
+                findings::joined(&left)
             )
         }
     };
@@ -1022,7 +1021,6 @@ mod tests {
     use crate::hc::fake::FakeHc;
     use crate::record::Action;
     use crate::reviewer::fixture::{name_of, reviewed};
-    use crate::run;
     use crate::state::write_whole;
     use crate::submit;
 
@@ -1428,25 +1426,8 @@ mod tests {
         assert_eq!(ends[0], Some(Close::Ready));
     }
 
-    /// Records what `heelr run deliver` does at `at`, with the tree of the work.
-    fn deliver_tree(space: &Space, repo: &TempDir, at: u64) {
-        deliver_at(space, Some(repo.path()), at);
-        // A temporary folder can be named another way than git names it.
-        let root = git::root(repo.path()).unwrap();
-        let mut delivery = fixes::delivered_in(space, &root).unwrap().remove(0);
-        delivery.tree = run::work_tree(space, repo.path());
-        assert!(delivery.tree.is_some());
-        space.progress().append(&delivery).unwrap();
-    }
-
     fn say_fixed(space: &Space, repo: &TempDir, at: u64) {
         findings::reply(space, repo.path(), "F1", Proposal::Fixed, "done", at).unwrap();
-    }
-
-    /// Changes the work that round 1 read, and delivers it at 4.
-    fn deliver_a_fix(space: &Space, repo: &TempDir) {
-        std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
-        deliver_tree(space, repo, 4);
     }
 
     #[test]
@@ -1454,7 +1435,7 @@ mod tests {
         // Whatever the engineer has decided since and not sent, which changes nothing yet.
         let ends = [None, Some(Action::Fix), Some(Action::Leave)].map(|unsent| {
             ends_after(|_, space, repo| {
-                deliver_a_fix(space, repo);
+                deliver_a_fix(space, repo, 4);
                 pass_on(space, repo, "F1", Action::Fix);
                 if let Some(action) = unsent {
                     decide(space, repo.path(), "F1", Some((action, None, None)), 10).unwrap();
@@ -1493,7 +1474,7 @@ mod tests {
     fn a_review_ends_at_a_heartbeat_once_the_worker_says_the_work_had_a_passed_on_fix() {
         let (_state, repo, space) = confirmed();
         let hc = with_worker();
-        deliver_a_fix(&space, &repo);
+        deliver_a_fix(&space, &repo, 4);
         pass_on(&space, &repo, "F1", Action::Fix);
         include_and_find_nothing(&space, &repo, 11);
 
