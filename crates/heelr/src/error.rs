@@ -266,6 +266,13 @@ pub enum Error {
     CommentWaits { id: String },
     /// The engineer took back a decision the thread doesn't have, or that went.
     NotDecided { id: String },
+    /// The drover ran `heelr review decide` with an option that's the engineer's, or without
+    /// the engineer's words.
+    RelayOptions,
+    /// The drover ran `heelr review decide` in the folder of a pull request's review.
+    RelayPull,
+    /// The engineer ran `heelr review decide --passed-on`, which is the drover's.
+    PassedOn,
     /// A repository's `.heelr.json` couldn't be read, or doesn't hold checks.
     Checks { path: PathBuf, reason: String },
     /// The engineer's `settings.json` couldn't be read, or a file gives a setting a value
@@ -732,6 +739,18 @@ impl Error {
                 write!(f, "{id} is your own comment, and it hasn't been sent yet")
             }
             Self::NotDecided { id } => write!(f, "{id} has no decision that waits to be sent"),
+            Self::RelayOptions => write!(
+                f,
+                "in the drover's terminal, `heelr review decide` takes `--fix` or `--leave`, the engineer's own words in `--note`, and `--passed-on`, and nothing else"
+            ),
+            Self::RelayPull => write!(
+                f,
+                "a pull request's review is in no space, so only the engineer decides in it, and nothing was recorded"
+            ),
+            Self::PassedOn => write!(
+                f,
+                "`--passed-on` is only for the drover's terminal: finishing the review sends what you decide"
+            ),
             Self::NoRun => write!(f, "this terminal isn't doing a run"),
             Self::NoRole => write!(f, "this terminal has no `heelr.role` label"),
             Self::UnknownAgent { name } => write!(f, "no profile for the agent `{name}`"),
@@ -1116,6 +1135,9 @@ impl std::error::Error for Error {
             | Self::NoComment { .. }
             | Self::CommentWaits { .. }
             | Self::NotDecided { .. }
+            | Self::RelayOptions
+            | Self::RelayPull
+            | Self::PassedOn
             | Self::Checks { .. }
             | Self::Settings { .. }
             | Self::CheckFailed { .. }

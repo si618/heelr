@@ -120,6 +120,37 @@ fn scenario_in_passes_a_markdown_file_whose_json_block_is_never_closed() {
 }
 
 #[test]
+fn scenario_in_reads_the_json_file_a_brief_names() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = folder.path().join("brief.md");
+    let script = folder.path().join("my script.json");
+    fs::write(&script, r#"{"steps":[{"say":"found"}]}"#).unwrap();
+    let text = format!("# Brief\n\nDo it.\n\nThe script: `{}`\n", script.display());
+    fs::write(&brief, text).unwrap();
+
+    let found = scenario_in(&format!("Read {}.", brief.display()), Path::new("."));
+
+    assert_eq!(
+        found,
+        Some(Scenario {
+            steps: vec![Step::Say("found".to_string())],
+        })
+    );
+}
+
+#[test]
+fn scenario_in_passes_a_brief_that_names_another_agents_brief() {
+    let folder = tempfile::tempdir().unwrap();
+    let (reviewers, workers) = (folder.path().join("r.md"), folder.path().join("w.md"));
+    fs::write(&workers, r#"{"steps":[{"say":"the worker's"}]}"#).unwrap();
+    fs::write(&reviewers, format!("Its brief is {}.", workers.display())).unwrap();
+
+    let found = scenario_in(&format!("Read {}.", reviewers.display()), Path::new("."));
+
+    assert_eq!(found, None);
+}
+
+#[test]
 fn scenario_in_finds_nothing_in_a_message_that_names_no_scenario() {
     let message = "run `heelr news read`";
 

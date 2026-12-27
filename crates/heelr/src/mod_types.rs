@@ -117,6 +117,7 @@ fn rendered() -> String {
         // `heelr review diff --json`
         diff::Diff,
         pr::Pull,
+        review::After,
         review::Summary,
         diff::File,
         diff::Status,
@@ -128,6 +129,7 @@ fn rendered() -> String {
         threads::Who,
         threads::Made,
         record::Decision,
+        record::Relayed,
         record::Action,
         findings::Judged,
         findings::Finding,

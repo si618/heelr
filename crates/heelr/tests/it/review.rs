@@ -448,6 +448,88 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
 }
 
 #[test]
+fn a_fix_the_drover_passed_on_leaves_the_engineer_nothing_to_send() {
+    let herd = Herd::start();
+    let work = work_with_a_watcher(&herd);
+    let reply = [
+        "heelr",
+        "review",
+        "reply",
+        "F1",
+        "--fixed",
+        "--note",
+        "added two",
+    ];
+    start_run_in(
+        &herd,
+        &work,
+        "fix",
+        &json!([
+            { "append": { "path": "change.txt", "text": "one\n" } },
+            { "run": ["heelr", "run", "deliver"] },
+            // The drover's own words are the next message, and the worker doesn't deliver.
+            "wait_for_message",
+            { "append": { "path": "change.txt", "text": "two\n" } },
+            { "run": ["git", "add", "change.txt"] },
+            { "run": ["git", "commit", "--quiet", "--message", "fix F1"] },
+            { "run": reply },
+        ]),
+    );
+    let mut finds = finds_one();
+    // Nobody is handed a finding at `consider`, so it waits for the engineer.
+    finds[0]["run"][8] = json!("consider");
+    play_as(&herd, "standards", None, &finds);
+    play_as(&herd, "security", None, &finds_nothing());
+    play_as(&herd, "adversary", None, &finds_nothing());
+    play_as(&herd, "verifier", None, &confirms_f1());
+    let status = herd.wait_for("the news that the run is ready", |status| {
+        news_of(status, "fix")
+            .last()
+            .is_some_and(|kind| kind == "ready")
+    });
+    let worker = with_role(&status, "worker")[0]["address"].as_str().unwrap();
+    let drover = herd.terminal(&[("herdr.space", SPACE), ("heelr.role", "drover")]);
+    let decide = [
+        "review",
+        "decide",
+        "F1",
+        "--fix",
+        "--passed-on",
+        "--note",
+        "y, fix F1",
+        "--space",
+        SPACE,
+    ];
+
+    let recorded = herd.as_terminal(&drover, &work, HEELR, &decide);
+    herd.hc(&["send", worker, "the engineer says: y, fix F1"]);
+    let show = || {
+        let shown = herd.in_folder(&work, HEELR, &["review", "show", "--space", SPACE]);
+        String::from_utf8_lossy(&shown.stdout).into_owned()
+    };
+    herd.wait_for("the worker's fix", |_| show().contains("replied `fixed`"));
+
+    assert!(recorded.status.success(), "{recorded:?}");
+    let shown = show();
+    assert!(
+        shown.contains("\nsince round 1: 1 commit, and the worker says it fixed F1\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("the drover recorded `Fix it` and passed it on, quoting you: y, fix F1"),
+        "{shown}"
+    );
+    let diff = ["review", "diff", "--space", SPACE, "--json"];
+    let diff = herd.in_folder(&work, HEELR, &diff);
+    let diff: Value = serde_json::from_slice(&diff.stdout).unwrap();
+    assert_eq!(diff["after"]["fixed"], json!(["F1"]), "{diff:#}");
+    assert_eq!(diff["finish"]["groups"][0]["items"], json!([]), "{diff:#}");
+    assert_eq!(diff["finish"]["button"]["approves"], true, "{diff:#}");
+    assert_eq!(diff["threads"][0]["state"], "fixed", "{diff:#}");
+    assert_eq!(diff["threads"][0]["said"][0]["who"], "drover", "{diff:#}");
+}
+
+#[test]
 fn review_starts_a_stopped_worker_again_to_take_its_findings() {
     let herd = Herd::start();
     let work = work_with_a_watcher(&herd);

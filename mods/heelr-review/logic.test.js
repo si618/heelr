@@ -96,6 +96,7 @@ import {
   toUndo,
   noteKey,
   outside,
+  ownNote,
   overran,
   parseDiff,
   placeLabel,
@@ -175,6 +176,7 @@ import {
   standsAt,
   summaryOf,
   threadButtons,
+  waitingDecision,
 } from "./logic.js";
 import { readFileSync as readSource } from "node:fs";
 import { KEYS as declaredKeys } from "./logic.js";
@@ -3796,6 +3798,132 @@ test("boxOf shows what you add to a decision, and folds one that went", () => {
   });
 });
 
+// F1 with a decision the drover recorded, which it passed on or left for you to send.
+const relayed = (/** @type {boolean} */ passed_on, extra = {}) => ({
+  ...decided("fix", {
+    note: "y, fix F1",
+    relayed: { round: 2, passed_on },
+    ...extra,
+  }),
+  group: passed_on ? "waiting" : "sending",
+  state: passed_on
+    ? "the worker has it to fix"
+    : "sent when you finish the review",
+  said: [
+    turn(
+      "drover",
+      `recorded \`Fix it\`${passed_on ? " and passed it on" : ""}`,
+      "y, fix F1",
+      9,
+    ),
+  ],
+});
+
+test("boxOf shows what the drover recorded as its quote of you, and not as what you add", () => {
+  const waits = boxOf(relayed(false));
+  const passed = boxOf(relayed(true));
+
+  assert.deepEqual(waits.parts.slice(1), [
+    {
+      label: "The drover recorded Fix it, quoting you",
+      text: "y, fix F1",
+      typed: true,
+    },
+  ]);
+  assert.deepEqual(passed.parts.slice(1), [
+    {
+      label: "The drover recorded Fix it and passed it on, quoting you",
+      text: "y, fix F1",
+      typed: true,
+    },
+  ]);
+});
+
+test("detailRows draws the drover's quote as it was given", () => {
+  const text = "- **y** [fix](https://example.com) `F1`";
+  const quoted = relayed(true);
+  quoted.said[0].body = text;
+
+  const [, words] = detailRows(boxOf(quoted).parts, 800);
+
+  assert.deepEqual(words.rows, [text]);
+  assert.equal(words.said, undefined);
+});
+
+test("a decision the drover passed on has nothing left to send or undo", () => {
+  const passed = relayed(true);
+  const names = (it) => threadButtons(it).map(({ name }) => name);
+
+  assert.equal(waitingDecision(passed), null);
+  assert.deepEqual(names(passed), ["fix", "leave", "ask"]);
+  assert.deepEqual(names(relayed(false)), [
+    "fix",
+    "leave",
+    "ask",
+    "edit",
+    "undo",
+  ]);
+  assert.equal(standsAt(passed), "");
+  assert.equal(rail(diff([], [passed]))[0].rows[0].right, "to fix");
+});
+
+test("a decision the drover recorded says so wherever it waits", () => {
+  const waits = relayed(false);
+
+  assert.equal(
+    standsAt(waits),
+    "Recorded by the drover · sent when you finish the review",
+  );
+  assert.equal(rail(diff([], [waits]))[0].rows[0].right, "Fix it · drover");
+  assert.equal(
+    chipsOf(diff([], [waits]), waits).at(-1)?.text,
+    "Fix it · drover",
+  );
+});
+
+test("a decision you make in place of the drover's doesn't take on its quote", () => {
+  const at = { round: 2, place: null, thread: relayed(false) };
+  const where = { machine: null, space: "sp1", folder: "/work" };
+
+  const kind = composerArgs(
+    where,
+    { kind: "kind", id: "F1" },
+    "save",
+    "naming",
+    at,
+  );
+
+  assert.equal(ownNote(relayed(false)), null);
+  assert.equal(ownNote(decided("fix", { note: "mine" })), "mine");
+  assert.match(kind?.join(" ") ?? "", /naming/);
+  assert.equal(kind?.join(" ").includes("y, fix F1"), false);
+});
+
+test("headline says what came after the last round", () => {
+  const since = (/** @type {string} */ work, /** @type {string[]} */ fixed) =>
+    headline({ ...diff([], []), after: { round: 6, work, fixed } })
+      .split(" · ")
+      .at(-1);
+
+  assert.equal(since("1 commit", []), "since round 6: 1 commit");
+  assert.equal(
+    headline({
+      ...diff([], []),
+      read_by: ["security"],
+      after: { round: 6, work: "1 commit", fixed: [] },
+    }),
+    "0 files · 0 to decide · since round 6: 1 commit · read by security",
+  );
+  assert.equal(
+    since("no change", ["F5"]),
+    "since round 6: no change, and the worker says it fixed F5",
+  );
+  assert.equal(
+    since("2 commits", ["F5", "F6", "C1"]),
+    "since round 6: 2 commits, and the worker says it fixed F5, F6, and C1",
+  );
+});
+
 test("boxOf draws a suggestion of yours as code, and the code it's on in a fold", () => {
   const claim = `use this\n${fenced("let two = 2;")}\nor that\n${fenced("two")}`;
 
@@ -4062,9 +4190,19 @@ test("fileRows splits a path and counts its lines and the threads that aren't ov
 });
 
 test("finishRows offers to take back what goes, and to open or leave what doesn't", () => {
-  const item = (id) => ({ id, what: "", claim: "", place: "", note: null });
+  const item = (id, note = null, relayed = false) => ({
+    id,
+    what: "",
+    claim: "",
+    place: "",
+    note,
+    relayed,
+  });
   const list = finishList();
-  list.groups[0].items = [item("F1"), item("C1")];
+  list.groups[0].items = [
+    item("F1", "y, fix F1", true),
+    item("C1", "and this"),
+  ];
   list.groups[1].items = [item("F2"), item("C2"), item("F9")];
   list.groups[1].items[0].claim = "**Fails:** on `x`";
   const threads = [
@@ -4080,6 +4218,10 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
   const buttons = (group) =>
     group.items.map((it) => it.buttons.map((button) => button.label).join());
   assert.deepEqual(buttons(goes), ["Undo", "Remove"]);
+  assert.deepEqual(
+    [...goes.items, stays.items[0]].map((it) => it.adds),
+    ["The drover quotes you: y, fix F1", "You add: and this", null],
+  );
   assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
   assert.equal(stays.items[0].claim, "Fails: on x");
   assert.equal(finishLabel(list), "Finish review · 2");

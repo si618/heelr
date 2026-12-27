@@ -54,6 +54,28 @@ pub struct Decision {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(skip))]
     pub read: Option<u64>,
+    /// How the drover recorded it, quoting the engineer in `note`. None for one the engineer
+    /// made in the review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub relayed: Option<Relayed>,
+}
+
+impl Decision {
+    /// Whether the drover gave it to the worker, so no submission has to.
+    pub(crate) fn is_passed_on(&self) -> bool {
+        self.relayed.is_some_and(|relayed| relayed.passed_on)
+    }
+}
+
+/// What the drover said of a decision it recorded for the engineer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Relayed {
+    /// The review's latest round when it was recorded.
+    pub round: u32,
+    /// Whether the drover gives it to the worker itself.
+    pub passed_on: bool,
 }
 
 /// One line of the threads log: a question the engineer asked in a thread. Its record is

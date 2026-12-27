@@ -8,7 +8,7 @@ use std::process::{Command, Output};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::common::HEELR;
+use crate::common::{HEELR, Herd, SPACE};
 
 const LINK: &str = "https://github.com/contoso/site/pull/1";
 
@@ -174,6 +174,36 @@ fn what_needs_a_worker_or_an_agent_is_refused_in_a_pull_requests_folder() {
         let refused = String::from_utf8(output.stderr).unwrap();
         assert!(!output.status.success(), "{args:?}");
         assert!(refused.contains(why), "{args:?}: {refused}");
+    }
+}
+
+#[test]
+fn a_drover_records_no_decision_in_a_pull_requests_review() {
+    let herd = Herd::start();
+    let home = herd.home.path();
+    pull_request(home);
+    let opened = json(home, home, &["pr", "review", LINK]);
+    let folder = PathBuf::from(opened["folder"].as_str().unwrap());
+    json(home, &folder, &["review", "comment", "--body", "Why one?"]);
+    let drover = herd.terminal(&[("herdr.space", SPACE), ("heelr.role", "drover")]);
+    let named = ["--folder", folder.to_str().unwrap(), "--space", SPACE];
+
+    for (from, more) in [(folder.as_path(), &[][..]), (home, &named)] {
+        let decide = ["review", "decide", "C1", "--leave", "--note", "y"];
+        let output = herd
+            .command(HEELR)
+            .env("REAVR_STATE", home.join("reavr"))
+            .env("REAVR_FAKE", home.join("github"))
+            .env("HC_TERMINAL_ID", &drover)
+            .current_dir(from)
+            .args([&decide[..], more].concat())
+            .output()
+            .unwrap();
+
+        let refused = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{more:?}");
+        let why = "a pull request's review is in no space, so only the engineer decides in it";
+        assert!(refused.contains(why), "{more:?}: {refused}");
     }
 }
 

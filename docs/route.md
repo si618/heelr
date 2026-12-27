@@ -18,7 +18,7 @@ heelr route show
 - **The reader knows every line of the format,** `run`, `stage`, and `approved` included, and each marker. No command writes those three lines or a marker other than `[DONE]`. A command that changes the route keeps the ones it finds.
 - **It takes a hand edit** that adds blank lines, puts a step's lines in another order, or uses Windows line ends. The next change writes the file in its own form.
 - **A file it can't read is an error that names the line,** and the file stays as it was. That covers an unknown marker, an id used twice, and a `next` that names a step that's done or missing.
-- **A demo's `route.md` isn't a route.** It's the script that the demo's drover follows, so `heelr route` can't read it, says so, and leaves it: [Demo](demo.md). Step 2 moves the script to a file of its own.
+- **A demo's `route.md` isn't a route.** It's what the demo's drover follows, or with `--fake` a few lines that name its script, so `heelr route` can't read it, says so, and leaves it: [Demo](demo.md). Step 2 gives a demo a route that `heelr route` reads.
 
 ## The commands
 
@@ -40,7 +40,7 @@ A command holds `route.lock` from before it reads the route until the journal ha
 
 ## The drover
 
-The drover's template tells it to read the route when it opens, to make one when there's none, and to change it only through `heelr route`. It also tells it to write down each decision as the engineer makes it. Until 2026-12-26 the template kept the plan in the drover's conversation.
+The drover's template tells it to read the route when it opens, to make one when there's none, and to change it only through `heelr route`. It also tells it to write down each decision as the engineer makes it, other than one on a finding, which goes in `heelr review decide`: [Review](review.md). Until 2026-12-26 the template kept the plan in the drover's conversation.
 
 ## Not built
 

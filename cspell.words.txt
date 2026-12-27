@@ -124,6 +124,7 @@ Rovo
 rposition
 rsplit
 rustix
+safecrlf
 secondmates
 Segoe
 setsid
@@ -148,6 +149,7 @@ titlebar
 tmmm
 tokenises
 treehouse
+trustctime
 undock
 undocked
 unpushed

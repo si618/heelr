@@ -164,6 +164,8 @@ impl Provider {
             .args(["api", "--method", "GET", "--hostname", "github.com"])
             .arg(format!("repos/{repository}/pulls/{number}"))
             .env("NO_COLOR", "1")
+            // The engineer didn't run this, so `gh` sends GitHub no usage data for it.
+            .env("GH_TELEMETRY", "false")
             .env_remove("CLICOLOR_FORCE")
             .env_remove("GH_FORCE_TTY")
             .output()

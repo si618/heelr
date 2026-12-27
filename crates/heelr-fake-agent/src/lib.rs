@@ -2,9 +2,9 @@
 //!
 //! It behaves as an agent does in a terminal that `hc` runs: it reports its status with
 //! OSC 7501, takes each message as one bracketed paste, and runs commands. What it does
-//! comes from a scenario, a JSON file that a message names by its path, or a Markdown file
-//! that holds one in a fenced `json` block. A drover's task names its route, and a worker's
-//! names its brief, so a fake agent needs no option of its own. A fake drover answers the
+//! comes from a scenario, a JSON file that a message names by its path. A Markdown file it
+//! names can hold one in a fenced `json` block, or name the JSON file. A drover's task names
+//! its route, and a worker's names its brief, so a fake agent needs no option of its own. A fake drover answers the
 //! watcher's nudge with `heelr news read`, and takes what that prints as the message. It also answers
 //! the engineer's question, and each fix a submission asks for, with an apology, so a person who tries a review in a demo sees an answer
 //! arrive.
@@ -178,22 +178,38 @@ fn base64(bytes: &[u8]) -> String {
 /// A scenario is a small file, so nothing larger is read.
 const LARGEST_SCENARIO: u64 = 1024 * 1024;
 
-/// The first scenario that `message` names: the path of a file that holds one. A path
-/// starts with `/`, `./`, `../`, or a drive such as `C:\`, so no other word is tried as a
+/// The first scenario that `message` names: the path of a file that holds one, or of a brief
+/// that names one's `.json` file. A path starts with `/`, `./`, `../`, or a drive such as `C:\`, so no other word is tried as a
 /// file. It can hold spaces: a path is tried up to the end of each later word on its line.
 /// A relative path is in `base`.
 pub fn scenario_in(message: &str, base: &Path) -> Option<Scenario> {
-    message.lines().find_map(|line| {
+    named_in(message, |path| {
+        let text = read_small(&base.join(path))?;
+        scenario_of(&text).or_else(|| script_in(&text, base))
+    })
+}
+
+/// The scenario in the first `.json` file that `brief`, a file's text, names. No other file
+/// counts, because a reviewer's brief names the worker's.
+fn script_in(brief: &str, base: &Path) -> Option<Scenario> {
+    named_in(brief, |path| {
+        let script = Path::new(path);
+        let json = script.extension().is_some_and(|it| it == "json");
+        scenario_of(&read_small(&base.join(json.then_some(script)?))?)
+    })
+}
+
+/// What `read` makes of the first path in `text` that it takes.
+fn named_in(text: &str, read: impl Fn(&str) -> Option<Scenario>) -> Option<Scenario> {
+    text.lines().find_map(|line| {
         let line = line.split("</hc>").next().unwrap_or(line);
         word_starts(line).find_map(|start| {
             let rest = line[start..].trim_start_matches(|c| "`'\"<([".contains(c));
             if !starts_a_path(rest) {
                 return None;
             }
-            word_ends(rest).find_map(|end| {
-                let path = rest[..end].trim_end_matches(|c| "`'\">)],;:.".contains(c));
-                read_scenario(&base.join(path))
-            })
+            word_ends(rest)
+                .find_map(|end| read(rest[..end].trim_end_matches(|c| "`'\">)],;:.".contains(c))))
         })
     })
 }
@@ -225,12 +241,13 @@ fn starts_a_path(text: &str) -> bool {
             .any(|start| text.starts_with(start))
 }
 
-fn read_scenario(path: &Path) -> Option<Scenario> {
+/// The text of the file at `path`, when it's small enough to be a scenario.
+fn read_small(path: &Path) -> Option<String> {
     let file = fs::metadata(path).ok()?;
     if !file.is_file() || file.len() > LARGEST_SCENARIO {
         return None;
     }
-    scenario_of(&fs::read_to_string(path).ok()?)
+    fs::read_to_string(path).ok()
 }
 
 /// The scenario `text` holds: the whole of it, or else its first fenced `json` block, as a

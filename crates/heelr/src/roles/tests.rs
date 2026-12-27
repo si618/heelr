@@ -135,7 +135,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr review reply", vec!["worker"]),
             ("heelr review comment", vec!["the engineer"]),
             ("heelr review ask", vec!["the engineer"]),
-            ("heelr review decide", vec!["the engineer"]),
+            ("heelr review decide", vec!["the engineer", "drover"]),
             ("heelr review open", vec!["the engineer"]),
             ("heelr review send", vec!["the engineer"]),
             ("heelr review approve", vec!["the engineer"]),
@@ -256,6 +256,19 @@ fn check_runs_each_engineers_command_for_the_fake_demos_drover() {
 
         assert_eq!(checked.ok(), Some(Some(Role::Drover)), "{command:?}");
     }
+}
+
+#[test]
+fn check_tells_the_fake_demos_drover_from_one_that_records_what_the_engineer_said() {
+    let demo = fake_demo();
+    let stands_in = demo_drover(FAKE_DEMO_SPACE, "1700");
+    let drover = with_role(Some("drover"));
+
+    let engineer = check(&stands_in, Command::ReviewDecide, Some(&demo));
+    let relays = check(&drover, Command::ReviewDecide, Some(&demo));
+
+    assert_eq!(engineer.ok(), Some(None));
+    assert_eq!(relays.ok(), Some(Some(Role::Drover)));
 }
 
 #[test]

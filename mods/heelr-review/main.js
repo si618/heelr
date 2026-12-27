@@ -201,7 +201,9 @@ import {
   openArgs,
   placeFor,
   rail,
+  ownNote,
   standsAt,
+  waitingDecision,
   summaryOf,
   threadButtons,
   isNamed,
@@ -1616,7 +1618,7 @@ export default class HeelrReview extends View {
   act(thread, name, cx, moves = false) {
     const where = target(props(), spaces());
     if (!where || !this.diff || this.sending) return;
-    const { id, decision } = thread;
+    const { id } = thread;
     if (isMine(thread)) {
       if (name === "edit") this.write(thread, "edit", thread.claim, cx);
       if (name !== "remove") return;
@@ -1627,9 +1629,9 @@ export default class HeelrReview extends View {
       return cx.notify();
     }
     if (name === "ask") return this.write(thread, "ask", "", cx);
-    const waits = decision && !decision.sent ? decision : null;
+    const waits = waitingDecision(thread);
     if (name === "edit" && waits)
-      return this.write(thread, "note", waits.note ?? "", cx);
+      return this.write(thread, "note", ownNote(thread) ?? "", cx);
     if (name === "undo") {
       const last = toUndo(this.diff, thread, this.decided);
       if (!last) return;
@@ -1640,7 +1642,7 @@ export default class HeelrReview extends View {
     }
     if (name !== "fix" && name !== "leave") return;
     // What you added stays when you change your mind.
-    const note = waits?.note;
+    const note = ownNote(thread);
     if (waits?.action === name) return moves ? this.moveOn(id, cx) : undefined;
     const at = this.at;
     this.run(
@@ -1679,8 +1681,9 @@ export default class HeelrReview extends View {
   tick(thread, cx) {
     const where = target(props(), spaces());
     if (!where || !thread.decision) return;
-    const { note, kind } = thread.decision;
+    const { kind } = thread.decision;
     if (!kind) return this.write(thread, "kind", summaryOf(thread), cx);
+    const note = ownNote(thread);
     this.run(cx, where, decideArgs(where, thread, "leave", { note }));
   }
 
@@ -3087,8 +3090,8 @@ export default class HeelrReview extends View {
                         .min_w(0)
                         .child(div().truncate().child(item.claim))
                         .child(small(`${item.what} · ${item.place}`))
-                        .when(item.note !== null, (el) =>
-                          el.child(small(`You add: ${item.note}`)),
+                        .when(item.adds !== null, (el) =>
+                          el.child(small(item.adds ?? "")),
                         ),
                     )
                     .children(
@@ -3779,11 +3782,13 @@ export default class HeelrReview extends View {
             .child(this.roundControl(t))
             .child(
               div()
+                .id("headline")
                 .flex_1()
                 .min_w(0)
                 .truncate()
                 .text_size(11)
                 .text_color(t.muted)
+                .tooltip(headline(diff))
                 .child(headline(diff)),
             )
             .child(this.layoutSwitch(t))

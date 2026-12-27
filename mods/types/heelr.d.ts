@@ -1014,7 +1014,8 @@ held_back_note: string | null,
  */
 snapshot: string, files: Array<DiffFile>, 
 /**
- * The round's own threads, and each earlier one that isn't over.
+ * The round's own threads, and each earlier one that isn't over, or that the drover left and
+ * the engineer hasn't decided.
  */
 threads: Array<Thread>, 
 /**
@@ -1033,6 +1034,10 @@ read_by: Array<Reviewer>,
  * round's thread is on no row, because its lines are counted in its own round.
  */
 unplaced: Array<string>, 
+/**
+ * What came after the review's latest round, whichever round this is. Null when nothing did.
+ */
+after: AfterRound | null, 
 /**
  * What finishing the review now would send, whichever round this is.
  */
@@ -1078,6 +1083,17 @@ head: string,
  * Whether it comes from another repository.
  */
 fork: boolean, };
+
+export type AfterRound = { round: number, 
+/**
+ * What came after in words, such as `2 commits and uncommitted changes`. It's `no change` when
+ * only `fixed` did, and `work git can't read` when git couldn't compare the work.
+ */
+work: string, 
+/**
+ * The threads the worker says it fixed since, by id.
+ */
+fixed: Array<string>, };
 
 export type RoundSummary = { 
 /**
@@ -1242,7 +1258,7 @@ did: string,
  */
 body: string, at: number, };
 
-export type Who = "engineer" | "worker";
+export type Who = "engineer" | "drover" | "worker";
 
 export type Made = { sent: string | null, 
 /**
@@ -1256,7 +1272,12 @@ note: string | null,
 /**
  * What to stop raising in this run, in the engineer's words.
  */
-kind: string | null, };
+kind: string | null, 
+/**
+ * How the drover recorded it, quoting the engineer in `note`. None for one the engineer
+ * made in the review.
+ */
+relayed?: Relayed, };
 
 export type Decision = { 
 /**
@@ -1270,7 +1291,22 @@ note: string | null,
 /**
  * What to stop raising in this run, in the engineer's words.
  */
-kind: string | null, };
+kind: string | null, 
+/**
+ * How the drover recorded it, quoting the engineer in `note`. None for one the engineer
+ * made in the review.
+ */
+relayed?: Relayed, };
+
+export type Relayed = { 
+/**
+ * The review's latest round when it was recorded.
+ */
+round: number, 
+/**
+ * Whether the drover gives it to the worker itself.
+ */
+passed_on: boolean, };
 
 export type Action = "fix" | "leave";
 
@@ -1443,7 +1479,11 @@ claim: string, place: string,
 /**
  * What the engineer adds, or what to stop raising.
  */
-note: string | null, };
+note: string | null, 
+/**
+ * Whether the drover recorded it, so `note` is its quote of the engineer.
+ */
+relayed: boolean, };
 
 export type FinishButton = { 
 /**

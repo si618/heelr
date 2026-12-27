@@ -173,7 +173,7 @@ fn agent_commands_refuse_a_drovers_terminal() {
 }
 
 /// Each of the engineer's commands, and the arguments it needs in a review that holds F1.
-const ENGINEERS: [(&str, &[&str]); 7] = [
+const ENGINEERS: [(&str, &[&str]); 6] = [
     (
         "heelr review start --include",
         &[
@@ -203,10 +203,6 @@ const ENGINEERS: [(&str, &[&str]); 7] = [
     (
         "heelr review ask",
         &["review", "ask", "--body", "why one?", "--space", SPACE],
-    ),
-    (
-        "heelr review decide",
-        &["review", "decide", "F1", "--fix", "--space", SPACE],
     ),
     (
         "heelr review open",
@@ -313,4 +309,57 @@ fn engineers_commands_run_in_a_terminal_with_no_role() {
 
         assert!(let_through(name, &output), "{name}: {output:?}");
     }
+}
+
+#[test]
+fn review_decide_takes_the_engineers_words_from_the_drover_and_refuses_every_other_agent() {
+    let herd = Herd::start();
+    let work = reviewed(&herd);
+    let drover = herd.terminal(&[("herdr.space", SPACE), ("heelr.role", "drover")]);
+    let decide = |terminal: Option<&str>, more: &[&str]| {
+        let args = [&["review", "decide", "F1", "--space", SPACE], more].concat();
+        run_as(&herd, terminal, &work, &args)
+    };
+    let refusal = |output: Output| {
+        assert!(!output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+
+    for role in ["worker", "reviewer", "verifier", "reflector"] {
+        let agent = herd.terminal(&[("herdr.space", SPACE), ("heelr.role", role)]);
+        let error = refusal(decide(
+            Some(&agent),
+            &["--fix", "--note", "y", "--passed-on"],
+        ));
+        assert!(
+            error.contains(&format!("this terminal's is `{role}`")),
+            "{role}: {error}"
+        );
+    }
+    let takes = "in the drover's terminal, `heelr review decide` takes `--fix` or `--leave`";
+    for wrong in [
+        &["--fix"][..],
+        &["--fix", "--note", " "],
+        &["--undo"],
+        &["--leave", "--note", "y", "--kind", "naming"],
+        &["--fix", "--note", "y", "--answer", "0"],
+    ] {
+        let error = refusal(decide(Some(&drover), wrong));
+        assert!(error.contains(takes), "{wrong:?}: {error}");
+    }
+    let error = refusal(decide(None, &["--fix", "--passed-on"]));
+    assert!(
+        error.contains("`--passed-on` is only for the drover's terminal"),
+        "{error}"
+    );
+
+    let other = herd.terminal(&[("herdr.space", "sp-other"), ("heelr.role", "drover")]);
+    let error = refusal(decide(Some(&other), &["--leave", "--note", "y"]));
+    assert!(error.contains("sp-other"), "{error}");
+
+    let recorded = decide(
+        Some(&drover),
+        &["--fix", "--note", "y, fix F1", "--passed-on"],
+    );
+    assert!(recorded.status.success(), "{recorded:?}");
 }

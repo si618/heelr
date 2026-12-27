@@ -22,6 +22,7 @@ use crate::threads::{self, Thread};
 use crate::waiting::{self, Waiting};
 
 pub use crate::state::worktree_name;
+pub use after::After;
 pub use merged::Merged;
 pub use summary::{Size, Summary};
 
@@ -156,7 +157,8 @@ pub struct Review {
     /// after it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub held_back: Vec<HeldBack>,
-    /// The round's own threads, and each earlier one that isn't over.
+    /// The round's own threads, and each earlier one that isn't over, or that the drover left and
+    /// the engineer hasn't decided.
     pub threads: Vec<Thread>,
     /// The reviewers that said they finished the round.
     pub reviewers: Vec<Done>,
@@ -171,6 +173,8 @@ pub struct Review {
     /// `heelr review diff` has the counts.
     #[serde(skip)]
     pub earlier: Option<String>,
+    /// What came after the latest round. None when nothing did.
+    pub after: Option<After>,
 }
 
 impl Review {
@@ -228,13 +232,24 @@ impl Review {
         if let Some(earlier) = &self.earlier {
             let _ = write!(text, "\nearlier rounds: {earlier}");
         }
+        if let Some(after) = &self.after {
+            let _ = write!(text, "\n{}", after.to_line());
+        }
         let (own, before): (Vec<&Thread>, Vec<&Thread>) = self
             .threads
             .iter()
             .partition(|thread| thread.round == round.n);
-        for (threads, which) in [(own, ""), (before, " still open from an earlier round")] {
+        let (left, open): (Vec<&Thread>, Vec<&Thread>) = before
+            .into_iter()
+            .partition(|thread| thread.left_by_drover());
+        for (threads, which) in [
+            (own, ""),
+            (open, "still open from an earlier round"),
+            (left, threads::LEFT_EARLIER),
+        ] {
             if !threads.is_empty() {
-                let _ = write!(text, "\n{}{which}", counted_threads(threads.len()));
+                let count = counted_threads(threads.len());
+                let _ = write!(text, "\n{}", format!("{count} {which}").trim_end());
             }
             for thread in threads {
                 let _ = write!(text, "\n  {}", thread.to_lines());
@@ -445,6 +460,7 @@ pub fn start_with(
         submissions: Vec::new(),
         waiting: Vec::new(),
         earlier: None,
+        after: None,
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
@@ -692,8 +708,10 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     let entries = findings::entries(space, &worktree)?;
     let submissions = submit::of_round(&entries, &threads, last.n);
     let earlier = reviewing::earlier(space, &worktree, &rounds, &threads)?;
+    let after = after::of(space, last, &threads)?;
     threads.retain(|thread| threads::shown_in(thread, last.n));
     Ok(Review {
+        after,
         earlier,
         threads,
         read_by: findings::read_by(&reviewers, &reviewers::of_round(space, &worktree, last.n)?),
@@ -713,6 +731,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     })
 }
 
+pub(crate) mod after;
 pub(crate) mod held_back;
 pub mod merged;
 pub(crate) mod summary;

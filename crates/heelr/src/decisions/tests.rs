@@ -44,6 +44,7 @@ fn decide_records_the_action_with_its_note_and_kind() {
         note: Some("it's fine".to_string()),
         kind: Some("naming".to_string()),
         read: None,
+        relayed: None,
     };
     assert_eq!(decided.decision.as_ref(), Some(&made));
     assert_eq!(

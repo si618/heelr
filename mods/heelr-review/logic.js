@@ -771,7 +771,11 @@ export function composerArgs(
   if (mode.kind !== "comment") {
     const made = thread?.decision;
     return made
-      ? decideArgs(target, thread, made.action, { ...made, [mode.kind]: body })
+      ? decideArgs(target, thread, made.action, {
+          kind: made.kind,
+          note: ownNote(thread),
+          [mode.kind]: body,
+        })
       : null;
   }
   const action = name === "ask" || name === "leave" ? name : "fix";
@@ -853,9 +857,23 @@ export const threadOf = (diff, id) =>
 export const isMine = (thread) =>
   thread.group === "sending" && thread.decision === null;
 
-// Your decision in a thread while it waits to be sent, or null.
-const waitingDecision = (/** @type {Thread} */ thread) =>
-  thread.decision && !thread.decision.sent ? thread.decision : null;
+/**
+ * What's decided in a thread while it waits to be sent, or null. One the drover passed on
+ * doesn't wait.
+ * @param {Thread} thread
+ */
+export const waitingDecision = ({ decision }) =>
+  decision && !decision.sent && !decision.relayed?.passed_on ? decision : null;
+
+/**
+ * What you added to a decision that waits, or null. The drover's quote of you isn't that, so
+ * a decision you make in its place doesn't take it on.
+ * @param {Thread} thread
+ */
+export function ownNote(thread) {
+  const waits = waitingDecision(thread);
+  return waits && !waits.relayed ? waits.note : null;
+}
 
 // What you want done about a thread and haven't sent, or null.
 const chosen = (/** @type {Thread} */ thread) =>
@@ -863,6 +881,14 @@ const chosen = (/** @type {Thread} */ thread) =>
   (isMine(thread) ? (thread.comment?.action ?? "fix") : null);
 
 const NAMES = { fix: "Fix it", leave: "Leave it" };
+
+// What's chosen in a thread and hasn't gone, and that the drover recorded it. "" for none.
+const choiceOf = (/** @type {Thread} */ thread) => {
+  const action = chosen(thread);
+  if (!action) return "";
+  const by = waitingDecision(thread)?.relayed ? " · drover" : "";
+  return `${NAMES[action]}${by}`;
+};
 
 /**
  * Where a thread is: `src/a.rs:12`, `src/a.rs:12 to 15`, `src/a.rs`, or `the whole
@@ -940,12 +966,9 @@ export const colourOf = (/** @type {Thread} */ thread) =>
 export function chipsOf(diff, thread) {
   const { finding, state } = thread;
   const verdict = finding ? VERDICTS[finding.verdict] : null;
-  const waits = chosen(thread);
-  const says = waits
-    ? NAMES[waits]
-    : state === verdict || state === "to decide"
-      ? null
-      : state;
+  const says =
+    choiceOf(thread) ||
+    (state === verdict || state === "to decide" ? null : state);
   return [
     ...(finding
       ? [
@@ -986,6 +1009,13 @@ const REPLIED = {
   "replied `will-change`": "suggests a change",
 };
 
+// Who said something in a thread, at the start of the line above it.
+const SPEAKERS = {
+  engineer: "You",
+  drover: "The drover",
+  worker: "The worker",
+};
+
 /**
  * What a thread's box shows. `parts` are always there: what it says, the last two things
  * said in it, the change the worker suggests, and what you add to your decision. `folds`
@@ -999,8 +1029,10 @@ export function boxOf(thread) {
   const language = languageOf(thread.file);
   const mine = waitingDecision(thread);
   const turn = (/** @type {typeof said[number]} */ { who, did, body }) => ({
-    label: `${who === "worker" ? "The worker" : "You"} ${REPLIED[did] ?? did.replaceAll("`", "")}`,
+    label: `${SPEAKERS[who]} ${REPLIED[did] ?? did.replaceAll("`", "")}${who === "drover" ? ", quoting you" : ""}`,
     text: body || "With no note",
+    // What an agent says you said is shown as it gave it, with no link to click.
+    ...(who === "drover" ? { typed: true } : {}),
   });
   // Your own decision shows on the buttons until it goes.
   const talk = said.filter(
@@ -1061,7 +1093,7 @@ export function boxOf(thread) {
       })),
       ...latest.map(turn),
       { label: "The worker suggests", text: suggests },
-      { label: "You add", text: mine?.note },
+      { label: "You add", text: ownNote(thread) },
     ]),
     folds: folds.filter((fold) => fold.parts.length > 0),
   };
@@ -1106,12 +1138,16 @@ export function threadButtons(thread, removing = false) {
 }
 
 /**
- * What a thread's box says beside its buttons: when what you chose goes. The chips say
- * where any other thread stands.
+ * What a thread's box says beside its buttons: when what was chosen goes, and that the drover
+ * recorded it. The chips say where any other thread stands.
  * @param {Thread} thread
  */
-export const standsAt = (thread) =>
-  thread.group === "sending" ? "Sent when you finish the review" : "";
+export function standsAt(thread) {
+  if (thread.group !== "sending") return "";
+  return waitingDecision(thread)?.relayed
+    ? "Recorded by the drover · sent when you finish the review"
+    : "Sent when you finish the review";
+}
 
 /**
  * The tick under a decision to leave a thread as it is, or null for any other thread. With
@@ -1141,8 +1177,8 @@ export function rail(diff) {
     ["settled", "Settled"],
   ]);
   const right = (/** @type {Thread} */ thread) => {
-    const waits = chosen(thread);
-    if (waits) return NAMES[waits];
+    const waits = choiceOf(thread);
+    if (waits) return waits;
     if (thread.group === "waiting") return thread.asking ? "asked" : "to fix";
     return thread.unopened ? "new answer" : "";
   };
@@ -1229,9 +1265,8 @@ export function finishLabel(list) {
 }
 
 /**
- * The finish list as the pane draws it: each group with what it says when it's empty, and
- * each thread with its buttons. What goes can be taken back. What doesn't can be opened,
- * and one you haven't decided can be left as it is.
+ * The finish list as the pane draws it: each group with what it says when it's empty, and each
+ * thread with its buttons. `adds` is the words that go with it, and says whose they are.
  * @param {ReviewDiff} diff
  * @param {FinishList} list
  */
@@ -1258,7 +1293,9 @@ export function finishRows(diff, list) {
                 : []),
               { name: "open", label: "Open" },
             ];
-      return { ...item, claim: unmarked(item.claim), buttons };
+      const by = item.relayed ? "The drover quotes you" : "You add";
+      const adds = item.note === null ? null : `${by}: ${item.note}`;
+      return { ...item, claim: unmarked(item.claim), adds, buttons };
     }),
   }));
 }
@@ -1342,7 +1379,7 @@ export function receiptLine({ space, worktree, round, result }, diff) {
 /**
  * What the header counts in a diff: "3 files · 2 to decide". While a reviewer of the round
  * hasn't finished, the count is the one "so far", and it names the reviewer, so no finding
- * yet doesn't read as a round that found nothing.
+ * yet doesn't read as a round that found nothing. What came after the last round is before who read it.
  * @param {ReviewDiff} diff
  */
 export function headline(diff) {
@@ -1352,6 +1389,7 @@ export function headline(diff) {
   return [
     `${files} file${files === 1 ? "" : "s"}`,
     `${open} to decide${reading ? " so far" : ""}`,
+    sinceRound(diff.after),
     readBy(diff),
     reading,
   ]
@@ -1674,8 +1712,8 @@ export const followsText = ({ asked, before, text }, was, is) =>
 /**
  * One part of a finding's or a comment's box: a label over its text. `code` says the
  * text is lines of the file, drawn in the file's `language`: `added` for lines the
- * engineer suggests, and `context` for the lines a comment is on.
- * @typedef {{ label: string, text: string, colour?: string, code?: "added" | "context", language?: string | null }} DetailPart
+ * engineer suggests, and `context` for the lines a comment is on. `typed` keeps its marks.
+ * @typedef {{ label: string, text: string, typed?: boolean, colour?: string, code?: "added" | "context", language?: string | null }} DetailPart
  */
 
 /** The space between two of the composer's buttons. */
@@ -3739,16 +3777,18 @@ function inBlocks(lines) {
 
 /**
  * A part's text as the rows it's drawn on, `room` pixels wide. An item's rows all start under
- * its text, after its number or bullet. The lines of a fenced block are kept as they are.
+ * its text, after its number or bullet. The lines of a fenced block are kept as they are, and
+ * so is every line of a `typed` text.
  * @param {string} text
  * @param {number} room
+ * @param {boolean} [typed]
  * @returns {SaidRow[]}
  */
-function saidRows(text, room) {
+function saidRows(text, room, typed = false) {
   const lines = text.split("\n");
   const inside = inBlocks(lines);
   return lines.flatMap((line, index) => {
-    const plain = inside[index];
+    const plain = typed || inside[index];
     const item = plain ? null : /^(\s*)([-*+]|\d{1,3}[.)])\s+(?=\S)/.exec(line);
     const mark = item ? item[2].replace(/^[-*+]$/, "•") : "";
     const indent = item ? 4 * Math.min(item[1].length, 8) : 0;
@@ -3776,7 +3816,7 @@ function saidRows(text, room) {
  * holds as many characters as fit when each is wider than most are. A part of code is
  * cut for a font whose characters are each `mono` pixels wide, and has in `inked` each
  * row's runs of colour. Any other part that holds a list, code, bold, italics, or a link has each row in `said`.
- * @template {{ text: string, code?: string, language?: string | null }} Part
+ * @template {{ text: string, typed?: boolean, code?: string, language?: string | null }} Part
  * @param {Part[]} parts
  * @param {number} width
  * @param {number} [mono]
@@ -3786,7 +3826,7 @@ export function detailRows(parts, width, mono = 7.5) {
   const room = width - DETAIL.around;
   return parts.map((part) => {
     if (!part.code) {
-      const said = saidRows(part.text, room);
+      const said = saidRows(part.text, room, part.typed);
       const rows = said.map((row) => row.runs.map((run) => run.text).join(""));
       const plain = said.every(
         (row) =>
@@ -4136,19 +4176,35 @@ function stillReading(diff) {
 }
 
 /**
+ * Names as a list in a sentence: "a", "a and b", or "a, b, and c".
+ * @param {string[]} names
+ */
+const listed = (names) =>
+  names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")}${names.length > 2 ? "," : ""} and ${names.at(-1)}`;
+
+/**
  * The reviewers that read a round, as a clause: "read by security, adversary, and
  * standards". Empty when none has finished, or the CLI is one from before it said.
  * @param {ReviewDiff} diff
  */
 function readBy(diff) {
-  const names = [...(diff.read_by ?? [])];
-  if (names.length === 0) return "";
-  const last = names.pop();
-  const who =
-    names.length === 0
-      ? last
-      : `${names.join(", ")}${names.length > 1 ? "," : ""} and ${last}`;
-  return `read by ${who}`;
+  const names = diff.read_by ?? [];
+  return names.length === 0 ? "" : `read by ${listed(names)}`;
+}
+
+/**
+ * What came after the last round, as a clause: "since round 6: 2 commits, and the worker says
+ * it fixed F5". Empty when nothing did, or the CLI is one from before it said.
+ * @param {ReviewDiff["after"] | undefined} after
+ */
+function sinceRound(after) {
+  if (!after) return "";
+  const { round, work, fixed } = after;
+  const says =
+    fixed.length === 0 ? "" : `, and the worker says it fixed ${listed(fixed)}`;
+  return `since round ${round}: ${work}${says}`;
 }
 
 /**

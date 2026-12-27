@@ -43,6 +43,8 @@ pub struct Item {
     pub place: String,
     /// What the engineer adds, or what to stop raising.
     pub note: Option<String>,
+    /// Whether the drover recorded it, so `note` is its quote of the engineer.
+    pub relayed: bool,
 }
 
 /// The threads with one destination.
@@ -95,6 +97,9 @@ fn left_out(thread: &Thread) -> Option<String> {
     } else if thread.group == Group::Waiting {
         why.push(format!("no answer yet: {}", thread.state));
     }
+    if thread.left_by_drover() {
+        why.push("left as it is, recorded by the drover".to_string());
+    }
     if thread.unopened {
         why.push("you haven't opened the answer".to_string());
     }
@@ -134,7 +139,7 @@ pub(crate) fn still_reading(
 }
 
 /// What isn't over in a review with `threads`, whose latest round `reading` still read: who
-/// hasn't finished, what isn't verified, and what's confirmed and not decided.
+/// hasn't finished, what isn't verified, what's confirmed and not decided, and what the drover left.
 fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
     let ids = |wanted: fn(&Judged) -> bool| -> Vec<String> {
         threads
@@ -173,6 +178,18 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
             be(confirmed.len())
         ));
     }
+    let left: Vec<String> = threads
+        .iter()
+        .filter(|thread| thread.left_by_drover())
+        .map(|thread| thread.id.clone())
+        .collect();
+    if !left.is_empty() {
+        let them = if left.len() == 1 { "it" } else { "them" };
+        warnings.push(format!(
+            "the drover recorded `Leave it` on {}, and you haven't decided {them} in the review",
+            findings::joined(&left)
+        ));
+    }
     warnings
 }
 
@@ -191,6 +208,10 @@ pub(crate) fn list(
         claim: one_line(&thread.claim),
         place: thread.place(),
         note,
+        relayed: thread
+            .decision
+            .as_ref()
+            .is_some_and(|made| made.made.relayed.is_some()),
     };
     let mut fixes = 0;
     let mut sends = Vec::new();
@@ -211,11 +232,19 @@ pub(crate) fn list(
         let kind = kind.map(|kind| format!("don't raise this kind again: {kind}"));
         let note: Vec<String> = note.into_iter().chain(kind).collect();
         let note = (!note.is_empty()).then(|| one_line(&note.join("; ")));
-        sends.push(item(thread, change.does(action).to_string(), note));
+        let mut goes = item(thread, change.does(action).to_string(), note);
+        if goes.relayed {
+            goes.what.push_str(", recorded by the drover");
+        }
+        sends.push(goes);
     }
     let left: Vec<Item> = threads
         .iter()
-        .filter_map(|thread| Some(item(thread, left_out(thread)?, None)))
+        .filter_map(|thread| {
+            let quote = thread.decision.as_ref().filter(|_| thread.left_by_drover());
+            let quote = quote.and_then(|made| made.made.note.as_deref().map(one_line));
+            Some(item(thread, left_out(thread)?, quote))
+        })
         .collect();
     let nothing_new = sends.is_empty();
     let (to, title) = change.destination();

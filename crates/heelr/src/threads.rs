@@ -42,6 +42,8 @@ pub enum Group {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Who {
     Engineer,
+    /// The drover, for what it says the engineer told it.
+    Drover,
     Worker,
 }
 
@@ -68,6 +70,13 @@ pub struct Made {
     #[serde(flatten)]
     pub made: Decision,
     pub sent: Option<String>,
+}
+
+impl Made {
+    /// Whether it goes when the engineer finishes the review.
+    pub(crate) fn waits(&self) -> bool {
+        self.sent.is_none() && !self.made.is_passed_on()
+    }
 }
 
 /// A thread, as `heelr review diff` and `heelr review show` give it.
@@ -101,6 +110,19 @@ pub struct Thread {
     /// Whether the worker answered the engineer, who hasn't opened the answer.
     pub unopened: bool,
     pub said: Vec<Said>,
+    /// When the worker last said it fixed it.
+    #[serde(skip)]
+    pub(crate) fixed_at: Option<u64>,
+    /// When the drover or a submission last gave the worker the fix. None once the worker is
+    /// told to leave it.
+    #[serde(skip)]
+    pub(crate) given_at: Option<u64>,
+    /// Whether the worker has it to fix, whatever decision waits to be sent.
+    #[serde(skip)]
+    pub(crate) owed: bool,
+    /// Whether the worker's answer to the latest thing it was given is that it's fixed.
+    #[serde(skip)]
+    pub(crate) fixed: bool,
     /// The finding it starts with, with its verifiers' answers.
     pub finding: Option<Judged>,
     /// The comment it starts with.
@@ -126,6 +148,10 @@ struct Standing {
     last: Option<(Proposal, String)>,
     /// When the latest answer was made.
     answered: Option<u64>,
+    /// When the latest answer that says it's fixed was made.
+    fixed_at: Option<u64>,
+    /// When the worker was last given the fix. None once it's told to leave it.
+    given_at: Option<u64>,
 }
 
 impl Standing {
@@ -133,6 +159,17 @@ impl Standing {
     fn engage(&mut self, read: Option<u64>) {
         self.engaged = true;
         self.unopened = !is_latest(self.answered, read);
+    }
+
+    /// The worker was given what the engineer decided at `at`.
+    fn given(&mut self, action: Action, at: u64) {
+        let leaves = action == Action::Leave;
+        (self.owed, self.left, self.fixed) = (!leaves, leaves, false);
+        // A change the engineer turned down is no longer suggested.
+        if leaves {
+            self.last = None;
+        }
+        self.given_at = (!leaves).then_some(at);
     }
 
     fn replied(&mut self, proposes: Proposal, note: &str) {
@@ -154,8 +191,7 @@ impl Standing {
     /// What it waits for, and the words that say so.
     fn group(&self, finding: Option<&Judged>, asked: bool) -> (Group, &'static str) {
         let last = self.last.as_ref().map(|(proposes, _)| *proposes);
-        let waits = self.decision.as_ref().filter(|made| made.sent.is_none());
-        if waits.is_some() || self.pending {
+        if self.decision.as_ref().is_some_and(Made::waits) || self.pending {
             return (Group::Sending, "sent when you finish the review");
         }
         if self.asking {
@@ -241,6 +277,9 @@ fn thread(
             Entry::Reply(reply) if ids.contains(&reply.on) => {
                 now.replied(reply.proposes, &reply.note);
                 now.answered = Some(reply.at);
+                if reply.proposes == Proposal::Fixed {
+                    now.fixed_at = Some(reply.at);
+                }
                 let did = format!("replied `{}`", reply.proposes.name());
                 say(&mut said, Who::Worker, did, &reply.note, reply.at, false);
             }
@@ -264,15 +303,31 @@ fn thread(
                 );
             }
             Entry::Decision(made) if ids.contains(&made.on) => {
-                now.engage(made.read);
+                // The drover can't say which answer the engineer read, so one stays unopened.
+                if made.relayed.is_some() {
+                    now.engaged = true;
+                } else {
+                    now.engage(made.read);
+                }
                 now.unsent = false;
                 let mut body = made.note.clone().unwrap_or_default();
                 if let Some(kind) = &made.kind {
                     let gap = if body.is_empty() { "" } else { "\n\n" };
                     let _ = write!(body, "{gap}Don't raise this kind again: {kind}");
                 }
-                let did = format!("chose `{}`", made.action.name());
-                say(&mut said, Who::Engineer, did, &body, made.at, true);
+                let name = made.action.name();
+                let (who, did) = match made.relayed {
+                    None => (Who::Engineer, format!("chose `{name}`")),
+                    Some(relayed) if relayed.passed_on => {
+                        (Who::Drover, format!("recorded `{name}` and passed it on"))
+                    }
+                    Some(_) => (Who::Drover, format!("recorded `{name}`")),
+                };
+                let passed_on = made.is_passed_on();
+                say(&mut said, who, did, &body, made.at, !passed_on);
+                if passed_on {
+                    now.given(made.action, made.at);
+                }
                 now.decision = Some(Made {
                     made: made.clone(),
                     sent: None,
@@ -300,11 +355,9 @@ fn thread(
                 if names(&sent.decisions)
                     && let Some(made) = &mut now.decision
                 {
-                    let leaves = made.made.action == Action::Leave;
                     made.sent = Some(sent.id.clone());
-                    (now.owed, now.left, now.fixed) = (!leaves, leaves, false);
-                    // A change the engineer turned down is no longer suggested.
-                    now.last = now.last.filter(|_| !leaves);
+                    let action = made.made.action;
+                    now.given(action, sent.at);
                     said.iter_mut().for_each(|it| it.waits = false);
                 }
                 // A thumb up that went asked for the fix. Anything else asked for an answer.
@@ -356,6 +409,10 @@ fn thread(
         asking: now.asking,
         unopened: now.unopened,
         said,
+        fixed_at: now.fixed_at,
+        given_at: now.given_at,
+        owed: now.owed,
+        fixed: now.fixed,
         finding,
         comment: comment.cloned(),
     }
@@ -379,15 +436,34 @@ pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
         .collect()
 }
 
+/// The heading over the earlier threads that [`Thread::left_by_drover`] accepts.
+pub(crate) const LEFT_EARLIER: &str =
+    "left by the drover in an earlier round, and not decided in the review";
+
 /// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
-/// that isn't over.
+/// that isn't over, or that the engineer hasn't decided.
 pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {
-    thread.round == n || (thread.round < n && (thread.group != Group::Settled || thread.unopened))
+    let over = thread.group == Group::Settled && !thread.unopened && !thread.left_by_drover();
+    thread.round == n || (thread.round < n && !over)
+}
+
+/// The ids of each thread that `entries` hold a latest decision in for which `is` is true.
+pub(crate) fn decided(entries: &[Entry], is: fn(&Decision) -> bool) -> BTreeSet<String> {
+    all(entries, &BTreeSet::new())
+        .into_iter()
+        .filter(|thread| thread.decision.as_ref().is_some_and(|made| is(&made.made)))
+        .flat_map(|thread| thread.ids)
+        .collect()
 }
 
 /// The thread that `id` names.
 pub(crate) fn find(entries: &[Entry], id: &str, worktree: &str) -> anyhow::Result<Thread> {
-    all(entries, &BTreeSet::new())
+    find_among(all(entries, &BTreeSet::new()), id, worktree)
+}
+
+/// The one of `threads` that `id` names.
+pub(crate) fn find_among(threads: Vec<Thread>, id: &str, worktree: &str) -> anyhow::Result<Thread> {
+    threads
         .into_iter()
         .find(|thread| thread.ids.iter().any(|name| name == id))
         .ok_or_else(|| {
@@ -405,6 +481,13 @@ impl Thread {
     pub(crate) fn has_read(&self, read: Option<u64>) -> bool {
         let latest = self.said.iter().rfind(|said| said.who == Who::Worker);
         is_latest(latest.map(|said| said.at), read)
+    }
+
+    /// Whether it's left as it is on the drover's word alone. Heelr can't check that the
+    /// engineer said it.
+    pub(crate) fn left_by_drover(&self) -> bool {
+        let decided = self.decision.as_ref();
+        self.state == LEFT && decided.is_some_and(|made| made.made.is_passed_on())
     }
 
     /// Whether the engineer's words in it that wait to be sent ask for a change. None when
@@ -460,9 +543,13 @@ impl Thread {
         for said in &self.said {
             let who = match said.who {
                 Who::Engineer => "you",
+                Who::Drover => "the drover",
                 Who::Worker => "the worker",
             };
             let _ = write!(text, "\n    {who} {}", said.did);
+            if said.who == Who::Drover {
+                text.push_str(", quoting you");
+            }
             if !said.body.is_empty() {
                 let _ = write!(text, ": {}", one_line(&said.body));
             }
@@ -512,6 +599,7 @@ impl Thread {
         for said in self.said.iter().filter(|it| tells(it)) {
             let who = match said.who {
                 Who::Engineer => "The engineer",
+                Who::Drover => "Quoting the engineer, the drover",
                 Who::Worker => "You",
             };
             if said.body.is_empty() {

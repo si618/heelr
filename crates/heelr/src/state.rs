@@ -1,8 +1,9 @@
 //! Where Heelr keeps a space's state, and the append-only logs in it.
 //!
-//! This module owns two platform differences: the state folder, and file locking. Agents,
-//! the watcher, and mods all write through the CLI at once, so a log is JSON lines that
-//! are only ever added under a lock, and the current view is worked out on read.
+//! This module owns two platform differences: the state folder, with who can open a private
+//! folder in it, and file locking. Agents, the watcher, and mods all write through the CLI at
+//! once, so a log is JSON lines that are only ever added under a lock, and the current view is
+//! worked out on read.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tempfile::TempDir;
 
 use crate::error::Error;
 use crate::findings::Reviewer;
@@ -431,6 +433,11 @@ impl Space {
     /// removal failed, when it did.
     pub fn clean_lock(&self) -> PathBuf {
         self.dir.join("clean.lock")
+    }
+
+    /// Where each command that compares a review with the live work keeps a folder while it does.
+    pub(crate) fn compare(&self) -> PathBuf {
+        self.dir.join("compare")
     }
 
     /// The file a command locks while it decides whether to start or end the space's watcher, so
@@ -1320,6 +1327,51 @@ fn to_lock(path: &Path) -> io::Result<File> {
         .truncate(false)
         .write(true)
         .open(path)
+}
+
+/// A folder that only this user can open, which goes when this is dropped.
+pub(crate) struct PrivateFolder {
+    folder: TempDir,
+    /// Each one in use shares it, and the system frees a killed command's.
+    _lock: File,
+}
+
+impl PrivateFolder {
+    /// Makes one in `parent`, under a lock on the `.lock` file beside it. When no other is in use
+    /// there, it first removes what a killed command left.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the lock can't be taken or the folder can't be made.
+    pub(crate) fn new_in(parent: &Path) -> Result<Self, Error> {
+        let made = || {
+            let lock = to_lock(&parent.with_extension("lock"))?;
+            if lock.try_lock().is_ok() {
+                let _ = fs::remove_dir_all(parent);
+                lock.unlock()?;
+            }
+            lock.lock_shared()?;
+            fs::create_dir_all(parent)?;
+            let folder = TempDir::new_in(parent)?;
+            #[cfg(unix)]
+            fs::set_permissions(
+                folder.path(),
+                std::os::unix::fs::PermissionsExt::from_mode(0o700),
+            )?;
+            Ok(Self {
+                folder,
+                _lock: lock,
+            })
+        };
+        made().map_err(|source| Error::State {
+            path: parent.to_path_buf(),
+            source,
+        })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        self.folder.path()
+    }
 }
 
 /// How long [`move_folder`] tries before it fails.

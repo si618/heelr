@@ -63,7 +63,7 @@ heelr route set --title '<title>' --about '<purpose>'  # make the route, or chan
 heelr route add <id> '<title>'     # add a step. --done-when '<text>' says what has to be true
 heelr route next <id>              # say which step is next. It moves on when that step is done
 heelr route done <id>              # mark a step done, once the engineer accepts its work
-heelr route note '<text>'          # record a decision and why in the journal. --step <id> ties it to a step
+heelr route note '<text>'          # record a decision and why in the journal, but one on a finding with `heelr review decide`. --step <id> ties it to a step
 heelr route show                   # how far it has got, each step, and which is next
 ```
 
@@ -105,9 +105,9 @@ heelr review read    # the findings the latest round handed back to the worker
 heelr review finish  # what finishing the review would send, and what it leaves out
 ```
 
-`heelr review finish` warns of each reviewer that still reads, and of each finding that isn't verified or decided. `approve` still works, so show the engineer the warnings first. A finding confirmed after an approval puts the run back in the inbox as `needs you`. When the engineer tells you what they decided:
+`heelr review finish` warns of each reviewer that still reads, of each finding that isn't verified or decided, and of each thread the drover left with `--passed-on`, until the engineer decides it in the review. `approve` still works, so show the engineer the warnings first. A finding confirmed after an approval puts the run back in the inbox as `needs you`. When the engineer tells you what they decided:
 
-1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note '<their words>'`.
+1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note '<their words>'`. Leave out `--passed-on`, which is the drover's.
 2. Record each change they ask for that no finding covers: `heelr review comment --body '<their words>' --file <path> --line <n>`.
 3. Show them what `heelr review finish` prints. Once they agree, run the `send` or `approve` command on its last line. A review that stopped, `needs you` in the inbox, goes on the same way.
 

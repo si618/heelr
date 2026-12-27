@@ -467,7 +467,8 @@ pub(crate) enum RouteCommand {
         #[command(flatten)]
         of: RouteOf,
     },
-    /// Record a reason in the route's journal, such as what the engineer chose and why
+    /// Record a reason in the route's journal, such as what the engineer chose and why. A
+    /// decision on a finding goes in `heelr review decide`
     Note {
         /// The reason
         #[arg(allow_hyphen_values = true)]
@@ -819,8 +820,8 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Decide what to do about a thread: a finding, a comment, or an answer. It goes when you
-    /// finish the review, and stands until you change it. Only the engineer runs this: it
-    /// refuses an agent's terminal
+    /// finish the review, and stands until you change it. The drover's terminal records what
+    /// the engineer said there, in `--note`. It refuses every other agent's
     #[command(group(clap::ArgGroup::new("choice").required(true)))]
     Decide {
         /// The thread, such as C1 or F1
@@ -837,6 +838,10 @@ pub(crate) enum ReviewCommand {
         /// What you add to it
         #[arg(long, conflicts_with = "undo")]
         note: Option<String>,
+        /// Say that you give the worker the decision yourself, so the review doesn't send it.
+        /// Only for the drover
+        #[arg(long, conflicts_with = "undo")]
+        passed_on: bool,
         /// With `--leave`, what not to raise again in this run, in your words
         #[arg(long, value_name = "TEXT", conflicts_with_all = ["fix", "undo"])]
         kind: Option<String>,
