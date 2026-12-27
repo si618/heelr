@@ -395,36 +395,39 @@ impl Tracker {
         Some(news)
     }
 
-    /// The news that `waiting` waits for the engineer, once for each finding: `log`, the space's
-    /// news, says which were told since the run started. `None` for a run that's done.
+    /// The news that `waiting` waits for the engineer, once for each finding. `log`, the space's
+    /// news, says which were told since they were recorded. `None` for a run that's done.
     pub(crate) fn unsettled(&self, waiting: Unsettled, log: &[News], at: u64) -> Option<News> {
-        let Unsettled { run, mut findings } = waiting;
+        let Unsettled {
+            run,
+            worktree,
+            mut findings,
+        } = waiting;
         let of_run = || log.iter().rev().filter(|told| told.run == run);
         if of_run().next().is_some_and(|last| last.kind == Kind::Done) {
             return None;
         }
-        for told in of_run()
-            .take_while(|told| told.kind != Kind::Done)
-            .filter(|told| told.kind == Kind::Unsettled)
-        {
+        // Another review of the run has ids of its own, so the news names the review.
+        let why = format!(
+            " for the engineer in the review of {worktree}, because a verifier couldn't tell: "
+        );
+        for told in of_run().filter(|told| told.kind == Kind::Unsettled) {
             let detail = told.detail.as_deref().unwrap_or_default();
-            let (_, ids) = detail.rsplit_once(": ").unwrap_or_default();
-            findings.retain(|id| !ids.split(", ").any(|known| known == id));
+            let (_, ids) = detail.split_once(&why).unwrap_or_default();
+            findings.retain(|(id, since)| told.at < *since || !ids.split(", ").any(|it| it == id));
         }
         let waits = match findings.len() {
             0 => return None,
             1 => "1 finding waits".to_string(),
             count => format!("{count} findings wait"),
         };
+        let ids: Vec<String> = findings.into_iter().map(|(id, _)| id).collect();
         Some(News {
             at,
             kind: Kind::Unsettled,
             address: self.address_of(&run)?,
             run,
-            detail: Some(format!(
-                "{waits} for the engineer while its worker fixes the rest of the round, because a verifier couldn't tell: {}",
-                findings.join(", ")
-            )),
+            detail: Some(format!("{waits}{why}{}", ids.join(", "))),
         })
     }
 

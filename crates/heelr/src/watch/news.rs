@@ -38,8 +38,8 @@ pub enum Kind {
     /// A finding was confirmed after the engineer approved the round it's on, so the run
     /// waits on them again. The approval stays in the review's log.
     ConfirmedLate,
-    /// A verifier couldn't tell on a finding, so it waits for the engineer while the worker has
-    /// the round's others to fix. The run's review goes on, so what its last news said still holds.
+    /// A verifier couldn't tell on a finding, so it waits for the engineer when the round's
+    /// others go back to the worker. What the run's last news said of it still holds.
     Unsettled,
     /// The engineer asked for changes on a round of the run's review, so the run waits on
     /// its worker.

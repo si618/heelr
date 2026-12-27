@@ -325,10 +325,8 @@ fn a_late_finding_is_settled_when_the_fix_the_engineer_sent_was_delivered_while_
 #[test]
 fn what_a_verifier_cant_tell_beside_findings_that_go_back_is_news_once_across_a_restart() {
     let (state, repo, space) = found(Severity::Must);
-    let other = crate::findings::Report {
-        line: 1,
-        ..crate::reviewer::fixture::a_finding()
-    };
+    let mut other = crate::reviewer::fixture::a_finding();
+    other.line = 1;
     findings::record(&space, repo.path(), None, other, 3).unwrap();
     crate::state::write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
     space.news().append(&news(Kind::Reviewing, None)).unwrap();
@@ -346,13 +344,24 @@ fn what_a_verifier_cant_tell_beside_findings_that_go_back_is_news_once_across_a_
     let beats = [snapshot(&live(vec![])), (Event::Heartbeat, NOTHING)];
     follow(&state, live(vec![]), 40, &beats);
 
-    let went = std::fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();
+    let name = name_of(&repo);
+    let went = std::fs::read_to_string(space.fixes(&name, 1)).unwrap();
     assert!(went.contains("### F1: ") && !went.contains("### F2: "));
-    assert_eq!(
-        told.last().unwrap().to_text(),
-        "run `fix-anchors` needs you in terminal t3: 1 finding waits for the engineer while its worker fixes the rest of the round, because a verifier couldn't tell: F2"
+    let says = format!(
+        "1 finding waits for the engineer in the review of {name}, because a verifier couldn't tell: F2"
     );
+    assert_eq!(told.last().unwrap().detail, Some(says));
     assert_eq!(kinds(&space), [Kind::Reviewing, Kind::Unsettled]);
-    assert_eq!(Tracker::new(&told).reviewing_runs(), ["fix-anchors"]);
+    let tracker = Tracker::new(&told);
+    assert_eq!(tracker.reviewing_runs(), ["fix-anchors"]);
     assert_eq!(listed(&state), []);
+    let again = [(&*name, 3), ("other", 3), (&*name, 50)].map(|(review, since)| {
+        let waiting = crate::reviewing::Unsettled {
+            run: "fix-anchors".to_string(),
+            worktree: review.to_string(),
+            findings: vec![("F2".to_string(), since)],
+        };
+        tracker.unsettled(waiting, &told, 60).is_some()
+    });
+    assert_eq!(again, [false, true, true], "each review has its own F2");
 }

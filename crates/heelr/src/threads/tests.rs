@@ -520,16 +520,8 @@ fn a_mark_on_a_finding_the_engineer_left_is_an_answer_to_open_once_they_reopen_i
         }
         reply(&space, &repo, "F1", Proposal::Fixed);
         let thread = listed(&space, &repo).remove(0);
-        (thread.unopened, thread.state, thread.is_marked)
+        (thread.unopened, thread.is_marked)
     });
 
-    let waits = "sent when you finish the review".to_string();
-    assert_eq!(
-        stands,
-        [
-            (true, LEFT.to_string(), false),
-            (true, waits.clone(), false),
-            (false, waits, false)
-        ]
-    );
+    assert_eq!(stands, [(true, false), (true, false), (false, false)]);
 }

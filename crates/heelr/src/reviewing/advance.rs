@@ -716,7 +716,7 @@ fn also_open(
     Ok(open)
 }
 
-/// What the engineer decides of the latest of `rounds` while its worker has others to fix. `None`
+/// What the engineer decides of the latest of `rounds` when others of it go back. `None`
 /// for a round with nothing to fix, or one too many, because that ends the review and counts them.
 fn unsettled_beside(
     space: &Space,
@@ -739,16 +739,18 @@ fn unsettled_beside(
     {
         return Ok(None);
     }
-    let findings: Vec<String> = threads_of(space, worktree, rounds)?
+    let findings: Vec<(String, u64)> = threads_of(space, worktree, rounds)?
         .into_iter()
         .filter(|thread| thread.round == round.n && thread.is_unsettled())
-        .map(|thread| thread.id)
+        .filter_map(|thread| Some((thread.id, thread.finding?.finding.at)))
         .collect();
-    if findings.is_empty() {
-        return Ok(None);
-    }
     let run = fixes::last_delivered(space, &round.root)?;
-    Ok(run.map(|run| Unsettled { run, findings }))
+    let worktree = worktree.to_string();
+    Ok(run.map(|run| Unsettled {
+        run,
+        worktree,
+        findings,
+    }))
 }
 
 /// Whether the `allowed` − 1 rounds before round `n` each have findings written out to fix, and
