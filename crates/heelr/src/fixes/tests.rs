@@ -58,6 +58,7 @@ fn hand_round_one_back(
         &name_of(repo),
         &round_one(space, repo),
         &to_fix(&threads),
+        &[],
         &BTreeSet::new(),
         &6,
     )
@@ -147,6 +148,7 @@ fn ids_in_takes_no_heading_from_a_findings_code() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     let ids = ids_in(&text);
@@ -160,7 +162,7 @@ fn text_gives_each_finding_its_place_claim_reason_and_fenced_code() {
     let threads = threads_of(&space, &repo);
     let round = round_one(&space, &repo);
 
-    let written = text(&name_of(&repo), &round, &to_fix(&threads));
+    let written = text(&name_of(&repo), &round, &to_fix(&threads), &[]);
 
     let section = "### F1: must\n\n\
          - **Where:** `work.txt:2`\n\
@@ -199,6 +201,7 @@ fn text_gives_the_worker_each_defect_on_one_line() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     let given = ids_in(&written);
@@ -223,6 +226,7 @@ fn text_keeps_a_claim_on_one_line() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     assert!(
@@ -248,6 +252,7 @@ fn text_keeps_a_findings_list_inside_its_own_item() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     let section = "\
@@ -272,6 +277,7 @@ fn read_gives_the_latest_round_that_handed_findings_back() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
         &BTreeSet::new(),
         &6,
     )

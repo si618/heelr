@@ -173,3 +173,27 @@ fn show_gives_a_later_submission_that_sent_something_in_a_thread_of_the_round() 
     let ids: Vec<&str> = of_one.iter().map(|it| it.id.as_str()).collect();
     assert_eq!(ids, ["S1", "S2"]);
 }
+
+#[test]
+fn show_and_diff_list_an_earlier_mark_apart_from_what_is_still_open() {
+    use crate::threads::fixture::{found, reply};
+    let (_state, repo, space) = found(findings::Severity::Must);
+    reply(&space, &repo, "F1", findings::Proposal::Fixed);
+    std::fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 20).unwrap();
+
+    let texts = [
+        show(&space, "sp1", repo.path()).unwrap().to_text(),
+        crate::diff::of_round(&space, "sp1", repo.path(), None, &[])
+            .unwrap()
+            .to_text(),
+    ];
+
+    for text in texts {
+        assert!(
+            text.contains("marked fixed by the worker, from an earlier round\n  F1 "),
+            "{text}"
+        );
+        assert!(!text.contains("still open"), "{text}");
+    }
+}

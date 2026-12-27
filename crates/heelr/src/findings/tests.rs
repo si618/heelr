@@ -5,7 +5,7 @@ use std::fs;
 
 use tempfile::TempDir;
 
-use super::fixture::{vote, vote_same};
+use super::fixture::{cant_tell, vote, vote_same};
 use super::*;
 use crate::git::fixture::repository;
 use crate::hc::ROLE_LABEL;
@@ -49,6 +49,7 @@ fn a_vote(real: bool, pre_existing: bool) -> Vote {
         finding: "F1".to_string(),
         at: 0,
         real,
+        unsure: false,
         reason: "read it".to_string(),
         pre_existing,
         same_as: None,

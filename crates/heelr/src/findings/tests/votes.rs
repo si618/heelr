@@ -154,3 +154,82 @@ fn ask_records_a_rounds_count_once_and_the_latest_decides() {
     assert_eq!(raised, Verdict::Unverified);
     assert_eq!(lowered, Verdict::Confirmed);
 }
+
+#[test]
+fn verdict_is_cant_tell_only_when_no_majority_of_the_verifiers_asked_votes_either_way() {
+    let unsure = || Vote {
+        unsure: true,
+        ..a_vote(false, false)
+    };
+    let (yes, no) = (|| a_vote(true, false), || a_vote(false, false));
+
+    let verdicts = [
+        verdict(&[unsure()], 1),
+        verdict(&[yes(), unsure()], 3),
+        verdict(&[yes(), no(), unsure()], 3),
+        verdict(&[unsure(), unsure(), no()], 3),
+        verdict(&[yes(), no()], 3),
+        verdict(&[yes(), unsure(), yes()], 3),
+        verdict(&[no(), unsure(), no()], 3),
+        verdict(&[unsure(), yes()], 1),
+    ];
+
+    assert_eq!(
+        verdicts,
+        [
+            Verdict::CantTell,
+            Verdict::CantTell,
+            Verdict::CantTell,
+            Verdict::CantTell,
+            Verdict::Unverified,
+            Verdict::Confirmed,
+            Verdict::Rejected,
+            Verdict::Confirmed,
+        ]
+    );
+}
+
+#[test]
+fn a_vote_that_cant_tell_settles_the_finding_for_verifiers_and_later_rounds() {
+    let (_state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(2), 5).unwrap();
+
+    let voted = cant_tell(&space, repo.path(), "F1", "run it in fish", 6);
+    let waits = threads_waiting(&space, &repo);
+    fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 7).unwrap();
+    let again = record(&space, repo.path(), None, report(2), 8).unwrap();
+
+    assert_eq!(
+        voted.to_text(),
+        "recorded a vote on F1: it's can't tell after 1 vote"
+    );
+    assert_eq!(waits, 0);
+    assert_eq!(again.known, Some(("F1".to_string(), Verdict::CantTell)));
+    assert!(
+        again.to_text().starts_with(
+            "not recorded: F1 is the same finding from an earlier round, and it waits for the engineer because no verifier could tell. "
+        ),
+        "{}",
+        again.to_text()
+    );
+}
+
+/// How many threads of round 1 still wait for a verifier.
+fn threads_waiting(space: &Space, repo: &TempDir) -> usize {
+    let (threads, _) = super::super::threads(space, &name_of(repo), 1).unwrap();
+    threads.iter().filter(|it| it.awaits_verdict()).count()
+}
+
+#[test]
+fn a_vote_written_before_a_verifier_could_say_it_cant_tell_reads_as_it_did() {
+    let line =
+        r#"{"record":"vote","finding":"F1","at":2,"real":false,"reason":"r","pre_existing":false}"#;
+
+    let vote = match serde_json::from_str(line).unwrap() {
+        Entry::Vote(vote) => vote,
+        other => panic!("{other:?}"),
+    };
+
+    assert_eq!(verdict(&[vote], 1), Verdict::Rejected);
+}

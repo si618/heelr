@@ -1139,6 +1139,10 @@ fixed: number,
  */
 no_fix: number, 
 /**
+ * The findings the worker marked fixed with nobody asking.
+ */
+marked: number, 
+/**
  * The threads that still wait for the engineer or the worker.
  */
 open: number, };
@@ -1255,7 +1259,7 @@ finding: Judged | null,
  */
 comment: Comment | null, };
 
-export type ThreadGroup = "decide" | "sending" | "waiting" | "settled";
+export type ThreadGroup = "decide" | "sending" | "marked" | "waiting" | "settled";
 
 export type ThreadTurn = { who: Who, 
 /**
@@ -1381,13 +1385,17 @@ export type Reviewer = string;
 
 export type Severity = "note" | "consider" | "should" | "must";
 
-export type FindingVerdict = "confirmed" | "pre-existing" | "rejected" | "unverified";
+export type FindingVerdict = "confirmed" | "pre-existing" | "rejected" | "cant-tell" | "unverified";
 
 export type Vote = { finding: string, at: number, 
 /**
  * Whether the failure can happen from the code as written.
  */
-real: boolean, reason: string, 
+real: boolean, 
+/**
+ * Whether the code can't say, so `real` says nothing. `reason` is then what would settle it.
+ */
+unsure: boolean, reason: string, 
 /**
  * Whether the defect was there before the review's base.
  */

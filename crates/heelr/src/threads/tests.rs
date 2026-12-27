@@ -1,8 +1,12 @@
+use std::assert_matches;
+
 use super::fixture::*;
 use super::*;
 use crate::ask;
 use crate::comments::Said as Words;
+use crate::error::error_of;
 use crate::fixes::fixture::with_worker;
+use crate::git;
 use crate::reviewer::fixture::{a_finding, name_of};
 use crate::submit::fixture::{approve, send};
 use crate::{decisions, fixes};
@@ -370,4 +374,131 @@ fn exchange_gives_a_finding_with_its_code_and_each_turn_in_order() {
          You replied `wontfix`:\n\ncall it `total`\n\n\
          The engineer chose `Fix it`.\n"
     );
+}
+
+#[test]
+fn finding_no_verifier_could_settle_is_to_decide_and_says_what_would_settle_it() {
+    let (_state, repo, space) = found(Severity::Must);
+    findings::fixture::cant_tell(&space, repo.path(), "F1", "run it in fish", 4);
+
+    let thread = listed(&space, &repo).remove(0);
+
+    assert_eq!(
+        (thread.group, thread.state.as_str()),
+        (Group::Decide, "can't tell")
+    );
+    assert!(thread.is_unsettled());
+    assert!(
+        thread
+            .to_lines()
+            .contains("\n    can't tell\n    a verifier couldn't tell: run it in fish"),
+        "{}",
+        thread.to_lines()
+    );
+}
+
+#[test]
+fn finding_the_worker_marks_fixed_unasked_stays_in_sight_with_its_commit() {
+    let (_state, repo, space) = found(Severity::Must);
+    let head = git::head(repo.path()).unwrap().unwrap();
+    let fixed = Proposal::Fixed;
+
+    let marked =
+        findings::reply_with(&space, repo.path(), "F1", fixed, "as F2", Some("HEAD"), 7).unwrap();
+    let thread = listed(&space, &repo).remove(0);
+
+    assert_eq!(marked.reply.commit.as_deref(), Some(head.as_str()));
+    assert_eq!(thread.group, Group::Marked);
+    assert_eq!(
+        thread.state,
+        format!("the worker marked it fixed in {}", &head[..7])
+    );
+    assert_eq!(
+        thread.said[0].did,
+        format!("marked it fixed in {}", &head[..7])
+    );
+    assert!(shown_in(&thread, 2), "a claim hides nothing");
+}
+
+#[test]
+fn reply_refuses_a_commit_the_worktree_does_not_have() {
+    let (_state, repo, space) = found(Severity::Must);
+    let fixed = Proposal::Fixed;
+
+    let refused = findings::reply_with(&space, repo.path(), "F1", fixed, "done", Some("nope"), 7);
+
+    assert_matches!(error_of(&refused), Some(Error::NoCommit { revision, .. }) if revision == "nope");
+    assert_eq!(listed(&space, &repo)[0].said, []);
+}
+
+#[test]
+fn a_decision_reopens_what_the_worker_marked_fixed_and_the_fix_it_makes_then_was_asked_for() {
+    let (_state, repo, space) = found(Severity::Must);
+    reply(&space, &repo, "F1", Proposal::Fixed);
+
+    decide(&space, &repo, "F1", Action::Fix);
+    let waits = stands(&space, &repo);
+    send(&with_worker(), &space, repo.path(), 9).unwrap();
+    let sent = stands(&space, &repo);
+    reply(&space, &repo, "F1", Proposal::Fixed);
+    let fixed = stands(&space, &repo);
+
+    assert_eq!(waits.0, Group::Sending);
+    assert_eq!(sent, state(Group::Waiting, "the worker has it to fix"));
+    assert_eq!(fixed, state(Group::Settled, "fixed"));
+}
+
+#[test]
+fn leaving_what_the_worker_marked_fixed_settles_it() {
+    let (_state, repo, space) = found(Severity::Must);
+    reply(&space, &repo, "F1", Proposal::Fixed);
+
+    decide(&space, &repo, "F1", Action::Leave);
+    approve(&with_worker(), &space, repo.path(), 9).unwrap();
+
+    assert_eq!(stands(&space, &repo), state(Group::Settled, LEFT));
+}
+
+#[test]
+fn a_mark_outlasts_an_answer_and_no_other_reply() {
+    let after = [
+        Proposal::Answered,
+        Proposal::Wontfix,
+        Proposal::WillChange,
+        Proposal::Fixed,
+    ]
+    .map(|proposes| {
+        let (_state, repo, space) = found(Severity::Must);
+        reply(&space, &repo, "F1", Proposal::Fixed);
+        reply(&space, &repo, "F1", proposes);
+        stands(&space, &repo).0
+    });
+
+    assert_eq!(
+        after,
+        [Group::Marked, Group::Decide, Group::Decide, Group::Marked]
+    );
+}
+
+#[test]
+fn a_mark_on_a_finding_the_verifiers_rejected_leaves_it_as_it_was() {
+    let (_state, repo, space) = found(Severity::Must);
+    findings::fixture::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
+
+    reply(&space, &repo, "F1", Proposal::Fixed);
+
+    assert_eq!(
+        stands(&space, &repo),
+        state(Group::Settled, "not a real problem")
+    );
+}
+
+#[test]
+fn a_fix_an_older_log_holds_with_nobody_asking_reads_as_it_did() {
+    let (_state, repo, space) = found(Severity::Must);
+    let line = r#"{"record":"reply","on":"F1","at":7,"proposes":"fixed","note":"done"}"#;
+
+    log(&space, &repo, &[line]);
+
+    assert_eq!(stands(&space, &repo), state(Group::Settled, "fixed"));
 }

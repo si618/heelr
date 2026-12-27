@@ -42,7 +42,11 @@ struct Facts {
     fixed: usize,
     /// How many of the engineer's decisions and comments wait to be sent.
     to_send: usize,
+    /// How many findings the worker marked fixed with nobody asking.
+    marked: usize,
     undecided: usize,
+    /// How many of the undecided wait because no verifier could tell.
+    unsettled: usize,
     /// How many of the engineer's questions have no answer.
     asked: usize,
     reading: Vec<Reviewer>,
@@ -93,6 +97,15 @@ fn named(ids: &[String]) -> String {
         format!("{} threads", ids.len())
     } else {
         joined(ids)
+    }
+}
+
+/// `part` of the `whole` a line has just counted, such as `1 of them `. It's empty for all of it.
+pub(super) fn of_them(part: usize, whole: usize) -> String {
+    if part == whole {
+        String::new()
+    } else {
+        format!("{part} of them ")
     }
 }
 
@@ -169,6 +182,9 @@ impl Facts {
         if self.fixed > 0 {
             parts.push(format!("{} fixed since round {}", self.fixed, self.round));
         }
+        if self.marked > 0 {
+            parts.push(format!("{} marked fixed by the worker", self.marked));
+        }
         if self.is_approved {
             parts.push(format!("you approved round {}", self.round));
         }
@@ -190,11 +206,18 @@ impl Facts {
         if self.to_send > 0 {
             parts.push(format!("{} for you to send", self.to_send));
         }
+        let why = match self.unsettled {
+            0 => String::new(),
+            unsettled => format!(
+                ", {}because no verifier could tell",
+                of_them(unsettled, self.undecided)
+            ),
+        };
         match self.undecided {
             0 if self.is_approved || self.to_send > 0 => {}
             0 => parts.push("nothing for you to decide".to_string()),
-            undecided if self.is_approved => parts.push(format!("{undecided} not decided")),
-            undecided => parts.push(format!("{undecided} for you to decide")),
+            undecided if self.is_approved => parts.push(format!("{undecided} not decided{why}")),
+            undecided => parts.push(format!("{undecided} for you to decide{why}")),
         }
         parts.join(" · ")
     }
@@ -299,14 +322,18 @@ pub(crate) fn standing(
     let count = |is: fn(&Thread) -> bool| threads.iter().filter(|thread| is(thread)).count();
     Ok(Standing::new(Facts {
         round: last.n,
-        fixed: after::fixed_since(last, threads).len(),
+        fixed: after::fixed_since(last, threads)
+            .filter(|thread| thread.group != Group::Marked)
+            .count(),
         to_send: list
             .groups
             .iter()
             .filter(|group| group.to == Destination::Author)
             .map(|group| group.items.len())
             .sum(),
+        marked: count(|it| it.group == Group::Marked),
         undecided: count(|it| it.group == Group::Decide),
+        unsettled: count(Thread::is_unsettled),
         asked: count(|it| it.asking),
         reading,
         is_approved,

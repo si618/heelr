@@ -619,27 +619,27 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Say whether a finding's failure can happen. It runs only in a verifier's terminal
+    #[command(group(clap::ArgGroup::new("answer").required(true)))]
     Vote {
         /// The finding, such as F1
         finding: String,
         /// The failure can happen from the code as written
-        #[arg(
-            long,
-            conflicts_with = "not_real",
-            required_unless_present = "not_real"
-        )]
+        #[arg(long, group = "answer")]
         real: bool,
         /// The failure can't happen
-        #[arg(long)]
+        #[arg(long, group = "answer")]
         not_real: bool,
-        /// Why, from the code you read
+        /// Nothing the repository holds can answer it, so the engineer decides
+        #[arg(long, group = "answer")]
+        cant_tell: bool,
+        /// Why, from the code you read. With `--cant-tell`, what would settle it
         #[arg(long, allow_hyphen_values = true)]
         reason: String,
         /// The defect was there before the review's base
-        #[arg(long, conflicts_with = "not_real")]
+        #[arg(long, conflicts_with_all = ["not_real", "cant_tell"])]
         pre_existing: bool,
         /// The earlier finding on its line that this one is the same defect as
-        #[arg(long, value_name = "FINDING")]
+        #[arg(long, value_name = "FINDING", conflicts_with = "cant_tell")]
         same_as: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in.
         /// Ignored in a pull request's folder, whose review is in no space
@@ -681,7 +681,7 @@ pub(crate) enum ReviewCommand {
     Reply {
         /// The finding or the comment, such as F1 or C1
         id: String,
-        /// You changed the code
+        /// You changed the code. On a finding nobody asked you to fix, it marks it fixed too
         #[arg(long, group = "proposes")]
         fixed: bool,
         /// You left the code as it is, and the engineer decides
@@ -697,6 +697,9 @@ pub(crate) enum ReviewCommand {
         /// What you changed, or why you changed nothing
         #[arg(long, allow_hyphen_values = true)]
         note: String,
+        /// The commit that holds the fix
+        #[arg(long, requires = "fixed")]
+        commit: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in.
         /// Ignored in a pull request's folder, whose review is in no space
         #[arg(long)]

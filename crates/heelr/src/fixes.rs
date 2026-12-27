@@ -21,6 +21,7 @@ use crate::run::{self, Progress};
 use crate::session::{self, Session};
 use crate::state::{Space, write_whole};
 use crate::text::{QUOTING, fence, one_line, under_label};
+use crate::threads::Thread;
 
 /// The least serious confirmed finding that a worker must fix. `review.must_fix` sets it
 /// once the settings are read.
@@ -108,7 +109,8 @@ fn ids_in(text: &str) -> BTreeSet<String> {
 /// round's worktree. Heelr writes them to a file first, and the file says they went back,
 /// so a line that isn't sent leaves none. `written` holds the ids the round's file already
 /// has: the worker's line then names only the others, and a line that isn't sent leaves
-/// the file as it was. [`send`] says how they reach the worker. With no run delivered in
+/// the file as it was. `others` are the findings still open that it doesn't ask for, which the
+/// file lists. [`send`] says how they reach the worker. With no run delivered in
 /// the worktree, the review was started by hand: nothing goes back, and the findings wait
 /// for the engineer. Nothing goes back to a run that `heelr run done` ended either, so a
 /// review still going when the run ended doesn't start its worker again.
@@ -123,6 +125,7 @@ pub(crate) fn hand_back(
     worktree: &str,
     round: &Round,
     fixes: &[&Judged],
+    others: &[Thread],
     written: &BTreeSet<String>,
     clock: &impl Clock,
 ) -> Result<Option<HandedBack>, Error> {
@@ -154,7 +157,7 @@ pub(crate) fn hand_back(
         )
     };
     let path = space.fixes(worktree, round.n);
-    let text = text(worktree, round, fixes);
+    let text = text(worktree, round, fixes, others);
     let parcel = Parcel {
         path: &path,
         text: &text,
@@ -340,7 +343,7 @@ pub(crate) fn keep(
     };
     write_whole(
         &space.fixes(worktree, round.n),
-        &text(worktree, round, fixes),
+        &text(worktree, round, fixes, &[]),
     )?;
     Ok(Some(run))
 }
@@ -531,8 +534,9 @@ pub(crate) fn delivered_in(space: &Space, root: &Path) -> Result<Vec<Progress>, 
     Ok(delivered)
 }
 
-/// The file a worker reads: each finding to fix, where it is, and why the verifier agreed.
-fn text(worktree: &str, round: &Round, fixes: &[&Judged]) -> String {
+/// The file a worker reads: each finding to fix, where it is, and why the verifier agreed. Then a
+/// line for each of `others`, which it isn't asked to fix.
+fn text(worktree: &str, round: &Round, fixes: &[&Judged], others: &[Thread]) -> String {
     let mut text = format!(
         "# Findings to fix: {worktree}, round {n}\n\n\
          A reviewer read your work as round {n} froze it, and a verifier confirmed each \
@@ -547,10 +551,33 @@ fn text(worktree: &str, round: &Round, fixes: &[&Judged]) -> String {
         text.push('\n');
         text.push_str(&section(thread));
     }
+    if !others.is_empty() {
+        text.push_str(
+            "\n## Still open, and not yours to fix\n\n\
+             Nobody asks you to fix these, so change nothing for them. When a change you made \
+             for something else also fixed one, mark it: `heelr review reply <id> --fixed --note \
+             '<which change fixed it>'`, with `--commit <commit>` when a commit holds that \
+             change. The next round checks it. Leave the rest without an answer.\n\n",
+        );
+        for thread in others {
+            let as_of = if thread.round == round.n {
+                String::new()
+            } else {
+                format!(", as round {} froze it", thread.round)
+            };
+            let _ = writeln!(
+                text,
+                "- **{}** at `{}`{as_of}: {}",
+                thread.id,
+                thread.place(),
+                one_line(&thread.claim)
+            );
+        }
+    }
     let _ = write!(
         text,
         "\n## When you're done\n\n\
-         Answer each finding: `heelr review reply <id> --fixed --note '<what you \
+         Answer each finding you were asked to fix: `heelr review reply <id> --fixed --note '<what you \
          changed>'`. If you think a finding is wrong, leave its code as it is, and run \
          `heelr review reply <id> --wontfix --note '<why>'`. The engineer decides. Then \
          run `heelr run deliver '<one line on what you fixed>'` again in the folder you \

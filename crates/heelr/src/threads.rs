@@ -10,7 +10,8 @@ use serde::Serialize;
 
 use crate::comments::{self, Comment, Side};
 use crate::error::{Error, advice};
-use crate::findings::{self, Entry, Judged, Proposal, Severity, Verdict};
+use crate::findings::{self, Entry, Judged, Proposal, Reply, Severity, Verdict};
+use crate::fixes::MUST_FIX;
 use crate::record::{Action, Decision, Finish, Mark};
 use crate::text::{fence, one_line, under_label};
 
@@ -19,6 +20,9 @@ pub(crate) const LEFT: &str = "left as it is";
 
 /// How a thread that the worker fixed says so.
 pub(crate) const FIXED: &str = "fixed";
+
+/// How a thread says the worker marked it fixed with nobody asking.
+const MARKED: &str = "the worker marked it fixed";
 
 /// What a thread waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -30,6 +34,8 @@ pub enum Group {
     Decide,
     /// What the engineer said in it goes when they finish the review.
     Sending,
+    /// The worker says it's fixed, and nobody asked for that. It's a claim, so it stays in sight.
+    Marked,
     /// The worker has it to fix or to answer.
     Waiting,
     /// Nobody has to act on it.
@@ -126,6 +132,12 @@ pub struct Thread {
     /// Whether the worker's answer to the latest thing it was given is that it's fixed.
     #[serde(skip)]
     pub(crate) fixed: bool,
+    /// Whether the worker was ever given it to fix, by Heelr or by the engineer.
+    #[serde(skip)]
+    pub(crate) was_given: bool,
+    /// Whether the worker marked it fixed with nobody asking, and nobody has decided it since.
+    #[serde(skip)]
+    pub(crate) is_marked: bool,
     /// The finding it starts with, with its verifiers' answers.
     pub finding: Option<Judged>,
     /// The comment it starts with.
@@ -143,6 +155,8 @@ struct Standing {
     /// The engineer has said something in it, so an answer is to them.
     engaged: bool,
     fixed: bool,
+    /// The worker says it's fixed, and nobody asked for that.
+    marked: bool,
     left: bool,
     /// A mark or a follow-up in it was never sent, which only an older log holds.
     unsent: bool,
@@ -167,6 +181,7 @@ impl Standing {
     /// The worker was given what the engineer decided at `at`.
     fn given(&mut self, action: Action, at: u64) {
         let leaves = action == Action::Leave;
+        self.marked = false;
         (self.owed, self.left, self.fixed) = (!leaves, leaves, false);
         // A change the engineer turned down is no longer suggested.
         if leaves {
@@ -175,7 +190,21 @@ impl Standing {
         self.given_at = (!leaves).then_some(at);
     }
 
-    fn replied(&mut self, proposes: Proposal, note: &str) {
+    fn replied(&mut self, reply: &Reply) {
+        let proposes = reply.proposes;
+        self.marked = reply.unasked || (self.marked && proposes == Proposal::Answered);
+        // A mark answers nothing the worker was asked for.
+        if !reply.unasked {
+            self.answered_fix(proposes);
+        }
+        self.asking = false;
+        self.unsent = false;
+        self.unopened = self.engaged;
+        self.last = Some((proposes, reply.note.clone()));
+    }
+
+    /// The worker answered what it was given to fix, if anything, with `proposes`.
+    fn answered_fix(&mut self, proposes: Proposal) {
         // An answer to a question changes nothing about a fix the worker still has to make.
         let only_answers =
             self.asking && matches!(proposes, Proposal::Answered | Proposal::WillChange);
@@ -185,10 +214,6 @@ impl Standing {
             Proposal::Answered => self.fixed && self.asking,
             Proposal::Wontfix | Proposal::WillChange => false,
         };
-        self.asking = false;
-        self.unsent = false;
-        self.unopened = self.engaged;
-        self.last = Some((proposes, note.to_string()));
     }
 
     /// What it waits for, and the words that say so.
@@ -205,6 +230,9 @@ impl Standing {
         }
         if self.unsent {
             return (Group::Decide, "what you said was never sent");
+        }
+        if self.marked {
+            return (Group::Marked, MARKED);
         }
         if last == Some(Proposal::WillChange) {
             return (Group::Decide, "the worker suggests a change");
@@ -226,6 +254,7 @@ impl Standing {
             }
             _ if last.is_some() => (Group::Decide, "answered"),
             Some((Verdict::PreExisting, _)) => (Group::Decide, "there before this run"),
+            Some((Verdict::CantTell, _)) => (Group::Decide, Verdict::CantTell.words()),
             Some((Verdict::Unverified, Severity::Note)) => {
                 (Group::Decide, "a note, which nobody can check")
             }
@@ -239,6 +268,12 @@ impl Standing {
 /// named, it is.
 fn is_latest(answered: Option<u64>, read: Option<u64>) -> bool {
     answered.is_none() || read.is_none() || answered == read
+}
+
+/// The commit a worker named, to go after what it says it did. It's empty with none.
+fn in_commit(commit: Option<&str>) -> String {
+    let short = commit.map(|sha| sha.get(..7).unwrap_or(sha));
+    short.map_or_else(String::new, |sha| format!(" in {sha}"))
 }
 
 /// The thread that starts with `finding` or `comment`, one of which is there. `handed` says
@@ -275,15 +310,22 @@ fn thread(
         });
     };
     let mut marked_up = false;
+    let mut marked_in = String::new();
     for entry in entries {
         match entry {
             Entry::Reply(reply) if ids.contains(&reply.on) => {
-                now.replied(reply.proposes, &reply.note);
+                now.replied(reply);
                 now.answered = Some(reply.at);
                 if reply.proposes == Proposal::Fixed {
                     now.fixed_at = Some(reply.at);
                 }
-                let did = format!("replied `{}`", reply.proposes.name());
+                let commit = in_commit(reply.commit.as_deref());
+                let did = if reply.unasked {
+                    marked_in.clone_from(&commit);
+                    format!("marked it fixed{commit}")
+                } else {
+                    format!("replied `{}`{commit}", reply.proposes.name())
+                };
                 say(&mut said, Who::Worker, did, &reply.note, reply.at, false);
             }
             Entry::Question(question) if ids.contains(&question.on) => {
@@ -381,7 +423,15 @@ fn thread(
             _ => {}
         }
     }
+    // What the verifiers rejected has nothing to fix.
+    now.marked &= finding
+        .as_ref()
+        .is_some_and(|judged| judged.verdict != Verdict::Rejected);
     let (group, state) = now.group(finding.as_ref(), asked);
+    let state = match group {
+        Group::Marked => format!("{state}{marked_in}"),
+        _ => state.to_string(),
+    };
     let suggests = now
         .last
         .filter(|(proposes, _)| *proposes == Proposal::WillChange)
@@ -408,7 +458,7 @@ fn thread(
         ids,
         suggests,
         group,
-        state: state.to_string(),
+        state,
         decision: now.decision,
         asking: now.asking,
         unopened: now.unopened,
@@ -418,6 +468,8 @@ fn thread(
         given_at: now.given_at,
         owed: now.owed,
         fixed: now.fixed,
+        was_given: handed || now.given_at.is_some(),
+        is_marked: now.marked,
         finding,
         comment: comment.cloned(),
     }
@@ -445,6 +497,9 @@ pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
 pub(crate) const LEFT_EARLIER: &str =
     "left by the drover in an earlier round, and not decided in the review";
 
+/// The heading over the earlier threads that the worker marked fixed with nobody asking.
+pub(crate) const MARKED_EARLIER: &str = "marked fixed by the worker, from an earlier round";
+
 /// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
 /// that isn't over, or that the engineer hasn't decided.
 pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {
@@ -457,6 +512,15 @@ pub(crate) fn decided(entries: &[Entry], is: fn(&Decision) -> bool) -> BTreeSet<
     all(entries, &BTreeSet::new())
         .into_iter()
         .filter(|thread| thread.decision.as_ref().is_some_and(|made| is(&made.made)))
+        .flat_map(|thread| thread.ids)
+        .collect()
+}
+
+/// The ids of each thread the worker marked fixed with nobody asking.
+pub(crate) fn marked(entries: &[Entry]) -> BTreeSet<String> {
+    all(entries, &BTreeSet::new())
+        .into_iter()
+        .filter(|thread| thread.is_marked)
         .flat_map(|thread| thread.ids)
         .collect()
 }
@@ -493,6 +557,16 @@ impl Thread {
     pub(crate) fn left_by_drover(&self) -> bool {
         let decided = self.decision.as_ref();
         self.state == LEFT && decided.is_some_and(|made| made.made.is_passed_on())
+    }
+
+    /// Whether it waits for the engineer because no verifier could tell, and would go to the worker
+    /// if one had confirmed it.
+    pub(crate) fn is_unsettled(&self) -> bool {
+        let judged = self.finding.as_ref();
+        self.group == Group::Decide
+            && judged.is_some_and(|it| {
+                it.verdict == Verdict::CantTell && it.finding.severity >= MUST_FIX
+            })
     }
 
     /// Whether the engineer's words in it that wait to be sent ask for a change. None when
@@ -545,6 +619,10 @@ impl Thread {
             one_line(&self.claim),
             self.state
         );
+        let unsettled = self.finding.iter().flat_map(Judged::unsettled_by);
+        for reason in unsettled {
+            let _ = write!(text, "\n    a verifier couldn't tell: {}", one_line(reason));
+        }
         for said in &self.said {
             let who = match said.who {
                 Who::Engineer => "you",

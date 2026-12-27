@@ -980,6 +980,7 @@ const VERDICTS = {
   confirmed: "confirmed",
   "pre-existing": "there before this run",
   rejected: "rejected",
+  "cant-tell": "can't tell",
   unverified: "not verified",
 };
 
@@ -988,6 +989,7 @@ const VERDICTS = {
 const COLOURS = {
   decide: "foreground",
   sending: "accent",
+  marked: "foreground",
   waiting: "working",
   settled: "muted",
 };
@@ -1090,13 +1092,19 @@ export function boxOf(thread) {
     (it) => !latest.includes(it) && it.body !== suggests,
   );
   const votes = (finding?.votes ?? []).map((vote) => ({
-    label: !vote.real
-      ? "Not real"
-      : vote.pre_existing
-        ? "Real, and there before the change"
-        : "Real",
+    label: vote.unsure
+      ? "Can't tell"
+      : !vote.real
+        ? "Not real"
+        : vote.pre_existing
+          ? "Real, and there before the change"
+          : "Real",
     text: vote.reason,
   }));
+  // Why nobody could tell is what you decide by, so it's in sight and not in a fold.
+  const unsettled = votes.filter(
+    (vote) => finding?.verdict === "cant-tell" && vote.label === "Can't tell",
+  );
   const code = finding?.finding.code ?? comment?.code;
   const evidence = saying([
     { label: "Fails when", text: finding?.finding.failure_scenario },
@@ -1114,7 +1122,7 @@ export function boxOf(thread) {
     {
       name: "verifier",
       label: `Verifier: ${finding ? VERDICTS[finding.verdict] : ""}`,
-      parts: votes,
+      parts: votes.filter((vote) => !unsettled.includes(vote)),
     },
     {
       name: "earlier",
@@ -1135,6 +1143,10 @@ export function boxOf(thread) {
         ...(part.suggests
           ? { code: /** @type {const} */ ("added"), language }
           : {}),
+      })),
+      ...unsettled.map(({ text }) => ({
+        label: "A verifier couldn't tell",
+        text,
       })),
       ...latest.map(turn),
       { label: "The worker suggests", text: suggests },
@@ -1217,6 +1229,7 @@ export function kindRow(thread) {
 export function rail(diff) {
   const groups = /** @type {const} */ ([
     ["decide", "To decide"],
+    ["marked", "Marked fixed by the worker"],
     ["sending", "In your review"],
     ["waiting", "Waiting for an answer"],
     ["settled", "Settled"],
@@ -1350,7 +1363,7 @@ export function finishRows(diff, list) {
                 : { name: "undo", label: "Undo" },
             ]
           : [
-              ...(thread.group === "decide"
+              ...(thread.group === "decide" || thread.group === "marked"
                 ? [{ name: "leave", label: "Leave it" }]
                 : []),
               { name: "open", label: "Open" },
@@ -1616,6 +1629,7 @@ export const roundRows = (rounds) =>
           .join(", "),
         became: counts([
           [round.fixed, "fixed"],
+          [round.marked, "marked fixed"],
           [round.no_fix, "no fix"],
         ]),
         open: counts([[round.open, "open"]]),

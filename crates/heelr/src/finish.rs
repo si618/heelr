@@ -92,7 +92,7 @@ pub struct List {
 /// Why `thread` is in the list and isn't sent, if it's to be listed so.
 fn left_out(thread: &Thread) -> Option<String> {
     let mut why = Vec::new();
-    if thread.group == Group::Decide {
+    if matches!(thread.group, Group::Decide | Group::Marked) {
         why.push(format!("undecided: {}", thread.state));
     }
     if thread.asking {
@@ -148,7 +148,8 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
         threads
             .iter()
             .filter(|thread| {
-                thread.decision.is_none() && matches!(thread.group, Group::Decide | Group::Waiting)
+                let open = [Group::Decide, Group::Marked, Group::Waiting];
+                thread.decision.is_none() && open.contains(&thread.group)
             })
             .filter(|thread| thread.finding.as_ref().is_some_and(wanted))
             .map(|thread| thread.id.clone())
@@ -171,6 +172,14 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
             "{} {} not verified yet",
             findings::joined(&unverified),
             be(unverified.len())
+        ));
+    }
+    let unsettled = ids(|judged| judged.verdict == Verdict::CantTell);
+    if !unsettled.is_empty() {
+        warnings.push(format!(
+            "no verifier could tell whether {} {} real",
+            findings::joined(&unsettled),
+            be(unsettled.len())
         ));
     }
     let confirmed = ids(|judged| judged.verdict == Verdict::Confirmed);

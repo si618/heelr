@@ -510,6 +510,8 @@ mod tests {
             at: 6,
             proposes: findings::Proposal::Answered,
             note: "it counts rows".to_string(),
+            commit: None,
+            unasked: false,
         };
         assert_eq!(replied.reply, said);
         let logged = fs::read_to_string(space.threads(&worktree(&repo)).path()).unwrap();
