@@ -8,11 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde::{Deserialize, Serialize};
-use tempfile::TempDir;
 
 use crate::checks::in_folder;
 use crate::error::Error;
-use crate::state::to_lock;
+use crate::state::PrivateFolder;
 
 /// The tree with no files in it, which a repository with no commit is compared with.
 pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -370,9 +369,7 @@ pub(crate) struct Live {
     pub(crate) id: String,
     /// What a git call needs to read the tree, because the repository doesn't hold it.
     pub(crate) index: PathBuf,
-    _folder: TempDir,
-    /// Every live tree in use shares it, and the system frees a killed command's.
-    _lock: std::fs::File,
+    _folder: PrivateFolder,
 }
 
 /// [`tree`] for a caller that asks often. It starts from a copy of the repository's own index, so
@@ -382,18 +379,7 @@ pub(crate) struct Live {
 ///
 /// Returns what [`tree`] does, and fails when it can't make the folder.
 pub(crate) fn quick_tree(root: &Path, parent: &Path, included: &[String]) -> anyhow::Result<Live> {
-    let lock = to_lock(&parent.with_extension("lock"))?;
-    if lock.try_lock().is_ok() {
-        // None is in use, so what's there is from a command that was killed.
-        let _ = std::fs::remove_dir_all(parent);
-        lock.unlock()?;
-    }
-    lock.lock_shared()?;
-    std::fs::create_dir_all(parent)?;
-    let mut private = tempfile::Builder::new();
-    #[cfg(unix)]
-    private.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-    let folder = private.tempdir_in(parent)?;
+    let folder = PrivateFolder::new_in(parent)?;
     let index = folder.path().join("index");
     // A file takes any path. `GIT_ALTERNATE_OBJECT_DIRECTORIES` would split one at a `:`.
     let objects = git(root, &["rev-parse", "--git-path", "objects"], None)?;
@@ -410,7 +396,6 @@ pub(crate) fn quick_tree(root: &Path, parent: &Path, included: &[String]) -> any
         id: tree(root, &index, included)?.id,
         index,
         _folder: folder,
-        _lock: lock,
     })
 }
 
@@ -1119,10 +1104,6 @@ mod tests {
 
         let quick = quick_tree(repo.path(), &parent, &[]).unwrap();
         let index = Some(quick.index.as_path());
-        #[cfg(unix)]
-        let mode = std::os::unix::fs::PermissionsExt::mode(
-            &fs::metadata(quick._folder.path()).unwrap().permissions(),
-        );
         let changed = changes_of(repo.path(), "HEAD", &quick.id, &[], index).unwrap();
         let paths = paths_changed(repo.path(), "HEAD", &quick.id, index).unwrap();
         drop(quick);
@@ -1133,30 +1114,8 @@ mod tests {
         assert_eq!(changed.len(), 2);
         assert_eq!(paths, ["kept.txt", "new.txt"].map(String::from).into());
         assert!(failed.is_err());
-        #[cfg(unix)]
-        assert_eq!(mode & 0o777, 0o700, "another user can open the folder");
         assert_eq!(stored(repo.path()), before);
         assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn quick_tree_removes_what_a_killed_command_left_once_no_other_is_in_use() {
-        let repo = repository();
-        let state = TempDir::new().unwrap();
-        let parent = state.path().join("compare");
-        let left = parent.join("left");
-        let open = || quick_tree(repo.path(), &parent, &[]).unwrap();
-
-        let first = open();
-        fs::create_dir(&left).unwrap();
-        let second = open();
-        let kept = [first._folder.path(), second._folder.path(), &left].map(Path::exists);
-        drop((first, second));
-        // A program another test starts can hold a copy of the lock until it runs.
-        let third = (0..50).map(|_| open()).find(|_| !left.exists());
-
-        assert_eq!(kept, [true; 3]);
-        assert!(third.is_some_and(|third| third._folder.path().exists()));
     }
 
     #[test]

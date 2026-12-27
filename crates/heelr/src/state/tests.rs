@@ -8,6 +8,7 @@ use serde::Deserialize;
 use super::*;
 
 mod logs;
+mod private_folders;
 mod roots;
 mod spaces;
 mod whole_files;
