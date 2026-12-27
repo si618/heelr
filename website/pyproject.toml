@@ -17,7 +17,7 @@ package = false
 # A floor, not a pin. The workflows pin the exact uv that CI installs, and Renovate holds
 # each new release for two weeks. A local uv from a package manager may be newer, so there's
 # no upper bound. Renovate raises this floor in the pull request that bumps CI's uv.
-required-version = ">=0.13.14"
+required-version = ">=0.13.15"
 
 # Tools for working on the repository, which `just install` installs and the build doesn't
 # need. Pinned like zensical, so a new release arrives as a reviewed Renovate pull request.
