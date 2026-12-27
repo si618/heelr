@@ -73,6 +73,35 @@ fn play_answers_each_fix_a_submission_asks_for() {
 }
 
 #[test]
+fn a_scenario_answers_each_finding_and_comment_a_submission_names_as_fixed() {
+    let folder = tempfile::tempdir().unwrap();
+    let scenario = folder.path().join("scenario.json");
+    let steps = r#"{"steps":["wait_for_message",{"answer_fixed":"added a step"}]}"#;
+    fs::write(&scenario, steps).unwrap();
+    let brief = format!("Read your brief at {}.", scenario.display());
+    let mut world = FakeWorld {
+        messages: [brief, SUBMITTED.to_string()].into(),
+        prints: r#"{"schema":1,"submission":"S2","fixes":["F1","C4"],"text":"..."}"#.to_string(),
+        ..FakeWorld::default()
+    };
+
+    play(&mut world, folder.path());
+
+    let fixed = |id| {
+        words(&[
+            "heelr",
+            "review",
+            "reply",
+            id,
+            "--fixed",
+            "--note",
+            "added a step",
+        ])
+    };
+    assert_eq!(world.ran[1..], [fixed("F1"), fixed("C4")]);
+}
+
+#[test]
 fn play_says_why_when_it_cannot_answer_and_takes_the_next_message() {
     let mut world = FakeWorld {
         messages: [SUBMITTED.to_string(), ASK.to_string()].into(),

@@ -57,6 +57,8 @@ pub enum Step {
     FinishReview(PathBuf),
     /// Ends the turn, and waits for the next message, whatever it says.
     WaitForMessage,
+    /// Answers each finding and comment the last message's submission names as fixed, with this note.
+    AnswerFixed(String),
     /// Ends the turn, and waits until each of these texts has arrived in a message. A
     /// message that holds none of them is passed over, so news of a run that failed
     /// doesn't count as news that it's ready.
@@ -445,6 +447,7 @@ pub fn play(world: &mut impl World, base: &Path) {
         world,
         base,
         state: String::new(),
+        message: String::new(),
     };
     agent.world.print(PASTE_ON);
     agent.say(
@@ -481,6 +484,8 @@ struct Agent<'a, W: World> {
     base: &'a Path,
     /// The state it last reported.
     state: String,
+    /// The message its scenario last waited for.
+    message: String,
 }
 
 impl<W: World> Agent<'_, W> {
@@ -522,6 +527,10 @@ impl<W: World> Agent<'_, W> {
                     }
                     Ok(())
                 }
+                Step::AnswerFixed(note) => match asked_in(&self.message) {
+                    Some(asked) => self.answer(&asked, "--fixed", note),
+                    None => Err("the last message names no submission".to_string()),
+                },
                 Step::WaitForAll(wanted) => {
                     let mut wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
                     while !wanted.is_empty() {
@@ -569,7 +578,10 @@ impl<W: World> Agent<'_, W> {
             }
             match asked_in(&message) {
                 Some(asked @ Asked::Question(_)) => self.apologise(&asked),
-                _ => return Some(message),
+                _ => {
+                    self.message.clone_from(&message);
+                    return Some(message);
+                }
             }
         }
     }
@@ -616,6 +628,16 @@ impl<W: World> Agent<'_, W> {
     /// Answers what the engineer sent with [`APOLOGY`], after [`APOLOGY_MS`]: a question,
     /// or each fix a submission asks for.
     fn apologise(&mut self, asked: &Asked) {
+        self.say("The engineer wants an answer, and a fake agent has none to give.");
+        self.world.sleep(APOLOGY_MS);
+        match self.answer(asked, "--answered", APOLOGY) {
+            Ok(()) => self.say("Answered with an apology."),
+            Err(why) => self.say(&format!("couldn't answer the engineer: {why}")),
+        }
+    }
+
+    /// Replies to each thread `asked` names, with `outcome`, an option of `heelr review reply`.
+    fn answer(&mut self, asked: &Asked, outcome: &str, note: &str) -> Result<(), String> {
         let heelr = |args: &[&str]| -> Vec<String> {
             ["heelr", "review"]
                 .iter()
@@ -623,25 +645,17 @@ impl<W: World> Agent<'_, W> {
                 .map(ToString::to_string)
                 .collect()
         };
-        self.say("The engineer wants an answer, and a fake agent has none to give.");
-        self.world.sleep(APOLOGY_MS);
         let ids = match asked {
-            Asked::Question(id) => Ok(vec![id.clone()]),
+            Asked::Question(id) => vec![id.clone()],
             Asked::Submission(id) => self
                 .world
                 .output(&heelr(&["read", "--submission", id, "--json"]), self.base)
-                .and_then(|printed| to_answer(&printed)),
+                .and_then(|printed| to_answer(&printed))?,
         };
-        let answered = ids.and_then(|ids| {
-            ids.iter().try_for_each(|id| {
-                let reply = heelr(&["reply", id, "--answered", "--note", APOLOGY]);
-                self.world.run(&reply, self.base)
-            })
-        });
-        match answered {
-            Ok(()) => self.say("Answered with an apology."),
-            Err(why) => self.say(&format!("couldn't answer the engineer: {why}")),
-        }
+        ids.iter().try_for_each(|id| {
+            let reply = heelr(&["reply", id, outcome, "--note", note]);
+            self.world.run(&reply, self.base)
+        })
     }
 
     fn write(&self, file: &FileText, append: bool) -> Result<(), String> {
