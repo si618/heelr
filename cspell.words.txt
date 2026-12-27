@@ -124,6 +124,7 @@ Rovo
 rposition
 rsplit
 rustix
+safecrlf
 secondmates
 Segoe
 setsid

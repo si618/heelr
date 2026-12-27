@@ -1,6 +1,8 @@
 //! What came after a review's latest round, which no reviewer has read: the work that differs, and
 //! what the worker says it fixed. The next delivery opens a round that reads both.
 
+use std::path::Path;
+
 use serde::Serialize;
 
 use super::{Round, worktree_name};
@@ -27,7 +29,8 @@ pub struct After {
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::Error::Git`] when git can't compare the work with the round.
+/// Returns [`crate::error::Error::State`] when the review's state can't be read. A failure of git
+/// is in [`After::work`], because the round is there to read without it.
 pub(crate) fn of(
     space: &Space,
     round: &Round,
@@ -36,7 +39,11 @@ pub(crate) fn of(
     if !round.change().freezes_files() {
         return Ok(None);
     }
-    let work = work_since(space, round)?;
+    let worktree = worktree_name(&round.root);
+    let included = round.includes(space, &worktree)?;
+    let index = format!("{worktree}.after.{}", std::process::id());
+    let work = work_since(round, &space.reviews().join(index), &included)
+        .unwrap_or_else(|_| Some("work git can't read".to_string()));
     let fixed: Vec<String> = threads
         .iter()
         .filter(|thread| thread.state == threads::FIXED)
@@ -51,13 +58,10 @@ pub(crate) fn of(
 }
 
 /// The work that differs from what `round` froze, in words. None when the next delivery would
-/// open no round.
-fn work_since(space: &Space, round: &Round) -> anyhow::Result<Option<String>> {
-    let (root, worktree) = (&round.root, worktree_name(&round.root));
-    let included = round.includes(space, &worktree)?;
-    let index = format!("{worktree}.after.{}", std::process::id());
-    let index = space.reviews().join(index);
-    let now = git::quick_tree(root, &index, &included)?.id;
+/// open no round. `index` is a file to build the comparison in.
+fn work_since(round: &Round, index: &Path, included: &[String]) -> anyhow::Result<Option<String>> {
+    let root = &round.root;
+    let now = git::quick_tree(root, index, included)?.id;
     let unread = git::paths_changed(root, &round.snapshot, &now)?;
     if unread.is_empty() {
         return Ok(None);
@@ -72,7 +76,14 @@ fn work_since(space: &Space, round: &Round) -> anyhow::Result<Option<String>> {
     let parted = git::merge_bases(root, read, head)?;
     let parted = parted.first().map_or(git::EMPTY_TREE, String::as_str);
     let committed = git::paths_changed(root, parted, head)?;
-    let is_undone = |path: &String| !uncommitted.contains(path) && !committed.contains(path);
+    // A new file that moved is still there, under a name git pairs with the old one.
+    let moved: Vec<String> = git::changes(root, &round.snapshot, &now)?
+        .into_iter()
+        .filter_map(|file| file.old_path)
+        .collect();
+    let is_undone = |path: &String| {
+        !uncommitted.contains(path) && !committed.contains(path) && !moved.contains(path)
+    };
 
     let mut work = match commits {
         0 => Vec::new(),
@@ -102,8 +113,6 @@ impl After {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
     use crate::findings::{Proposal, Severity};
     use crate::git::fixture::{commit_file, run};
@@ -278,6 +287,45 @@ mod tests {
 
         assert_eq!(finished, line("uncommitted changes"));
         assert_eq!(rewritten, line("1 commit and uncommitted changes"));
+    }
+
+    #[test]
+    fn show_does_not_take_a_new_file_that_moved_for_undone_work() {
+        let moves = |root: &Path| {
+            remove(root, "read.txt");
+            write(root, "moved.txt", "one", false);
+        };
+        let moved = since(moves);
+        let committed = since(|root| {
+            moves(root);
+            write(root, "moved.txt", "one", true);
+        });
+        let one_of_two = between(
+            |root| {
+                write(root, "read.txt", "one", false);
+                write(root, "gone.txt", "nothing like it", false);
+            },
+            |root| {
+                moves(root);
+                remove(root, "gone.txt");
+            },
+        );
+
+        assert_eq!(moved, line("uncommitted changes"));
+        assert_eq!(committed, line("1 commit"));
+        assert_eq!(one_of_two, line("uncommitted changes and undone work"));
+    }
+
+    #[test]
+    fn show_gives_the_round_when_git_cannot_read_the_work() {
+        let unreadable = since(|root| {
+            // Git refuses to add a file whose line endings it couldn't give back.
+            run(root, &["config", "core.autocrlf", "true"]);
+            run(root, &["config", "core.safecrlf", "true"]);
+            write(root, "new.txt", "one\ntwo\n", false);
+        });
+
+        assert_eq!(unreadable, line("work git can't read"));
     }
 
     #[test]
