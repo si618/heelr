@@ -1444,8 +1444,8 @@ fn report(
             {
                 undone = latest.owes(&tracked.run);
             }
-            // A turn that left the same change undone again isn't news.
-            let told = short && undone.is_some() && undone.as_deref() == detail;
+            // The log has this news already, and no turn has ended since that the watcher saw.
+            let told = short && undone.as_deref() == detail;
             // The turn ended once, however often the agent says so. A turn on work the
             // engineer sent that ended while no watcher followed it makes its news now.
             if !changed && settled && (told || undone.is_none() && !(unwatched && short)) {
@@ -1466,10 +1466,6 @@ fn report(
                 && let Some(delivered) = latest.delivery(&tracked.run)
             {
                 match unchanged_since(latest, &delivered) {
-                    Some(true) if told => {
-                        (tracked.phase, tracked.held) = (Some(Phase::TurnEnded), None);
-                        return Vec::new();
-                    }
                     Some(true) if undone.is_some() => {}
                     // The change is settled, so the run is ready as it was.
                     Some(true) if short => {
@@ -1514,7 +1510,8 @@ fn report(
         AgentState::Other(_) => return Vec::new(),
     };
     let previous = tracked.phase.replace(next);
-    if previous == Some(next) {
+    // A turn that ended while no watcher ran can end as the one before it did, and is news.
+    if previous == Some(next) && !changed && undone.is_none() {
         return Vec::new();
     }
     // A worker on a ready run that goes back to work might only answer a question, so

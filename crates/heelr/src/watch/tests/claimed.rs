@@ -169,6 +169,7 @@ fn a_delivery_that_began_before_the_findings_went_starts_its_review_first() {
     assert!(made.contains(&(Kind::Reviewing, None)), "{made:?}");
 }
 
+const CHANGED: &str = "its work changed since it was delivered";
 const LEFT: &str = "the worker ended its turn with F1 not fixed";
 
 /// A run that round 1 left ready, with F1 the engineer's to decide. When it's `relayed`, the
@@ -177,8 +178,7 @@ fn ready(relayed: bool) -> (TempDir, TempDir, Space) {
     let (state, repo, space) = found(Severity::Consider);
     deliver_tree(&space, &repo, 1);
     for kind in [Kind::Reviewing, Kind::Ready] {
-        let told = news(kind, None);
-        space.news().append(&News { at: 4, ..told }).unwrap();
+        space.news().append(&news(kind, None)).unwrap();
     }
     if relayed {
         let fix = Relay {
@@ -189,6 +189,15 @@ fn ready(relayed: bool) -> (TempDir, TempDir, Space) {
         relay(&space, repo.path(), "F1", &fix, 5).unwrap();
     }
     (state, repo, space)
+}
+
+/// A turn a watcher starts in when the worker `starts` as working, or else one it missed.
+fn turn(starts: &str) -> Vec<Event> {
+    vec![
+        listed(starts, 2),
+        status("t2", "done"),
+        status("t2", "idle"),
+    ]
 }
 
 /// What the inbox in `heelr status` says of the run at `at`, and the news it has for the run,
@@ -214,43 +223,46 @@ fn a_relayed_fix_left_undone_is_news_once_across_a_restart_and_then_the_run_is_r
     // The second watcher starts after the turn that settles the fix.
     for settles in ["working", "idle"] {
         let (state, repo, space) = ready(true);
-        let follow = |starts, turns| {
-            let ends = ["done", "idle"].map(|state| status("t2", state));
-            let events = [vec![listed(starts, turns)], ends.to_vec()].concat();
-            makes(&state, &space, events)
-        };
-
         makes(&state, &space, vec![listed("working", 1)]);
-        let missed = follow("done", 2);
-        let again = follow("working", 2);
+        let missed = makes(&state, &space, turn("done"));
+        assert_eq!(makes(&state, &space, turn("done")), missed);
+        let again = makes(&state, &space, turn("working"));
         answer(&space, &repo, Proposal::Wontfix);
-        let settled = follow(settles, 3);
+        let settled = makes(&state, &space, turn(settles));
 
         assert_eq!(missed, [(Kind::Ready, None), left.clone()]);
-        assert_eq!(again, missed);
-        assert_eq!(settled[..2], missed);
-        assert_eq!(settled[2].0, Kind::Ready);
-        assert_eq!(settled.len(), 3);
+        // The turn before might have ended before the worker took the fix up.
+        assert_eq!(again[2..], [(Kind::WorkingAgain, None), left.clone()]);
+        assert_eq!((settled[4].0, settled.len()), (Kind::Ready, 5));
     }
 }
 
 #[test]
-fn a_turn_on_a_ready_run_is_news_only_when_it_leaves_a_fix_undone() {
-    let cases = [(true, ""), (true, "sent"), (false, ""), (true, "declined")];
-    let made = cases.map(|(relayed, then)| {
-        let (state, repo, space) = ready(relayed);
+fn a_turn_on_a_ready_run_is_news_only_when_it_leaves_a_fix_undone_or_changes_the_work() {
+    let [none, sent] = [Kind::Ready, Kind::WorkSent].map(|kind| news(kind, None));
+    let other = news(Kind::TurnEnded, Some(&LEFT.replace("F1", "F2")));
+    let cases = [
+        (&none, "", "working", (Kind::TurnEnded, Some(LEFT))),
+        (&sent, "", "working", (Kind::TurnEnded, Some(LEFT))),
+        (&none, "asked", "working", (Kind::Ready, None)),
+        (&none, "declined", "working", (Kind::Ready, None)),
+        (&other, "", "done", (Kind::TurnEnded, Some(LEFT))),
+        (&other, "changed", "done", (Kind::TurnEnded, Some(CHANGED))),
+    ];
+    for (last, then, starts, (kind, says)) in cases {
+        let (state, repo, space) = ready(!["asked", "changed"].contains(&then));
+        space.news().append(last).unwrap();
         match then {
-            "sent" => space.news().append(&news(Kind::WorkSent, None)).unwrap(),
             "declined" => answer(&space, &repo, Proposal::Wontfix),
+            "changed" => std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap(),
             _ => {}
         }
-        let events = vec![listed("working", 1), status("t2", "done")];
-        makes(&state, &space, events).pop().unwrap()
-    });
 
-    let ready = (Kind::Ready, None);
-    let left = (Kind::TurnEnded, Some(LEFT.to_string()));
-    assert_eq!(made, [left.clone(), left, ready.clone(), ready]);
+        let made = makes(&state, &space, turn(starts));
+
+        assert_eq!(made.last(), Some(&(kind, says.map(str::to_string))));
+        assert_eq!(made.len() > 2, kind == Kind::TurnEnded);
+    }
 }
 
 #[test]
@@ -261,10 +273,8 @@ fn a_run_is_not_called_ready_from_when_its_worker_is_given_a_fix() {
     for status in ["working", "done"] {
         assert_eq!(stands(&state, Some(status), 9), (None, None));
     }
-    assert_eq!(
-        stands(&state, Some("done"), 90_000),
-        says(Why::TurnEnded, LEFT)
-    );
+    let ended = stands(&state, Some("done"), 90_000);
+    assert_eq!(ended, says(Why::TurnEnded, LEFT));
     let stopped = "the worker stopped with F1 not fixed";
     assert_eq!(stands(&state, None, 90_000), says(Why::NeedsYou, stopped));
 }
