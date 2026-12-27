@@ -51,6 +51,15 @@ pub(crate) fn of(
     }))
 }
 
+/// Whether the work at the round's worktree differs from what `round` froze, which is what opens
+/// the next one.
+pub(crate) fn is_live_changed(space: &Space, round: &Round) -> anyhow::Result<bool> {
+    let included = round.includes(space, &worktree_name(&round.root))?;
+    let live = git::quick_tree(&round.root, &space.compare(), &included)?;
+    let index = Some(live.index.as_path());
+    Ok(!git::paths_changed(&round.root, &round.snapshot, &live.id, index)?.is_empty())
+}
+
 /// The ones of `threads` that the worker says it fixed since `round`, by id.
 pub(crate) fn fixed_since(round: &Round, threads: &[Thread]) -> Vec<String> {
     threads

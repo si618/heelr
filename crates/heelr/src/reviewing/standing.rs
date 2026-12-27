@@ -258,7 +258,9 @@ impl Standing {
         };
         let worker = Worker::of(status);
         // An agent takes a moment to start its turn on what it was just sent.
-        let is_fresh = at < owed.went_at.saturating_add(GRACE_MS);
+        // A submission that still waits is dated in the future, because it never went.
+        let since = at.checked_sub(owed.went_at);
+        let is_fresh = since.is_some_and(|since| since < GRACE_MS);
         if worker == Worker::Blocked || !is_fresh {
             owed.worker = worker;
         }
@@ -356,7 +358,7 @@ pub(crate) fn owed(
 }
 
 /// Whether the next round opens for the last delivery once its worker ends its turn: it came after
-/// `round`, its run is open and reviewed, and its work differs from the round's.
+/// `round`, its run is open and reviewed, and it and the live work differ from the round's.
 fn has_unread_delivery(space: &Space, round: &Round) -> anyhow::Result<bool> {
     let delivered = fixes::delivered_in(space, &round.root)?;
     let last = delivered.first().filter(|last| last.at > round.at);
@@ -369,7 +371,8 @@ fn has_unread_delivery(space: &Space, round: &Round) -> anyhow::Result<bool> {
     Ok(round.change().sends()
         && changes.is_ok_and(|changes| !changes.is_empty())
         && run::done_at(space, &last.run)?.is_none()
-        && super::expected(space, &last.run))
+        && super::expected(space, &last.run)
+        && after::is_live_changed(space, round).unwrap_or(false))
 }
 
 #[cfg(test)]
@@ -523,14 +526,19 @@ mod tests {
         assert_eq!(read, says("nothing for you to decide", None));
     }
 
-    /// Whether the review says that a delivery waits for round 2, and whether the watcher then
-    /// opens it. Round 1 is over a base whose `.heelr.json` holds `settings`, and `work` comes after.
-    fn waits_and_opens(settings: &str, work: impl Fn(&TempDir)) -> (bool, bool) {
+    /// Whether the review says a delivery waits for round 2, and whether the watcher opens it.
+    /// The base's `.heelr.json` holds `settings`, and `later` runs after the delivery of `work`.
+    fn waits_and_opens(
+        settings: &str,
+        work: impl Fn(&TempDir),
+        later: impl Fn(&TempDir),
+    ) -> (bool, bool) {
         let (_state, repo, space) = super::super::fixture::delivered();
         commit_settings(&repo, settings);
         next_round(&space, &repo, 5);
         work(&repo);
         deliver_as("fix-anchors", &space, &repo, 9);
+        later(&repo);
         let status = stands(&space, &repo).1;
         of_run(&watcher(), &space, "sp1", "fix-anchors", 10);
         let waits = status.as_deref() == Some("Delivered · waiting for round 2");
@@ -551,11 +559,24 @@ mod tests {
         };
         let off = r#"{"review": false}"#;
 
-        assert_eq!(waits_and_opens("{}", edit), (true, true), "changed");
-        assert_eq!(waits_and_opens("{}", undo), (true, true), "undone");
-        assert_eq!(waits_and_opens("{}", |_| {}), (false, false), "the same");
-        assert_eq!(waits_and_opens("{}", commit), (false, false), "committed");
-        assert_eq!(waits_and_opens(off, edit), (false, false), "reviews off");
+        let put_back = |repo: &TempDir| {
+            fs::write(repo.path().join("work.txt"), "alpha\nbeta\n").unwrap();
+        };
+        let nothing = |_: &TempDir| {};
+        let on =
+            |work: &dyn Fn(&TempDir), later: &dyn Fn(&TempDir)| waits_and_opens("{}", work, later);
+
+        assert_eq!(on(&edit, &nothing), (true, true), "changed");
+        assert_eq!(on(&undo, &nothing), (true, true), "undone");
+        assert_eq!(on(&nothing, &nothing), (false, false), "the same");
+        assert_eq!(on(&commit, &nothing), (false, false), "committed");
+        assert_eq!(on(&edit, &commit), (true, true), "committed later");
+        assert_eq!(on(&edit, &put_back), (false, false), "put back later");
+        assert_eq!(
+            waits_and_opens(off, edit, nothing),
+            (false, false),
+            "reviews off"
+        );
     }
 
     #[test]
@@ -690,6 +711,33 @@ mod tests {
                 "the worker is blocked, with F1 to fix · nothing for you to decide",
                 Some("Worker blocked · waiting for round 2")
             )
+        );
+    }
+
+    #[test]
+    fn a_submission_that_never_went_leaves_an_ended_worker_no_turn() {
+        let (_state, repo, space) = delivered();
+        comment(&space, &repo, "name this");
+        let mut hc = with_worker();
+        hc.terminals.last_mut().unwrap().status = Some(reported("blocked"));
+        send(&hc, &space, repo.path(), 9).unwrap();
+        let line = |state: Option<&str>| {
+            let mut standing = standing_in(&space, &repo);
+            standing.see(state.map(|state| reported(state).state).as_ref(), 10);
+            (standing.line, standing.status)
+        };
+        let over = |how: &str| {
+            says(
+                &format!("the worker {how} with C1 not fixed · nothing for you to decide"),
+                None,
+            )
+        };
+
+        assert_eq!(line(Some("done")), over("ended its turn"));
+        assert_eq!(line(None), over("stopped"));
+        assert_eq!(
+            line(Some("blocked")).1.as_deref(),
+            Some("Worker blocked · waiting for round 2")
         );
     }
 
