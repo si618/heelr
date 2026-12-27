@@ -11,6 +11,7 @@ use crate::fixes;
 use crate::git;
 use crate::hc::{AgentState, Hc, Role, SPACE_LABEL};
 use crate::review::{self, Round, after, worktree_name};
+use crate::run;
 use crate::state::Space;
 use crate::threads::{Group, Thread};
 
@@ -354,21 +355,23 @@ pub(crate) fn owed(
     Ok(debt.and_then(|(_, debt)| refusal(&debt, threads)))
 }
 
-/// Whether the last delivery came after `round` and holds work the round doesn't, so the next
-/// round opens once the worker ends its turn.
+/// Whether the next round opens for the last delivery once its worker ends its turn: it came after
+/// `round`, its run is open and reviewed, and its work differs from the round's and the base's.
 fn has_unread_delivery(space: &Space, round: &Round) -> anyhow::Result<bool> {
-    if !round.change().sends() {
-        return Ok(false);
-    }
     let delivered = fixes::delivered_in(space, &round.root)?;
-    let tree = delivered
-        .first()
-        .filter(|last| last.at > round.at)
-        .and_then(|last| last.tree.as_ref());
-    match tree {
-        Some(tree) => Ok(!git::changes(&round.root, &round.snapshot, tree)?.is_empty()),
-        None => Ok(false),
-    }
+    let last = delivered.first().filter(|last| last.at > round.at);
+    let Some((last, tree)) = last.and_then(|last| last.tree.as_ref().map(|tree| (last, tree)))
+    else {
+        return Ok(false);
+    };
+    // Git might have pruned the tree, and the review is there to read without it.
+    let differs =
+        |from: &str| matches!(git::changes(&round.root, from, tree), Ok(it) if !it.is_empty());
+    Ok(round.change().sends()
+        && differs(&round.snapshot)
+        && differs(&round.base)
+        && run::done_at(space, &last.run)?.is_none()
+        && super::expected(space, &last.run))
 }
 
 #[cfg(test)]
@@ -378,8 +381,8 @@ mod tests {
     use tempfile::TempDir;
 
     use super::super::fixture::{
-        confirmed, deliver_a_fix, deliver_as, next_round, reviewer_done_first, rounds_of,
-        verifier_of, with_worker,
+        commit_settings, confirmed, deliver_a_fix, deliver_as, next_round, progress_at,
+        reviewer_done_first, rounds_of, verifier_of, with_worker,
     };
     use super::super::turn_ended;
     use super::*;
@@ -387,9 +390,11 @@ mod tests {
     use crate::error::{Error, error_of};
     use crate::findings::{self, Proposal};
     use crate::fixes::fixture::worker;
+    use crate::git::fixture::run;
     use crate::hc::fake::{FakeHc, reported};
     use crate::record::Action;
     use crate::reviewer::fixture::{name_of, reviewed};
+    use crate::run::Progress;
     use crate::submit::fixture::{approve, approve_anyway, send};
     use crate::threads::fixture::{answered, comment, decide, delivered};
 
@@ -523,6 +528,78 @@ mod tests {
     fn a_delivery_of_the_work_the_round_read_waits_for_no_round() {
         let (_state, repo, space) = delivered();
 
+        deliver_as("fix-anchors", &space, &repo, 9);
+
+        assert_eq!(
+            stands(&space, &repo),
+            says("nothing for you to decide", None)
+        );
+    }
+
+    /// What the review says of changed work delivered after round 1, which the engineer opened
+    /// over a base whose `.heelr.json` holds `settings`.
+    fn delivered_over(settings: &str) -> (String, Option<String>) {
+        let (_state, repo, space) = super::super::fixture::delivered();
+        commit_settings(&repo, settings);
+        next_round(&space, &repo, 5);
+        deliver_a_fix(&space, &repo, 9);
+        stands(&space, &repo)
+    }
+
+    #[test]
+    fn a_delivery_waits_for_a_round_only_when_the_base_has_reviews_on() {
+        let on = delivered_over("{}");
+        let off = delivered_over(r#"{"review": false}"#);
+
+        assert_eq!(
+            on,
+            says(
+                "the worker delivered its work · nothing for you to decide",
+                Some("Delivered · waiting for round 2")
+            )
+        );
+        assert_eq!(off, says("nothing for you to decide", None));
+    }
+
+    #[test]
+    fn a_delivery_of_a_run_that_is_done_waits_for_no_round() {
+        let (_state, repo, space) = delivered();
+        deliver_a_fix(&space, &repo, 9);
+        let done = crate::watch::News {
+            at: 10,
+            kind: crate::watch::Kind::Done,
+            run: "fix-anchors".to_string(),
+            address: "t3".to_string(),
+            detail: None,
+        };
+        space.news().append(&done).unwrap();
+
+        assert_eq!(
+            stands(&space, &repo),
+            says("nothing for you to decide", None)
+        );
+    }
+
+    #[test]
+    fn a_delivery_whose_tree_git_pruned_leaves_the_review_readable() {
+        let (_state, repo, space) = delivered();
+        let pruned = Progress {
+            tree: Some("0123456789012345678901234567890123456789".to_string()),
+            ..progress_at(repo.path(), 9)
+        };
+        space.progress().append(&pruned).unwrap();
+
+        let shown = review::show(&space, "sp1", repo.path()).unwrap();
+
+        assert_eq!(shown.standing.unwrap().line, "nothing for you to decide");
+        assert!(finish::of(&space, repo.path()).unwrap().button.is_some());
+    }
+
+    #[test]
+    fn a_delivery_that_undoes_all_the_work_waits_for_no_round() {
+        let (_state, repo, space) = delivered();
+        run(repo.path(), &["checkout", "--quiet", "--", "."]);
+        run(repo.path(), &["clean", "--quiet", "--force", "-d"]);
         deliver_as("fix-anchors", &space, &repo, 9);
 
         assert_eq!(
