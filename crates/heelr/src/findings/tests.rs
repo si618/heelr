@@ -5,7 +5,7 @@ use std::fs;
 
 use tempfile::TempDir;
 
-use super::fixture::{cant_tell, vote, vote_same};
+use super::fixture::{cant_tell, reply_as_asked as reply, vote, vote_same};
 use super::*;
 use crate::git::fixture::repository;
 use crate::hc::ROLE_LABEL;

@@ -41,7 +41,7 @@ pub(crate) fn cant_tell(space: &Space, folder: &Path, id: &str, reason: &str, at
 }
 
 /// Records a worker's reply on `id` that it was asked for, whether or not it was.
-pub(crate) fn reply(
+pub(crate) fn reply_as_asked(
     space: &Space,
     folder: &Path,
     id: &str,

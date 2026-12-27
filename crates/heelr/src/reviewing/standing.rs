@@ -417,6 +417,7 @@ mod tests {
     use super::*;
     use crate::decisions::{Relay, relay};
     use crate::error::{Error, error_of};
+    use crate::findings::fixture::reply_as_asked;
     use crate::findings::{self, Proposal};
     use crate::fixes::fixture::worker;
     use crate::git::fixture::run;
@@ -524,7 +525,7 @@ mod tests {
     fn a_fix_is_the_workers_to_deliver_and_then_waits_for_its_round() {
         let (_state, repo, space) = handed_back();
 
-        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
         let fixed = stands(&space, &repo);
         let refused = approve(&with_worker(), &space, repo.path(), 10);
         deliver_a_fix(&space, &repo, 11);

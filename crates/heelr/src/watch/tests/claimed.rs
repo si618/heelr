@@ -3,7 +3,8 @@
 use tempfile::TempDir;
 
 use super::*;
-use crate::findings::{self, Proposal};
+use crate::findings::fixture::reply_as_asked;
+use crate::findings::Proposal;
 use crate::fixes::fixture::with_worker;
 use crate::reviewer::fixture::name_of;
 use crate::reviewing::fixture::{confirmed, deliver_tree, progress_at, verifier_of};
@@ -52,7 +53,7 @@ fn listed(state: &str, turn: u64) -> Event {
 }
 
 fn answer(space: &Space, repo: &TempDir, proposes: Proposal) {
-    findings::reply(space, repo.path(), "F1", proposes, "done", 6).unwrap();
+    reply_as_asked(space, repo.path(), "F1", proposes, "done", 6).unwrap();
 }
 
 fn stopped() -> Vec<(Kind, Option<String>)> {

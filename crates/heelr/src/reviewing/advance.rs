@@ -1114,6 +1114,7 @@ mod tests {
     use crate::ask::ask;
     use crate::comments::Said;
     use crate::decisions::{On, decide};
+    use crate::findings::fixture::reply_as_asked;
     use crate::findings::{Proposal, Report, Severity};
     use crate::git::fixture::repository;
     use crate::hc::fake::FakeHc;
@@ -1205,7 +1206,7 @@ mod tests {
         let answered = sent_once_joined(|hc, space, repo| {
             end_turn(hc, space, repo);
             let fixed = findings::Proposal::Fixed;
-            findings::reply(space, repo.path(), "F1", fixed, "reads it", 10).unwrap();
+            reply_as_asked(space, repo.path(), "F1", fixed, "reads it", 10).unwrap();
         });
 
         let has_it = || "the worker has it to fix".to_string();
@@ -1509,7 +1510,7 @@ mod tests {
     fn a_passed_on_fix_the_worker_turned_down_holds_no_review_open() {
         let ends = ends_after(|_, space, repo| {
             pass_on(space, repo, "F1", Action::Fix);
-            findings::reply(space, repo.path(), "F1", Proposal::Wontfix, "no", 10).unwrap();
+            reply_as_asked(space, repo.path(), "F1", Proposal::Wontfix, "no", 10).unwrap();
         });
 
         assert_eq!(ends[0], Some(Close::Ready));
@@ -1526,7 +1527,7 @@ mod tests {
     }
 
     fn say_fixed(space: &Space, repo: &TempDir, at: u64) {
-        findings::reply(space, repo.path(), "F1", Proposal::Fixed, "done", at).unwrap();
+        reply_as_asked(space, repo.path(), "F1", Proposal::Fixed, "done", at).unwrap();
     }
 
     #[test]
@@ -1917,7 +1918,7 @@ mod tests {
     fn also_open_leaves_out_a_finding_the_worker_was_given_and_declined() {
         let (_state, repo, space, _) = handed_back_beside_an_open_one();
         let declines = findings::Proposal::Wontfix;
-        findings::reply(&space, repo.path(), "F1", declines, "it's read", 10).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", declines, "it's read", 10).unwrap();
 
         let rounds = rounds_of(&space, &repo);
         let others = also_open(&space, &name_of(&repo), &rounds, &[]).unwrap();

@@ -2,6 +2,7 @@ use std::assert_matches;
 
 use super::*;
 use crate::error::error_of;
+use crate::findings::fixture::reply_as_asked;
 use crate::findings::{Proposal, Severity};
 use crate::fixes::fixture::with_worker;
 use crate::reviewer::fixture::name_of;
@@ -130,7 +131,7 @@ fn open_records_that_an_answer_was_read_once_and_says_what_waits() {
 fn answered_again() -> (tempfile::TempDir, tempfile::TempDir, Space) {
     let (state, repo, space) = answered(Proposal::Answered);
     let suggests = Proposal::WillChange;
-    findings::reply(&space, repo.path(), "C1", suggests, "or `sum`", 9).unwrap();
+    reply_as_asked(&space, repo.path(), "C1", suggests, "or `sum`", 9).unwrap();
     (state, repo, space)
 }
 

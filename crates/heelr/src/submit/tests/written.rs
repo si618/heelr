@@ -3,6 +3,7 @@
 use super::*;
 use crate::decisions::Action;
 use crate::findings::Proposal;
+use crate::findings::fixture::reply_as_asked;
 
 fn decide(space: &Space, repo: &TempDir, id: &str, action: Action, note: &str, kind: &str) {
     let some = |text: &str| Some(text.to_string());
@@ -16,7 +17,7 @@ fn suggested() -> (TempDir, TempDir, Space, FakeHc) {
     let hc = with_worker();
     submit_as(&hc, &space, &repo, Finish::Send).unwrap();
     let suggests = Proposal::WillChange;
-    findings::reply(&space, repo.path(), "C1", suggests, "call it `total`", 7).unwrap();
+    reply_as_asked(&space, repo.path(), "C1", suggests, "call it `total`", 7).unwrap();
     (state, repo, space, hc)
 }
 

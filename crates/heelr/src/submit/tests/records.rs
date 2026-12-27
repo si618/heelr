@@ -4,6 +4,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::findings::fixture::reply_as_asked;
 use crate::verdicts;
 
 /// A review whose round 1 reads the work of the run `fix-anchors`, with nothing said.
@@ -66,7 +67,7 @@ fn submit_refuses_a_list_whose_waiting_fix_got_another_suggestion() {
     submit_as(&hc, &space, &repo, Finish::Send).unwrap();
     let suggest = |words: &str, at| {
         let suggests = crate::findings::Proposal::WillChange;
-        findings::reply(&space, repo.path(), "C1", suggests, words, at).unwrap();
+        reply_as_asked(&space, repo.path(), "C1", suggests, words, at).unwrap();
     };
     suggest("call it `total`", 7);
     let fix = Some((crate::record::Action::Fix, None, None));

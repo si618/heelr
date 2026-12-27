@@ -1221,8 +1221,6 @@ fn said(finding: &Finding) -> usize {
 
 #[cfg(test)]
 pub(crate) mod fixture;
-#[cfg(test)]
-pub(crate) use fixture::reply;
 
 #[cfg(test)]
 mod tests;
