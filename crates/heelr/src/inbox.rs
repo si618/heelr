@@ -274,7 +274,7 @@ pub(crate) fn items(
     let mut approved: BTreeMap<&str, u64> = BTreeMap::new();
     // The finding confirmed after each run's approval, until it's settled.
     let mut late: BTreeMap<&str, &News> = BTreeMap::new();
-    // A finding that waits while its run's review goes on doesn't say how the run stands.
+    // News of a finding a verifier couldn't tell on doesn't say how the run stands.
     for item in news.iter().filter(|item| item.kind != Kind::Unsettled) {
         last.insert(&item.run, item);
         if item.kind == Kind::Reviewing {

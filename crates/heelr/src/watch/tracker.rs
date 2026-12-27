@@ -509,8 +509,8 @@ impl Tracker {
     /// Notes `item` as its run's last news, and what the run had when work was sent.
     fn record(&mut self, item: &News) {
         match item.kind {
-            // A setting's news is no run's, and says nothing of the herd. A finding that waits
-            // while the review goes on leaves the run where it was.
+            // A setting's news is no run's, and says nothing of the herd. A finding a
+            // verifier couldn't tell on leaves the run where its other news put it.
             Kind::Setting | Kind::Unsettled => return,
             Kind::DroverEnded => {
                 self.drovers_ended.insert(item.address.clone(), item.at);
