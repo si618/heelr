@@ -207,13 +207,13 @@ mod tests {
         assert!(!space.unstarted("work", 1).exists());
     }
 
-    /// Findings `ids` handed back to the worker in `t3`, whose turn was `turn` when the
-    /// line was typed.
     /// What the record of round 1 holds.
     fn was(space: &Space) -> Undo {
         Undo::of(space.unstarted("work", 1))
     }
 
+    /// Findings `ids` handed back to the worker in `t3`, whose turn was `turn` when the
+    /// line was typed.
     fn handed(ids: &[&str], turn: u64) -> HandedBack {
         HandedBack {
             run: "fix-anchors".to_string(),
