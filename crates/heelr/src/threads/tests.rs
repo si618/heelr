@@ -520,17 +520,21 @@ fn a_mark_on_a_finding_the_engineer_left_leaves_it_as_it_is() {
 }
 
 #[test]
-fn a_mark_that_answers_a_question_on_a_finding_the_engineer_left_is_an_answer_to_open() {
-    let (_state, repo, space) = found(Severity::Must);
-    decide(&space, &repo, "F1", Action::Leave);
-    let (hc, folder) = (with_worker(), repo.path());
-    approve(&hc, &space, folder, 6).unwrap();
-    let on = Some(decisions::On::from("F1"));
-    ask::ask(&hc, &space, "sp1", folder, on, Words::default(), 7).unwrap();
+fn a_mark_on_a_finding_the_engineer_left_is_an_answer_to_open_once_they_reopen_it() {
+    let unopened = [None, Some(Action::Fix), Some(Action::Leave)].map(|chosen| {
+        let (_state, repo, space) = found(Severity::Must);
+        let (hc, folder) = (with_worker(), repo.path());
+        decide(&space, &repo, "F1", Action::Leave);
+        approve(&hc, &space, folder, 6).unwrap();
+        if let Some(action) = chosen {
+            decide(&space, &repo, "F1", action);
+        } else {
+            let on = Some(decisions::On::from("F1"));
+            ask::ask(&hc, &space, "sp1", folder, on, Words::default(), 7).unwrap();
+        }
+        reply(&space, &repo, "F1", Proposal::Fixed);
+        listed(&space, &repo)[0].unopened
+    });
 
-    reply(&space, &repo, "F1", Proposal::Fixed);
-
-    let thread = listed(&space, &repo).remove(0);
-    assert_eq!((thread.state.as_str(), thread.asking), (LEFT, false));
-    assert!(thread.unopened);
+    assert_eq!(unopened, [true, true, false]);
 }

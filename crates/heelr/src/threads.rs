@@ -193,8 +193,8 @@ impl Standing {
     fn replied(&mut self, reply: &Reply) {
         let proposes = reply.proposes;
         let marks = reply.unasked && !self.left;
-        // A mark on one the engineer left asks nobody to look again, unless it answers a question.
-        if reply.unasked && self.left && !self.asking {
+        // A mark on one the engineer left asks nobody to look again, unless they reopened it.
+        if reply.unasked && self.left && !self.reopened() {
             return;
         }
         self.marked = marks || (self.marked && proposes == Proposal::Answered);
@@ -206,6 +206,12 @@ impl Standing {
         self.unsent = false;
         self.unopened = self.engaged;
         self.last = Some((proposes, reply.note.clone()));
+    }
+
+    /// Whether the engineer has since asked about it, or chosen a `Fix it` that waits to be sent.
+    fn reopened(&self) -> bool {
+        let mut chosen = self.decision.iter().filter(|made| made.waits());
+        self.asking || chosen.any(|made| made.made.action == Action::Fix)
     }
 
     /// The worker answered what it was given to fix, if anything, with `proposes`.
