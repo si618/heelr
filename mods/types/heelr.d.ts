@@ -1086,8 +1086,8 @@ fork: boolean, };
 
 export type AfterRound = { round: number, 
 /**
- * The work that differs from the round, such as `2 commits and uncommitted changes`, or `no
- * change`.
+ * What came after in words, such as `2 commits and uncommitted changes`. It's `no change` when
+ * only `fixed` did, and `work git can't read` when git couldn't compare the work.
  */
 work: string, 
 /**

@@ -17,8 +17,8 @@ use crate::threads::{self, Thread};
 #[cfg_attr(test, ts(rename = "AfterRound"))]
 pub struct After {
     pub round: u32,
-    /// The work that differs from the round, such as `2 commits and uncommitted changes`, or `no
-    /// change`.
+    /// What came after in words, such as `2 commits and uncommitted changes`. It's `no change` when
+    /// only `fixed` did, and `work git can't read` when git couldn't compare the work.
     pub work: String,
     /// The threads the worker says it fixed since, by id.
     pub fixed: Vec<String>,
