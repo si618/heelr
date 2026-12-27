@@ -872,12 +872,13 @@ mod tests {
     }
 
     #[test]
-    fn of_run_keeps_a_review_open_when_its_worker_says_it_fixed_a_finding_and_changed_nothing() {
+    fn of_run_stops_a_review_whose_worker_says_it_fixed_a_finding_and_changed_nothing() {
         let (_state, _repo, space, hc) = answered(Proposal::Fixed);
 
         let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
 
-        assert_eq!(said.closed, None);
+        let why = "the delivery after round 1 changed nothing, and its worker still has F1 to fix";
+        assert_eq!(said.closed, closed(Close::Stopped, why));
     }
 
     #[test]
@@ -927,8 +928,9 @@ mod tests {
         let nothing = ends_after(|_| {});
         let one_removed = ends_after(|root| fs::remove_file(root.join("notes.env")).unwrap());
 
-        assert_eq!(nothing, None);
-        assert_eq!(one_removed, None);
+        let why = "the delivery after round 2 changed nothing, and its worker still has F1 to fix";
+        assert_eq!(nothing, closed(Close::Stopped, why));
+        assert_eq!(one_removed, nothing);
     }
 
     #[test]
@@ -972,7 +974,7 @@ mod tests {
     }
 
     #[test]
-    fn of_run_keeps_a_review_open_while_one_finding_to_fix_is_not_declined() {
+    fn of_run_stops_a_review_whose_worker_declined_only_one_finding_and_changed_nothing() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
         findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
@@ -986,9 +988,12 @@ mod tests {
         let wontfix = Proposal::Wontfix;
         findings::reply(&space, repo.path(), "F1", wontfix, "main reads it", 10).unwrap();
 
+        // No tree to compare, so only the round says that nothing changed.
+        deliver_at(&space, Some(repo.path()), 11);
         let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
 
-        assert_eq!(said.closed, None);
+        let why = "the delivery after round 1 changed nothing, and its worker still has F2 to fix";
+        assert_eq!(said.closed, closed(Close::Stopped, why));
     }
 
     #[test]

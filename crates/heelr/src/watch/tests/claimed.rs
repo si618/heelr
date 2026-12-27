@@ -3,48 +3,25 @@
 use tempfile::TempDir;
 
 use super::*;
-use crate::findings::{self, Proposal, Reviewer};
+use crate::findings::{self, Proposal};
 use crate::fixes::fixture::with_worker;
-use crate::reviewer::fixture::{a_finding, name_of, reviewed};
-use crate::reviewing::{Ended, ReviewRole, turn_ended};
+use crate::reviewer::fixture::name_of;
+use crate::reviewing::fixture::{confirmed, deliver_tree, progress_at, verifier_of};
+use crate::reviewing::turn_ended;
 
 const STOPPED: &str =
     "its worker says it fixed F1, and ended its turn with nothing changed or delivered";
 
 /// A run whose delivery at 1 got round 1, which handed F1 back to its worker at 5.
 fn handed_back() -> (TempDir, TempDir, Space) {
-    let (state, repo, space) = reviewed();
-    let delivery = Progress {
-        run: "fix-anchors".to_string(),
-        at: 1,
-        text: "ready".to_string(),
-        done: Some(100),
-        ready: true,
-        starts: false,
-        folder: Some(repo.path().to_path_buf()),
-        tree: crate::run::work_tree(&space, repo.path()),
-        began: Some(1),
+    let (state, repo, space) = confirmed();
+    deliver_tree(&space, &repo, 1);
+    let reviewing = News {
+        at: 4,
+        ..news(Kind::Reviewing, None)
     };
-    space.progress().append(&delivery).unwrap();
-    findings::record(&space, repo.path(), None, a_finding(), 3).unwrap();
-    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
-    let brief = space.verifier_brief(&name_of(&repo), 1);
-    crate::state::write_whole(&brief, "brief").unwrap();
-    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
-    space
-        .news()
-        .append(&News {
-            at: 4,
-            ..news(Kind::Reviewing, None)
-        })
-        .unwrap();
-    let verifier = Ended {
-        role: ReviewRole::Verifier,
-        address: "t6".to_string(),
-        worktree: name_of(&repo),
-        round: None,
-    };
-    turn_ended(&with_worker(), &space, "sp1", &verifier, None, 5);
+    space.news().append(&reviewing).unwrap();
+    turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 5);
     assert!(space.fixes(&name_of(&repo), 1).exists());
     (state, repo, space)
 }
@@ -107,15 +84,8 @@ fn a_status_in_the_turn_changes_nothing_about_why_the_review_stops() {
     let (state, repo, space) = handed_back();
     answer(&space, &repo, Proposal::Fixed);
     let status_at_7 = Progress {
-        run: "fix-anchors".to_string(),
-        at: 7,
-        text: "Fixed F1".to_string(),
-        done: Some(90),
         ready: false,
-        starts: false,
-        folder: None,
-        tree: None,
-        began: None,
+        ..progress_at(repo.path(), 7)
     };
     space.progress().append(&status_at_7).unwrap();
 
@@ -181,14 +151,7 @@ fn a_turn_after_an_approval_does_not_stop_the_review() {
 fn a_delivery_that_began_before_the_findings_went_starts_its_review_first() {
     let (state, repo, space) = handed_back();
     answer(&space, &repo, Proposal::Fixed);
-    let mut delivery = space
-        .progress()
-        .read::<Progress>()
-        .unwrap()
-        .records
-        .remove(0);
-    delivery.at = 7;
-    space.progress().append(&delivery).unwrap();
+    deliver_tree(&space, &repo, 7);
 
     let events = vec![
         listed("working", 1),

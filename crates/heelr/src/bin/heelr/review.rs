@@ -356,7 +356,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             ..
         } => {
             let folder = named_folder.unwrap_or(folder);
-            let sent = submit::submit(hc, &space, &space_id, &folder, false, &seen, run::now())?;
+            let sent = submit::submit(hc, &space, &space_id, &folder, false, &seen, run::now)?;
             let output = render(&sent, json, submit::Submitted::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
@@ -366,7 +366,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             ..
         } => {
             let folder = named_folder.unwrap_or(folder);
-            let sent = submit::submit(hc, &space, &space_id, &folder, true, &seen, run::now())?;
+            let sent = submit::submit(hc, &space, &space_id, &folder, true, &seen, run::now)?;
             let output = render(&sent, json, submit::Submitted::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

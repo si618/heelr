@@ -553,13 +553,40 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
         return Some(true);
     }
     let now = freeze_with(space, &root, &included::by(space, &root, None))?;
+    holds_as_included(&root, &since, &now.id)
+}
+
+/// Whether `tree` holds each file in `since` as the first round that included it does.
+fn holds_as_included(root: &Path, since: &[included::Since], tree: &str) -> Option<bool> {
     for first in since {
-        let changes = git::changes(&root, &first.snapshot, &now.id).ok()?;
+        let changes = git::changes(root, &first.snapshot, tree).ok()?;
         if changes.iter().any(|change| first.included(change)) {
             return Some(false);
         }
     }
     Some(true)
+}
+
+/// Whether `after` delivers for the same run what `before` did, in the worktree at `root`. Files
+/// that the review included between the two aren't the worker's change.
+pub(crate) fn delivers_again(
+    space: &Space,
+    root: &Path,
+    before: &Progress,
+    after: &Progress,
+) -> bool {
+    let (Some(then), Some(now)) = (&before.tree, &after.tree) else {
+        return false;
+    };
+    if before.run != after.run {
+        return false;
+    }
+    let since = included::since(space, root, &included::by(space, root, Some(before.at)));
+    let is_included = |change: &git::Change| since.iter().any(|first| first.included(change));
+    then == now
+        || !since.is_empty()
+            && git::changes(root, then, now).is_ok_and(|changes| changes.iter().all(is_included))
+            && holds_as_included(root, &since, now) == Some(true)
 }
 
 /// A line of `news.jsonl`, with only what [`done_times`] and [`last_delivery`] read of it. The watcher's own type

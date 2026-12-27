@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::clock::Clock;
 use crate::comments::Comment;
 pub use crate::drover_label::DroverLabel;
 use crate::drover_label::tell_drover;
@@ -148,7 +149,7 @@ pub fn submit(
     folder: &Path,
     approves: bool,
     seen: &str,
-    at: u64,
+    clock: impl Clock,
 ) -> anyhow::Result<Submitted> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let round = rounds
@@ -189,6 +190,20 @@ pub fn submit(
             let ids = |of: fn(&&Thread) -> bool| {
                 sends.iter().filter(of).map(|it| it.id.clone()).collect()
             };
+            // An approval with nothing to say tells a worker nothing it can act on. A run that
+            // `heelr run done` ended takes nothing more, as a review started by hand doesn't: the
+            // file is written, and no worker is sent it or started again.
+            let run = match fixes::run_in(space, round)? {
+                Some(run) if crate::run::done_at(space, &run)?.is_some() => None,
+                run => run,
+            };
+            let live = match &run {
+                Some(_) if !sends.is_empty() => Some(live_terminals(hc, space_id)?),
+                _ => None,
+            };
+            // Asked once the worker is found, because a delivery that began before the line goes
+            // can't hold what it asks for.
+            let at = clock.now();
             let submission = Submission {
                 id: format!("S{}", findings::submissions_in(&entries).len() + 1),
                 round: round.n,
@@ -205,28 +220,17 @@ pub fn submit(
                 follow_ups: Vec::new(),
                 agreed: Vec::new(),
             };
-            Ok((Entry::Submission(submission.clone()), (submission, sends)))
+            let entry = Entry::Submission(submission.clone());
+            Ok((entry, (submission, sends, run, live)))
         },
-        |(submission, sends)| {
-            // An approval with nothing to say tells a worker nothing it can act on.
+        |(submission, sends, run, mut live)| {
             let path = (!sends.is_empty()).then(|| space.submission(&worktree, &submission.id));
             let mut waits = None;
             // The drover, when the space is listed to reach the worker, so it isn't listed
             // again for the label.
             let mut listed = None;
-            // A run that `heelr run done` ended takes nothing more, as a review started by
-            // hand doesn't: the file is written, and no worker is sent it or started again.
-            let run = match fixes::run_in(space, round)? {
-                Some(run) if crate::run::done_at(space, &run)?.is_some() => None,
-                run => run,
-            };
             // The submission is recorded for the watcher before the worker is sent its line,
-            // so a record that can't be written leaves nothing sent. The space is listed
-            // first, so the record says where the worker was.
-            let mut live = match (&path, &run) {
-                (Some(_), Some(_)) => Some(live_terminals(hc, space_id)?),
-                _ => None,
-            };
+            // so a record that can't be written leaves nothing sent.
             let reach = live
                 .as_deref()
                 .zip(run.as_deref())
@@ -254,7 +258,7 @@ pub fn submit(
                             round: round.n,
                             run: run.clone(),
                             pointer,
-                            at,
+                            at: submission.at,
                         };
                         waiting::keep(space, &kept).inspect_err(|_| {
                             let _ = fs::remove_file(path);

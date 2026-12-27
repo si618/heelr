@@ -10,14 +10,14 @@ use crate::git;
 use crate::review::{self, Round};
 use crate::run::{self, Progress};
 use crate::state::Space;
-use crate::threads::{self, Made, Thread};
+use crate::threads::{self, Thread, Who};
 use crate::waiting;
 
 /// What the worker of a review was given and hasn't delivered.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Debt {
-    /// Whether the worker has a change to make, or one it made to deliver.
-    waits: bool,
+    /// The threads the worker has a change to make for, or one it made to deliver, by id.
+    waits: Vec<String>,
     /// The threads the worker says it fixed, by id, with nothing changed that could be the fix.
     claimed: Vec<String>,
     /// Whether the watcher has to look again at each heartbeat, because the change isn't one of
@@ -28,7 +28,12 @@ pub(super) struct Debt {
 impl Debt {
     /// Whether the review can't end as ready.
     pub(super) const fn is_owed(&self) -> bool {
-        self.waits || !self.claimed.is_empty()
+        !self.waits.is_empty() || !self.claimed.is_empty()
+    }
+
+    /// Every thread that's owed, by id.
+    pub(super) fn ids(&self) -> Vec<String> {
+        [&self.waits[..], &self.claimed].concat()
     }
 }
 
@@ -52,7 +57,14 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     let Some(last) = rounds.last() else {
         return Ok(Debt::default());
     };
-    let delivered = fixes::delivered_in(space, &last.root)?;
+    let mut delivered = fixes::delivered_in(space, &last.root)?;
+    // A delivery of the work the one before it had, the next in the list, holds no change.
+    let all = delivered.clone();
+    let mut before = all.iter().skip(1);
+    delivered.retain(|it| {
+        let before = before.next();
+        before.is_none_or(|before| !run::delivers_again(space, &last.root, before, it))
+    });
     let is_open = |went: &u64| delivered.iter().all(|it| it.began_at() <= *went);
     let mut handed = BTreeSet::new();
     for round in rounds {
@@ -69,8 +81,8 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
         }
         match change(space, rounds, delivered.first(), &thread, is_handed)? {
             Change::Waits => {
-                debt.waits = true;
                 debt.is_watched |= given.is_some() || thread.round < last.n;
+                debt.waits.push(thread.id);
             }
             Change::Claimed => debt.claimed.push(thread.id),
             Change::Settled => {}
@@ -98,10 +110,12 @@ fn change(
         return Ok(Change::Waits);
     };
     // Only a fix the drover passed on can be delivered before Heelr hears of it.
-    let passed_on = |made: &Made| !is_handed && made.made.is_passed_on();
+    let mut said = thread.said.iter();
+    let passed_on = said.any(|it| it.who == Who::Drover && Some(it.at) == thread.given_at);
     let read = rounds.iter().find(|round| round.n == thread.round);
     if let (Some(round), Some(tree)) = (read, &last.tree)
-        && thread.decision.as_ref().is_some_and(passed_on)
+        && passed_on
+        && !is_handed
         && last.at > round.at
         && !git::changes(&round.root, &round.snapshot, tree)?.is_empty()
     {
@@ -334,35 +348,8 @@ mod tests {
         assert_eq!(ends, [None, Some(Close::Ready)]);
     }
 
-    #[test]
-    fn a_clean_round_ends_the_review_once_the_worker_turned_its_findings_down() {
-        let (_state, repo, space, hc) = answered(Proposal::Wontfix);
-
-        let ends = ends_by_hand(&hc, &space, &repo);
-
-        assert_eq!(ends[0], Some(Close::Ready));
-    }
-
-    #[test]
-    fn a_clean_round_does_not_end_on_a_finding_marked_fixed_with_nothing_changed() {
-        let (_state, repo, space, hc) = answered(Proposal::Fixed);
-
-        let ends = ends_by_hand(&hc, &space, &repo);
-
-        assert_eq!(ends, [None, Some(Close::Ready)]);
-    }
-
     fn debt_of(space: &Space, repo: &TempDir) -> Debt {
         of(space, &name_of(repo), &rounds_of(space, repo)).unwrap()
-    }
-
-    /// [`deliver_at`], with the tree of the work.
-    fn deliver_tree(space: &Space, repo: &TempDir, at: u64) {
-        let delivery = Progress {
-            tree: run::work_tree(space, repo.path()),
-            ..progress_at(repo.path(), at)
-        };
-        space.progress().append(&delivery).unwrap();
     }
 
     /// What the worker owes once F1 went at 9 and was marked fixed, `then` ran, F2 of the same
@@ -383,7 +370,7 @@ mod tests {
         let (has_the_second, after) =
             owes_after_a_later_finding(|space, repo| deliver_tree(space, repo, 11));
 
-        assert!(has_the_second.waits);
+        assert_eq!(has_the_second.waits, ["F2"]);
         assert_eq!(after, Debt::default());
     }
 
@@ -404,7 +391,7 @@ mod tests {
             deliver_tree(space, repo, 11);
         });
 
-        assert!(has_the_second.waits);
+        assert_eq!(has_the_second.waits, ["F2"]);
         assert_eq!(after, Debt::default());
     }
 
@@ -423,7 +410,7 @@ mod tests {
         // The file names the finding that's shown, and the record names the one that went.
         let shown = fixes::written(&space, &name_of(&repo), 1).unwrap();
         assert_eq!(shown, ["F2", "F3"].map(str::to_string).into());
-        assert!(debt_of(&space, &repo).waits);
+        assert_eq!(debt_of(&space, &repo).waits, ["F2"]);
         deliver_tree(&space, &repo, 15);
         assert_eq!(debt_of(&space, &repo), Debt::default());
     }
@@ -474,12 +461,13 @@ mod tests {
             turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
         });
         let sent = claimed_after_other_work(|hc, space, repo| {
+            relay_to(space, repo.path(), "F1", &passed_on_fix(), 9).unwrap();
             decide(
                 space,
                 repo.path(),
                 "F1",
                 Some((Action::Fix, None, None)),
-                10,
+                11,
             )
             .unwrap();
             submit::fixture::send(hc, space, repo.path(), 11).unwrap();
@@ -494,16 +482,13 @@ mod tests {
     }
 
     #[test]
-    fn a_finding_marked_fixed_is_claimed_in_a_round_no_delivery_came_after() {
+    fn a_passed_on_fix_is_claimed_in_a_round_no_delivery_came_after() {
         let (_state, repo, space) = reviewed();
         deliver_tree(&space, &repo, 1);
         // The round differs from the delivery by the file the engineer included.
         include_and_find_nothing(&space, &repo, 2);
         findings::record(&space, repo.path(), None, on_line(1), 3).unwrap();
-        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
-        let brief = space.verifier_brief(&name_of(&repo), 2);
-        crate::state::write_whole(&brief, "brief").unwrap();
-        turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 5);
+        relay_to(&space, repo.path(), "F1", &passed_on_fix(), 5).unwrap();
         findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 6).unwrap();
 
         assert_eq!(debt_of(&space, &repo).claimed, ["F1"]);
@@ -552,6 +537,34 @@ mod tests {
         let claims = ["other-work", "fix-anchors"].map(|run| claimed(&space, run).unwrap());
 
         assert_eq!(claims.map(|why| why.is_some()), [true, false]);
+    }
+
+    /// How each of two deliveries that change nothing ends the review of F1, which the worker
+    /// answered with `proposes`, when a clean round that included a file opened before them.
+    fn ends_unchanged(proposes: Proposal, run: &str) -> [Option<Close>; 2] {
+        let (_state, repo, space, hc) = answered(proposes);
+        deliver_tree(&space, &repo, 1);
+        include_and_find_nothing(&space, &repo, 11);
+        [13, 14].map(|at| {
+            let again = Progress {
+                run: run.to_string(),
+                tree: run::work_tree(&space, repo.path()),
+                ..progress_at(repo.path(), at)
+            };
+            space.progress().append(&again).unwrap();
+            ended(&of_run(&hc, &space, "sp1", run, at))
+        })
+    }
+
+    #[test]
+    fn a_delivery_that_changes_nothing_stops_the_review_while_a_change_is_owed() {
+        let owed = ends_unchanged(Proposal::Fixed, "fix-anchors");
+        let turned_down = ends_unchanged(Proposal::Wontfix, "fix-anchors");
+        let of_another_run = ends_unchanged(Proposal::Fixed, "other-work");
+
+        assert_eq!(owed, [Some(Close::Stopped); 2]);
+        assert_eq!(turned_down, [Some(Close::Ready); 2]);
+        assert_eq!(of_another_run, [Some(Close::Ready); 2]);
     }
 
     /// Comments on the work of `fix-anchors`, whose round 1 found nothing.
@@ -625,20 +638,6 @@ mod tests {
         assert_eq!(ends[0], Some(Close::Ready));
     }
 
-    #[test]
-    fn a_submission_held_for_a_blocked_worker_is_owed_from_when_it_went() {
-        let (_state, repo, space, mut hc) = commented();
-        hc.terminals.last_mut().unwrap().status = Some(reported("blocked"));
-        submit::fixture::send(&hc, &space, repo.path(), 6).unwrap();
-        deliver_at(&space, Some(repo.path()), 7);
-        hc.terminals.last_mut().unwrap().status = Some(reported("working"));
-        crate::waiting::deliver(&hc, &space, "sp1", 8).unwrap();
-
-        let ends = ends_by_hand(&hc, &space, &repo);
-
-        assert_eq!(ends, [None, Some(Close::Ready)]);
-    }
-
     /// The review of a comment whose submission, made at 6, went to a blocked worker at 9, after
     /// the worker did what `meanwhile` does.
     fn held(meanwhile: impl Fn(&Space, &TempDir)) -> Debt {
@@ -653,6 +652,13 @@ mod tests {
     }
 
     #[test]
+    fn a_submission_held_for_a_blocked_worker_is_owed_from_when_it_went() {
+        let debt = held(|space, repo| deliver_tree(space, repo, 7));
+
+        assert_eq!(debt.waits, ["C1"]);
+    }
+
+    #[test]
     fn an_answer_made_while_a_submission_waited_does_not_answer_it() {
         let owes = [Proposal::Fixed, Proposal::Wontfix].map(|proposes| {
             held(|space, repo| {
@@ -661,6 +667,6 @@ mod tests {
             .waits
         });
 
-        assert_eq!(owes, [true; 2]);
+        assert_eq!(owes, [["C1"]; 2]);
     }
 }

@@ -873,7 +873,8 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
 }
 
 /// What [`close`] gives, with the new files held back named. A delivery that was `unchanged`
-/// opens no round, so when it holds back a file the round didn't, the review stops.
+/// opens no round, so the review stops when it holds back a file the round didn't, or when its
+/// worker still has a change to make.
 fn close_saying_held_back(
     space: &Space,
     worktree: &str,
@@ -893,13 +894,31 @@ fn close_saying_held_back(
     }
     // One that the round held back too, and that's as it was, isn't the worker's fix.
     held_back.retain(|file| !round.held_back.contains(file));
-    let Some(said) = held_back::said(&held_back).filter(|_| unchanged) else {
-        return Ok(None);
+    let detail = match held_back::said(&held_back) {
+        _ if !unchanged => return Ok(None),
+        Some(said) => format!(
+            "the delivery after round {} changed nothing a reviewer reads, and {said}. Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`",
+            round.n
+        ),
+        None => {
+            let mut owed = debt::of(space, worktree, rounds)?.ids();
+            // Work that differs from the last delivery, and not from the round that found these.
+            if owed.is_empty() {
+                let (threads, _) = findings::threads(space, worktree, round.n)?;
+                let fixes = to_fix(space, worktree, round.n, &threads)?;
+                let left = fixes.iter().filter(|fix| !fix.declined());
+                owed.extend(left.map(|fix| fix.finding.id.clone()));
+            }
+            if owed.is_empty() {
+                return Ok(None);
+            }
+            format!(
+                "the delivery after round {} changed nothing, and its worker still has {} to fix",
+                round.n,
+                findings::joined(&owed)
+            )
+        }
     };
-    let detail = format!(
-        "the delivery after round {} changed nothing a reviewer reads, and {said}. Its worker commits a file the work needs, or the engineer runs `heelr review start --include <path> --read`",
-        round.n
-    );
     Ok(
         fixes::last_delivered(space, &round.root)?.map(|run| Closed {
             run,
@@ -1432,13 +1451,19 @@ mod tests {
 
     #[test]
     fn a_clean_round_waits_for_no_passed_on_fix_the_delivered_work_already_has() {
-        let ends = ends_after(|_, space, repo| {
-            deliver_a_fix(space, repo);
-            pass_on(space, repo, "F1", Action::Fix);
-            say_fixed(space, repo, 10);
+        // Whatever the engineer has decided since and not sent, which changes nothing yet.
+        let ends = [None, Some(Action::Fix), Some(Action::Leave)].map(|unsent| {
+            ends_after(|_, space, repo| {
+                deliver_a_fix(space, repo);
+                pass_on(space, repo, "F1", Action::Fix);
+                if let Some(action) = unsent {
+                    decide(space, repo.path(), "F1", Some((action, None, None)), 10).unwrap();
+                }
+                say_fixed(space, repo, 10);
+            })
         });
 
-        assert_eq!(ends[0], Some(Close::Ready));
+        assert_eq!(ends.map(|ends| ends[0]), [Some(Close::Ready); 3]);
     }
 
     #[test]

@@ -15,7 +15,7 @@ mod agents;
 mod debt;
 mod delivery;
 #[cfg(test)]
-mod fixture;
+pub(crate) mod fixture;
 mod late;
 mod resume;
 mod retry;
