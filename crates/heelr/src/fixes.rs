@@ -105,15 +105,8 @@ fn ids_in(text: &str) -> BTreeSet<String> {
     ids
 }
 
-/// Hands `fixes`, threads of `round`, back to the worker of the run last delivered in the
-/// round's worktree. Heelr writes them to a file first, and the file says they went back,
-/// so a line that isn't sent leaves none. `written` holds the ids the round's file already
-/// has: the worker's line then names only the others, and a line that isn't sent leaves
-/// the file as it was. `others` are the findings still open that it doesn't ask for, which the
-/// file lists. [`send`] says how they reach the worker. With no run delivered in
-/// the worktree, the review was started by hand: nothing goes back, and the findings wait
-/// for the engineer. Nothing goes back to a run that `heelr run done` ended either, so a
-/// review still going when the run ended doesn't start its worker again.
+/// Hands `fixes`, threads of `round`, back to the worker of the run last delivered in its worktree.
+/// `others` are open and not asked for. docs/review.md: "The watcher's part as built".
 #[expect(
     clippy::too_many_arguments,
     reason = "each caller has every part already, and a struct would only regroup them"
