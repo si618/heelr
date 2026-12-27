@@ -23,6 +23,7 @@ fn report_progress_appends_to_the_log_of_the_workers_space() {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
     assert_eq!(progress, expected);
     assert_eq!(records, [expected]);

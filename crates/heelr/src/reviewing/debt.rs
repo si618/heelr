@@ -1,0 +1,536 @@
+//! What a run's worker still owes its review: each change it was given, in a round's findings, a
+//! submission, or through the drover, until a delivery that began after it can hold it. The end of
+//! a round, a watcher that starts, and the end of the worker's turn all ask here.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::findings;
+use crate::fixes;
+use crate::git;
+use crate::review::{self, Round};
+use crate::run::{self, Progress};
+use crate::state::Space;
+use crate::threads::{self, Thread};
+use crate::waiting;
+
+/// What the worker of a review was given and hasn't delivered.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Debt {
+    /// Whether the worker has a change to make, or one it made to deliver.
+    waits: bool,
+    /// The threads the worker says it fixed, by id, with nothing changed that could be the fix.
+    claimed: Vec<String>,
+    /// Whether the watcher has to look again at each heartbeat, because the change isn't one of
+    /// the latest round's findings.
+    pub is_watched: bool,
+}
+
+impl Debt {
+    /// Whether the review can't end as ready.
+    pub(super) const fn is_owed(&self) -> bool {
+        self.waits || !self.claimed.is_empty()
+    }
+}
+
+/// Where the change of one thread stands.
+enum Change {
+    /// The worker has it to make or to deliver.
+    Waits,
+    /// The worker says it's made, and the work is as it was when the change was asked for.
+    Claimed,
+    /// The worker owes nothing: it turned the change down, or had delivered it already.
+    Settled,
+}
+
+/// What the worker owes the review of `worktree`, whose rounds are `rounds`.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::State`] when a log or a file of the review can't be read, and
+/// the error `git` reports when it can't compare the work.
+pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Debt> {
+    let Some(last) = rounds.last() else {
+        return Ok(Debt::default());
+    };
+    let delivered = fixes::delivered_in(space, &last.root)?;
+    let is_open = |went: &u64| delivered.iter().all(|it| it.began_at() <= *went);
+    let mut handed = BTreeMap::new();
+    for round in rounds {
+        if let Some(went) = fixes::handed_at(space, worktree, round.n).filter(is_open) {
+            let ids = fixes::written(space, worktree, round.n)?;
+            handed.extend(ids.into_iter().map(|id| (id, went)));
+        }
+    }
+    let entries = waiting::as_sent(space, worktree, findings::entries(space, worktree)?)?;
+    let ids: BTreeSet<String> = handed.keys().cloned().collect();
+    let mut debt = Debt::default();
+    for thread in threads::all(&entries, &ids) {
+        let given = thread.given_at.filter(is_open);
+        let handed = thread.ids.iter().filter_map(|id| handed.get(id).copied());
+        let Some(went) = handed.chain(given).max() else {
+            continue;
+        };
+        match change(space, rounds, delivered.first(), &thread, went)? {
+            Change::Waits => {
+                debt.waits = true;
+                debt.is_watched |= given.is_some() || thread.round < last.n;
+            }
+            Change::Claimed => debt.claimed.push(thread.id),
+            Change::Settled => {}
+        }
+    }
+    Ok(debt)
+}
+
+/// Where the change that `thread` gave the worker at `went` stands. `last` is the last delivery.
+fn change(
+    space: &Space,
+    rounds: &[Round],
+    last: Option<&Progress>,
+    thread: &Thread,
+    went: u64,
+) -> anyhow::Result<Change> {
+    if thread.owed {
+        return Ok(Change::Waits);
+    }
+    if !thread.fixed || thread.fixed_at < Some(went) {
+        return Ok(Change::Settled);
+    }
+    let Some(last) = last.filter(|last| run::unchanged(space, last) == Some(true)) else {
+        return Ok(Change::Waits);
+    };
+    // The drover can record a fix after the worker delivered it.
+    let read = rounds.iter().find(|round| round.n == thread.round);
+    if let (Some(round), Some(tree)) = (read, &last.tree)
+        && last.at > round.at
+        && !git::changes(&round.root, &round.snapshot, tree)?.is_empty()
+    {
+        return Ok(Change::Settled);
+    }
+    Ok(Change::Claimed)
+}
+
+/// Why the review of `run` stops when its worker's turn ends as the work stands: the worker says
+/// it fixed something, and changed and delivered nothing. `None` when it doesn't.
+///
+/// # Errors
+///
+/// As [`of`], and when the space's progress can't be read.
+pub(crate) fn claimed(space: &Space, run: &str) -> anyhow::Result<Option<String>> {
+    let Some(root) = fixes::delivered_at(space, run)? else {
+        return Ok(None);
+    };
+    let worktree = review::worktree_name(&root);
+    let rounds = review::rounds(space, &worktree, &root)?;
+    let claimed = of(space, &worktree, &rounds)?.claimed;
+    Ok((!claimed.is_empty()).then(|| {
+        format!(
+            "its worker says it fixed {}, and ended its turn with nothing changed or delivered",
+            findings::joined(&claimed)
+        )
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::fs;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use tempfile::TempDir;
+
+    use super::super::fixture::*;
+    use super::super::unstarted::GRACE_MS;
+    use super::super::{Close, Said, of_run, owed_at_start, retry, turn_ended};
+    use super::*;
+    use crate::ask::ask;
+    use crate::comments::{self, Said as Words};
+    use crate::decisions::{On, Relay, relay as relay_to};
+    use crate::findings::{Proposal, Report, Reviewer, Severity};
+    use crate::hc::fake::{FakeHc, reported};
+    use crate::record::Action;
+    use crate::reviewer::fixture::{name_of, reviewed};
+    use crate::submit;
+    use crate::threads::fixture::log;
+
+    fn ended(said: &Said) -> Option<Close> {
+        said.closed.as_ref().map(|closed| closed.close)
+    }
+
+    /// Has each reviewer of the latest round find nothing, and gives how the round ended.
+    fn find_nothing(hc: &FakeHc, space: &Space, repo: &TempDir, at: u64) -> Option<Close> {
+        for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
+            findings::done(space, repo.path(), None, reviewer, None, at).unwrap();
+        }
+        ended(&turn_ended(hc, space, "sp1", &reviewer_of(repo), None, at))
+    }
+
+    /// How the review ends once `heelr run deliver`, begun at 8, gets a clean round of its own,
+    /// when `during` ran as the checks did, and how it ends after the next delivery.
+    fn ends_after_checks(
+        during: impl Fn(&FakeHc, &Space, &TempDir),
+    ) -> (usize, [Option<Close>; 2]) {
+        let (state, repo, space) = confirmed();
+        let checks = r#"{"checks": [["just", "verify"]]}"#;
+        fs::write(repo.path().join(".heelr.json"), checks).unwrap();
+        let mut hc = with_worker();
+        hc.own_address = Some("t3".to_string());
+        let clock = Cell::new(8);
+
+        run::deliver(
+            &hc,
+            state.path(),
+            repo.path(),
+            None,
+            || clock.get(),
+            |_, _| {
+                during(&hc, &space, &repo);
+                clock.set(10);
+                Ok(Some(0))
+            },
+        )
+        .unwrap();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 11);
+        of_run(&hc, &space, "sp1", "fix-anchors", 11);
+        let rounds = rounds_of(&space, &repo).len();
+        let first = find_nothing(&hc, &space, &repo, 12);
+        fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver_at(&space, Some(repo.path()), 13);
+        of_run(&hc, &space, "sp1", "fix-anchors", 14);
+
+        (rounds, [first, find_nothing(&hc, &space, &repo, 15)])
+    }
+
+    #[test]
+    fn a_delivery_that_began_before_the_findings_went_gets_a_round_and_is_not_their_fix() {
+        let ends = ends_after_checks(|hc, space, repo| {
+            turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+        });
+
+        assert_eq!(ends, (2, [None, Some(Close::Ready)]));
+    }
+
+    /// Hands F1 back with a watcher that ends at `moment`.
+    fn hand_back_ending(hc: &FakeHc, space: &Space, repo: &TempDir, moment: &'static str) {
+        hc.ends_at.set(moment);
+        let step = || turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+        let ended = catch_unwind(AssertUnwindSafe(step));
+        hc.ends_at.set("");
+        assert!(ended.is_err());
+    }
+
+    /// What a watcher that starts does at its first heartbeat, at `at`.
+    fn starts_again(hc: &FakeHc, space: &Space, at: u64) -> Said {
+        let owed = owed_at_start(space, "fix-anchors").unwrap().unwrap();
+        retry(hc, space, "sp1", &owed, at)
+    }
+
+    #[test]
+    fn findings_sent_as_the_watcher_ended_are_owed_and_go_once() {
+        let (_state, repo, space) = confirmed();
+        let mut hc = with_worker();
+        hand_back_ending(&hc, &space, &repo, "after send");
+        hc.terminals.last_mut().unwrap().turn = 2;
+
+        let started = starts_again(&hc, &space, 60_000);
+        include_and_find_nothing(&space, &repo, 60_001);
+        let clean = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 60_002);
+
+        assert_eq!((ended(&started), ended(&clean)), (None, None));
+        assert_eq!(hc.sent.borrow().len(), 1);
+    }
+
+    #[test]
+    fn findings_the_watcher_ended_before_typing_stop_the_review_as_not_taken() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        hand_back_ending(&hc, &space, &repo, "before send");
+
+        let waits = starts_again(&hc, &space, 10);
+        let stops = starts_again(&hc, &space, 9 + GRACE_MS);
+
+        assert_eq!(waits.closed, None);
+        assert_eq!(
+            stops.closed,
+            closed(
+                Close::Stopped,
+                "its worker didn't take F1 from round 1: its agent didn't start a turn on the line, which might wait in its prompt"
+            )
+        );
+    }
+
+    /// What a watcher that starts says, when the last ended as it started the worker again and
+    /// `lives` says whether that worker lives.
+    fn restarted_as_the_watcher_ended(lives: bool) -> Said {
+        let (_state, repo, space) = confirmed();
+        let mut hc = watcher();
+        hc.templates.push(crate::hc::WORKER_TEMPLATE.to_string());
+        hand_back_ending(&hc, &space, &repo, "after start");
+        if lives {
+            hc.terminals
+                .push(crate::fixes::fixture::worker("t99", "fix-anchors"));
+        }
+        let said = starts_again(&hc, &space, 60_000);
+        assert_eq!(hc.launched.borrow().len(), 1);
+        said
+    }
+
+    #[test]
+    fn a_worker_started_again_as_the_watcher_ended_has_the_findings_while_it_lives() {
+        let lives = restarted_as_the_watcher_ended(true);
+        let gone = restarted_as_the_watcher_ended(false);
+
+        assert_eq!(lives.closed, None);
+        assert_eq!(
+            gone.closed,
+            closed(
+                Close::Stopped,
+                "its worker didn't take F1 from round 1: the watcher ended as it started the worker again"
+            )
+        );
+    }
+
+    #[test]
+    fn findings_whose_record_cannot_be_written_do_not_go_until_it_can() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        let handed = space.handed(&name_of(&repo), 1);
+        fs::create_dir(&handed).unwrap();
+
+        let refused = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        let sent = hc.sent.borrow().len();
+        fs::remove_dir(&handed).unwrap();
+        retry(&hc, &space, "sp1", &refused.owed.unwrap(), 10);
+
+        assert_eq!((sent, hc.sent.borrow().len()), (0, 1));
+    }
+
+    #[test]
+    fn findings_whose_line_failed_leave_no_record_and_go_at_the_next_heartbeat() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        hc.refuse_sends.set(1);
+
+        let failed = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        let name = name_of(&repo);
+        let kept = [
+            space.handed(&name, 1),
+            space.unstarted(&name, 1),
+            space.fixes(&name, 1),
+        ]
+        .map(|path| path.exists());
+        retry(&hc, &space, "sp1", &failed.owed.unwrap(), 10);
+
+        assert_eq!(kept, [false; 3]);
+        assert_eq!(hc.sent.borrow().len(), 1);
+    }
+
+    #[test]
+    fn findings_handed_back_before_heelr_was_updated_are_owed_until_the_next_delivery() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        // An older watcher wrote when the last delivery was made, which was at 1.
+        fs::write(space.handed(&name_of(&repo), 1), "1").unwrap();
+
+        let ends = ends_by_hand(&hc, &space, &repo);
+
+        assert_eq!(ends, [None, Some(Close::Ready)]);
+    }
+
+    #[test]
+    fn a_clean_round_ends_the_review_once_the_worker_turned_its_findings_down() {
+        let (_state, repo, space, hc) = answered(Proposal::Wontfix);
+
+        let ends = ends_by_hand(&hc, &space, &repo);
+
+        assert_eq!(ends[0], Some(Close::Ready));
+    }
+
+    #[test]
+    fn a_clean_round_does_not_end_on_a_finding_marked_fixed_with_nothing_changed() {
+        let (_state, repo, space, hc) = answered(Proposal::Fixed);
+
+        let ends = ends_by_hand(&hc, &space, &repo);
+
+        assert_eq!(ends, [None, Some(Close::Ready)]);
+    }
+
+    fn debt_of(space: &Space, repo: &TempDir) -> Debt {
+        of(space, &name_of(repo), &rounds_of(space, repo)).unwrap()
+    }
+
+    /// [`deliver_at`], with the tree of the work.
+    fn deliver_tree(space: &Space, repo: &TempDir, at: u64) {
+        let delivery = Progress {
+            tree: run::work_tree(space, repo.path()),
+            ..progress_at(repo.path(), at)
+        };
+        space.progress().append(&delivery).unwrap();
+    }
+
+    #[test]
+    fn a_finding_fixed_before_a_later_one_of_its_round_went_is_not_claimed_again() {
+        let (_state, repo, space, hc) = handed_back_with_one_not_judged();
+        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+        deliver_tree(&space, &repo, 11);
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 12).unwrap();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 13);
+        let has_the_second = debt_of(&space, &repo);
+        findings::reply(&space, repo.path(), "F2", Proposal::Wontfix, "no", 14).unwrap();
+
+        assert!(has_the_second.is_owed());
+        assert_eq!(debt_of(&space, &repo), Debt::default());
+    }
+
+    #[test]
+    fn a_finding_marked_fixed_is_claimed_in_a_round_no_delivery_came_after() {
+        let (_state, repo, space) = reviewed();
+        deliver_tree(&space, &repo, 1);
+        // The round differs from the delivery by the file the engineer included.
+        include_and_find_nothing(&space, &repo, 2);
+        findings::record(&space, repo.path(), None, on_line(1), 3).unwrap();
+        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        let brief = space.verifier_brief(&name_of(&repo), 2);
+        crate::state::write_whole(&brief, "brief").unwrap();
+        turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 5);
+        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 6).unwrap();
+
+        assert_eq!(debt_of(&space, &repo).claimed, ["F1"]);
+    }
+
+    #[test]
+    fn a_heartbeat_ends_the_review_once_the_worker_turns_its_change_down() {
+        let handed = |hc: &FakeHc, space: &Space, repo: &TempDir| {
+            turn_ended(hc, space, "sp1", &verifier_of(repo), None, 9);
+            include_and_find_nothing(space, repo, 11);
+        };
+        let passed_on = |_: &FakeHc, space: &Space, repo: &TempDir| {
+            let relay = Relay {
+                action: Action::Fix,
+                words: "y".to_string(),
+                passed_on: true,
+            };
+            relay_to(space, repo.path(), "F1", &relay, 9).unwrap();
+        };
+        type Gives<'a> = &'a dyn Fn(&FakeHc, &Space, &TempDir);
+
+        let ends = [&handed as Gives, &passed_on].map(|gives| {
+            let (_state, repo, space) = confirmed();
+            let hc = with_worker();
+            gives(&hc, &space, &repo);
+            let waits = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 12);
+            findings::reply(&space, repo.path(), "F1", Proposal::Wontfix, "no", 13).unwrap();
+            let said = waits.owed.map(|owed| retry(&hc, &space, "sp1", &owed, 14));
+            said.and_then(|said| ended(&said))
+        });
+
+        assert_eq!(ends, [Some(Close::Ready); 2]);
+    }
+
+    #[test]
+    fn claimed_is_nothing_for_a_run_whose_worktree_another_run_was_delivered_in_since() {
+        let (_state, repo, space) = confirmed();
+        deliver_tree(&space, &repo, 1);
+        let theirs = Progress {
+            run: "other-work".to_string(),
+            tree: run::work_tree(&space, repo.path()),
+            ..progress_at(repo.path(), 1)
+        };
+        space.progress().append(&theirs).unwrap();
+        let mut hc = with_worker();
+        hc.terminals
+            .push(crate::fixes::fixture::worker("t4", "other-work"));
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+
+        let claims = ["other-work", "fix-anchors"].map(|run| claimed(&space, run).unwrap());
+
+        assert_eq!(claims.map(|why| why.is_some()), [true, false]);
+    }
+
+    /// Comments on the work of `fix-anchors`, whose round 1 found nothing.
+    fn commented() -> (TempDir, TempDir, Space, FakeHc) {
+        let (state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 2).unwrap();
+        comments::add(&space, repo.path(), words(), 5).unwrap();
+        (state, repo, space, with_worker())
+    }
+
+    fn words() -> Words {
+        Words {
+            file: Some("work.txt".to_string()),
+            line: Some(2),
+            body: "name this".to_string(),
+            ..Words::default()
+        }
+    }
+
+    /// How a clean round opened by hand ends the review, and how the next delivery then does.
+    fn ends_by_hand(hc: &FakeHc, space: &Space, repo: &TempDir) -> [Option<Close>; 2] {
+        include_and_find_nothing(space, repo, 11);
+        let clean = turn_ended(hc, space, "sp1", &reviewer_of(repo), None, 12);
+        deliver_at(space, Some(repo.path()), 13);
+        [clean, of_run(hc, space, "sp1", "fix-anchors", 14)].map(|said| ended(&said))
+    }
+
+    #[test]
+    fn a_clean_round_waits_for_a_change_a_sent_comment_asks_for() {
+        let (_state, repo, space, hc) = commented();
+        submit::fixture::send(&hc, &space, repo.path(), 6).unwrap();
+
+        let ends = ends_by_hand(&hc, &space, &repo);
+
+        assert_eq!(ends, [None, Some(Close::Ready)]);
+    }
+
+    #[test]
+    fn a_clean_round_waits_for_a_change_an_older_submission_asks_for() {
+        let up = r#"{"record":"mark","on":"F1","at":8,"mark":"up"}"#;
+        let ends = [r#""marks":["F1"]"#, r#""agreed":["F1"]"#].map(|asks| {
+            let (_state, repo, space) = reviewed();
+            deliver(&space, Some(repo.path()));
+            let note = Report {
+                severity: Severity::Note,
+                ..on_line(1)
+            };
+            findings::record(&space, repo.path(), None, note, 2).unwrap();
+            findings::done(&space, repo.path(), None, Reviewer::Standards, None, 2).unwrap();
+            findings::reply(&space, repo.path(), "F1", Proposal::WillChange, "x", 7).unwrap();
+            let sent = format!(
+                r#"{{"record":"submission","id":"S1","round":1,"at":9,"verdict":"request-changes","comments":[],{asks}}}"#
+            );
+            log(&space, &repo, &[up, &sent]);
+            ends_by_hand(&with_worker(), &space, &repo)
+        });
+
+        assert_eq!(ends, [const { [None, Some(Close::Ready)] }; 2]);
+    }
+
+    #[test]
+    fn a_clean_round_waits_for_no_question() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let hc = with_worker();
+        ask(&hc, &space, "sp1", repo.path(), None::<On>, words(), 5).unwrap();
+
+        let ends = ends_by_hand(&hc, &space, &repo);
+
+        assert_eq!(ends[0], Some(Close::Ready));
+    }
+
+    #[test]
+    fn a_submission_held_for_a_blocked_worker_is_owed_from_when_it_went() {
+        let (_state, repo, space, mut hc) = commented();
+        hc.terminals.last_mut().unwrap().status = Some(reported("blocked"));
+        submit::fixture::send(&hc, &space, repo.path(), 6).unwrap();
+        deliver_at(&space, Some(repo.path()), 7);
+        hc.terminals.last_mut().unwrap().status = Some(reported("working"));
+        crate::waiting::deliver(&hc, &space, "sp1", 8).unwrap();
+
+        let ends = ends_by_hand(&hc, &space, &repo);
+
+        assert_eq!(ends, [None, Some(Close::Ready)]);
+    }
+}

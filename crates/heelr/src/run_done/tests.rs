@@ -53,6 +53,7 @@ fn delivered_in(root: &Path, folder: &Path) {
             starts: false,
             folder: Some(folder.to_path_buf()),
             tree: None,
+            began: None,
         })
         .unwrap();
 }

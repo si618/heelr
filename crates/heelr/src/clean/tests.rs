@@ -81,6 +81,7 @@ fn left(space: &Space, run: &str, kind: Kind, at: u64) {
                 starts: false,
                 folder: None,
                 tree: None,
+                began: None,
             })
             .unwrap();
     }

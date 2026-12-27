@@ -9,8 +9,8 @@ use std::io;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::fixes::HandedBack;
-use crate::hc::{AgentState, Hc};
+use crate::fixes::{HandedBack, NOT_STARTED, Reached, Undo};
+use crate::hc::{AgentState, Detail, Hc, RUN_LABEL, Role, live_terminals, task_not_sent};
 use crate::state::{Space, write_whole};
 
 /// How long after the line the watcher waits for the worker to start a turn on it.
@@ -22,7 +22,7 @@ pub(super) const GRACE_MS: u64 = 30_000;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Unstarted {
     pub run: String,
-    /// The worker's terminal.
+    /// The worker's terminal. Empty for a worker that Heelr was starting again.
     pub address: String,
     /// The findings the line names, by id.
     pub findings: Vec<String>,
@@ -30,6 +30,30 @@ pub(super) struct Unstarted {
     pub turn: u64,
     /// When the line was typed, in milliseconds since the Unix epoch.
     pub at: u64,
+}
+
+impl Unstarted {
+    /// Why the worker didn't take the findings.
+    pub(super) fn why(&self) -> &'static str {
+        if self.address.is_empty() {
+            "the watcher ended as it started the worker again"
+        } else {
+            NOT_STARTED
+        }
+    }
+
+    /// The line the watcher writes when the worker didn't take the findings.
+    pub(super) fn not_taken(&self) -> String {
+        let (run, ids) = (&self.run, self.findings.join(", "));
+        if self.address.is_empty() {
+            return format!("run `{run}` has no worker that took {ids}: {}", self.why());
+        }
+        format!(
+            "run `{run}` in terminal {} started no turn on the line that handed {ids} back\n{}",
+            self.address,
+            task_not_sent(&self.address, Some(self.why()))
+        )
+    }
 }
 
 /// What came of a line a worker hadn't started a turn on.
@@ -79,12 +103,48 @@ pub(super) fn note(
     Ok(write_whole(&path, &text)?)
 }
 
+/// Records, before findings `ids` of round `n` go to the worker of `run`, that they might not
+/// reach it. The caller undoes it once it knows, so only a watcher that ends first leaves it.
+pub(super) fn expect(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    worktree: &str,
+    n: u32,
+    (run, ids): (String, Vec<String>),
+    at: u64,
+) -> anyhow::Result<Undo> {
+    let worker = worker_of(hc, space_id, &run)?;
+    let undo = Undo::of(space.unstarted(worktree, n));
+    let going = HandedBack {
+        run,
+        findings: ids,
+        reached: Reached::Live,
+        line_sent: false,
+        reason: None,
+        turn: worker.as_ref().map_or(0, |worker| worker.turn),
+        address: worker.map(|worker| worker.address).unwrap_or_default(),
+    };
+    note(space, worktree, n, &going, at)?;
+    Ok(undo)
+}
+
+/// The live terminal in which an agent reports as the worker of `run`.
+fn worker_of(hc: &impl Hc, space_id: &str, run: &str) -> anyhow::Result<Option<Detail>> {
+    Ok(live_terminals(hc, space_id)?.into_iter().find(|terminal| {
+        terminal.status.is_some()
+            && terminal.has_role(&Role::Worker)
+            && terminal.has_label(RUN_LABEL, run)
+    }))
+}
+
 /// Looks at the worker that round `n` of the review of `worktree` handed findings to, when
 /// it hadn't started a turn on the line. `None` when no such line waits. Once the worker
 /// took it, or the grace passed, the record goes.
 pub(super) fn look(
     hc: &impl Hc,
     space: &Space,
+    space_id: &str,
     worktree: &str,
     n: u32,
     at: u64,
@@ -101,10 +161,13 @@ pub(super) fn look(
         return Ok(None);
     };
     // A terminal `hc` no longer knows, or one whose program ended, took nothing.
-    let live = hc
-        .terminal(&unstarted.address)
-        .ok()
-        .filter(|detail| !detail.is_finished());
+    let live = if unstarted.address.is_empty() {
+        worker_of(hc, space_id, &unstarted.run)?
+    } else {
+        hc.terminal(&unstarted.address)
+            .ok()
+            .filter(|detail| !detail.is_finished())
+    };
     let took = live.as_ref().is_some_and(|detail| {
         detail.turn > unstarted.turn
             || detail
@@ -135,7 +198,7 @@ mod tests {
     fn look_finds_nothing_when_no_line_waits() {
         let (_state, _repo, space) = reviewed();
 
-        let look = look(&with_worker(), &space, "work", 1, 5).unwrap();
+        let look = look(&with_worker(), &space, "sp1", "work", 1, 5).unwrap();
 
         assert_eq!(look, None);
     }
@@ -145,7 +208,7 @@ mod tests {
         let (_state, _repo, space) = reviewed();
         write_whole(&space.unstarted("work", 1), "not json").unwrap();
 
-        let look = look(&with_worker(), &space, "work", 1, 5).unwrap();
+        let look = look(&with_worker(), &space, "sp1", "work", 1, 5).unwrap();
 
         assert_eq!(look, None);
         assert!(!space.unstarted("work", 1).exists());
@@ -173,7 +236,7 @@ mod tests {
         hc.terminals[1].turn = 2;
 
         note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
-        let look = look(&hc, &space, "work", 1, 7 + GRACE_MS).unwrap();
+        let look = look(&hc, &space, "sp1", "work", 1, 7 + GRACE_MS).unwrap();
 
         assert_matches!(look, Some(Look::Taken(_)));
     }
@@ -185,7 +248,7 @@ mod tests {
         note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
 
         note(&space, "work", 1, &handed(&["F2"], 1), 20).unwrap();
-        let look = look(&hc, &space, "work", 1, 7 + GRACE_MS).unwrap();
+        let look = look(&hc, &space, "sp1", "work", 1, 7 + GRACE_MS).unwrap();
 
         let expected = Unstarted {
             run: "fix-anchors".to_string(),
@@ -208,7 +271,7 @@ mod tests {
         note(&space, "work", 1, &elsewhere, 7).unwrap();
 
         note(&space, "work", 1, &handed(&["F2"], 1), 20).unwrap();
-        let look = look(&hc, &space, "work", 1, 20 + GRACE_MS).unwrap();
+        let look = look(&hc, &space, "sp1", "work", 1, 20 + GRACE_MS).unwrap();
 
         let expected = Unstarted {
             run: "fix-anchors".to_string(),
@@ -226,7 +289,7 @@ mod tests {
         let hc = with_worker();
 
         note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
-        let look = look(&hc, &space, "work", 1, 7 + GRACE_MS).unwrap();
+        let look = look(&hc, &space, "sp1", "work", 1, 7 + GRACE_MS).unwrap();
 
         let expected = Unstarted {
             run: "fix-anchors".to_string(),

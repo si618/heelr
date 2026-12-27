@@ -182,9 +182,17 @@ pub(crate) struct FakeHc {
     /// The status `terminal` reports for the terminal `start` made, each time it's
     /// asked, in order. After the last, it reports the last again.
     pub started_status: RefCell<std::collections::VecDeque<Option<Reported>>>,
+    /// The moment the program that calls `hc` ends, by a panic: `before send`, `after send`,
+    /// or `after start`. An empty one never comes.
+    pub ends_at: Cell<&'static str>,
 }
 
 impl FakeHc {
+    /// Ends the program that calls `hc`, when `moment` is when it ends.
+    fn at(&self, moment: &str) {
+        assert_ne!(self.ends_at.get(), moment, "the program ended");
+    }
+
     /// Records `call`, with whether another handle holds the lock on `lock_file`.
     fn watch(&self, call: &'static str) {
         let Some(path) = &self.lock_file else {
@@ -370,6 +378,7 @@ impl Hc for FakeHc {
             });
         }
         self.launched.borrow_mut().push(launch.clone());
+        self.at("after start");
         Ok(Started {
             address: "t99".to_string(),
             first_message: self.first_message.clone(),
@@ -438,9 +447,11 @@ impl Hc for FakeHc {
                 stderr: "blocked".to_string(),
             });
         }
+        self.at("before send");
         self.sent
             .borrow_mut()
             .push((address.to_string(), text.to_string()));
+        self.at("after send");
         Ok(Typed {
             started: Some(!self.not_started.get()),
         })

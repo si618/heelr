@@ -80,6 +80,7 @@ fn progress_writes_ready_only_on_the_record_run_ready_makes() {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
 
     let plain = serde_json::to_string(&record(false)).unwrap();
@@ -107,6 +108,7 @@ fn latest_progress_keeps_the_last_record_for_each_run() {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
     for progress in [
         record("a", 1, Some(10)),
@@ -140,6 +142,7 @@ fn last_deliveries_gives_each_run_what_last_delivery_gives_it() {
         starts: false,
         folder: work.map(Path::to_path_buf),
         tree: work.and_then(|work| work_tree(&space, work)),
+        began: None,
     };
     let status = |run: &str, at| Progress {
         run: run.to_string(),
@@ -150,6 +153,7 @@ fn last_deliveries_gives_each_run_what_last_delivery_gives_it() {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
     for progress in [
         delivery("standing", 1, None),
@@ -203,6 +207,7 @@ fn last_delivery_compared_says_whether_it_compared_the_work() {
         starts: false,
         folder: Some(work.path().to_path_buf()),
         tree: work_tree(&space, work.path()),
+        began: None,
     };
     let status = Progress {
         at: 2,

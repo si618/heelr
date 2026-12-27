@@ -111,6 +111,10 @@ fn ids_in(text: &str) -> BTreeSet<String> {
 /// the worktree, the review was started by hand: nothing goes back, and the findings wait
 /// for the engineer. Nothing goes back to a run that `heelr run done` ended either, so a
 /// review still going when the run ended doesn't start its worker again.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each caller has every part already, and a struct would only regroup them"
+)]
 pub(crate) fn hand_back(
     hc: &impl Hc,
     space: &Space,
@@ -119,6 +123,7 @@ pub(crate) fn hand_back(
     round: &Round,
     fixes: &[&Judged],
     written: &BTreeSet<String>,
+    at: u64,
 ) -> Result<Option<HandedBack>, Error> {
     let Some(run) = run_in(space, round)? else {
         return Ok(None);
@@ -155,9 +160,10 @@ pub(crate) fn hand_back(
         pointer: &pointer,
     };
     let live = live_terminals(hc, space_id)?;
-    let before = last_at(space, &round.root)?.unwrap_or_default();
-    let sent = send(hc, space, space_id, live, worktree, round, run, &parcel)?;
-    write_whole(&space.handed(worktree, round.n), &before.to_string())?;
+    // Written before the line goes, so a watcher that ends in between leaves the record.
+    let handed = Undo::write(space.handed(worktree, round.n), &at.to_string())?;
+    let sent = send(hc, space, space_id, live, worktree, round, run, &parcel)
+        .inspect_err(|_| handed.undo())?;
     Ok(Some(HandedBack {
         run: sent.run,
         address: sent.address,
@@ -167,6 +173,37 @@ pub(crate) fn hand_back(
         reason: sent.reason,
         turn: sent.turn,
     }))
+}
+
+/// A file that was written before a line went, and what it held until then.
+pub(crate) struct Undo {
+    path: PathBuf,
+    before: Option<String>,
+}
+
+impl Undo {
+    /// What `path` holds now, for a caller that writes it next.
+    pub(crate) fn of(path: PathBuf) -> Self {
+        let before = fs::read_to_string(&path).ok();
+        Self { path, before }
+    }
+
+    fn write(path: PathBuf, text: &str) -> Result<Self, Error> {
+        let undo = Self::of(path);
+        write_whole(&undo.path, text)?;
+        Ok(undo)
+    }
+
+    /// Puts back what the file held, or removes the file when there was none.
+    pub(crate) fn undo(&self) {
+        let _ = match &self.before {
+            Some(before) => write_whole(&self.path, before),
+            None => fs::remove_file(&self.path).map_err(|source| Error::State {
+                path: self.path.clone(),
+                source,
+            }),
+        };
+    }
 }
 
 /// What a worker is sent: a file in the space's state folder, and the one line that names
@@ -234,15 +271,8 @@ pub(crate) fn send(
 
     let (path, pointer) = (parcel.path, parcel.pointer);
     // A line that isn't sent leaves the file saying what went back before, or leaves none.
-    let before = fs::read_to_string(path).ok();
-    let removing = |_: &Error| match &before {
-        Some(before) => {
-            let _ = write_whole(path, before);
-        }
-        None => {
-            let _ = fs::remove_file(path);
-        }
-    };
+    let before = Undo::of(path.to_path_buf());
+    let removing = |_: &Error| before.undo();
     let left = space.left(worktree, round.n);
     match worker {
         Some(worker) if worker.status.is_some() => {
@@ -416,30 +446,25 @@ pub(crate) fn delivery_of(space: &Space, round: &Round) -> Result<Option<Progres
         .find(|progress| progress.at <= round.at))
 }
 
-/// When a run was last delivered in the worktree whose top folder is `root`.
-fn last_at(space: &Space, root: &Path) -> Result<Option<u64>, Error> {
-    Ok(last_in(space, root)?.map(|progress| progress.at))
+/// When findings of round `n` of the review of `worktree` last went to the worker. `None` when
+/// none did, as in a round kept for the engineer. A file from before 2026-12-27 holds when the
+/// last delivery before them was made, and a later delivery is their fix by either time.
+pub(crate) fn handed_at(space: &Space, worktree: &str, n: u32) -> Option<u64> {
+    let handed = fs::read_to_string(space.handed(worktree, n)).ok()?;
+    handed.parse().ok()
 }
 
-/// The last delivery in the worktree whose top folder is `root`.
-pub(crate) fn last_in(space: &Space, root: &Path) -> Result<Option<Progress>, Error> {
-    Ok(delivered_in(space, root)?.into_iter().next())
-}
-
-/// Whether the worker got findings of one of `rounds` of the review of `worktree`, at `root`,
-/// and no run was delivered there since. A round kept for the engineer gave it none.
-pub(crate) fn owes_a_delivery(
-    space: &Space,
-    worktree: &str,
-    root: &Path,
-    rounds: &[Round],
-) -> anyhow::Result<bool> {
-    let last = last_at(space, root)?;
-    Ok(rounds.iter().any(|round| {
-        let handed = fs::read_to_string(space.handed(worktree, round.n)).ok();
-        let before = handed.and_then(|text| text.parse::<u64>().ok());
-        before.is_some() && last <= before
-    }))
+/// The top folder of the worktree `run` was last delivered in, when no other run was since.
+pub(crate) fn delivered_at(space: &Space, run: &str) -> anyhow::Result<Option<PathBuf>> {
+    let records = space.progress().read::<Progress>()?.records;
+    let last = records.into_iter().rfind(|it| it.ready && it.run == run);
+    let root = last
+        .and_then(|it| it.folder)
+        .and_then(|folder| git::root(&folder).ok());
+    Ok(match root {
+        Some(root) if last_delivered(space, &root)?.as_deref() == Some(run) => Some(root),
+        _ => None,
+    })
 }
 
 /// The run last delivered in the worktree whose top folder is `root`.
@@ -467,7 +492,7 @@ pub(crate) fn last_folder(space: &Space, root: &Path) -> anyhow::Result<Option<P
 }
 
 /// Each delivery made in the worktree whose top folder is `root`, the latest first.
-fn delivered_in(space: &Space, root: &Path) -> Result<Vec<Progress>, Error> {
+pub(crate) fn delivered_in(space: &Space, root: &Path) -> Result<Vec<Progress>, Error> {
     let records = space.progress().read::<Progress>()?.records;
     let mut roots: BTreeMap<PathBuf, Option<PathBuf>> = BTreeMap::new();
     let mut delivered = Vec::new();

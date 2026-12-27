@@ -9,6 +9,7 @@ use crate::watch::fixture::*;
 
 mod blocked_worker;
 mod caught;
+mod claimed;
 mod cleaning;
 mod demo;
 mod done;
@@ -204,6 +205,7 @@ fn say_ready(root: &Path, run: &str, at: u64) {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
     Space::new(root, "sp1")
         .unwrap()

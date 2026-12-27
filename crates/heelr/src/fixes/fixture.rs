@@ -17,6 +17,7 @@ pub(crate) fn deliver(space: &Space, run: &str, folder: &Path, at: u64) {
         starts: false,
         folder: Some(folder.to_path_buf()),
         tree: None,
+        began: None,
     };
     space.progress().append(&record).unwrap();
 }

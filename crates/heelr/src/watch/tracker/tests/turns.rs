@@ -470,6 +470,7 @@ fn a_delivery(compared: bool) -> Delivery {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         },
         unchanged: compared,
     }

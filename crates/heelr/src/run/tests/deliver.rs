@@ -98,13 +98,14 @@ fn ready_records_the_run_as_ready_and_done() {
     let repo = tempfile::tempdir().unwrap();
     declare(repo.path(), r#"[["just", "check"]]"#);
     let space = Space::new(folder.path(), "sp1").unwrap();
+    let clock = std::cell::Cell::new(3);
 
     deliver(
         &worker(),
         folder.path(),
         repo.path(),
         Some("Moved the anchors"),
-        || 7,
+        || clock.replace(7),
         |_, _| Ok(Some(0)),
     )
     .unwrap();
@@ -120,6 +121,7 @@ fn ready_records_the_run_as_ready_and_done() {
             starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: None,
+            began: Some(3),
         }]
     );
 }
@@ -351,6 +353,7 @@ fn unchanged_cannot_say_for_a_record_with_no_tree() {
         starts: false,
         folder: Some(repo.path().to_path_buf()),
         tree: None,
+        began: None,
     };
 
     assert_eq!(unchanged(&space, &record), None);

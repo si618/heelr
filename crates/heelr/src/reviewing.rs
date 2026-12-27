@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 mod advance;
 mod agents;
+mod debt;
 mod delivery;
 #[cfg(test)]
 mod fixture;
@@ -26,6 +27,7 @@ mod untasked;
 
 pub(crate) use advance::{earlier, handed_back, handed_back_within, read_clean, threads_of};
 pub use agents::{Agents, Ended, ReviewRole};
+pub(crate) use debt::claimed;
 pub use delivery::{expected, of_run};
 pub(crate) use late::{Late, confirmed_since, late_in};
 pub use resume::{at_start, owed_at_start};

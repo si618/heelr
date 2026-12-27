@@ -479,6 +479,7 @@ fn done_and_remove_refuse_a_step_whose_run_is_not_done() {
         starts: true,
         folder: None,
         tree: None,
+        began: None,
     };
     sp1(root).progress().append(&progress).unwrap();
 

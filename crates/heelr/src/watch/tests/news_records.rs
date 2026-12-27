@@ -72,6 +72,7 @@ fn watch_takes_a_report_after_run_ready_as_more_work() {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
     let space = Space::new(folder.path(), "sp1").unwrap();
     space.progress().append(&later).unwrap();
@@ -1065,6 +1066,7 @@ fn deliver_in(root: &Path, work: &Path, at: u64) {
         starts: false,
         folder: Some(work.to_path_buf()),
         tree: crate::run::work_tree(&space, work),
+        began: None,
     };
     space.progress().append(&record).unwrap();
 }
@@ -1122,6 +1124,7 @@ fn report_status(root: &Path, at: u64) {
         starts: false,
         folder: None,
         tree: None,
+        began: None,
     };
     Space::new(root, "sp1")
         .unwrap()

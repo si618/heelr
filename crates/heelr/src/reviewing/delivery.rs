@@ -1015,6 +1015,7 @@ mod tests {
             starts: false,
             folder: Some(repo.path().to_path_buf()),
             tree: None,
+            began: None,
         };
         space.progress().append(&later).unwrap();
         let hc = with_worker();

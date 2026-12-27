@@ -173,6 +173,7 @@ mod tests {
             starts: false,
             folder: Some(folder.to_path_buf()),
             tree: crate::run::work_tree(&space, folder),
+            began: None,
         };
         space.progress().append(&delivery).unwrap();
         space
@@ -189,6 +190,7 @@ mod tests {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         };
         space.progress().append(&status).unwrap();
     }

@@ -31,6 +31,7 @@ fn delivered_with_a_brief(space: &Space, repo: &TempDir) -> PathBuf {
         starts: false,
         folder: Some(repo.path().to_path_buf()),
         tree: None,
+        began: None,
     };
     space.progress().append(&record).unwrap();
     let path = space.brief("fix-anchors");

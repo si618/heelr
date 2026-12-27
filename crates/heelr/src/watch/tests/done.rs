@@ -32,6 +32,7 @@ fn progress_at(root: &Path, at: u64) {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         })
         .unwrap();
 }

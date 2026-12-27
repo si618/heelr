@@ -36,16 +36,25 @@ pub(super) fn deliver(space: &Space, folder: Option<&Path>) {
 /// [`deliver`], at `at`.
 pub(super) fn deliver_at(space: &Space, folder: Option<&Path>, at: u64) {
     let record = Progress {
+        folder: folder.map(Path::to_path_buf),
+        ..progress_at(Path::new(""), at)
+    };
+    space.progress().append(&record).unwrap();
+}
+
+/// The record of a delivery of `fix-anchors` in `folder` at `at`, with no tree of the work.
+pub(super) fn progress_at(folder: &Path, at: u64) -> Progress {
+    Progress {
         run: "fix-anchors".to_string(),
         at,
         text: "ready".to_string(),
         done: Some(100),
         ready: true,
         starts: false,
-        folder: folder.map(Path::to_path_buf),
+        folder: Some(folder.to_path_buf()),
         tree: None,
-    };
-    space.progress().append(&record).unwrap();
+        began: None,
+    }
 }
 
 /// A space, and a repository with work in it that no round has frozen, which

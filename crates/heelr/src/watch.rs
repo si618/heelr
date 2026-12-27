@@ -73,6 +73,13 @@ impl tracker::Runs for Runs<'_> {
             .flatten()
     }
 
+    fn claimed(&mut self, run: &str) -> Option<String> {
+        reviewing::claimed(self.space, run)
+            .map_err(|error| self.unread = Some(error))
+            .ok()
+            .flatten()
+    }
+
     fn stopped(&mut self, address: &str, turns: u64) -> bool {
         // A pause that can't be read stops nobody, so a turn's end is news and isn't lost.
         crate::pause::read(self.space)

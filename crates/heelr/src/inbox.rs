@@ -1331,6 +1331,7 @@ mod tests {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         })
         .unwrap();
 
@@ -1357,6 +1358,7 @@ mod tests {
             starts: false,
             folder: Some(work.to_path_buf()),
             tree: crate::run::work_tree(&space, work),
+            began: None,
         };
         let status = Progress {
             at: 6,
@@ -1888,6 +1890,7 @@ mod tests {
             starts: false,
             folder: None,
             tree: None,
+            began: None,
         });
         entry.delivery.clone_from(&entry.progress);
         entry
@@ -2075,6 +2078,7 @@ mod tests {
             starts: true,
             folder: None,
             tree: None,
+            began: None,
         });
 
         let items = items(&[started], &log, &nowhere(), 9);
@@ -2349,6 +2353,7 @@ mod tests {
                     starts: false,
                     folder: Some(folder),
                     tree: None,
+                    began: None,
                 })
                 .unwrap();
             space

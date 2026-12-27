@@ -3,12 +3,14 @@
 //! `inbox.jsonl` and sends nothing. The space's watcher sends the worker its line once the
 //! worker isn't blocked, and records that it went.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
+use crate::findings::Entry;
 use crate::fixes::{self, Parcel, Sent};
 use crate::hc::{AgentState, Detail, Hc, RUN_LABEL, Role, live_terminals, task_not_sent};
 use crate::review;
@@ -167,6 +169,42 @@ pub fn waited(space: &Space, worktree: &str) -> anyhow::Result<Vec<Waited>> {
         }
     }
     Ok(waited)
+}
+
+/// `entries`, the threads log of the review of `worktree`, with each submission that waited for a
+/// blocked worker at the time it went. One that still waits is after everything.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's inbox log can't be read.
+pub(crate) fn as_sent(
+    space: &Space,
+    worktree: &str,
+    mut entries: Vec<Entry>,
+) -> anyhow::Result<Vec<Entry>> {
+    let mut went = BTreeMap::new();
+    for record in space.inbox().read::<Record>()?.records {
+        match record {
+            Record::Waiting(new) if new.worktree == worktree => {
+                went.insert(new.submission, u64::MAX);
+            }
+            Record::Sent {
+                worktree: of,
+                submission,
+                at,
+                ..
+            } if of == worktree => {
+                went.insert(submission, at);
+            }
+            _ => {}
+        }
+    }
+    for entry in &mut entries {
+        if let Entry::Submission(sent) = entry {
+            sent.at = went.get(&sent.id).copied().unwrap_or(sent.at);
+        }
+    }
+    Ok(entries)
 }
 
 /// The submissions of the review of `worktree` that still wait for a worker.
