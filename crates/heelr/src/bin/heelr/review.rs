@@ -7,8 +7,8 @@ use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::roles::Command as Checked;
 use heelr::{
-    ask, comments, decisions, diff, findings, finish, fixes, pr, review, reviewer, reviewing,
-    roles, run, settings, state, submit, verifier,
+    ask, comments, decisions, diff, findings, finish, fixes, pr, replies, review, reviewer,
+    reviewing, roles, run, settings, state, submit, verifier,
 };
 
 use crate::args::ReviewCommand;
@@ -186,6 +186,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 evidence,
                 instances,
                 not_same,
+                marked: replies::marked(&space, &folder)?,
             };
             let recorded =
                 findings::record(&space, &folder, assigned.as_ref(), report, run::now())?;
@@ -233,7 +234,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             } else {
                 findings::Proposal::Fixed
             };
-            let replied = findings::reply_with(
+            let replied = replies::reply(
                 &space,
                 &folder,
                 &id,

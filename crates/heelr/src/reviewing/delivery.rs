@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::advance::{advance, said};
+use super::advance::{Found, advance, said};
 use super::settings::reviews_on;
 use super::{Close, Closed, Said};
 use crate::checks;
@@ -22,7 +22,7 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, clock: imp
     match reviewed_in(space, run) {
         Ok(Ok((folder, worktree))) => {
             let mut lines = Vec::new();
-            let mut news = None;
+            let mut found = Found::default();
             let advanced = advance(
                 hc,
                 space,
@@ -31,9 +31,9 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, clock: imp
                 Some(&folder),
                 &clock,
                 &mut lines,
-                &mut news,
+                &mut found,
             );
-            let mut said = said(space, lines, news, advanced, worktree);
+            let mut said = said(space, lines, found, advanced, worktree);
             said.line = format!("run `{run}`: {}", said.line);
             said
         }

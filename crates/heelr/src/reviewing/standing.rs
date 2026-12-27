@@ -45,7 +45,7 @@ struct Facts {
     /// How many findings the worker marked fixed with nobody asking.
     marked: usize,
     undecided: usize,
-    /// How many of the undecided wait because no verifier could tell.
+    /// How many of the undecided wait because a verifier couldn't tell.
     unsettled: usize,
     /// How many of the engineer's questions have no answer.
     asked: usize,
@@ -209,7 +209,7 @@ impl Facts {
         let why = match self.unsettled {
             0 => String::new(),
             unsettled => format!(
-                ", {}because no verifier could tell",
+                ", {}because a verifier couldn't tell",
                 of_them(unsettled, self.undecided)
             ),
         };

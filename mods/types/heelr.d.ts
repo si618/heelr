@@ -333,7 +333,7 @@ fix: string | null, };
 
 export type DoctorOutcome = "ok" | "warn" | "fail" | "skipped";
 
-export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "confirmed-late" | "changes-requested" | "work-sent" | "done" | "drover-ended" | "setting";
+export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "confirmed-late" | "unsettled" | "changes-requested" | "work-sent" | "done" | "drover-ended" | "setting";
 
 export type Logged = { 
 /**

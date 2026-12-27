@@ -776,7 +776,7 @@ A step's marker is the state of the run that works on it, so the route says who 
 
 #### How a marker follows its run
 
-While a step's run isn't done, its marker comes from the run's last news, which the watcher already records, with one exception: once the run is `approved`, or the engineer accepts it with `heelr route accept`, the step stays `[DONE]` until the next delivery or verdict, or until a finding is confirmed that the approval didn't cover. One function applies that rule, and every command that reads the route uses it.
+While a step's run isn't done, its marker comes from the run's last news, which the watcher already records, leaving out `unsettled`, which changes nothing about the run. There's one exception: once the run is `approved`, or the engineer accepts it with `heelr route accept`, the step stays `[DONE]` until the next delivery or verdict, or until a finding is confirmed that the approval didn't cover. One function applies that rule, and every command that reads the route uses it.
 
 | The run's last news                                                                       | Marker                                                                                      |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |

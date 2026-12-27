@@ -38,6 +38,9 @@ pub enum Kind {
     /// A finding was confirmed after the engineer approved the round it's on, so the run
     /// waits on them again. The approval stays in the review's log.
     ConfirmedLate,
+    /// A verifier couldn't tell on a finding, so it waits for the engineer while the worker has
+    /// the round's others to fix. The run's review goes on, so what its last news said still holds.
+    Unsettled,
     /// The engineer asked for changes on a round of the run's review, so the run waits on
     /// its worker.
     ChangesRequested,
@@ -182,7 +185,7 @@ impl News {
             Kind::Failed => ("failed", ""),
             Kind::WorkingAgain => ("is working again", ""),
             Kind::Approved => ("was approved", ""),
-            Kind::ConfirmedLate => ("needs you", ""),
+            Kind::ConfirmedLate | Kind::Unsettled => ("needs you", ""),
             Kind::ChangesRequested => ("has changes to make", ""),
             Kind::WorkSent => ("has work again", ""),
             Kind::Done => ("is done", ""),

@@ -3805,6 +3805,10 @@ test("boxOf says what each kind of reply did in plain words", () => {
       "The worker replied later",
     ],
   );
+  assert.equal(
+    label("replied `fixed` in abc1234"),
+    "The worker fixed it in abc1234",
+  );
 });
 
 test("boxOf shows the claim, the last two things said, and the suggestion, and folds the rest", () => {
@@ -3865,7 +3869,7 @@ test("boxOf shows the claim, the last two things said, and the suggestion, and f
   );
 });
 
-test("boxOf shows why no verifier could tell in sight, and the other votes in a fold", () => {
+test("boxOf shows why a verifier couldn't tell in sight, and the other votes in a fold", () => {
   const votes = [
     { unsure: true, real: false, reason: "run it in fish" },
     { unsure: false, real: true, reason: "traced it" },

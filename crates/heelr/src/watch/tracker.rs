@@ -8,7 +8,7 @@ use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
 use crate::reach::Reach;
-use crate::reviewing::{Late, NOT_STARTED};
+use crate::reviewing::{Late, NOT_STARTED, Unsettled};
 use crate::run::{Delivery, Progress};
 
 /// How far a run has got, as the watcher last saw it.
@@ -49,6 +49,7 @@ impl From<Kind> for Phase {
             | Kind::ReviewStopped
             | Kind::Approved
             | Kind::ConfirmedLate
+            | Kind::Unsettled
             | Kind::ChangesRequested
             | Kind::WorkSent => Self::Ready,
             Kind::TurnEnded => Self::TurnEnded,
@@ -394,6 +395,39 @@ impl Tracker {
         Some(news)
     }
 
+    /// The news that `waiting` waits for the engineer, once for each finding: `log`, the space's
+    /// news, says which were told since the run started. `None` for a run that's done.
+    pub(crate) fn unsettled(&self, waiting: Unsettled, log: &[News], at: u64) -> Option<News> {
+        let Unsettled { run, mut findings } = waiting;
+        let of_run = || log.iter().rev().filter(|told| told.run == run);
+        if of_run().next().is_some_and(|last| last.kind == Kind::Done) {
+            return None;
+        }
+        for told in of_run()
+            .take_while(|told| told.kind != Kind::Done)
+            .filter(|told| told.kind == Kind::Unsettled)
+        {
+            let detail = told.detail.as_deref().unwrap_or_default();
+            let (_, ids) = detail.rsplit_once(": ").unwrap_or_default();
+            findings.retain(|id| !ids.split(", ").any(|known| known == id));
+        }
+        let waits = match findings.len() {
+            0 => return None,
+            1 => "1 finding waits".to_string(),
+            count => format!("{count} findings wait"),
+        };
+        Some(News {
+            at,
+            kind: Kind::Unsettled,
+            address: self.address_of(&run)?,
+            run,
+            detail: Some(format!(
+                "{waits} for the engineer while its worker fixes the rest of the round, because a verifier couldn't tell: {}",
+                findings.join(", ")
+            )),
+        })
+    }
+
     /// The drover's terminal, while it's live.
     pub fn drover(&self) -> Option<&str> {
         self.drover.as_deref()
@@ -472,8 +506,9 @@ impl Tracker {
     /// Notes `item` as its run's last news, and what the run had when work was sent.
     fn record(&mut self, item: &News) {
         match item.kind {
-            // A setting's news is no run's, and says nothing of the herd.
-            Kind::Setting => return,
+            // A setting's news is no run's, and says nothing of the herd. A finding that waits
+            // while the review goes on leaves the run where it was.
+            Kind::Setting | Kind::Unsettled => return,
             Kind::DroverEnded => {
                 self.drovers_ended.insert(item.address.clone(), item.at);
             }
@@ -542,6 +577,7 @@ impl Tracker {
             | Kind::WorkingAgain
             | Kind::Approved
             | Kind::ConfirmedLate
+            | Kind::Unsettled
             | Kind::ChangesRequested
             | Kind::WorkSent
             | Kind::DroverEnded
@@ -1506,6 +1542,7 @@ fn report(
         | Kind::ReviewStopped
         | Kind::Approved
         | Kind::ConfirmedLate
+        | Kind::Unsettled
         | Kind::ChangesRequested
         | Kind::WorkSent
         | Kind::Done

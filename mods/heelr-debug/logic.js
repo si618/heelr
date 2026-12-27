@@ -334,6 +334,7 @@ const COLOURS = {
   reviewing: "working",
   "review-stopped": "blocked",
   "confirmed-late": "blocked",
+  unsettled: "blocked",
   approved: "done",
   "changes-requested": "working",
   "work-sent": "working",

@@ -177,7 +177,7 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
     let unsettled = ids(|judged| judged.verdict == Verdict::CantTell);
     if !unsettled.is_empty() {
         warnings.push(format!(
-            "no verifier could tell whether {} {} real",
+            "a verifier couldn't tell whether {} {} real",
             findings::joined(&unsettled),
             be(unsettled.len())
         ));

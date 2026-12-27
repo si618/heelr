@@ -208,7 +208,7 @@ fn a_vote_that_cant_tell_settles_the_finding_for_verifiers_and_later_rounds() {
     assert_eq!(again.known, Some(("F1".to_string(), Verdict::CantTell)));
     assert!(
         again.to_text().starts_with(
-            "not recorded: F1 is the same finding from an earlier round, and it waits for the engineer because no verifier could tell. "
+            "not recorded: F1 is the same finding from an earlier round, and it waits for the engineer because a verifier couldn't tell. "
         ),
         "{}",
         again.to_text()

@@ -1,15 +1,12 @@
-use std::assert_matches;
-
 use super::fixture::*;
 use super::*;
 use crate::ask;
 use crate::comments::Said as Words;
-use crate::error::error_of;
 use crate::fixes::fixture::with_worker;
 use crate::git;
 use crate::reviewer::fixture::{a_finding, name_of};
 use crate::submit::fixture::{approve, send};
-use crate::{decisions, fixes};
+use crate::{decisions, fixes, replies};
 
 fn state(group: Group, words: &str) -> (Group, String) {
     (group, words.to_string())
@@ -404,7 +401,7 @@ fn finding_the_worker_marks_fixed_unasked_stays_in_sight_with_its_commit() {
     let fixed = Proposal::Fixed;
 
     let marked =
-        findings::reply_with(&space, repo.path(), "F1", fixed, "as F2", Some("HEAD"), 7).unwrap();
+        replies::reply(&space, repo.path(), "F1", fixed, "as F2", Some("HEAD"), 7).unwrap();
     let thread = listed(&space, &repo).remove(0);
 
     assert_eq!(marked.reply.commit.as_deref(), Some(head.as_str()));
@@ -418,17 +415,6 @@ fn finding_the_worker_marks_fixed_unasked_stays_in_sight_with_its_commit() {
         format!("marked it fixed in {}", &head[..7])
     );
     assert!(shown_in(&thread, 2), "a claim hides nothing");
-}
-
-#[test]
-fn reply_refuses_a_commit_the_worktree_does_not_have() {
-    let (_state, repo, space) = found(Severity::Must);
-    let fixed = Proposal::Fixed;
-
-    let refused = findings::reply_with(&space, repo.path(), "F1", fixed, "done", Some("nope"), 7);
-
-    assert_matches!(error_of(&refused), Some(Error::NoCommit { revision, .. }) if revision == "nope");
-    assert_eq!(listed(&space, &repo)[0].said, []);
 }
 
 #[test]
@@ -521,7 +507,7 @@ fn a_mark_on_a_finding_the_engineer_left_leaves_it_as_it_is() {
 
 #[test]
 fn a_mark_on_a_finding_the_engineer_left_is_an_answer_to_open_once_they_reopen_it() {
-    let unopened = [None, Some(Action::Fix), Some(Action::Leave)].map(|chosen| {
+    let stands = [None, Some(Action::Fix), Some(Action::Leave)].map(|chosen| {
         let (_state, repo, space) = found(Severity::Must);
         let (hc, folder) = (with_worker(), repo.path());
         decide(&space, &repo, "F1", Action::Leave);
@@ -533,8 +519,17 @@ fn a_mark_on_a_finding_the_engineer_left_is_an_answer_to_open_once_they_reopen_i
             ask::ask(&hc, &space, "sp1", folder, on, Words::default(), 7).unwrap();
         }
         reply(&space, &repo, "F1", Proposal::Fixed);
-        listed(&space, &repo)[0].unopened
+        let thread = listed(&space, &repo).remove(0);
+        (thread.unopened, thread.state, thread.is_marked)
     });
 
-    assert_eq!(unopened, [true, true, false]);
+    let waits = "sent when you finish the review".to_string();
+    assert_eq!(
+        stands,
+        [
+            (true, LEFT.to_string(), false),
+            (true, waits.clone(), false),
+            (false, waits, false)
+        ]
+    );
 }

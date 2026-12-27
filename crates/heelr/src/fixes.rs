@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::Clock;
 use crate::error::{Error, advice};
-use crate::findings::{Judged, Severity, Verdict};
+use crate::findings::{Judged, MUST_FIX, Verdict};
 use crate::git;
 use crate::hc::{Detail, Hc, RUN_LABEL, Role, live_terminals, require_template};
 use crate::review::{self, Round};
@@ -22,10 +22,6 @@ use crate::session::{self, Session};
 use crate::state::{Space, write_whole};
 use crate::text::{QUOTING, fence, one_line, under_label};
 use crate::threads::Thread;
-
-/// The least serious confirmed finding that a worker must fix. `review.must_fix` sets it
-/// once the settings are read.
-pub const MUST_FIX: Severity = Severity::Should;
 
 /// The threads of a round that its run's worker must fix: the confirmed ones at or above
 /// [`MUST_FIX`].

@@ -13,7 +13,7 @@ use super::settings::{clean_rounds, rounds as rounds_allowed, verifiers};
 use super::standing::of_them;
 use super::unstarted::{self, Look};
 use super::untasked;
-use super::{Close, Closed, Owed, ReviewRole, Said, heading};
+use super::{Close, Closed, Owed, ReviewRole, Said, Unsettled, heading};
 use crate::checks;
 use crate::clock::Clock;
 use crate::error::{Error, error_of};
@@ -32,12 +32,11 @@ use crate::verifier;
 
 /// Turns the lines a review's step wrote, and whether the step finished, into what the
 /// watcher writes and keeps.
-/// `news` is how the review stopped when a step found that, whether the step finished or
-/// not.
+/// `found` is what the step found for the news, whether it finished or not.
 pub(super) fn said(
     space: &Space,
     lines: Vec<String>,
-    news: Option<Closed>,
+    found: Found,
     advanced: Result<Advanced, (anyhow::Error, Option<PathBuf>)>,
     worktree: String,
 ) -> Said {
@@ -64,9 +63,10 @@ pub(super) fn said(
             worktree,
             delivered,
         }),
-        closed: closed.or(news),
+        closed: closed.or(found.news),
         stuck,
         late,
+        unsettled: found.unsettled,
     }
 }
 
@@ -126,6 +126,14 @@ pub(crate) fn read_clean(space: &Space, worktree: &str, round: &Round) -> anyhow
     Ok(is_clean(space, worktree, round.n)? && !lacks_reviewer(space, worktree, round)?)
 }
 
+/// What a step of a review found for the news, which stays when the step then waits or fails.
+#[derive(Default)]
+pub(super) struct Found {
+    /// The news that the review stopped.
+    pub(super) news: Option<Closed>,
+    unsettled: Option<Unsettled>,
+}
+
 /// How far [`advance`] got.
 #[derive(Debug)]
 pub(super) enum Advanced {
@@ -148,11 +156,11 @@ pub(super) enum Advanced {
 /// so the round is opened when the watcher tries again, unless a reviewer's model was refused.
 /// With no reviewer running or started,
 /// and no findings on their way to a worker, it says how the review ended. Findings their
-/// worker didn't take stop the review, and that goes to `news` as soon as it's found, so
+/// worker didn't take stop the review, and that goes to `found` as soon as it's found, so
 /// it isn't lost when the step waits or fails after it.
 #[expect(
     clippy::too_many_arguments,
-    reason = "`lines` and `news` carry what a step found past its errors"
+    reason = "`lines` and `found` carry what a step found past its errors"
 )]
 pub(super) fn advance(
     hc: &impl Hc,
@@ -162,8 +170,9 @@ pub(super) fn advance(
     delivered: Option<&Path>,
     clock: &impl Clock,
     lines: &mut Vec<String>,
-    news: &mut Option<Closed>,
+    found: &mut Found,
 ) -> Result<Advanced, (anyhow::Error, Option<PathBuf>)> {
+    let Found { news, unsettled } = found;
     let at = clock.now();
     let owed = || delivered.map(Path::to_path_buf);
     // Whether a reviewer's model was refused. The round holds the delivery then, and trying
@@ -222,6 +231,9 @@ pub(super) fn advance(
         } else {
             hand_back(hc, space, space_id, worktree, &rounds, clock, lines, news)?
         };
+        if !judging {
+            *unsettled = unsettled_beside(space, worktree, &rounds)?;
+        }
         let handing_back = !judging && !handed.all_went;
         // A reviewer that runs, or findings a worker hasn't got yet, mean the review goes on.
         let finished = |closed: &dyn Fn() -> anyhow::Result<Option<Closed>>| {
@@ -704,6 +716,41 @@ fn also_open(
     Ok(open)
 }
 
+/// What the engineer decides of the latest of `rounds` while its worker has others to fix. `None`
+/// for a round with nothing to fix, or one too many, because that ends the review and counts them.
+fn unsettled_beside(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+) -> anyhow::Result<Option<Unsettled>> {
+    let Some(round) = rounds.last() else {
+        return Ok(None);
+    };
+    let (judged, _) = findings::threads(space, worktree, round.n)?;
+    let allowed = rounds_allowed(space, round)?;
+    if to_fix(space, worktree, round.n, &judged)?.is_empty()
+        || ran_out(
+            space,
+            worktree,
+            &sent_on(space, worktree)?,
+            round.n,
+            allowed,
+        )
+    {
+        return Ok(None);
+    }
+    let findings: Vec<String> = threads_of(space, worktree, rounds)?
+        .into_iter()
+        .filter(|thread| thread.round == round.n && thread.is_unsettled())
+        .map(|thread| thread.id)
+        .collect();
+    if findings.is_empty() {
+        return Ok(None);
+    }
+    let run = fixes::last_delivered(space, &round.root)?;
+    Ok(run.map(|run| Unsettled { run, findings }))
+}
+
 /// Whether the `allowed` − 1 rounds before round `n` each have findings written out to fix, and
 /// none is one of `sent_on`, so `n` is one too many. docs/review.md: "The watcher's part as built".
 fn ran_out(space: &Space, worktree: &str, sent_on: &BTreeSet<u32>, n: u32, allowed: u32) -> bool {
@@ -862,7 +909,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
     if unsettled > 0 {
         let _ = write!(
             still_open,
-            ", {}for the engineer to decide because no verifier could tell",
+            ", {}for the engineer to decide because a verifier couldn't tell",
             of_them(unsettled, open)
         );
     }
@@ -920,7 +967,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         0 => detail,
         _ if close == Close::Ready => detail,
         unsettled => format!(
-            "{detail}, and no verifier could tell on {} for the engineer to decide",
+            "{detail}, and a verifier couldn't tell on {} for the engineer to decide",
             findings(unsettled)
         ),
     };
@@ -1069,6 +1116,7 @@ mod tests {
     use crate::git::fixture::repository;
     use crate::hc::fake::FakeHc;
     use crate::record::Action;
+    use crate::replies;
     use crate::reviewer::fixture::{a_finding, name_of, reviewed};
     use crate::state::write_whole;
     use crate::submit;
@@ -1727,12 +1775,15 @@ mod tests {
             ended.closed,
             closed(
                 Close::Ready,
-                "round 1 found nothing to fix, 1 finding still open, for the engineer to decide because no verifier could tell"
+                "round 1 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell"
             )
         );
         assert_eq!(hc.sent.borrow().len(), 0);
         assert!(!agents_of(&hc.launched.borrow()).contains(&"verifier".to_string()));
-        assert_eq!(line, "1 for you to decide, because no verifier could tell");
+        assert_eq!(
+            line,
+            "1 for you to decide, because a verifier couldn't tell"
+        );
         assert!(!brief.contains("## Findings no verifier judged"), "{brief}");
         let (_, settled) = brief.split_once("## Findings from earlier rounds").unwrap();
         assert!(
@@ -1760,12 +1811,12 @@ mod tests {
             ended.closed,
             closed(
                 Close::Ready,
-                "round 1 found nothing to fix, 3 findings still open, 1 of them for the engineer to decide because no verifier could tell"
+                "round 1 found nothing to fix, 3 findings still open, 1 of them for the engineer to decide because a verifier couldn't tell"
             )
         );
         assert_eq!(
             line_of(&space, &repo),
-            "3 for you to decide, 1 of them because no verifier could tell"
+            "3 for you to decide, 1 of them because a verifier couldn't tell"
         );
     }
 
@@ -1785,7 +1836,7 @@ mod tests {
             ended.closed,
             closed(
                 Close::Stopped,
-                "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more, and no verifier could tell on 1 finding for the engineer to decide"
+                "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more, and a verifier couldn't tell on 1 finding for the engineer to decide"
             )
         );
     }
@@ -1807,7 +1858,7 @@ mod tests {
 
     fn says_fixed(space: &Space, repo: &TempDir, id: &str, at: u64) {
         let fixed = findings::Proposal::Fixed;
-        findings::reply(space, repo.path(), id, fixed, "the same change", at).unwrap();
+        replies::reply(space, repo.path(), id, fixed, "the same change", None, at).unwrap();
     }
 
     #[test]
@@ -1881,7 +1932,11 @@ mod tests {
         next_round(&space, &repo, 11);
 
         let again = [1, 2].map(|line| {
-            let recorded = findings::record(&space, repo.path(), None, on_line(line), 12);
+            let report = Report {
+                marked: replies::marked(&space, repo.path()).unwrap(),
+                ..on_line(line)
+            };
+            let recorded = findings::record(&space, repo.path(), None, report, 12);
             recorded.unwrap().finding.map(|finding| finding.id)
         });
 

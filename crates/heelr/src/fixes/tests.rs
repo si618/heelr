@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use super::fixture::*;
 use super::*;
 use crate::error::error_of;
-use crate::findings::{self, Report};
+use crate::findings::{self, Report, Severity};
 use crate::git::fixture::repository;
 use crate::hc::Launch;
 use crate::hc::ROLE_LABEL;

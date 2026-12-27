@@ -684,7 +684,7 @@ fn brief(slice: &Slice) -> String {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\
              Don't record these again. Heelr refuses one that's already confirmed, \
-             pre-existing, or rejected, one no verifier could settle, and a note over an \
+             pre-existing, or rejected, one a verifier couldn't tell on, and a note over an \
              earlier note. The engineer left any other as it is.\n\n",
         );
         for thread in settled {

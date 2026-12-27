@@ -421,6 +421,8 @@ struct Steps {
     started: Vec<String>,
     /// What was confirmed after an approval.
     late: Vec<reviewing::Late>,
+    /// What waits for the engineer in a review that goes on.
+    unsettled: Vec<reviewing::Unsettled>,
 }
 
 /// Writes what a step of a review said, keeps what the review still owes, and adds what it
@@ -440,6 +442,7 @@ fn keep(
         closed,
         stuck,
         late,
+        unsettled,
     } = said;
     let (trouble, failed) = before
         .map(|before| (before.trouble, before.failing))
@@ -458,6 +461,7 @@ fn keep(
     }
     steps.closed.extend(closed);
     steps.late.extend(late);
+    steps.unsettled.extend(unsettled);
     match owes {
         Some(owes) => {
             let mut trouble = trouble;
@@ -1475,6 +1479,7 @@ pub fn watch(
                 closed,
                 started,
                 late,
+                unsettled,
             } = std::mem::take(&mut steps);
             for run in started {
                 if let Some(item) = tracker.started_after_all(&run, at) {
@@ -1527,6 +1532,19 @@ pub fn watch(
                     );
                 }
                 if let Some(item) = item {
+                    unwritten.write(&log, Some(&item), &mut journal);
+                    journal.line(&item.to_text());
+                    waits = Waits::Owed;
+                    ended_reviews = true;
+                }
+            }
+            for waiting in unsettled {
+                // News told twice, when the log can't be read, is better than none.
+                let mut told = log
+                    .read::<News>()
+                    .map_or_else(|_| Vec::new(), |log| log.records);
+                told.extend(unwritten.news.iter().cloned());
+                if let Some(item) = tracker.unsettled(waiting, &told, at) {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
                     waits = Waits::Owed;

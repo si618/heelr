@@ -1076,7 +1076,7 @@ export function boxOf(thread) {
   const language = languageOf(thread.file);
   const mine = waitingDecision(thread);
   const turn = (/** @type {typeof said[number]} */ { who, did, body }) => ({
-    label: `${SPEAKERS[who]} ${REPLIED[did] ?? did.replaceAll("`", "")}${who === "drover" ? ", quoting you" : ""}`,
+    label: `${SPEAKERS[who]} ${did.replace(/^replied `[^`]+`/, (reply) => REPLIED[reply] ?? reply).replaceAll("`", "")}${who === "drover" ? ", quoting you" : ""}`,
     text: body || "With no note",
     // What an agent says you said is shown as it gave it, with no link to click.
     ...(who === "drover" ? { typed: true } : {}),

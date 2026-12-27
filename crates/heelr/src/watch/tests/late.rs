@@ -321,3 +321,38 @@ fn a_late_finding_is_settled_when_the_fix_the_engineer_sent_was_delivered_while_
     let listed = listed(&state);
     assert!(says_ready(&listed), "{listed:?}");
 }
+
+#[test]
+fn what_a_verifier_cant_tell_beside_findings_that_go_back_is_news_once_across_a_restart() {
+    let (state, repo, space) = found(Severity::Must);
+    let other = crate::findings::Report {
+        line: 1,
+        ..crate::reviewer::fixture::a_finding()
+    };
+    findings::record(&space, repo.path(), None, other, 3).unwrap();
+    crate::state::write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+    space.news().append(&news(Kind::Reviewing, None)).unwrap();
+    let live = |more| [vec![drover("t1"), worker("t3", "fix-anchors")], more].concat();
+    let judged = || {
+        vote(&space, &repo, 11);
+        findings::fixture::cant_tell(&space, repo.path(), "F2", "ask", 11);
+    };
+    let reads = live(vec![verifier(&repo, "t6")]);
+    let snapshot = |live: &[Detail]| (Event::Snapshot(live.to_vec()), NOTHING);
+
+    let ended = (status("t6", "done"), &judged as &dyn Fn());
+    follow(&state, reads.clone(), 10, &[snapshot(&reads), ended]);
+    let told = space.news().read::<News>().unwrap().records;
+    let beats = [snapshot(&live(vec![])), (Event::Heartbeat, NOTHING)];
+    follow(&state, live(vec![]), 40, &beats);
+
+    let went = std::fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();
+    assert!(went.contains("### F1: ") && !went.contains("### F2: "));
+    assert_eq!(
+        told.last().unwrap().to_text(),
+        "run `fix-anchors` needs you in terminal t3: 1 finding waits for the engineer while its worker fixes the rest of the round, because a verifier couldn't tell: F2"
+    );
+    assert_eq!(kinds(&space), [Kind::Reviewing, Kind::Unsettled]);
+    assert_eq!(Tracker::new(&told).reviewing_runs(), ["fix-anchors"]);
+    assert_eq!(listed(&state), []);
+}

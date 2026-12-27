@@ -10,8 +10,7 @@ use serde::Serialize;
 
 use crate::comments::{self, Comment, Side};
 use crate::error::{Error, advice};
-use crate::findings::{self, Entry, Judged, Proposal, Reply, Severity, Verdict};
-use crate::fixes::MUST_FIX;
+use crate::findings::{self, Entry, Judged, MUST_FIX, Proposal, Reply, Severity, Verdict};
 use crate::record::{Action, Decision, Finish, Mark};
 use crate::text::{fence, one_line, under_label};
 
@@ -570,7 +569,7 @@ impl Thread {
         self.state == LEFT && decided.is_some_and(|made| made.made.is_passed_on())
     }
 
-    /// Whether it waits for the engineer because no verifier could tell, and would go to the worker
+    /// Whether it waits for the engineer because a verifier couldn't tell, and would go to the worker
     /// if one had confirmed it.
     pub(crate) fn is_unsettled(&self) -> bool {
         let judged = self.finding.as_ref();

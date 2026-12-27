@@ -40,6 +40,26 @@ pub(crate) fn cant_tell(space: &Space, folder: &Path, id: &str, reason: &str, at
     cast(space, folder, vote).unwrap()
 }
 
+/// Records a worker's reply on `id` that it was asked for, whether or not it was.
+pub(crate) fn reply(
+    space: &Space,
+    folder: &Path,
+    id: &str,
+    proposes: Proposal,
+    note: &str,
+    at: u64,
+) -> anyhow::Result<Replied> {
+    let reply = Reply {
+        on: id.to_string(),
+        at,
+        proposes,
+        note: note.to_string(),
+        commit: None,
+        unasked: false,
+    };
+    record_reply(space, folder, reply)
+}
+
 /// Votes on `id`, and says it's the same defect as `other`.
 pub(crate) fn vote_same(space: &Space, repo: &TempDir, id: &str, other: &str, real: bool) {
     let vote = Vote {

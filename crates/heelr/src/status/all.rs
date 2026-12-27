@@ -439,7 +439,7 @@ mod tests {
         let reported = [delivery, worked];
         let went_on = told_in_a_new_terminal(&[Kind::Approved], &reported);
         let changes = told_in_a_new_terminal(&asked, &reported);
-        let reviewing = told_in_a_new_terminal(&[Kind::Reviewing], &reported);
+        let reviewing = told_in_a_new_terminal(&[Kind::Reviewing, Kind::Unsettled], &reported);
         let sent = told_in_a_new_terminal(&[Kind::WorkSent], &reported);
 
         assert_eq!(approved, Some(Kind::Approved));

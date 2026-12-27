@@ -544,7 +544,7 @@ fn read_gives_each_claim_of_the_worker_to_the_reviewer_that_found_the_defect() {
         findings::record(&space, repo.path(), None, report, 2).unwrap();
     }
     let fixed = findings::Proposal::Fixed;
-    findings::reply(&space, repo.path(), "F1", fixed, "as F9", 3).unwrap();
+    crate::replies::reply(&space, repo.path(), "F1", fixed, "as F9", None, 3).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 4).unwrap();
     write_whole(

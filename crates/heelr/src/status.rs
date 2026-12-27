@@ -313,7 +313,7 @@ fn review_news<'a>(news: &'a [News], entry: &Entry, started: u64) -> Option<&'a 
     let mut told = news
         .iter()
         .rev()
-        .filter(|told| told.run == run && told.at >= started)
+        .filter(|told| told.run == run && told.at >= started && told.kind != Kind::Unsettled)
         .peekable();
     // A worker started again in a new terminal keeps an approval only while its delivery stands.
     let last = told.peek().copied().filter(|told| {
