@@ -6,7 +6,8 @@
 // `heelr review ask`. A click on a line opens the composer under it, for a comment or a
 // question of your own, and a click on another line while it's open makes it cover every
 // line between the two. `Finish review` in the header opens the finish list, whose one
-// button runs `heelr review send` or `heelr review approve`.
+// button runs `heelr review send` or `heelr review approve`. A status takes that button's place
+// while the worker has the next step.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, svg } from "gpui-kit";
 import {

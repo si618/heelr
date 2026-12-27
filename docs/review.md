@@ -448,19 +448,32 @@ The watcher prints a line for each thing it does, and about half of them are in 
 - **An old review reads as it was.** A mark or a follow-up in a log from before 2026-12-22 is listed in its thread. One that no submission sent isn't sent, and its thread is one to decide that says `what you said was never sent`. A comment that hadn't gone asks for a fix, and goes when the engineer finishes.
 - **Not built yet:** a decision on a pull request, which [Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) plans. Attaching a worker to one whose branch the engineer can push to, so `Fix it` works as it does for a run, is a future task with no plan yet.
 
+## Where a review stands
+
+One line says what's done, what's left, and whose turn it is. `reviewing/standing.rs` works it out, and three places print it: the second line of `heelr review show`, the `review` pane's header, and the worker's row in the panel, from `review_line` in `heelr status --json`. Built on 2026-12-27.
+
+- **Its parts come in one order:** what was fixed since the round, that you approved it, what the worker does, who still reads the round, your questions with no answer, what waits for you to send, and what waits for you to decide. A part with nothing to say is left out.
+- **It names up to three findings,** such as `the worker is fixing F14 and F15`, and counts more than that.
+- **What the worker does comes from `hc`,** which is asked only while the worker owes a change. One that's blocked, stopped, or ended its turn without a delivery is said to be. For the first 30 seconds after its work was sent, a worker that hasn't started its turn still counts as fixing.
+- **A run that `heelr run done` ended has nobody to wait for,** and neither has a review no run was delivered in, so their lines say only what's yours.
+- **The pane's refresh costs what it did when nothing is owed.** `heelr review diff --json` took 165 ms before and 170 ms after, on 2026-12-27, for a review of 19 rounds and 50 files. While the worker owes a change it took 217 ms. In a repository of 60,000 files it took 118 ms before, 116 ms with nothing owed, and 164 ms with a change owed. One `hc ls` is about 46 ms of that, whatever the repository's size. The worktree is compared once, as before.
+
 ## The finish list as built
 
 `heelr review finish` prints what finishing the review would do. `heelr review diff --json` holds the same list in `finish`.
 
 - **A group is a destination.** In a run's review, `For the worker` has each decision and comment to send. In a pull request's, `Your notes` has each, and only the engineer sees them. `Not included` has each thread to decide, each question or fix with no answer yet, and each answer the engineer hasn't opened, with why. Since 2026-12-26 it also has each thread the drover left with `--passed-on`, with the words it quoted, until the engineer decides it in the review.
 - **One button fits the list.** With a fix to send it's `Send 2 fixes`, which is `heelr review send`. With none it's `Approve round 4`, which is `heelr review approve`. A round that's approved, with nothing new to send, has none, and neither does a pull request's round, where nothing is posted.
-- **It warns of what isn't over, and refuses nothing.** `warnings` has a sentence for the reviewers that still read, one for the findings not verified yet, one for those confirmed and not decided, and one for the threads the drover left with `--passed-on`. `heelr review finish` prints them over the last lines, and the pane draws them over the button. The stamp leaves them out, so a reviewer that finishes doesn't refuse an approval. Built on 2026-12-24 for [heelr#222](https://github.com/si618/heelr/issues/222).
+- **It warns of what isn't over, and a warning refuses nothing.** `warnings` has a sentence for the reviewers that still read, one for the findings not verified yet, one for those confirmed and not decided, and one for the threads the drover left with `--passed-on`. `heelr review finish` prints them over the last lines, and the pane draws them over the button. The stamp leaves them out, so a reviewer that finishes doesn't refuse an approval. Built on 2026-12-24 for [heelr#222](https://github.com/si618/heelr/issues/222).
+- **It says what the worker still has to do.** While the worker owes a change, the approving button has it in `owed`, such as `the worker still has F14 to fix`. `heelr review finish` prints that over the last line, which then has `--anyway`. The stamp leaves it out, because `heelr review approve` asks again. Built on 2026-12-27.
 - **Both commands take `--seen <stamp>`,** and refuse a list that isn't the one the engineer saw. The stamp is an FNV-1a hash of everything else the list says and of everything said in its threads, so an answer, a new finding, or a later round changes it. A new suggestion in a thread whose fix waits changes it too, though the list reads the same. The refusal names `heelr review finish`.
 - **`change.rs` says what finishing does.** It has two kinds of change. In a run's, the worker changes the code and answers questions. In a pull request's, nobody here does, and nothing is sent: [Pull requests](pull-requests.md). Nothing else asks which kind it is.
 
 ## Finishing as built
 
 `heelr review send` sends the round back to the run's worker with the fixes. `heelr review approve` approves it. Each records a submission: `S1`, `S2`, and so on. It's the first part of [Delivery](../PLAN.md#delivery).
+
+- **`heelr review approve` refuses while the worker has a change to make or to deliver,** whether you or Heelr sent it. The refusal says which, and that `heelr review approve --anyway` approves all the same. `reviewing/debt.rs` says what's owed. A thread that the approval itself leaves isn't owed, and neither is one in a run that `heelr run done` ended. Built on 2026-12-27.
 
 - **It sends every decision and comment that hasn't gone,** on any round. One from an earlier round says which round its line counts in.
 - **The worker reads a file,** `reviews/<worktree>.submission-<id>.md`, from one line that names `heelr review read --submission <id>`. Under `Fix` is each thread in order, with its code. Under `Leave as it is` is each thread to leave. With a fix, the file says to reply on each id and deliver again. Without one, it says to change nothing.
