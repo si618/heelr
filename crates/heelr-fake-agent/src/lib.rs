@@ -447,7 +447,7 @@ pub fn play(world: &mut impl World, base: &Path) {
         world,
         base,
         state: String::new(),
-        message: String::new(),
+        fixes: no_submission(),
     };
     agent.world.print(PASTE_ON);
     agent.say(
@@ -484,8 +484,12 @@ struct Agent<'a, W: World> {
     base: &'a Path,
     /// The state it last reported.
     state: String,
-    /// The message its scenario last waited for.
-    message: String,
+    /// The fixes that the message its scenario last waited for asks for, by id.
+    fixes: Result<Vec<String>, String>,
+}
+
+fn no_submission() -> Result<Vec<String>, String> {
+    Err("the last message names no submission".to_string())
 }
 
 impl<W: World> Agent<'_, W> {
@@ -527,10 +531,10 @@ impl<W: World> Agent<'_, W> {
                     }
                     Ok(())
                 }
-                Step::AnswerFixed(note) => match asked_in(&self.message) {
-                    Some(asked) => self.answer(&asked, "--fixed", note),
-                    None => Err("the last message names no submission".to_string()),
-                },
+                Step::AnswerFixed(note) => self
+                    .fixes
+                    .clone()
+                    .and_then(|ids| self.answer(&ids, "--fixed", note)),
                 Step::WaitForAll(wanted) => {
                     let mut wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
                     while !wanted.is_empty() {
@@ -578,8 +582,16 @@ impl<W: World> Agent<'_, W> {
             }
             match asked_in(&message) {
                 Some(asked @ Asked::Question(_)) => self.apologise(&asked),
-                _ => {
-                    self.message.clone_from(&message);
+                Some(asked) => {
+                    self.fixes = self.asked_of(&asked);
+                    // An approval that leaves a thread as it is names a submission too.
+                    if !self.fixes.as_ref().is_ok_and(Vec::is_empty) {
+                        return Some(message);
+                    }
+                    self.say("The engineer asks for no fix, so the work stays as it is.");
+                }
+                None => {
+                    self.fixes = no_submission();
                     return Some(message);
                 }
             }
@@ -630,31 +642,30 @@ impl<W: World> Agent<'_, W> {
     fn apologise(&mut self, asked: &Asked) {
         self.say("The engineer wants an answer, and a fake agent has none to give.");
         self.world.sleep(APOLOGY_MS);
-        match self.answer(asked, "--answered", APOLOGY) {
+        let ids = self.asked_of(asked);
+        match ids.and_then(|ids| self.answer(&ids, "--answered", APOLOGY)) {
             Ok(()) => self.say("Answered with an apology."),
             Err(why) => self.say(&format!("couldn't answer the engineer: {why}")),
         }
     }
 
-    /// Replies to each thread `asked` names, with `outcome`, an option of `heelr review reply`.
-    fn answer(&mut self, asked: &Asked, outcome: &str, note: &str) -> Result<(), String> {
-        let heelr = |args: &[&str]| -> Vec<String> {
-            ["heelr", "review"]
-                .iter()
-                .chain(args)
-                .map(ToString::to_string)
-                .collect()
-        };
-        let ids = match asked {
-            Asked::Question(id) => vec![id.clone()],
-            Asked::Submission(id) => self
-                .world
-                .output(&heelr(&["read", "--submission", id, "--json"]), self.base)
-                .and_then(|printed| to_answer(&printed))?,
-        };
+    /// The threads `asked` wants an answer in, by id.
+    fn asked_of(&mut self, asked: &Asked) -> Result<Vec<String>, String> {
+        match asked {
+            Asked::Question(id) => Ok(vec![id.clone()]),
+            Asked::Submission(id) => {
+                let read = ["heelr", "review", "read", "--submission", id, "--json"];
+                let printed = self.world.output(&read.map(String::from), self.base)?;
+                to_answer(&printed)
+            }
+        }
+    }
+
+    /// Replies to each of these threads, with `outcome`, an option of `heelr review reply`.
+    fn answer(&mut self, ids: &[String], outcome: &str, note: &str) -> Result<(), String> {
         ids.iter().try_for_each(|id| {
-            let reply = heelr(&["reply", id, outcome, "--note", note]);
-            self.world.run(&reply, self.base)
+            let reply = ["heelr", "review", "reply", id, outcome, "--note", note];
+            self.world.run(&reply.map(String::from), self.base)
         })
     }
 
