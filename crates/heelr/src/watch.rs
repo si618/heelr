@@ -10,8 +10,8 @@ use crate::clean;
 use crate::clock::Clock;
 use crate::error::Error;
 use crate::hc::{
-    DEMO_LABEL, Detail, Event, Hc, Line, RUN_LABEL, Role, SILENCE, SPACE_LABEL, live_terminals,
-    space_name, space_of, space_shown,
+    AgentState, DEMO_LABEL, Detail, Event, Hc, Line, RUN_LABEL, Role, SILENCE, SPACE_LABEL,
+    live_terminals, space_name, space_of, space_shown,
 };
 use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
@@ -79,6 +79,13 @@ impl tracker::Runs for Runs<'_> {
             .map_err(|error| self.unread = Some(error))
             .ok()
             .flatten()
+    }
+
+    fn owes(&mut self, run: &str) -> Option<String> {
+        reviewing::owed_by(self.space, run, Some(&AgentState::Done), u64::MAX)
+            .map_err(|error| self.unread = Some(error))
+            .ok()?
+            .map(|owed| owed.to_line())
     }
 
     fn stopped(&mut self, address: &str, turns: u64) -> bool {

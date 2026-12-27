@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::debt::{self, Debt};
 use super::unstarted::GRACE_MS;
-use crate::findings::{Entry, Reviewer, joined};
+use crate::findings::{self, Entry, Reviewer, joined};
 use crate::finish::{self, Destination, List};
 use crate::fixes;
 use crate::git;
@@ -13,7 +13,7 @@ use crate::hc::{AgentState, Hc, Role, SPACE_LABEL};
 use crate::review::{self, Round, after, worktree_name};
 use crate::run;
 use crate::state::Space;
-use crate::threads::{Group, Thread};
+use crate::threads::{self, Group, Thread};
 
 /// The most threads the line names. It counts more than that.
 const NAMED: usize = 3;
@@ -58,19 +58,19 @@ struct Facts {
 
 /// What the worker of a run still has to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Owed {
+pub(crate) struct Owed {
     run: String,
     /// The threads it hasn't said it fixed, by id. With none, it has the fixes to deliver.
     to_fix: Vec<String>,
     /// Whether the engineer sent any of it. Heelr sent the rest by itself.
     is_given: bool,
     went_at: u64,
-    worker: Worker,
+    pub(crate) worker: Worker,
 }
 
 /// What `hc` says of the worker that owes a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Worker {
+pub(crate) enum Worker {
     /// It works, or `hc` wasn't asked.
     Works,
     Blocked,
@@ -161,7 +161,7 @@ impl Owed {
         })
     }
 
-    fn to_line(&self) -> String {
+    pub(crate) fn to_line(&self) -> String {
         let ids = named(&self.to_fix);
         match (self.worker, self.to_fix.is_empty()) {
             (Worker::Works, false) => format!("the worker is fixing {ids}"),
@@ -252,6 +252,11 @@ impl Standing {
         }
     }
 
+    /// Whether the worker still has a change to make.
+    pub(crate) const fn is_owed(&self) -> bool {
+        self.facts.owed.is_some()
+    }
+
     /// Says what the worker does when it owes a change, from what `hc` says of the space with the
     /// id `space` at `at`. The standing stays as it is when `hc` can't answer.
     pub fn ask(&mut self, hc: &impl Hc, space: &str, at: u64) {
@@ -290,6 +295,31 @@ impl Standing {
         let facts = std::mem::take(&mut self.facts);
         *self = Self::new(facts);
     }
+}
+
+/// What the worker of `run`, which reports `status` at `at`, still has to do. It reads less than
+/// [`standing_of_run`], because it doesn't compare the live work.
+pub(crate) fn owed_by(
+    space: &Space,
+    run: &str,
+    status: Option<&AgentState>,
+    at: u64,
+) -> anyhow::Result<Option<Owed>> {
+    let Some(root) = fixes::delivered_at(space, run)? else {
+        return Ok(None);
+    };
+    let worktree = worktree_name(&root);
+    let rounds = review::rounds(space, &worktree, &root)?;
+    let entries = findings::entries(space, &worktree)?;
+    // `threads_of` starts git for each round, to say what this doesn't ask.
+    let threads = threads::all(&entries, &Default::default());
+    let debt = debt_of(space, &worktree, &rounds, entries)?;
+    let mut standing = Standing::new(Facts {
+        owed: debt.and_then(|(run, debt)| Owed::of(run, &debt, &threads)),
+        ..Facts::default()
+    });
+    standing.see(status, at);
+    Ok(standing.facts.owed)
 }
 
 /// Where the review of `worktree` stands, whose `reading` still read its latest round. It also marks
@@ -417,8 +447,8 @@ mod tests {
     use super::*;
     use crate::decisions::{Relay, relay};
     use crate::error::{Error, error_of};
+    use crate::findings::Proposal;
     use crate::findings::fixture::reply_as_asked;
-    use crate::findings::{self, Proposal};
     use crate::fixes::fixture::worker;
     use crate::git::fixture::run;
     use crate::hc::fake::{FakeHc, reported};

@@ -16,6 +16,8 @@ use crate::git;
 use crate::hc::{AgentState, Hc, Role, space_shown};
 use crate::pause::State;
 use crate::report::utc;
+use crate::reviewing::{self, Worker};
+use crate::state::Space;
 use crate::status::{self, Entry, Gathered};
 use crate::unsent::Unsent;
 use crate::waiting::Waiting;
@@ -494,6 +496,28 @@ pub fn note_paused(items: &mut Vec<Item>, paused: Option<u64>) {
     );
 }
 
+/// Whether `item`, of a run called ready, waits on the engineer. One whose worker has a change to
+/// make waits on the worker, until it stops short of the change, which the item then says.
+fn waits_unfixed(item: &mut Item, space: &Space, live: &[Entry], at: u64) -> bool {
+    let run = item.run.as_deref().unwrap_or_default();
+    let worker = live
+        .iter()
+        .find(|it| it.address == item.address && it.run == item.run);
+    let status = worker.and_then(|it| it.status.as_ref());
+    // A review that can't be read leaves the item as the news has it.
+    let Ok(Some(owed)) = reviewing::owed_by(space, run, status, at) else {
+        return true;
+    };
+    item.why = match owed.worker {
+        Worker::Works | Worker::Blocked => return false,
+        Worker::Ended => Why::TurnEnded,
+        Worker::Stopped => Why::NeedsYou,
+    };
+    (item.label, item.since) = (item.why.label(), None);
+    item.detail = Some(owed.to_line());
+    true
+}
+
 /// The inbox of what `gathered` holds, at the time `at`, for `heelr inbox` and `heelr
 /// status` alike. While the space is paused, news waits for the drover on purpose, so no
 /// item says it hasn't been told, and a worker whose last turn the pause ended waits on
@@ -520,6 +544,7 @@ pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
         &Unopened::of(folder, terminals),
         at,
     );
+    items.retain_mut(|item| item.why != Why::Ready || waits_unfixed(item, folder, terminals, at));
     if let Some(paused) = paused {
         // `heelr up` refuses a paused space, and `heelr resume` starts no watcher.
         for item in items.iter_mut().filter(|it| it.why == Why::NotReviewed) {

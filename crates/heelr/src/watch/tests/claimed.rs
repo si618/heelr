@@ -1,14 +1,19 @@
-//! The end of a turn in which a worker says it fixed what its review handed back.
+//! The end of a turn in which a worker says it fixed what its review handed back, or leaves a fix
+//! the drover gave it undone.
 
 use tempfile::TempDir;
 
 use super::*;
+use crate::decisions::{Relay, relay};
 use crate::findings::fixture::reply_as_asked;
-use crate::findings::Proposal;
+use crate::findings::{Proposal, Severity};
 use crate::fixes::fixture::with_worker;
+use crate::inbox::Why;
+use crate::record::Action;
 use crate::reviewer::fixture::name_of;
 use crate::reviewing::fixture::{confirmed, deliver_tree, progress_at, verifier_of};
 use crate::reviewing::turn_ended;
+use crate::threads::fixture::found;
 
 const STOPPED: &str =
     "its worker says it fixed F1, and ended its turn with nothing changed or delivered";
@@ -162,4 +167,104 @@ fn a_delivery_that_began_before_the_findings_went_starts_its_review_first() {
     let made = makes(&state, &space, events);
 
     assert!(made.contains(&(Kind::Reviewing, None)), "{made:?}");
+}
+
+const LEFT: &str = "the worker ended its turn with F1 not fixed";
+
+/// A run that round 1 left ready, with F1 the engineer's to decide. When it's `relayed`, the
+/// drover then passed `Fix it` on to the worker, at 5.
+fn ready(relayed: bool) -> (TempDir, TempDir, Space) {
+    let (state, repo, space) = found(Severity::Consider);
+    deliver_tree(&space, &repo, 1);
+    for kind in [Kind::Reviewing, Kind::Ready] {
+        let told = news(kind, None);
+        space.news().append(&News { at: 4, ..told }).unwrap();
+    }
+    if relayed {
+        let fix = Relay {
+            action: Action::Fix,
+            words: "fix it".to_string(),
+            passed_on: true,
+        };
+        relay(&space, repo.path(), "F1", &fix, 5).unwrap();
+    }
+    (state, repo, space)
+}
+
+/// What the inbox in `heelr status` says of the run at `at`, and the news it has for the run,
+/// while its worker reports `status`, or has no terminal.
+fn stands(state: &TempDir, status: Option<&str>, at: u64) -> (Option<(Why, String)>, Option<Kind>) {
+    let worker = status.map(|status| worker("t2", "fix-anchors", Some(status), 1));
+    let hc = FakeHc {
+        terminals: std::iter::once(drover("t1")).chain(worker).collect(),
+        ..FakeHc::default()
+    };
+    let report = crate::status::report(&hc, state.path(), Some("sp1"), 1, at).unwrap();
+    let item = report.inbox.into_iter().find(|item| item.run.is_some());
+    let news = report.terminals.into_iter().find_map(|it| it.review_news);
+    (
+        item.map(|item| (item.why, item.detail.unwrap_or_default())),
+        news.map(|told| told.news.kind),
+    )
+}
+
+#[test]
+fn a_relayed_fix_left_undone_is_news_once_across_a_restart_and_then_the_run_is_ready_again() {
+    let left = (Kind::TurnEnded, Some(LEFT.to_string()));
+    // The second watcher starts after the turn that settles the fix.
+    for settles in ["working", "idle"] {
+        let (state, repo, space) = ready(true);
+        let follow = |starts, turns| {
+            let ends = ["done", "idle"].map(|state| status("t2", state));
+            let events = [vec![listed(starts, turns)], ends.to_vec()].concat();
+            makes(&state, &space, events)
+        };
+
+        makes(&state, &space, vec![listed("working", 1)]);
+        let missed = follow("done", 2);
+        let again = follow("working", 2);
+        answer(&space, &repo, Proposal::Wontfix);
+        let settled = follow(settles, 3);
+
+        assert_eq!(missed, [(Kind::Ready, None), left.clone()]);
+        assert_eq!(again, missed);
+        assert_eq!(settled[..2], missed);
+        assert_eq!(settled[2].0, Kind::Ready);
+        assert_eq!(settled.len(), 3);
+    }
+}
+
+#[test]
+fn a_turn_on_a_ready_run_is_news_only_when_it_leaves_a_fix_undone() {
+    let cases = [(true, ""), (true, "sent"), (false, ""), (true, "declined")];
+    let made = cases.map(|(relayed, then)| {
+        let (state, repo, space) = ready(relayed);
+        match then {
+            "sent" => space.news().append(&news(Kind::WorkSent, None)).unwrap(),
+            "declined" => answer(&space, &repo, Proposal::Wontfix),
+            _ => {}
+        }
+        let events = vec![listed("working", 1), status("t2", "done")];
+        makes(&state, &space, events).pop().unwrap()
+    });
+
+    let ready = (Kind::Ready, None);
+    let left = (Kind::TurnEnded, Some(LEFT.to_string()));
+    assert_eq!(made, [left.clone(), left, ready.clone(), ready]);
+}
+
+#[test]
+fn a_run_is_not_called_ready_from_when_its_worker_is_given_a_fix() {
+    let (state, _repo, _space) = ready(true);
+    let says = |why, line: &str| (Some((why, line.to_string())), None);
+
+    for status in ["working", "done"] {
+        assert_eq!(stands(&state, Some(status), 9), (None, None));
+    }
+    assert_eq!(
+        stands(&state, Some("done"), 90_000),
+        says(Why::TurnEnded, LEFT)
+    );
+    let stopped = "the worker stopped with F1 not fixed";
+    assert_eq!(stands(&state, None, 90_000), says(Why::NeedsYou, stopped));
 }

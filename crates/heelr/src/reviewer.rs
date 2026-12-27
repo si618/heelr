@@ -233,11 +233,8 @@ pub(crate) fn read(
     // Only what the worker was told holds: a decision the engineer hasn't sent can change.
     let entries = findings::entries(space, &worktree)?;
     let mut left_alone = threads::all(&entries, &BTreeSet::new());
-    let marked: Vec<Thread> = left_alone
-        .iter()
-        .filter(|it| it.is_marked)
-        .cloned()
-        .collect();
+    let marked = left_alone.iter().filter(|it| it.is_marked);
+    let marked: Vec<Thread> = marked.cloned().collect();
     left_alone.retain(|thread| thread.state == threads::LEFT || thread.kind_left().is_some());
     let others = if reviewer == Reviewer::Standards {
         readers_of(space, &worktree, round.n, before, &live)?
@@ -717,12 +714,8 @@ fn brief(slice: &Slice) -> String {
         for (judged, thread) in std::iter::once(first).chain(claimed) {
             let _ = writeln!(text, "- {}", judged.to_line());
             if let Some(said) = thread.said.iter().rfind(|it| it.who == Who::Worker) {
-                let _ = writeln!(
-                    text,
-                    "  - The worker {}: {}",
-                    said.did,
-                    one_line(&said.body)
-                );
+                let body = one_line(&said.body);
+                let _ = writeln!(text, "  - The worker {}: {body}", said.did);
             }
         }
     }

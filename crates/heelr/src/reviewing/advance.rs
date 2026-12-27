@@ -728,14 +728,9 @@ fn unsettled_beside(
     };
     let (judged, _) = findings::threads(space, worktree, round.n)?;
     let allowed = rounds_allowed(space, round)?;
+    let sent = sent_on(space, worktree)?;
     if to_fix(space, worktree, round.n, &judged)?.is_empty()
-        || ran_out(
-            space,
-            worktree,
-            &sent_on(space, worktree)?,
-            round.n,
-            allowed,
-        )
+        || ran_out(space, worktree, &sent, round.n, allowed)
     {
         return Ok(None);
     }
@@ -916,11 +911,8 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         );
     }
     if marked > 0 {
-        let _ = write!(
-            still_open,
-            ", {} marked fixed by its worker",
-            findings(marked)
-        );
+        let marked = findings(marked);
+        let _ = write!(still_open, ", {marked} marked fixed by its worker");
     }
     // The worker turned each down, or was told to leave it.
     let left = |id| {

@@ -35,7 +35,7 @@ pub use resume::{at_start, owed_at_start};
 pub use retry::retry;
 pub use settings::verifiers_in;
 pub use standing::Standing;
-pub(crate) use standing::{owed, standing, standing_of_run};
+pub(crate) use standing::{Worker, owed, owed_by, standing, standing_of_run};
 #[cfg(test)]
 pub use turn::turn_ended;
 pub use turn::turn_ended_among;
