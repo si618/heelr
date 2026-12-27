@@ -2,6 +2,7 @@
 //! submission, or through the drover, until a delivery that began after it can hold it. The end of
 //! a round, a watcher that starts, and the end of the worker's turn all ask here.
 
+use std::cell::LazyCell;
 use std::collections::BTreeMap;
 
 use crate::findings;
@@ -70,6 +71,11 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     }
     let entries = waiting::as_sent(space, worktree, findings::entries(space, worktree)?)?;
     let ids = handed.keys().cloned().collect();
+    // Freezes the work, so it's asked at most once, and only for a thread marked fixed.
+    let last_as_is = LazyCell::new(|| {
+        let last = delivered.first();
+        last.filter(|last| run::unchanged(space, last) == Some(true))
+    });
     let mut debt = Debt::default();
     for thread in threads::all(&entries, &ids) {
         let is_open = |went: &u64| {
@@ -82,7 +88,7 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
         let Some(went) = handed.max(given) else {
             continue;
         };
-        let owed = match change(space, rounds, delivered.first(), &thread, handed.is_some())? {
+        let owed = match change(rounds, &last_as_is, &thread, handed.is_some())? {
             Change::Waits => {
                 debt.is_watched |= given.is_some() || thread.round < last.n;
                 &mut debt.waits
@@ -98,22 +104,22 @@ pub(super) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
     Ok(debt)
 }
 
-/// Where the change that `thread` gave the worker stands. `last` is the last delivery.
-fn change(
-    space: &Space,
+/// Where the change that `thread` gave the worker stands. `last` is the last
+/// delivery, when the work is still as it was then.
+fn change<'a>(
     rounds: &[Round],
-    last: Option<&Progress>,
+    last: &LazyCell<Option<&'a Progress>, impl FnOnce() -> Option<&'a Progress>>,
     thread: &Thread,
     is_handed: bool,
 ) -> anyhow::Result<Change> {
-    // An answer from before a submission that waited went isn't to what it asked for.
+    // An answer made before a held submission went doesn't answer what it asks for.
     if thread.owed || thread.given_at > thread.answered_at {
         return Ok(Change::Waits);
     }
     if !thread.fixed {
         return Ok(Change::Settled);
     }
-    let Some(last) = last.filter(|last| run::unchanged(space, last) == Some(true)) else {
+    let Some(last) = **last else {
         return Ok(Change::Waits);
     };
     // Only a fix the drover passed on can be delivered before Heelr hears of it.
