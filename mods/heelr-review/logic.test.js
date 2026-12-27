@@ -171,6 +171,7 @@ import {
   leftOver,
   finishControl,
   finishStep,
+  armedFor,
   finishRows,
   isMine,
   kindRow,
@@ -3418,11 +3419,7 @@ test("finishArgs runs what the list's button says, with the stamp you saw", () =
 // A list whose approval leaves the worker with a change to make.
 const owing = (extra = {}) =>
   finishList({
-    button: {
-      approves: true,
-      label: "Approve round 2",
-      owed: "the worker still has F1 to fix",
-    },
+    button: { ...finishList().button, owed: "the worker still has F1 to fix" },
     ...extra,
   });
 
@@ -3430,7 +3427,6 @@ test("finishStep approves in one press when the worker has nothing to make", () 
   const go = { label: "Approve round 2", press: "go", why: null };
 
   assert.deepEqual(finishStep(finishList(), finishList(), null, 5), go);
-  assert.deepEqual(finishStep(owing(), finishList(), 1, 5000), go);
   assert.equal(
     finishStep(finishList({ button: null }), owing(), null, 5),
     null,
@@ -3439,6 +3435,7 @@ test("finishStep approves in one press when the worker has nothing to make", () 
 
 test("finishStep takes a second press, that names what it does, while the worker has a change to make", () => {
   const why = "The worker still has F1 to fix";
+  const first = armedFor(finishList(), owing(), 1000);
   const step = (armed, now) => finishStep(finishList(), owing(), armed, now);
 
   assert.deepEqual(step(null, 1000), {
@@ -3447,16 +3444,27 @@ test("finishStep takes a second press, that names what it does, while the worker
     why: null,
   });
   // A double click's second press.
-  assert.deepEqual(step(1000, 1599), {
+  assert.deepEqual(step(first, 1599), {
     label: "Approve anyway",
     press: "wait",
     why,
   });
-  assert.deepEqual(step(1000, 1600), {
+  assert.deepEqual(step(first, 1600), {
     label: "Approve anyway",
     press: "anyway",
     why,
   });
+});
+
+test("finishStep takes both presses again once the list or what's owed changes", () => {
+  const armed = armedFor(owing(), owing(), 1);
+  const press = (list) => finishStep(list, list, armed, 5000)?.press;
+  const button = { ...owing().button, owed: "the worker still has F2 to fix" };
+  const lists = [owing(), owing({ stamp: "cd34" }), owing({ button })];
+
+  const presses = [...lists, finishList()].map(press);
+
+  assert.deepEqual(presses, ["anyway", "arm", "arm", "go"]);
 });
 
 test("finishStep sends fixes in one press, whatever the worker still has", () => {

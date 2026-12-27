@@ -745,11 +745,28 @@ export const finishArgs = (target, list, anyway = false) =>
 const ARMED_MS = 600;
 
 /**
+ * The first press of an approval: when it was, and the list and the reason it was given for.
+ * @typedef {{ at: number, stamp: string, owed: string | null | undefined }} Armed
+ */
+
+/**
+ * @param {FinishList} list The list you opened.
+ * @param {FinishList} latest The latest diff's.
+ * @param {number} at
+ * @returns {Armed}
+ */
+export const armedFor = (list, latest, at) => ({
+  at,
+  stamp: list.stamp,
+  owed: latest.button?.owed,
+});
+
+/**
  * What the finish list's button says and does. While the worker has a change to make, an approval's
- * first press, at `armed`, only says so in `why`, and the button then names what the second does.
+ * first press only says so in `why`, and the button then names what the second does.
  * @param {FinishList} list The list you opened.
  * @param {FinishList} latest The latest diff's, which says what the worker still owes.
- * @param {number | null} armed
+ * @param {Armed | null} armed The first press, which counts only for the list it was given for.
  * @param {number} now
  * @returns {{ label: string, press: "go" | "arm" | "anyway" | "wait", why: string | null } | null}
  */
@@ -758,10 +775,11 @@ export function finishStep(list, latest, armed, now) {
   const { label, approves } = list.button;
   const owed = approves ? latest.button?.owed : null;
   if (!owed) return { label, press: "go", why: null };
-  if (armed === null) return { label, press: "arm", why: null };
+  if (armed?.stamp !== list.stamp || armed.owed !== owed)
+    return { label, press: "arm", why: null };
   return {
     label: "Approve anyway",
-    press: now - armed < ARMED_MS ? "wait" : "anyway",
+    press: now - armed.at < ARMED_MS ? "wait" : "anyway",
     why: `${owed[0].toUpperCase()}${owed.slice(1)}`,
   };
 }

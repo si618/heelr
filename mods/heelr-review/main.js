@@ -198,6 +198,7 @@ import {
   finishArgs,
   finishControl,
   finishStep,
+  armedFor,
   finishRows,
   isMine,
   kindRow,
@@ -573,8 +574,8 @@ export default class HeelrReview extends View {
     // another one doesn't replace it, unless you made the change yourself.
     /** @type {import("../types/heelr").FinishList | null} */
     this.finish = null;
-    // When you first pressed an approval that would leave the worker with a change to make.
-    /** @type {number | null} */
+    // Your first press of an approval that would leave the worker with a change to make.
+    /** @type {import("./logic.js").Armed | null} */
     this.armed = null;
     this.adopt = false;
     // What the last action did, at the foot, until you click it away or open a bar.
@@ -1820,7 +1821,7 @@ export default class HeelrReview extends View {
     const step = finishStep(list, this.diff.finish, this.armed, now);
     if (!step || step.press === "wait") return;
     if (step.press === "arm") {
-      this.armed = now;
+      this.armed = armedFor(list, this.diff.finish, now);
       this.sendError = null;
       return cx.notify();
     }
