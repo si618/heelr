@@ -450,7 +450,6 @@ export default class HeelrReview extends View {
     // The comment of yours that a first click asked to remove.
     /** @type {string | null} */
     this.removing = null;
-    // Whether the box that lists the keys is open.
     // Whether to scroll the composer's text onto the screen at the next render.
     this.showComposer = false;
     // The layout you picked in this pane, or null to open as `review.layout` says.
