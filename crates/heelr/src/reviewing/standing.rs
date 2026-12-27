@@ -356,7 +356,7 @@ pub(crate) fn owed(
 }
 
 /// Whether the next round opens for the last delivery once its worker ends its turn: it came after
-/// `round`, its run is open and reviewed, and its work differs from the round's and the base's.
+/// `round`, its run is open and reviewed, and its work differs from the round's.
 fn has_unread_delivery(space: &Space, round: &Round) -> anyhow::Result<bool> {
     let delivered = fixes::delivered_in(space, &round.root)?;
     let last = delivered.first().filter(|last| last.at > round.at);
@@ -365,11 +365,9 @@ fn has_unread_delivery(space: &Space, round: &Round) -> anyhow::Result<bool> {
         return Ok(false);
     };
     // Git might have pruned the tree, and the review is there to read without it.
-    let differs =
-        |from: &str| matches!(git::changes(&round.root, from, tree), Ok(it) if !it.is_empty());
+    let changes = git::changes(&round.root, &round.snapshot, tree);
     Ok(round.change().sends()
-        && differs(&round.snapshot)
-        && differs(&round.base)
+        && changes.is_ok_and(|changes| !changes.is_empty())
         && run::done_at(space, &last.run)?.is_none()
         && super::expected(space, &last.run))
 }
@@ -377,14 +375,15 @@ fn has_unread_delivery(space: &Space, round: &Round) -> anyhow::Result<bool> {
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
+    use std::fs;
 
     use tempfile::TempDir;
 
     use super::super::fixture::{
         commit_settings, confirmed, deliver_a_fix, deliver_as, next_round, progress_at,
-        reviewer_done_first, rounds_of, verifier_of, with_worker,
+        reviewer_done_first, rounds_of, verifier_of, watcher, with_worker,
     };
-    use super::super::turn_ended;
+    use super::super::{of_run, turn_ended};
     use super::*;
     use crate::decisions::{Relay, relay};
     use crate::error::{Error, error_of};
@@ -524,41 +523,39 @@ mod tests {
         assert_eq!(read, says("nothing for you to decide", None));
     }
 
-    #[test]
-    fn a_delivery_of_the_work_the_round_read_waits_for_no_round() {
-        let (_state, repo, space) = delivered();
-
-        deliver_as("fix-anchors", &space, &repo, 9);
-
-        assert_eq!(
-            stands(&space, &repo),
-            says("nothing for you to decide", None)
-        );
-    }
-
-    /// What the review says of changed work delivered after round 1, which the engineer opened
-    /// over a base whose `.heelr.json` holds `settings`.
-    fn delivered_over(settings: &str) -> (String, Option<String>) {
+    /// Whether the review says that a delivery waits for round 2, and whether the watcher then
+    /// opens it. Round 1 is over a base whose `.heelr.json` holds `settings`, and `work` comes after.
+    fn waits_and_opens(settings: &str, work: impl Fn(&TempDir)) -> (bool, bool) {
         let (_state, repo, space) = super::super::fixture::delivered();
         commit_settings(&repo, settings);
         next_round(&space, &repo, 5);
-        deliver_a_fix(&space, &repo, 9);
-        stands(&space, &repo)
+        work(&repo);
+        deliver_as("fix-anchors", &space, &repo, 9);
+        let status = stands(&space, &repo).1;
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 10);
+        let waits = status.as_deref() == Some("Delivered · waiting for round 2");
+        assert_eq!(status.is_some(), waits, "{status:?}");
+        (waits, rounds_of(&space, &repo).len() == 2)
     }
 
     #[test]
-    fn a_delivery_waits_for_a_round_only_when_the_base_has_reviews_on() {
-        let on = delivered_over("{}");
-        let off = delivered_over(r#"{"review": false}"#);
+    fn a_delivery_waits_for_a_round_exactly_when_the_watcher_opens_one() {
+        let edit = |repo: &TempDir| fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        let undo = |repo: &TempDir| {
+            run(repo.path(), &["checkout", "--quiet", "--", "."]);
+            run(repo.path(), &["clean", "--quiet", "--force", "-d"]);
+        };
+        let commit = |repo: &TempDir| {
+            run(repo.path(), &["add", "--all"]);
+            run(repo.path(), &["commit", "--quiet", "--message", "work"]);
+        };
+        let off = r#"{"review": false}"#;
 
-        assert_eq!(
-            on,
-            says(
-                "the worker delivered its work · nothing for you to decide",
-                Some("Delivered · waiting for round 2")
-            )
-        );
-        assert_eq!(off, says("nothing for you to decide", None));
+        assert_eq!(waits_and_opens("{}", edit), (true, true), "changed");
+        assert_eq!(waits_and_opens("{}", undo), (true, true), "undone");
+        assert_eq!(waits_and_opens("{}", |_| {}), (false, false), "the same");
+        assert_eq!(waits_and_opens("{}", commit), (false, false), "committed");
+        assert_eq!(waits_and_opens(off, edit), (false, false), "reviews off");
     }
 
     #[test]
@@ -593,19 +590,6 @@ mod tests {
 
         assert_eq!(shown.standing.unwrap().line, "nothing for you to decide");
         assert!(finish::of(&space, repo.path()).unwrap().button.is_some());
-    }
-
-    #[test]
-    fn a_delivery_that_undoes_all_the_work_waits_for_no_round() {
-        let (_state, repo, space) = delivered();
-        run(repo.path(), &["checkout", "--quiet", "--", "."]);
-        run(repo.path(), &["clean", "--quiet", "--force", "-d"]);
-        deliver_as("fix-anchors", &space, &repo, 9);
-
-        assert_eq!(
-            stands(&space, &repo),
-            says("nothing for you to decide", None)
-        );
     }
 
     #[test]
