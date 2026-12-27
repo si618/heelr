@@ -8,9 +8,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde::{Deserialize, Serialize};
+use tempfile::TempDir;
 
 use crate::checks::in_folder;
 use crate::error::Error;
+use crate::state::to_lock;
 
 /// The tree with no files in it, which a repository with no commit is compared with.
 pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -44,12 +46,24 @@ fn command(folder: &Path, args: &[&str]) -> Command {
     command
 }
 
+/// Has git use the index file at `index`, and the objects beside it when it's a [`Live`]'s.
+fn use_index<'a>(command: &'a mut Command, index: &Path) -> &'a mut Command {
+    command.env("GIT_INDEX_FILE", index);
+    if let Some(objects) = index
+        .parent()
+        .filter(|it| it.join("info/alternates").is_file())
+    {
+        command.env("GIT_OBJECT_DIRECTORY", objects);
+    }
+    command
+}
+
 /// Runs `git <args>` in `folder`. `index` is the index file it works on in place of the
 /// repository's own.
 fn output(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<Output> {
     let mut command = command(folder, args);
     if let Some(index) = index {
-        command.env("GIT_INDEX_FILE", index).envs(IDENTITY);
+        use_index(command.envs(IDENTITY), index);
     }
     Ok(command
         .output()
@@ -89,8 +103,7 @@ fn run_with(folder: &Path, args: &[&str], variables: &[(&str, &str)]) -> anyhow:
 /// [`git`] that reads `input` on its standard input.
 fn git_fed(folder: &Path, args: &[&str], index: &Path, input: &[u8]) -> anyhow::Result<String> {
     let not_started = |source| Error::GitNotStarted { source };
-    let mut child = command(folder, args)
-        .env("GIT_INDEX_FILE", index)
+    let mut child = use_index(&mut command(folder, args), index)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -352,20 +365,53 @@ pub fn tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Fr
     tree
 }
 
+/// The live work as a tree, in a private folder that goes when this is dropped.
+pub(crate) struct Live {
+    pub(crate) id: String,
+    /// What a git call needs to read the tree, because the repository doesn't hold it.
+    pub(crate) index: PathBuf,
+    _folder: TempDir,
+    /// Every live tree in use shares it, and the system frees a killed command's.
+    _lock: std::fs::File,
+}
+
 /// [`tree`] for a caller that asks often. It starts from a copy of the repository's own index, so
-/// git reads only the files whose times changed.
+/// git reads only the files whose times changed. It writes to a folder in `parent` alone.
 ///
 /// # Errors
 ///
-/// Returns what [`tree`] does.
-pub(crate) fn quick_tree(root: &Path, index: &Path, included: &[String]) -> anyhow::Result<Frozen> {
+/// Returns what [`tree`] does, and fails when it can't make the folder.
+pub(crate) fn quick_tree(root: &Path, parent: &Path, included: &[String]) -> anyhow::Result<Live> {
+    let lock = to_lock(&parent.with_extension("lock"))?;
+    if lock.try_lock().is_ok() {
+        // None is in use, so what's there is from a command that was killed.
+        let _ = std::fs::remove_dir_all(parent);
+        lock.unlock()?;
+    }
+    lock.lock_shared()?;
+    std::fs::create_dir_all(parent)?;
+    let mut private = tempfile::Builder::new();
+    #[cfg(unix)]
+    private.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let folder = private.tempdir_in(parent)?;
+    let index = folder.path().join("index");
+    // A file takes any path. `GIT_ALTERNATE_OBJECT_DIRECTORIES` would split one at a `:`.
+    let objects = git(root, &["rev-parse", "--git-path", "objects"], None)?;
+    std::fs::create_dir(folder.path().join("info"))?;
+    let objects = root.join(objects.trim_end()).display().to_string();
+    std::fs::write(folder.path().join("info/alternates"), objects + "\n")?;
     // Before the first commit nothing takes a staged secret out of the copy, so there's none.
     if head(root)?.is_some() {
         let own = git(root, &["rev-parse", "--git-path", "index"], None)?;
         // With no copy, `tree` reads every file and gives the same.
-        let _ = copy_with_time(&root.join(own.trim_end()), index);
+        let _ = copy_with_time(&root.join(own.trim_end()), &index);
     }
-    tree(root, index, included)
+    Ok(Live {
+        id: tree(root, &index, included)?.id,
+        index,
+        _folder: folder,
+        _lock: lock,
+    })
 }
 
 /// Copies an index file with its time, which git needs to know which files to read again.
@@ -540,17 +586,22 @@ const AS_STORED: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=sho
 ///
 /// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
 pub fn changes(root: &Path, from: &str, to: &str) -> anyhow::Result<Vec<Change>> {
-    changes_of(root, from, to, &[])
+    changes_of(root, from, to, &[], None)
 }
 
-/// The path of each file that differs between `from` and `to`. A renamed file is two paths, because
-/// git pairs a rename in one comparison and not in the next.
+/// The path of each file that differs between `from` and `to`, with both paths of a renamed file,
+/// because git doesn't always pair them. `index` is a [`Live`]'s, when `to` is its tree.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Git`] when git can't compare them, and [`Error::GitNotStarted`] when git can't
 /// start.
-pub(crate) fn paths_changed(root: &Path, from: &str, to: &str) -> anyhow::Result<BTreeSet<String>> {
+pub(crate) fn paths_changed(
+    root: &Path,
+    from: &str,
+    to: &str,
+    index: Option<&Path>,
+) -> anyhow::Result<BTreeSet<String>> {
     let args = [
         "diff-tree",
         "-r",
@@ -560,7 +611,7 @@ pub(crate) fn paths_changed(root: &Path, from: &str, to: &str) -> anyhow::Result
         from,
         to,
     ];
-    let printed = git(root, &args, None)?;
+    let printed = git(root, &args, index)?;
     Ok(printed.split_terminator('\0').map(str::to_string).collect())
 }
 
@@ -572,7 +623,7 @@ pub(crate) fn paths_changed(root: &Path, from: &str, to: &str) -> anyhow::Result
 pub fn sizes(root: &Path, commit: &str, paths: &[&str]) -> anyhow::Result<Vec<Change>> {
     let mut sizes = Vec::new();
     for paths in batches(paths, PATHS_MOST) {
-        sizes.extend(changes_of(root, EMPTY_TREE, commit, paths)?);
+        sizes.extend(changes_of(root, EMPTY_TREE, commit, paths, None)?);
     }
     Ok(sizes)
 }
@@ -599,7 +650,13 @@ fn batches<'a, 'p>(paths: &'a [&'p str], most: usize) -> Vec<&'a [&'p str]> {
 }
 
 /// What [`changes`] gives, for the files at `paths` alone, or for every file with none.
-fn changes_of(root: &Path, from: &str, to: &str, paths: &[&str]) -> anyhow::Result<Vec<Change>> {
+pub(crate) fn changes_of(
+    root: &Path,
+    from: &str,
+    to: &str,
+    paths: &[&str],
+    index: Option<&Path>,
+) -> anyhow::Result<Vec<Change>> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
     let mut args = vec![
         "--literal-pathspecs",
@@ -615,7 +672,7 @@ fn changes_of(root: &Path, from: &str, to: &str, paths: &[&str]) -> anyhow::Resu
         "--",
     ];
     args.extend(paths);
-    Ok(parse_changes(&git(root, &args, None)?))
+    Ok(parse_changes(&git(root, &args, index)?))
 }
 
 /// The patch that turns `from` into `to`, with three lines of context around each change.
@@ -730,6 +787,19 @@ mod tests {
 
     fn index_in(folder: &TempDir) -> PathBuf {
         folder.path().join(".git").join("heelr-test-index")
+    }
+
+    /// The id [`quick_tree`] gives the live work at `root`.
+    fn live(root: &Path) -> String {
+        let state = TempDir::new().unwrap();
+        quick_tree(root, &state.path().join("compare"), &[])
+            .unwrap()
+            .id
+    }
+
+    /// How many objects the repository at `root` holds outside a pack.
+    fn stored(root: &Path) -> String {
+        git(root, &["count-objects"], None).unwrap()
     }
 
     #[test]
@@ -991,8 +1061,8 @@ mod tests {
 
         for (step, change) in steps.iter().enumerate() {
             change();
-            let quick = quick_tree(root, &index_in(&repo), &[]).unwrap();
-            assert_eq!(quick, tree(root, &index_in(&repo), &[]).unwrap(), "{step}");
+            let full = tree(root, &index_in(&repo), &[]).unwrap();
+            assert_eq!(live(root), full.id, "{step}");
         }
     }
 
@@ -1006,13 +1076,13 @@ mod tests {
         run(root, &["add", ".env"]);
         fs::write(&secret, "TOKEN=22\n").unwrap();
 
-        let quick = quick_tree(root, &index_in(&folder), &[]).unwrap();
+        let state = TempDir::new().unwrap();
+        let quick = quick_tree(root, &state.path().join("compare"), &[]).unwrap();
 
         let id = git(root, &["hash-object", ".env"], None).unwrap();
-        let stored = try_git(root, &["cat-file", "-e", id.trim()]).unwrap();
-        assert_eq!(quick.held_back.len(), 1);
+        let stored = output(root, &["cat-file", "-e", id.trim()], Some(&quick.index)).unwrap();
         assert_eq!(quick.id, EMPTY_TREE);
-        assert_eq!(stored, None);
+        assert!(!stored.status.success());
     }
 
     #[test]
@@ -1027,15 +1097,88 @@ mod tests {
         set();
         run(repo.path(), &["config", "core.trustctime", "false"]);
         run(repo.path(), &["update-index", "--refresh"]);
-        let before = quick_tree(repo.path(), &index_in(&repo), &[]).unwrap();
+        let before = live(repo.path());
         let text = fs::read_to_string(&kept).unwrap().to_uppercase();
         fs::write(&kept, text).unwrap();
         set();
 
-        let quick = quick_tree(repo.path(), &index_in(&repo), &[]).unwrap();
+        let quick = live(repo.path());
 
         // Git can't tell that the text changed, which shows that it used the copied index.
         assert_eq!(quick, before);
+    }
+
+    #[test]
+    fn quick_tree_leaves_no_object_in_the_repository_and_no_folder_when_it_works_or_fails() {
+        let repo = repository();
+        let state = TempDir::new().unwrap();
+        let parent = state.path().join("compare");
+        let before = stored(repo.path());
+        fs::write(repo.path().join("kept.txt"), "one\nthree\n").unwrap();
+        fs::write(repo.path().join("new.txt"), "unlike any other\n").unwrap();
+
+        let quick = quick_tree(repo.path(), &parent, &[]).unwrap();
+        let index = Some(quick.index.as_path());
+        #[cfg(unix)]
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &fs::metadata(quick._folder.path()).unwrap().permissions(),
+        );
+        let changed = changes_of(repo.path(), "HEAD", &quick.id, &[], index).unwrap();
+        let paths = paths_changed(repo.path(), "HEAD", &quick.id, index).unwrap();
+        drop(quick);
+        run(repo.path(), &["config", "core.autocrlf", "true"]);
+        run(repo.path(), &["config", "core.safecrlf", "true"]);
+        let failed = quick_tree(repo.path(), &parent, &[]);
+
+        assert_eq!(changed.len(), 2);
+        assert_eq!(paths, ["kept.txt", "new.txt"].map(String::from).into());
+        assert!(failed.is_err());
+        #[cfg(unix)]
+        assert_eq!(mode & 0o777, 0o700, "another user can open the folder");
+        assert_eq!(stored(repo.path()), before);
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn quick_tree_removes_what_a_killed_command_left_once_no_other_is_in_use() {
+        let repo = repository();
+        let state = TempDir::new().unwrap();
+        let parent = state.path().join("compare");
+        let left = parent.join("left");
+        let open = || quick_tree(repo.path(), &parent, &[]).unwrap();
+
+        let first = open();
+        fs::create_dir(&left).unwrap();
+        let second = open();
+        let kept = [first._folder.path(), second._folder.path(), &left].map(Path::exists);
+        drop((first, second));
+        // A program another test starts can hold a copy of the lock until it runs.
+        let third = (0..50).map(|_| open()).find(|_| !left.exists());
+
+        assert_eq!(kept, [true; 3]);
+        assert!(third.is_some_and(|third| third._folder.path().exists()));
+    }
+
+    #[test]
+    fn quick_tree_reads_a_worktree_that_borrows_objects_at_a_path_git_would_split() {
+        let source = repository();
+        let folder = TempDir::new().unwrap();
+        // Windows takes neither a colon nor a double quote in a name.
+        let name = if cfg!(windows) { "a; 'b" } else { "a:b; 'c\"d" };
+        let clone = folder.path().join(name);
+        let [from, to] = [source.path(), &clone].map(|path| path.to_str().unwrap());
+        run(folder.path(), &["clone", "--quiet", "--shared", from, to]);
+        let worktree = folder.path().join("linked; one");
+        let at = worktree.to_str().unwrap();
+        run(&clone, &["worktree", "add", "--quiet", "-b", "linked", at]);
+        fs::write(worktree.join("new.txt"), "new\n").unwrap();
+        let before = stored(&clone);
+
+        let quick = live(&worktree);
+
+        assert_eq!(stored(&clone), before);
+        let full = tree(&worktree, &folder.path().join("index"), &[]).unwrap();
+        assert_eq!(quick, full.id);
     }
 
     #[test]

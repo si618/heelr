@@ -41,8 +41,7 @@ pub(crate) fn of(
     }
     let worktree = worktree_name(&round.root);
     let included = round.includes(space, &worktree)?;
-    let index = format!("{worktree}.after.{}", std::process::id());
-    let work = work_since(round, &space.reviews().join(index), &included)
+    let work = work_since(round, &space.compare(), &included)
         .unwrap_or_else(|_| Some("work git can't read".to_string()));
     let fixed: Vec<String> = threads
         .iter()
@@ -58,11 +57,12 @@ pub(crate) fn of(
 }
 
 /// The work that differs from what `round` froze, in words. None when the next delivery would
-/// open no round. `index` is a file to build the comparison in.
-fn work_since(round: &Round, index: &Path, included: &[String]) -> anyhow::Result<Option<String>> {
+/// open no round. `parent` is where [`git::quick_tree`] makes its folder.
+fn work_since(round: &Round, parent: &Path, included: &[String]) -> anyhow::Result<Option<String>> {
     let root = &round.root;
-    let now = git::quick_tree(root, index, included)?.id;
-    let unread = git::paths_changed(root, &round.snapshot, &now)?;
+    let live = git::quick_tree(root, parent, included)?;
+    let (now, index) = (&live.id, Some(live.index.as_path()));
+    let unread = git::paths_changed(root, &round.snapshot, now, index)?;
     if unread.is_empty() {
         return Ok(None);
     }
@@ -70,14 +70,14 @@ fn work_since(round: &Round, index: &Path, included: &[String]) -> anyhow::Resul
     let head = head.as_deref().unwrap_or(git::EMPTY_TREE);
     let read = round.head.as_deref().unwrap_or(git::EMPTY_TREE);
     let commits = git::commits_since(root, round.head.as_deref())?;
-    let uncommitted = git::paths_changed(root, head, &now)?;
+    let uncommitted = git::paths_changed(root, head, now, index)?;
     // A branch that moved back drops commits the round read, so its own commits start where the
     // two part.
     let parted = git::merge_bases(root, read, head)?;
     let parted = parted.first().map_or(git::EMPTY_TREE, String::as_str);
-    let committed = git::paths_changed(root, parted, head)?;
+    let committed = git::paths_changed(root, parted, head, None)?;
     // A new file that moved is still there, under a name git pairs with the old one.
-    let moved: Vec<String> = git::changes(root, &round.snapshot, &now)?
+    let moved: Vec<String> = git::changes_of(root, &round.snapshot, now, &[], index)?
         .into_iter()
         .filter_map(|file| file.old_path)
         .collect();

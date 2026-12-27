@@ -433,6 +433,11 @@ impl Space {
         self.dir.join("clean.lock")
     }
 
+    /// Where each command that compares a review with the live work keeps a folder while it does.
+    pub(crate) fn compare(&self) -> PathBuf {
+        self.dir.join("compare")
+    }
+
     /// The file a command locks while it decides whether to start or end the space's watcher, so
     /// one that starts it takes turns with `heelr down` and with a demo that ends.
     pub fn watcher_lock(&self) -> PathBuf {
@@ -1311,7 +1316,7 @@ pub(crate) fn try_lock_file(path: &Path) -> Result<Option<File>, Error> {
     })
 }
 
-fn to_lock(path: &Path) -> io::Result<File> {
+pub(crate) fn to_lock(path: &Path) -> io::Result<File> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
