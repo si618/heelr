@@ -16,6 +16,17 @@ Most behaviour is in the CLI, so most tests are Rust. Each layer below catches w
 
 A unit test that reads a folder Heelr ships, such as `playbooks/` or `reviewers/`, finds the checkout from the `CARGO_MANIFEST_DIR` that cargo sets when it runs the test. It doesn't use the folder the compiler fixed at build time. `just verify-windows` builds the tests in WSL, where that folder is a Linux path a Windows process can't open. The recipe sets the variable to the crate's folder as Windows sees it. Until 2026-12-08 three tests read the build-time folder, and on Windows they found only the playbook and reviewers Heelr builds in.
 
+## How many git processes the tests start
+
+Starting git is most of what the library's unit tests cost on Windows, so a change that starts it more often makes CI's Windows job slower. On 2026-12-28 the tests started 50,083 git processes before these changes, and 31,941 after:
+
+- **A test's repository is a copy.** `git::fixture::repository` has git make one for the test process, and writes its files to a new folder for each test. The first commit has the same id in every copy. `bare_clone` does the same, and has git add its worktree.
+- **`.heelr.json` in a commit is read once for each process.** `checks::nearest_in` keeps the answer by the commit's full id and the folder, because a commit's content never changes. It asks again for a name such as `HEAD`, and for a commit git couldn't read.
+- **A folder's place in its worktree comes from the disk,** once Heelr knows which worktree holds the folder. The worktree's top is never kept, because a worktree can be made or removed while the watcher runs.
+- **A round's first comparison is used again,** where opening the round asked git for the same one.
+
+To count them, put a program called `git` first on `PATH` that adds its arguments to a file and then runs the real git, and run the library's test program with it.
+
 ## The fake agent
 
 The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a coding agent, so it runs the same on every platform. It reads a scenario file and emits the status sequence a real agent would: working, blocked on a question, idle, done. The integration tests use it, so they need no model, network, or token budget, and each run is the same. `heelr demo --fake` uses it too, and so will the UI flow tests once they're built.

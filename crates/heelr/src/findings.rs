@@ -1044,22 +1044,20 @@ pub fn cast(space: &Space, folder: &Path, vote: Vote) -> anyhow::Result<Voted> {
     })
 }
 
-/// Records `reply`, a worker's on the finding or the comment it names. A reply closes nothing.
+/// Records `reply` in the review of `worktree`, a worker's on what it names. A reply closes nothing.
 /// `is_unasked` says from the log, which nothing else can write meanwhile, whether it's a mark.
 ///
 /// # Errors
 ///
-/// Returns the errors [`round_of`] does when there's no review to record against. Returns
-/// [`Error::NoComment`] or [`Error::NoFinding`] when nothing has the id it's on,
+/// Returns [`Error::NoComment`] or [`Error::NoFinding`] when nothing has the id it's on,
 /// [`Error::FindingIncomplete`] for an empty note, and [`Error::State`] when the threads can't be
 /// read or written.
 pub(crate) fn record_reply(
     space: &Space,
-    folder: &Path,
+    worktree: String,
     reply: Reply,
     is_unasked: impl FnOnce(&[Entry]) -> bool,
 ) -> anyhow::Result<Replied> {
-    let (worktree, _) = review_of(space, folder)?;
     let threads = space.threads(&worktree);
     threads.append_after(|entries: Vec<Entry>| {
         let known = entries.iter().any(|entry| match entry {

@@ -475,7 +475,8 @@ pub fn start_with(
     };
     // Merged work counts here, so a round opens after a merge that changed nothing else.
     let from = last.map_or(&base, |last| &last.snapshot);
-    if git::changes(&root, from, &frozen.id)?.is_empty() {
+    let changed = git::changes(&root, from, &frozen.id)?;
+    if changed.is_empty() {
         if last.is_none() {
             return Ok(report(Outcome::NoChanges, None, Vec::new(), None));
         }
@@ -485,7 +486,7 @@ pub fn start_with(
                 included::keep(space, &worktree, last.n, &included)?;
             }
         }
-        let mut unchanged = show(space, space_id, folder)?;
+        let mut unchanged = show_at(space, space_id, &root)?;
         unchanged.outcome = Outcome::Unchanged;
         return Ok(unchanged);
     }
@@ -499,8 +500,11 @@ pub fn start_with(
         (base, base_from),
         (frozen, head),
         included,
+        last.is_none().then(|| changed.clone()),
     )?;
-    let since_last = last.map(|last| round.changed_since(last)).transpose()?;
+    let since_last = last
+        .map(|last| round.changed_since_among(last, changed))
+        .transpose()?;
     Ok(report(Outcome::Opened, Some(round), files, since_last))
 }
 
@@ -542,7 +546,10 @@ pub(crate) fn start_pull(
         held_back: Vec::new(),
     };
     let frozen = (frozen, Some(head));
-    open(space, space_id, &key, root, n, at, base, frozen, Vec::new())?;
+    let included = Vec::new();
+    open(
+        space, space_id, &key, root, n, at, base, frozen, included, None,
+    )?;
     Ok((n, true))
 }
 
@@ -578,6 +585,7 @@ pub(crate) fn again(
         (last.base.clone(), last.base_from),
         (frozen, head),
         included,
+        None,
     )
     .map(|(round, _)| Some(round))
 }
@@ -598,6 +606,7 @@ fn open(
     (base, base_from): (String, BaseFrom),
     (frozen, head): (Frozen, Option<String>),
     included: Vec<String>,
+    changed: Option<Vec<Change>>,
 ) -> anyhow::Result<(Round, Vec<Change>)> {
     let Frozen {
         id: snapshot,
@@ -629,7 +638,11 @@ fn open(
         held_back,
         included,
     };
-    let files = round.own_changes()?;
+    // `changed` is what git gave from the base to the snapshot, when the caller asked it.
+    let files = match changed {
+        Some(changed) if round.own_from.is_none() => round.own_among(changed),
+        _ => round.own_changes()?,
+    };
     round.size = Some(Size::of(&files));
     let round = space.review(worktree).append_after(|rounds: Vec<Round>| {
         if rounds.iter().any(|held| held.n >= n) {
@@ -707,9 +720,13 @@ fn guessed_base(root: &Path, head: Option<&str>) -> anyhow::Result<(String, Base
 /// tree, and [`Error::NoReview`] when its worktree has no round. Returns [`Error::State`] when the
 /// review's state can't be read, and [`Error::Git`] when git can't compare the round with its base.
 pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Review> {
-    let root = git::root(folder)?;
-    let worktree = worktree_name(&root);
-    let rounds = rounds(space, &worktree, &root)?;
+    show_at(space, space_id, &git::root(folder)?)
+}
+
+/// [`show`], for the worktree whose top folder is `root`.
+fn show_at(space: &Space, space_id: &str, root: &Path) -> anyhow::Result<Review> {
+    let worktree = worktree_name(root);
+    let rounds = rounds(space, &worktree, root)?;
     let Some(last) = rounds.last() else {
         return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     };
