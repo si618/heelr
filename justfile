@@ -223,6 +223,10 @@ install-rust-tools:
 install-lychee:
     cargo install lychee@0.24.2 --locked
 
+# Install hyperfine, which the benchmark-performance skill times commands with, into ~/.cargo/bin. Renovate bumps it.
+install-hyperfine:
+    cargo install hyperfine@2.0.0 --locked
+
 # Write mods/types/heelr.d.ts again from the CLI's Rust types, after a change to what the CLI prints
 types:
     HEELR_WRITE_TYPES=1 cargo test --locked -p heelr --lib mod_types

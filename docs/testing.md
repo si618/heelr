@@ -130,3 +130,10 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 ## Reviewing the manual
 
 The `review-manual` skill, in `.agents/skills/review-manual/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command. The skill was named `review-heelr-skill` until 2026-12-28.
+
+## Measuring performance
+
+The `benchmark-performance` skill, in `.agents/skills/benchmark-performance/`, has an agent measure what Heelr costs to leave running, and compare two builds. It covers the calls the app repeats every 5 seconds and the watcher, with fake agents, in an empty space, a busy one, and one with long logs. Written on 2026-12-28, because no test covers it.
+
+- **It counts programs before it times anything.** A count is the same on each run, and a time isn't. On `30e385e`, `heelr status` started 5 `hc` and no `git` in an empty space, and 25 of each with five runs under review. It read each run's `.heelr.json` from `git` twice.
+- **It isn't a check in CI.** A shared runner's times vary by more than most changes make.
