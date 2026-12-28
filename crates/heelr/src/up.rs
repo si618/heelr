@@ -9,7 +9,7 @@ use crate::demo;
 use crate::demo::kept::newest_reflected;
 use crate::error::Error;
 use crate::hc::{
-    DONE_LABEL, Detail, Hc, Launch, Parent, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL,
+    DEMO_LABEL, DONE_LABEL, Detail, Hc, Launch, Parent, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL,
     drover_template, live_terminals, require_template, space_name, space_of, space_shown,
     task_not_sent,
 };
@@ -22,7 +22,7 @@ use crate::roles::Command;
 use crate::run;
 use crate::settings::{self, Key, Levels, Place, Value};
 use crate::skills::Skills;
-use crate::state::{Space, write_whole};
+use crate::state::{Demo, Space, write_whole};
 
 mod watcher;
 
@@ -292,11 +292,19 @@ pub fn up_with_options(
     // Checked again under the lock in `up_with`. This one refuses before a setting is written.
     crate::pause::refuse_while_paused(&own, &space_id, "start a drover")?;
     if let Some(demo) = own.demo() {
-        return Err(Error::DemoRunning {
-            what: "start a drover",
-            line: demo::line(hc, demo)?,
+        let has_drover = with_role(&live_terminals(hc, &space_id)?, &Role::Drover).is_some();
+        let asks_more = named.is_some() || options.prompt.is_some() || !options.set.is_empty();
+        if !has_drover || asks_more {
+            return Err(refuse_in_demo(hc, demo)?);
         }
-        .into());
+        // `heelr down` ended the demo's watcher alone, so this starts it as the demo does.
+        let extras = Extras {
+            labels: vec![(DEMO_LABEL.to_string(), demo.label())],
+            cwd: Some(own.dir().to_path_buf()),
+            watcher_only: true,
+            ..Extras::default()
+        };
+        return up_with(hc, root, &space_id, heelr, debug, &extras);
     }
     // Only the engineer seeds a space's settings, so a refusal starts nothing.
     if !options.set.is_empty() {
@@ -323,6 +331,13 @@ pub fn up_with_options(
         ..Extras::default()
     };
     up_with(hc, root, &space_id, heelr, debug, &extras)
+}
+
+/// Why `heelr up` starts no drover in a space that runs `demo`: only the demo itself does.
+fn refuse_in_demo(hc: &impl Hc, demo: &Demo) -> anyhow::Result<anyhow::Error> {
+    let line = demo::line(hc, demo)?;
+    let what = "start a drover";
+    Ok(Error::DemoRunning { what, line }.into())
 }
 
 /// The folder the watcher starts in, from the one `up` was given, `cwd`. A folder that
@@ -385,6 +400,8 @@ pub(crate) struct Extras<'a> {
     pub prompt: Option<&'a str>,
     /// Whether the drover's agent is a fake agent, which needs no model.
     pub fake: bool,
+    /// Whether to refuse when the drover ended meanwhile: the engineer restarts a demo's watcher.
+    pub watcher_only: bool,
     /// The engineer's settings file, which the space reads as its user level. A demo reads
     /// only the models of it, and how a diff looks.
     pub settings: Option<&'a Path>,
@@ -517,6 +534,9 @@ pub(crate) fn up_with(
     let (settings, levels) = settings_lines(&reads);
     let drover = with_role(&terminals, &Role::Drover);
     let template = drover_template(extras.fake);
+    if let (None, true, Some(demo)) = (&drover, extras.watcher_only, folder.demo()) {
+        return Err(refuse_in_demo(hc, demo)?);
+    }
     match (&drover, extras.playbook) {
         // A drover reads its playbook once, so a live one would never see a new playbook.
         (Some(address), Some(_)) => {

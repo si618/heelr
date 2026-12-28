@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  about,
   ALL_SCHEMA,
   LONGEST_TEXT,
   heldAnswers,
@@ -163,6 +164,15 @@ test("rows names the run whose review a reviewer or a verifier works on", () => 
     rows(input).map((row) => row.role),
     ["security reviewer alpha", "verifier beta", "verifier"],
   );
+});
+
+test("about tells a space from another, and a demo from the next", () => {
+  const demos = [undefined, null, { at: 1 }, { at: 2 }];
+  const names = demos.map((demo) => about({ space: "sp1", demo }));
+
+  assert.equal(names[0], names[1]);
+  assert.equal(new Set(names).size, 3);
+  assert.notEqual(about({ space: "sp2" }), names[0]);
 });
 
 test("rows turns missing fields into empty text", () => {

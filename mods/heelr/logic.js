@@ -893,6 +893,13 @@ export function resultLine(ran) {
 }
 
 /**
+ * What a label item's result is about: the space, and the demo it runs. The panel drops the
+ * result once it shows another, because a demo that ended says nothing of the next.
+ * @param {{ space: string, demo?: { at: number } | null }} report
+ */
+export const about = ({ space, demo }) => `${space}|${demo?.at ?? ""}`;
+
+/**
  * The first line of an error that isn't blank, with each cause that heelr lists under
  * `Caused by:` after it, or `no answer` when no line is. A heelr older than the mod prints
  * clap's whole usage text after the line that says what's wrong, and the popup and the
