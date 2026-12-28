@@ -50,6 +50,8 @@ struct Facts {
     to_send: usize,
     /// How many findings the worker marked fixed with nobody asking.
     marked: usize,
+    /// How many of those no verifier judged, which stop the review.
+    marked_unverified: usize,
     undecided: Undecided,
     /// The latest round's own findings to decide. Nobody is asked for one until the round is judged.
     found: Undecided,
@@ -218,7 +220,14 @@ impl Facts {
             parts.push(format!("{} fixed since round {}", self.fixed, self.round));
         }
         if self.marked > 0 {
-            parts.push(format!("{} marked fixed by the worker", self.marked));
+            let mut part = format!("{} marked fixed by the worker", self.marked);
+            let unverified = self.marked_unverified;
+            if unverified > 0 && !self.is_approved && !self.is_under_way() {
+                let which = of_them(unverified, self.marked);
+                let it = if unverified == 1 { "it" } else { "them" };
+                part += &format!(", {which}for you to decide because no verifier judged {it}");
+            }
+            parts.push(part);
         }
         if let Some(owed) = &self.owed {
             parts.push(owed.to_line());
@@ -259,7 +268,7 @@ impl Facts {
         };
         match count {
             0 if self.is_approved || self.to_send > 0 => {}
-            0 if found.count > 0 => {}
+            0 if found.count > 0 || self.marked_unverified > 0 => {}
             0 => parts.push("nothing for you to decide".to_string()),
             undecided if self.is_approved => parts.push(format!("{undecided} not decided{why}")),
             undecided => parts.push(format!("{undecided} for you to decide{why}")),
@@ -267,10 +276,15 @@ impl Facts {
         parts.join(" · ")
     }
 
+    /// Whether a reviewer still reads the round, or a verifier judges it.
+    const fn is_under_way(&self) -> bool {
+        self.is_judging || !self.reading.is_empty()
+    }
+
     /// The latest round's findings that aren't the engineer's to decide yet, because a reviewer
     /// still reads the round or a verifier judges it.
     fn not_judged(&self) -> Undecided {
-        if (self.is_judging || !self.reading.is_empty()) && !self.is_approved {
+        if self.is_under_way() && !self.is_approved {
             self.found
         } else {
             Undecided::default()
@@ -491,6 +505,7 @@ pub(crate) fn standing(
             .map(|group| group.items.len())
             .sum(),
         marked: count(|it| it.group == Group::Marked),
+        marked_unverified: count(|it| it.group == Group::Marked && it.lacks_verdict()),
         undecided: Undecided::among(threads.iter()),
         found: Undecided::among(threads.iter().filter(of_round)),
         lacks_verdicts,
@@ -982,6 +997,37 @@ mod tests {
 
         assert_eq!(line("fix-anchors").as_deref(), Some(FIXING));
         assert_eq!(line("other-work"), None);
+    }
+
+    #[test]
+    fn the_line_says_which_marks_no_verifier_judged_unless_the_round_is_under_way_or_approved() {
+        let facts = Facts {
+            round: 2,
+            marked: 3,
+            marked_unverified: 2,
+            ..Facts::default()
+        };
+        let reading = Facts {
+            reading: vec![Reviewer::Security],
+            ..facts.clone()
+        };
+        let approved = Facts {
+            is_approved: true,
+            ..facts.clone()
+        };
+
+        assert_eq!(
+            facts.to_line(),
+            "3 marked fixed by the worker, 2 of them for you to decide because no verifier judged them"
+        );
+        assert_eq!(
+            reading.to_line(),
+            "3 marked fixed by the worker · the security reviewer is still reading"
+        );
+        assert_eq!(
+            approved.to_line(),
+            "you approved round 2 · 3 marked fixed by the worker"
+        );
     }
 
     #[test]

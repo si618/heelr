@@ -581,12 +581,12 @@ impl Thread {
     }
 
     /// Whether no verifier judged it and the engineer still has to decide it, which a question
-    /// of theirs doesn't.
+    /// of theirs or the worker's mark doesn't.
     pub(crate) fn lacks_verdict(&self) -> bool {
         let waits = match self.group {
-            Group::Decide => true,
+            Group::Decide | Group::Marked => true,
             Group::Waiting => !self.owed && !self.fixed && !self.is_decided_last(),
-            _ => false,
+            Group::Sending | Group::Settled => false,
         };
         waits && self.is_open_as(Verdict::Unverified)
     }

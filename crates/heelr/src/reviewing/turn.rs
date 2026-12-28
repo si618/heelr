@@ -1524,6 +1524,69 @@ mod tests {
         assert_eq!(close(ends(&asks_again)), Some(Close::Stopped));
     }
 
+    /// How the review ends, and its line, when the worker marks F1 fixed with nobody asking. F1 is of
+    /// `severity`, nobody verified it, and `decides` runs after the mark.
+    fn ends_marked(
+        severity: findings::Severity,
+        decides: impl Fn(&Space, &TempDir),
+    ) -> (Closed, String) {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let found = Report {
+            severity,
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, found, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        let fixed = Proposal::Fixed;
+        crate::replies::reply(&space, repo.path(), "F1", fixed, "covered", None, 5).unwrap();
+        decides(&space, &repo);
+        include_and_find_nothing(&space, &repo, 9);
+        let ended = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 10);
+        let shown = review::show(&space, "sp1", repo.path()).unwrap();
+        (ended.closed.unwrap(), shown.standing.unwrap().line)
+    }
+
+    #[test]
+    fn turn_ended_stops_for_what_nobody_verified_and_the_worker_only_marked_fixed() {
+        use findings::Severity::{Consider, Must, Should};
+
+        for severity in [Must, Should] {
+            let (closed, line) = ends_marked(severity, |_, _| ());
+
+            assert_eq!(closed.close, Close::Stopped);
+            assert_eq!(
+                closed.detail,
+                "round 2 found nothing to fix, 1 finding marked fixed by its worker, and no verifier judged F1"
+            );
+            assert_eq!(
+                line,
+                "1 marked fixed by the worker, for you to decide because no verifier judged it"
+            );
+        }
+        let (closed, line) = ends_marked(Consider, |_, _| ());
+        assert_eq!(closed.close, Close::Ready);
+        assert_eq!(
+            line,
+            "1 marked fixed by the worker · nothing for you to decide"
+        );
+    }
+
+    #[test]
+    fn turn_ended_is_ready_once_the_engineer_decides_what_the_worker_marked_fixed() {
+        let must = findings::Severity::Must;
+        let left = r#"{"record":"decision","on":"F1","at":8,"action":"leave","relayed":{"round":1,"passed_on":true}}"#;
+
+        let (waits, _) = ends_marked(must, |space, repo| {
+            decide(space, repo, "F1", Action::Leave);
+        });
+        let (sent, line) = ends_marked(must, |space, repo| log(space, repo, &[left]));
+
+        assert_eq!(waits.close, Close::Ready);
+        assert_eq!(sent.close, Close::Ready);
+        assert_eq!(line, "nothing for you to decide");
+    }
+
     #[test]
     fn turn_ended_counts_once_what_a_verifier_could_not_tell_beside_what_nobody_verified() {
         let (_state, repo, space) = reviewed();
