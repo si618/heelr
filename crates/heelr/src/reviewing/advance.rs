@@ -626,18 +626,15 @@ fn hand_back(
         let going = new.iter().map(|thread| thread.finding.id.clone()).collect();
         let sent = match fixes::run_in(space, round)? {
             None => continue,
-            Some(run) => unstarted::expect(
-                hc,
-                space,
-                space_id,
-                worktree,
-                round.n,
-                (run, going),
-                clock.now(),
-            ),
+            // Read first, because a failure after `expect` would leave what it wrote.
+            Some(run) => also_open(space, worktree, rounds, &fixes).and_then(|others| {
+                let (going, at) = ((run, going), clock.now());
+                let n = round.n;
+                let expected = unstarted::expect(hc, space, space_id, worktree, n, going, at)?;
+                Ok((expected, others))
+            }),
         }
-        .and_then(|expected| {
-            let others = also_open(space, worktree, rounds, &fixes)?;
+        .and_then(|(expected, others)| {
             let sent = fixes::hand_back(
                 hc, space, space_id, worktree, round, &fixes, &others, &written, clock,
             );
@@ -1920,6 +1917,24 @@ mod tests {
 
         let ids: Vec<&str> = others.iter().map(|thread| thread.id.as_str()).collect();
         assert_eq!(ids, ["F2"]);
+    }
+
+    #[test]
+    fn hand_back_expects_nothing_of_the_worker_when_the_open_findings_cannot_be_read() {
+        let (_state, repo, space) = confirmed();
+        next_round(&space, &repo, 5);
+        let (name, rounds) = (name_of(&repo), rounds_of(&space, &repo));
+        // Round 2's file is read only once round 1's findings are about to go.
+        std::fs::create_dir_all(space.fixes(&name, 2)).unwrap();
+        let (hc, mut lines) = (with_worker(), Vec::new());
+
+        let handed = hand_back(
+            &hc, &space, "sp1", &name, &rounds, &9, &mut lines, &mut None,
+        );
+
+        handed.unwrap_err();
+        assert_eq!(*hc.sent.borrow(), [], "{lines:?}");
+        assert!(!space.unstarted(&name, 1).exists());
     }
 
     #[test]
