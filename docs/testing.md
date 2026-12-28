@@ -129,4 +129,4 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 
 ## Reviewing the manual
 
-The `review-heelr-skill` skill, in `.agents/skills/review-heelr-skill/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command.
+The `review-manual` skill, in `.agents/skills/review-manual/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command. The skill was named `review-heelr-skill` until 2026-12-28.
