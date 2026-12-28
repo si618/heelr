@@ -1041,6 +1041,7 @@ pub fn cast(space: &Space, folder: &Path, vote: Vote) -> anyhow::Result<Voted> {
 }
 
 /// Records `reply`, a worker's on the finding or the comment it names. A reply closes nothing.
+/// `is_unasked` says from the log, which nothing else can write meanwhile, whether it's a mark.
 ///
 /// # Errors
 ///
@@ -1048,36 +1049,43 @@ pub fn cast(space: &Space, folder: &Path, vote: Vote) -> anyhow::Result<Voted> {
 /// [`Error::NoComment`] or [`Error::NoFinding`] when nothing has the id it's on,
 /// [`Error::FindingIncomplete`] for an empty note, and [`Error::State`] when the threads can't be
 /// read or written.
-pub(crate) fn record_reply(space: &Space, folder: &Path, reply: Reply) -> anyhow::Result<Replied> {
+pub(crate) fn record_reply(
+    space: &Space,
+    folder: &Path,
+    reply: Reply,
+    is_unasked: impl FnOnce(&[Entry]) -> bool,
+) -> anyhow::Result<Replied> {
     let (worktree, _) = review_of(space, folder)?;
-    let known = entries(space, &worktree)?.iter().any(|entry| match entry {
-        Entry::Finding(finding) => finding.id == reply.on,
-        Entry::Comment(comment) => comment.id == reply.on,
-        _ => false,
-    });
-    if !known {
-        let id = reply.on;
-        // A comment's id starts with C, so the error names what the worker meant.
-        return Err(if id.starts_with('C') {
-            Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
-        } else {
-            Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
+    let threads = space.threads(&worktree);
+    threads.append_after(|entries: Vec<Entry>| {
+        let known = entries.iter().any(|entry| match entry {
+            Entry::Finding(finding) => finding.id == reply.on,
+            Entry::Comment(comment) => comment.id == reply.on,
+            _ => false,
         });
-    }
-    if reply.note.trim().is_empty() {
-        return Err(Error::FindingIncomplete { what: "note" }
-            .advise("say what you changed, or why you changed nothing"));
-    }
-    let reply = Reply {
-        note: reply.note.trim().to_string(),
-        ..reply
-    };
-    space
-        .threads(&worktree)
-        .append(&Entry::Reply(reply.clone()))?;
-    Ok(Replied {
-        schema: review::SCHEMA,
-        reply,
+        if !known {
+            let id = reply.on;
+            // A comment's id starts with C, so the error names what the worker meant.
+            return Err(if id.starts_with('C') {
+                Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
+            } else {
+                Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
+            });
+        }
+        if reply.note.trim().is_empty() {
+            return Err(Error::FindingIncomplete { what: "note" }
+                .advise("say what you changed, or why you changed nothing"));
+        }
+        let reply = Reply {
+            note: reply.note.trim().to_string(),
+            unasked: is_unasked(&entries),
+            ..reply
+        };
+        let replied = Replied {
+            schema: review::SCHEMA,
+            reply: reply.clone(),
+        };
+        Ok((Some(Entry::Reply(reply)), replied))
     })
 }
 

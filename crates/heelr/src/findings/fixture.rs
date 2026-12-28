@@ -57,7 +57,7 @@ pub(crate) fn reply_as_asked(
         commit: None,
         unasked: false,
     };
-    record_reply(space, folder, reply)
+    record_reply(space, folder, reply, |_| false)
 }
 
 /// Votes on `id`, and says it's the same defect as `other`.

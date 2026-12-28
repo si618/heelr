@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::error::Error;
-use crate::findings::{self, Proposal, Replied, Reply};
+use crate::findings::{self, Entry, Proposal, Replied, Reply};
 use crate::git;
 use crate::reviewing;
 use crate::state::Space;
-use crate::threads;
+use crate::threads::{self, Thread};
 
 /// Records a worker's reply on the finding or the comment with the id `id`: what it proposes, and
 /// a note that says what it changed or why not. `commit` names the commit that holds the fix.
@@ -37,11 +37,18 @@ pub fn reply(
         })?),
         None => None,
     };
-    let unasked = proposes == Proposal::Fixed && {
+    let fixed = proposes == Proposal::Fixed;
+    let handed = if fixed {
         let (worktree, rounds) = findings::review_of(space, folder)?;
-        let all = reviewing::threads_of(space, &worktree, &rounds)?;
-        let thread = threads::find_among(all, id, &worktree)?;
-        thread.finding.is_some() && !thread.was_given
+        reviewing::handed_back(space, &worktree, &rounds)?
+    } else {
+        BTreeSet::new()
+    };
+    let is_unasked = |entries: &[Entry]| {
+        let of_id = |thread: &Thread| thread.ids.iter().any(|name| name == id);
+        let all = threads::all(entries, &handed);
+        let mut found = all.iter().filter(|thread| of_id(thread));
+        fixed && found.any(|thread| thread.finding.is_some() && !thread.was_given)
     };
     let reply = Reply {
         on: id.to_string(),
@@ -49,9 +56,9 @@ pub fn reply(
         proposes,
         note: note.to_string(),
         commit,
-        unasked,
+        unasked: false,
     };
-    findings::record_reply(space, folder, reply)
+    findings::record_reply(space, folder, reply, is_unasked)
 }
 
 /// The findings of the review of `folder` that the worker marked fixed with nobody asking, by id.
@@ -83,5 +90,28 @@ mod tests {
 
         assert_matches!(error_of(&refused), Some(Error::NoCommit { revision, .. }) if revision == "nope");
         assert_eq!(listed(&space, &repo)[0].said, []);
+    }
+
+    #[test]
+    fn record_reply_asks_who_was_asked_while_no_other_command_can_write() {
+        let (_state, repo, space) = found(Severity::Must);
+        let log = space.threads(&crate::reviewer::fixture::name_of(&repo));
+        let reply = Reply {
+            on: "F1".to_string(),
+            at: 7,
+            proposes: Proposal::Fixed,
+            note: "done".to_string(),
+            commit: None,
+            unasked: false,
+        };
+        let mut is_locked = false;
+
+        let replied = findings::record_reply(&space, repo.path(), reply, |_| {
+            is_locked = crate::state::try_lock_file(log.path()).unwrap().is_none();
+            true
+        });
+
+        assert!(is_locked);
+        assert!(replied.unwrap().reply.unasked);
     }
 }
