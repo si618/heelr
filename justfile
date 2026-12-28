@@ -561,7 +561,9 @@ sample-window folder action="start":
     mkdir -p "$folder"/{app,bin,config,state}
     echo "$session" > "$mark"
     printf '#!/bin/sh\necho "claude is a stub in a sample window" >&2\nexit 1\n' > "$folder/bin/claude"
-    chmod +x "$folder/bin/claude"
+    # The app opens a link with xdg-open, which would show it on your desktop.
+    printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> %q\n' "$folder/opened" > "$folder/bin/xdg-open"
+    chmod +x "$folder/bin/claude" "$folder/bin/xdg-open"
     # install-templates puts hc's folder first on a terminal's PATH, so hc sits beside the stub.
     ln -sf "$(command -v hc)" "$folder/bin/hc"
     [ -e "$folder/app/settings.json" ] || echo '{ "telemetry": false, "sounds": { "enabled": false } }' > "$folder/app/settings.json"

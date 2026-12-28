@@ -44,6 +44,7 @@ export default [
       "mods/*.mjs",
       "assets/*.mjs",
       "scripts/*.mjs",
+      ".agents/skills/**/*.mjs",
       "eslint.config.mjs",
     ],
     languageOptions: { globals: globals.node },

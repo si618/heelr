@@ -65,6 +65,8 @@ javascripts
 Jinja
 katex
 kdbx
+keysym
+keysyms
 kubeconfig
 learnings
 Linq
@@ -169,6 +171,7 @@ wordmark
 workitems
 worktrees
 wslpath
+XKEYBOARD
 XTEST
 xwayland
 zizmor
