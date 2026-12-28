@@ -75,9 +75,13 @@ fn warning(
             why.join("; ")
         )
     };
+    let warning = format!("{wrong}. The worker can load `{}`", can.join("`, `"));
+    // It has no brief yet, or its terminal has ended, so there's nobody to send a skill to.
+    if !started.task_sent {
+        return Some(warning);
+    }
     Some(format!(
-        "{wrong}. The worker can load `{}`. Send it the ones its stage needs: `hc send {} 'Load these skills before you go on: <names>'`. When none applies, send nothing, and give such a brief the line `{LINE} none`",
-        can.join("`, `"),
+        "{warning}. Send it the ones its stage needs: `hc send {} 'Load these skills before you go on: <names>'`. When none applies, send nothing, and give such a brief the line `{LINE} none`",
         started.address
     ))
 }
@@ -184,6 +188,19 @@ mod tests {
             Some(
                 "the brief has no line `Skills to load first: <names>` that names a skill of the space's playbook. The worker can load `plan`, `tdd`. Send it the ones its stage needs: `hc send t99 'Load these skills before you go on: <names>'`. When none applies, send nothing, and give such a brief the line `Skills to load first: none`"
             )
+        );
+    }
+
+    #[test]
+    fn warning_gives_no_command_for_a_worker_that_never_got_its_task() {
+        let mut home = Home::new(&["plan"]);
+        home.started.task_sent = false;
+
+        let warning = home.warning("Move the anchors.\n").unwrap();
+
+        assert!(
+            warning.ends_with(". The worker can load `plan`"),
+            "{warning}"
         );
     }
 
@@ -311,19 +328,15 @@ mod tests {
 
     #[test]
     fn started_gives_its_warning_after_the_rest_and_nothing_without_one() {
-        let plain = Home::new(&[]).started;
-        let warned = Started {
-            skills_warning: Some("the brief names none".to_string()),
-            ..Home::new(&[]).started
-        };
+        let mut started = Home::new(&[]).started;
+        let plain = "started run fix-anchors in terminal t99";
+        let json = |started: &Started| serde_json::to_value(started).unwrap();
 
-        assert_eq!(plain.to_text(), "started run fix-anchors in terminal t99");
-        assert_eq!(
-            warned.to_text(),
-            "started run fix-anchors in terminal t99\nwarning: the brief names none"
-        );
-        let json = |started| serde_json::to_value(started).unwrap();
-        assert_eq!(json(&plain).get("skills_warning"), None);
-        assert_eq!(json(&warned)["skills_warning"], "the brief names none");
+        assert_eq!(started.to_text(), plain);
+        assert_eq!(json(&started).get("skills_warning"), None);
+
+        started.skills_warning = Some("none named".to_string());
+        assert_eq!(started.to_text(), format!("{plain}\nwarning: none named"));
+        assert_eq!(json(&started)["skills_warning"], "none named");
     }
 }
