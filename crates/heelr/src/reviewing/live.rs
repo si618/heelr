@@ -170,6 +170,8 @@ mod tests {
         let (none, now) = (watcher(), crate::run::now());
         let mut diff = crate::diff::of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
 
+        // A command reads the time first, so a brief can be written after it.
+        let before = line_at(&none, &space, &repo, now - 5_000);
         let reads = line_at(&none, &space, &repo, now);
         diff.ask(&none, now);
         let list = finish::asked(&none, &space, "sp1", repo.path(), now).unwrap();
@@ -177,6 +179,7 @@ mod tests {
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         let verifies = line_at(&none, &space, &repo, crate::run::now());
 
+        assert_eq!(before, reads);
         assert_eq!(
             reads,
             "the security reviewer is still reading · 1 found so far"

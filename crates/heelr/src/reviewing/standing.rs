@@ -347,8 +347,9 @@ impl Standing {
     /// Whether the round's next agent might have no terminal yet at `at`. Heelr writes an agent's
     /// brief first, and starts a verifier a moment after the last reviewer finishes.
     pub(crate) fn is_between_agents(&self, at: u64) -> bool {
-        let since = self.facts.moved_at.and_then(|moved| at.checked_sub(moved));
-        since.is_some_and(|since| since < GRACE_MS)
+        // A brief can be dated after `at`, because a command reads the time before it reads the round.
+        let moved = self.facts.moved_at;
+        moved.is_some_and(|moved| at.abs_diff(moved) < GRACE_MS)
     }
 
     /// Says which of the round's agents have ended by `at`, from the `live` ones.
