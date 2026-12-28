@@ -22,7 +22,7 @@ fn a_finding() -> findings::Report {
         evidence: None,
         instances: Vec::new(),
         not_same: Vec::new(),
-        marked: Default::default(),
+        marked: crate::replies::marked,
     }
 }
 

@@ -498,7 +498,7 @@ impl Judged {
 }
 
 /// What a reviewer says about one place in the round's snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Report {
     pub reviewer: Reviewer,
     pub file: String,
@@ -512,9 +512,9 @@ pub struct Report {
     pub instances: Vec<String>,
     /// The earlier findings with the same key that this one isn't, by id.
     pub not_same: Vec<String>,
-    /// The findings the worker says it also fixed, by id. That's a claim, so one of these keeps no
-    /// report of the same defect out.
-    pub marked: BTreeSet<String>,
+    /// Finds in the log what the worker says it also fixed, by id. That's a claim, so one of these
+    /// keeps no report of the same defect out.
+    pub marked: fn(&[Entry]) -> BTreeSet<String>,
 }
 
 /// What `heelr review finding` did.
@@ -939,10 +939,11 @@ pub fn record(
     space
         .threads(&worktree)
         .append_after(|entries: Vec<Entry>| {
+            let marked = (report.marked)(&entries);
             let earlier: Vec<(String, Verdict)> = findings_of(&entries)
                 .into_iter()
                 .filter(|finding| finding.round < round.n && finding.key == key)
-                .filter(|finding| !report.marked.contains(&finding.id))
+                .filter(|finding| !marked.contains(&finding.id))
                 .map(|finding| {
                     let verdict = verdict(
                         &votes_on(&entries, &finding.id),

@@ -61,15 +61,9 @@ pub fn reply(
     findings::record_reply(space, folder, reply, is_unasked)
 }
 
-/// The findings of the review of `folder` that the worker marked fixed with nobody asking, by id.
-///
-/// # Errors
-///
-/// Returns the errors [`findings::review_of`] does when there's no review, and [`Error::State`]
-/// when its threads can't be read.
-pub fn marked(space: &Space, folder: &Path) -> anyhow::Result<BTreeSet<String>> {
-    let (worktree, _) = findings::review_of(space, folder)?;
-    Ok(threads::marked(&findings::entries(space, &worktree)?))
+/// The findings in `entries` that the worker marked fixed with nobody asking, by id.
+pub fn marked(entries: &[Entry]) -> BTreeSet<String> {
+    threads::marked(entries)
 }
 
 #[cfg(test)]

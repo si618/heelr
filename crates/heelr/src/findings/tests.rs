@@ -41,7 +41,7 @@ fn report(line: u32) -> Report {
         evidence: Some("read every caller".to_string()),
         instances: vec!["kept.txt:1".to_string()],
         not_same: Vec::new(),
-        marked: Default::default(),
+        marked: crate::replies::marked,
     }
 }
 

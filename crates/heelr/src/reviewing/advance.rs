@@ -1938,6 +1938,22 @@ mod tests {
     }
 
     #[test]
+    fn a_marked_finding_that_is_left_before_a_reviewer_records_it_again_stays_left() {
+        let (_state, repo, space, _) = handed_back_beside_an_open_one();
+        says_fixed(&space, &repo, "F2", 10);
+        next_round(&space, &repo, 11);
+        let report = Report {
+            marked: replies::marked,
+            ..on_line(1)
+        };
+
+        pass_on(&space, &repo, "F2", Action::Leave);
+        let recorded = findings::record(&space, repo.path(), None, report, 12).unwrap();
+
+        assert_eq!(recorded.known.map(|(id, _)| id), Some("F2".to_string()));
+    }
+
+    #[test]
     fn a_reviewer_can_record_again_what_the_worker_marked_fixed_and_not_what_it_was_asked_to_fix() {
         let (_state, repo, space, _) = handed_back_beside_an_open_one();
         says_fixed(&space, &repo, "F1", 10);
@@ -1946,7 +1962,7 @@ mod tests {
 
         let again = [1, 2].map(|line| {
             let report = Report {
-                marked: replies::marked(&space, repo.path()).unwrap(),
+                marked: replies::marked,
                 ..on_line(line)
             };
             let recorded = findings::record(&space, repo.path(), None, report, 12);

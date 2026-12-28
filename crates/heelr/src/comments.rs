@@ -742,7 +742,7 @@ mod tests {
             evidence: None,
             instances: Vec::new(),
             not_same: Vec::new(),
-            marked: Default::default(),
+            marked: crate::replies::marked,
         };
         findings::record(&space, repo.path(), None, finding, 2).unwrap();
         add(&space, repo.path(), on_line(1), 3).unwrap();

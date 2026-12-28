@@ -186,7 +186,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 evidence,
                 instances,
                 not_same,
-                marked: replies::marked(&space, &folder)?,
+                marked: replies::marked,
             };
             let recorded =
                 findings::record(&space, &folder, assigned.as_ref(), report, run::now())?;
