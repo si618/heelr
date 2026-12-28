@@ -389,7 +389,12 @@ fn gather_from(
         if let Some((_, rounds)) = all.find(|(worktree, _)| *worktree == works_on.worktree)
             && let Some(first) = rounds.first()
         {
-            entry.reviews = fixes::last_delivered(&folder, &first.root)?;
+            // A later run can be delivered in the worktree while the agent still reads this one's.
+            let read = rounds.iter().find(|round| Some(round.n) == works_on.round);
+            entry.reviews = match read {
+                Some(round) => fixes::delivery_of(&folder, round)?.map(|made| made.run),
+                None => fixes::last_delivered(&folder, &first.root)?,
+            };
         }
     }
     Ok(Gathered {
@@ -770,6 +775,31 @@ mod tests {
         assert_eq!(other, None);
         assert!(reads.contains("is still reading"), "{reads}");
         assert!(ended.contains("ended before it finished"), "{ended}");
+    }
+
+    #[test]
+    fn report_names_the_run_whose_round_a_reviewer_reads() {
+        let (state, repo, space) = crate::threads::fixture::delivered();
+        crate::fixes::fixture::deliver(&space, "later", repo.path(), 5);
+        let run_of = |round: Option<&str>| {
+            let name = name_of(&repo);
+            let mut labels = vec![
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "reviewer"),
+                (REVIEWER_LABEL, "security"),
+                (REVIEW_LABEL, name.as_str()),
+            ];
+            labels.extend(round.map(|n| (crate::hc::ROUND_LABEL, n)));
+            let hc = FakeHc {
+                terminals: vec![terminal("t7", &labels)],
+                ..FakeHc::default()
+            };
+            let report = report(&hc, state.path(), Some("sp1"), 7, 9).unwrap();
+            report.terminals[0].reviews.clone()
+        };
+
+        assert_eq!(run_of(Some("1")).as_deref(), Some("fix-anchors"));
+        assert_eq!(run_of(None).as_deref(), Some("later"));
     }
 
     #[test]
