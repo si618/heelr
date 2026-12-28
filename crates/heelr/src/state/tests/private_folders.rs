@@ -15,9 +15,18 @@ fn private_folder_removes_what_a_killed_command_left_once_no_other_is_in_use() {
     let kept = [first.path(), second.path(), &left].map(Path::exists);
     drop((first, second));
     // A program another test starts can hold a copy of the lock until it runs.
-    let third = (0..50).map(|_| open()).find(|_| !left.exists());
+    let mut third = None;
+    let removed = try_again(|| {
+        let opened = open();
+        if left.exists() {
+            return Err(io::Error::other("a copy of the lock is still held"));
+        }
+        third = Some(opened);
+        Ok(())
+    });
 
     assert_eq!(kept, [true; 3]);
+    removed.unwrap();
     assert!(third.is_some_and(|third| third.path().exists()));
 }
 
