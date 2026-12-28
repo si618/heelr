@@ -851,12 +851,18 @@ const DECIDES: &str = "for the engineer to decide because a verifier couldn't te
 /// couldn't tell on, and `left` of those are still to decide.
 pub(crate) fn decided_since(detail: &str, left: usize) -> String {
     let parts = detail.split_once(DECIDES);
-    let Some((before, after)) = parts.and_then(|(b, after)| Some((b.rsplit_once(", ")?.0, after)))
-    else {
+    let Some((before, counted, after)) = parts.and_then(|(before, after)| {
+        let (before, counted) = before.rsplit_once(", ")?;
+        Some((before, counted, after))
+    }) else {
         return detail.to_string();
     };
     match left {
         0 => format!("{before}{after}"),
+        // A review that stopped names them after why it did, and not as part of a count.
+        left if counted.starts_with("and ") => {
+            format!("{before}, and {} {DECIDES}{after}", findings(left))
+        }
         left => format!("{before}, {left} of them {DECIDES}{after}"),
     }
 }
@@ -985,10 +991,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
     let detail = match unsettled {
         0 => detail,
         _ if counted => detail,
-        unsettled => format!(
-            "{detail}, and a verifier couldn't tell on {} for the engineer to decide",
-            findings(unsettled)
-        ),
+        unsettled => format!("{detail}, and {} {DECIDES}", findings(unsettled)),
     };
     Ok(fixes::last_delivered(space, &round.root)?.map(|run| Closed { run, close, detail }))
 }
@@ -1153,6 +1156,26 @@ mod tests {
             of(&format!(", 1 of them {DECIDES}{marked}"))
         );
         assert_eq!(decided_since(&of(marked), 0), of(marked));
+    }
+
+    #[test]
+    fn decided_since_keeps_why_a_review_stopped_once_nothing_is_left_to_decide() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        let other = Report {
+            file: "more.txt".into(),
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, other, 9).unwrap();
+        findings::fixture::cant_tell(&space, repo.path(), "F3", "run it", 9);
+        let rounds = rounds_of(&space, &repo);
+        let news = close(&space, &name_of(&repo), &rounds).unwrap().unwrap();
+
+        let why = "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more";
+        let of = |findings: &str| format!("{why}, and {findings} {DECIDES}");
+        assert_eq!(news.detail, of("1 finding"));
+        assert_eq!(decided_since(&news.detail, 1), news.detail);
+        assert_eq!(decided_since(&of("2 findings"), 1), of("1 finding"));
+        assert_eq!(decided_since(&news.detail, 0), why);
     }
 
     #[test]
@@ -1870,7 +1893,7 @@ mod tests {
             ended.closed,
             closed(
                 Close::Stopped,
-                "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more, and a verifier couldn't tell on 1 finding for the engineer to decide"
+                "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more, and 1 finding for the engineer to decide because a verifier couldn't tell"
             )
         );
     }
