@@ -324,3 +324,17 @@ fn play_takes_a_scenario_from_a_later_message_after_one_that_names_none() {
     assert_eq!(world.said()[1], "played");
     assert_eq!(world.states(), ["idle", "working", "idle"]);
 }
+
+#[test]
+fn play_waits_on_after_the_line_that_resumes_a_paused_space() {
+    let steps = r#"[{"wait_for_message":null},{"run":["heelr","review","reply","F1"]}]"#;
+    // The stop key that `heelr pause` pressed is still in the input before the line.
+    let resumed = "\x1bThe engineer resumed this space with `heelr resume`. Carry on.";
+
+    let (waiting, _folder) = play_steps(steps, &[resumed], None);
+    let (went_on, _folder) = play_steps(steps, &[resumed, "fix F1"], None);
+
+    assert_eq!(waiting.ran, [] as [&[&str]; 0]);
+    assert_eq!(waiting.states().last().unwrap(), "idle");
+    assert_eq!(went_on.ran, [["heelr", "review", "reply", "F1"]]);
+}

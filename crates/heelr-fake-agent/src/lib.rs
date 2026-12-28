@@ -55,8 +55,8 @@ pub enum Step {
     /// Finishes the review of the worktree in this folder, in the engineer's place: it reads
     /// the finish list, and does what the list's one button does.
     FinishReview(PathBuf),
-    /// Ends the turn, and waits for the next message. The engineer's question, or a submission
-    /// that asks for no fix, doesn't end the wait.
+    /// Ends the turn, and waits for the next message. The engineer's question, a submission that
+    /// asks for no fix, and the line of `heelr resume` don't end the wait.
     WaitForMessage,
     /// Answers each finding and comment the last message's submission names as fixed, with this note.
     AnswerFixed(String),
@@ -294,6 +294,9 @@ const NUDGE: &str = "run `heelr news read`";
 pub fn nudges(message: &str) -> bool {
     message.trim() == NUDGE
 }
+
+/// What the line of `heelr resume` holds, as `heelr` has it.
+pub const RESUMED: &str = "The engineer resumed this space with `heelr resume`.";
 
 /// What a message of Heelr's tells a worker to read from the engineer, by id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -567,7 +570,8 @@ impl<W: World> Agent<'_, W> {
     }
 
     /// Ends the turn and gives the message that ends the wait, or `None` when the input ended.
-    /// A question, or a submission that asks for no fix, is passed over. A nudge gives the news.
+    /// A question, a submission that asks for no fix, and the line of `heelr resume` are passed
+    /// over. A nudge gives the news.
     fn wait(&mut self) -> Option<String> {
         loop {
             // A scenario that asks a question has already said it's blocked.
@@ -576,6 +580,11 @@ impl<W: World> Agent<'_, W> {
             }
             let message = self.world.next_message()?;
             self.report(&Status::of("working"));
+            // The stop key ends no turn here, so there's nothing to carry on with.
+            if message.contains(RESUMED) {
+                self.say("Nothing stopped, so the wait goes on.");
+                continue;
+            }
             if nudges(&message) {
                 return Some(self.read_news());
             }
