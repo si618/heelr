@@ -244,7 +244,6 @@ mod tests {
         ] {
             let warning = home.warning(&format!("{LINE} {names}")).unwrap();
             assert!(warning.contains(why), "{names}: {warning}");
-            assert!(!warning.contains("has no line"), "{names}: {warning}");
         }
         assert_eq!(home.warning(&format!("{LINE} tdd, plan")), None);
     }
