@@ -28,6 +28,7 @@ pub mod brief;
 #[cfg(test)]
 pub(crate) mod fixture;
 pub(crate) mod included;
+pub mod skills;
 pub mod worktree;
 
 use brief::Brief;
@@ -158,6 +159,10 @@ pub struct Started {
     /// The worktree `--worktree` made, which the worker started in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<Worktree>,
+    /// What to do when the brief names no skill of the space's playbook, from
+    /// [`skills::checked_from_env`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skills_warning: Option<String>,
 }
 
 impl Started {
@@ -175,6 +180,9 @@ impl Started {
             text.push('\n');
             text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
             text.push_str(&format!("\nits brief is {}", self.brief.display()));
+        }
+        if let Some(warning) = &self.skills_warning {
+            text.push_str(&format!("\nwarning: {warning}"));
         }
         text
     }
@@ -325,6 +333,7 @@ fn start_worker(
         address,
         brief: copy,
         worktree,
+        skills_warning: None,
     })
 }
 

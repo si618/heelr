@@ -1,4 +1,4 @@
-//! Whether the agent a space's drover runs can load the skills its playbook names.
+//! Whether the agent a space's drover or a worker runs can load the skills its playbook names.
 //!
 //! A playbook works from its own summaries without its skills, so what this finds is a
 //! warning, never a refusal. It reads files and changes none of them.
@@ -44,7 +44,7 @@ fn drover_template_file() -> String {
 /// The values of `skillOverrides` that hide a skill from the agent.
 const HIDDEN: [&str; 2] = ["off", "user-invocable-only"];
 
-/// Where Claude Code looks for a drover's skills and their switches.
+/// Where Claude Code looks for a drover's or a worker's skills and their switches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
     /// Claude Code's config folder, which holds its personal `skills/` and the user's
@@ -53,12 +53,12 @@ pub struct Places {
     /// Claude Code's plugins root, which holds its record of installed plugins. `None`
     /// when no variable names a home folder.
     pub plugins: Option<PathBuf>,
-    /// The folder the drover starts in.
+    /// The folder the drover or the worker starts in.
     pub start: PathBuf,
     /// The engineer's home folder. Claude Code keeps a repository's local settings in the
     /// start folder when the repository's root is this folder.
     pub home: Option<PathBuf>,
-    /// Whether the drover runs on Windows, where Claude Code keeps a repository's local
+    /// Whether the agent runs on Windows, where Claude Code keeps a repository's local
     /// settings in the start folder.
     pub windows: bool,
 }
@@ -240,13 +240,42 @@ fn is_claude(program: &str) -> bool {
 /// template in `templates` runs. `None` when the space has no playbook, or it names no
 /// skill.
 pub fn of_space(space: &Space, templates: Option<&Path>, places: &Places) -> Option<Skills> {
+    of_template(space, DROVER_TEMPLATE, templates, places)
+}
+
+/// The skills the space's copy of its playbook names that the agent the template `name` runs
+/// can load, in the playbook's order. Empty too when that can't be checked.
+pub(crate) fn loadable(
+    space: &Space,
+    name: &str,
+    templates: Option<&Path>,
+    places: &Places,
+) -> Vec<String> {
+    let Some(Skills::Checked {
+        mut named,
+        unavailable,
+    }) = of_template(space, name, templates, places)
+    else {
+        return Vec::new();
+    };
+    named.retain(|skill| unavailable.iter().all(|it| it.skill != *skill));
+    named
+}
+
+/// [`of_space`] for the agent that the template `name` runs.
+fn of_template(
+    space: &Space,
+    name: &str,
+    templates: Option<&Path>,
+    places: &Places,
+) -> Option<Skills> {
     let text = fs::read_to_string(space.playbook()).ok()?;
     let named = playbook::skills(&text);
     if named.is_empty() {
         return None;
     }
     let template =
-        templates.and_then(|folder| fs::read_to_string(folder.join(drover_template_file())).ok());
+        templates.and_then(|folder| fs::read_to_string(folder.join(format!("{name}.md"))).ok());
     Some(check(&named, template.as_deref(), places))
 }
 
@@ -272,7 +301,7 @@ pub fn plugins_root(
         .or_else(|| config.map(|config| config.join("plugins")))
 }
 
-/// Where this process's Claude Code keeps its skills, for a drover that starts in `start`,
+/// Where this process's Claude Code keeps its skills, for an agent that starts in `start`,
 /// or else in the folder this runs in. `None` when neither is known.
 pub fn places_from_env(start: Option<PathBuf>) -> Option<Places> {
     let config = claude_code_config_folder_from_env();
@@ -302,8 +331,8 @@ pub fn of_space_from_env(root: &Path, space: &str, start: Option<PathBuf>) -> Op
     of_space(&space, templates.as_deref(), &places_from_env(start)?)
 }
 
-/// Checks `named` for the agent that the drover's template `template` runs. A template
-/// that isn't there, or runs another agent, skips the check.
+/// Checks `named` for the agent that the template `template` runs. A template that isn't there,
+/// or runs another agent, skips the check, and the reason calls it the drover's.
 pub fn check(named: &[String], template: Option<&str>, places: &Places) -> Skills {
     let Some(template) = template else {
         return Skills::Skipped {

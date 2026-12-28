@@ -47,6 +47,19 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 - **Where it comes from:** Claude Code's [skills page](https://code.claude.com/docs/en/skills) and [settings page](https://code.claude.com/docs/en/settings), and its [plugin loading](https://code.claude.com/docs/en/plugins/loading) and [plugins reference](https://code.claude.com/docs/en/plugins-reference) pages, read on 2026-12-17 for Claude Code 2.1.351. [PLAN.md: Agent profiles](../PLAN.md#what-a-profile-holds) keeps it as the `skills` field of Claude Code's profile.
 - **The drover's folder:** project skills and settings are read from the folder the space's live drover started in, which `hc ls` gives. With no live drover, they're read from the folder `heelr` runs in, which is where `heelr up` starts one.
 
+## Checking a brief's skills
+
+`heelr run start` warns when the space's playbook names skills that the worker's agent can load, and the run's brief names none of them. Built on 2026-12-28, after two runs on `addy-osmani` finished their build and verify stages without a playbook skill loaded: only the drover reads the playbook, and neither brief named one.
+
+- **What it means:** the worker doesn't know of the playbook's skills. The warning lists the ones it can load, and gives the `hc send` command that names the ones its stage needs. The run has started all the same, and the command exits with 0. `--json` gives the same text as `skills_warning`, and leaves it out when there's nothing to warn of.
+- **How a brief names a skill:** on a line that starts with `Skills to load first:`, with the names split by commas. Bold, backticks, a list's dash, and a plugin's name before the skill's, as in `agent-skills:tdd`, change nothing. A name anywhere else in the brief doesn't count, because `plan`, `testing`, and `research` are ordinary words. The drover's template gives the line.
+- **How a brief says that no skill applies:** `Skills to load first: none`, for a stage with no skill or a run that only reads.
+- **One name is enough.** Heelr doesn't know the run's stage, so it can't tell whether the skills a brief names are the right ones, or all of them.
+- **It can't tell that the worker loaded a skill.** The worker's template tells it to load each skill the brief names, and to say when one won't load. Nothing checks that it did.
+- **When it says nothing:** the space has no playbook, the playbook names no skill, or the worker can load none of them. A check that can't be made says nothing either, such as for a worker's template that's missing or runs an agent other than Claude Code.
+- **Where it looks:** the same places as [the check of the drover's skills](#checking-a-playbooks-skills), for the agent the worker's template runs. Project skills are read from the folder the worker starts in, which is the run's own worktree with `--worktree`. A skill that only might load, such as one from a plugin whose install record names no repository, isn't listed.
+- **Not chosen:** Heelr doesn't give the worker the skills itself, because a skill belongs to a stage, and only the drover knows the run's stage.
+
 ## Writing your own
 
 Add `<name>.md` to the playbooks folder. The name takes 1 to 64 lowercase letters, digits, `-`, and `_`, and a file with another kind of name isn't listed.
@@ -169,9 +182,9 @@ The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an ag
 ## As built
 
 - **`crates/heelr/src/reviewers.rs`** lists, finds, and reads reviewers, and says which a round in a space starts. `crates/heelr/src/reviewer.rs` writes each one's brief.
-- **`crates/heelr/src/skills.rs`** finds the skills a space's playbook names that Claude Code can't load. `crates/heelr/src/doctor/skills.rs` is doctor's check.
+- **`crates/heelr/src/skills.rs`** finds the skills a space's playbook names that Claude Code can't load. `crates/heelr/src/doctor/skills.rs` is doctor's check, and `crates/heelr/src/run/skills.rs` is the check of a run's brief.
 - **`crates/heelr/src/playbook.rs`** lists, finds, and reads playbooks. A name is checked before any file is read, so `--playbook ../settings` names no file outside the folder.
-- **The drover's template has one line for it:** when the task names a playbook, read it before planning, tell the engineer which stage the work is at, and let them skip or change a stage.
+- **The drover's template has two lines for it.** When the task names a playbook, read it before planning, tell the engineer which stage the work is at, and let them skip or change a stage. And a brief names the installed skills of the run's stage.
 - **Not built yet:**
   - No setting names another playbook as the default, in `settings.json` or in a repository's `.heelr.json`. The default is the playbook named `default`. [Heelr's settings](settings.md#heelrs-settings) holds counts and switches alone, and a playbook's name is text.
   - Nothing removes a space's playbook. Until a command does, `heelr up --playbook` with another playbook replaces it.

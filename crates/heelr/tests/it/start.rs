@@ -188,3 +188,50 @@ fn run_start_takes_a_brief_from_a_heredoc_and_keeps_one_it_refuses() {
     let kept = kept.lines().next().unwrap();
     assert_eq!(fs::read_to_string(kept).unwrap(), "Another brief.\n");
 }
+
+#[test]
+fn run_start_warns_of_the_skills_in_the_runs_own_worktree_that_its_brief_leaves_out() {
+    let herd = Herd::start();
+    let bin = folder_with_claude(&herd);
+    install(
+        &herd,
+        &format!(
+            "export PATH='{}':\"$PATH\"; exec heelr start",
+            bin.display()
+        ),
+    );
+    let work = herd.repository();
+    let skill = |name: &str| {
+        let folder = work.join(".claude/skills").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("SKILL.md"), "A skill.\n").unwrap();
+    };
+    skill("tdd");
+    for args in [
+        &["add", "."][..],
+        &["-c", "commit.gpgsign=false", "commit", "-qm", "first"],
+    ] {
+        let git = herd.in_folder(&work, "git", args);
+        assert!(git.status.success(), "{git:?}");
+    }
+    // It isn't committed, so the run's worktree doesn't have it.
+    skill("plan");
+    let space = herd.state().join("spaces").join(SPACE);
+    fs::create_dir_all(&space).unwrap();
+    fs::write(space.join("playbook.md"), "---\nskills: plan, tdd\n---\n").unwrap();
+    let brief = herd.scenario("apart", &json!([]));
+
+    let output = herd
+        .command(HEELR)
+        .current_dir(&work)
+        .env("CLAUDE_CONFIG_DIR", herd.home.path().join("claude"))
+        .args(["run", "start", "apart", "--brief", &brief, "--worktree"])
+        .args(["--space", SPACE, "--json"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    let started: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let warning = started["skills_warning"].as_str().expect("a warning");
+    assert!(warning.contains("can load `tdd`."), "{warning}");
+}
