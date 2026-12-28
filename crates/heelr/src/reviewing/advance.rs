@@ -972,24 +972,19 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
     // What no verifier judged might be real, so the run isn't ready until the engineer decides it.
     let without = all.iter().filter(|it| it.lacks_verdict());
     let without: Vec<String> = without.map(|it| it.id.clone()).collect();
-    let (close, detail) = match (without.as_slice(), close) {
-        ([], _) => (close, detail),
-        (ids, Close::Ready) => (
+    let counted = close == Close::Ready;
+    let (close, detail) = match without.as_slice() {
+        [] => (close, detail),
+        ids => (
             Close::Stopped,
-            format!(
-                "round {n} found nothing to fix, and no verifier judged {}",
-                findings::joined(ids)
-            ),
-        ),
-        (ids, Close::Stopped) => (
-            close,
             format!("{detail}, and no verifier judged {}", findings::joined(ids)),
         ),
     };
-    // A review that stops says what else waits for the engineer. One that's ready counted it.
+    // A review that stops says what else waits for the engineer. One with
+    // nothing left to fix counted it.
     let detail = match unsettled {
         0 => detail,
-        _ if close == Close::Ready => detail,
+        _ if counted => detail,
         unsettled => format!(
             "{detail}, and a verifier couldn't tell on {} for the engineer to decide",
             findings(unsettled)

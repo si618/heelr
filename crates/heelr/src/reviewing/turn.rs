@@ -247,6 +247,7 @@ mod tests {
     use super::super::{Close, Closed, ReviewRole, of_run, retry};
     use super::*;
     use crate::decisions::Action;
+    use crate::findings::fixture::reply_as_asked;
     use crate::findings::{Proposal, Report, Reviewer};
     use crate::git;
     use crate::git::fixture::repository;
@@ -1476,7 +1477,7 @@ mod tests {
 
         let stopped = closed(
             Close::Stopped,
-            "round 2 found nothing to fix, and no verifier judged F1",
+            "round 2 found nothing to fix, 1 finding still open, and no verifier judged F1",
         );
         assert_eq!(ends_unverified(Must, None), stopped);
         assert_eq!(ends_unverified(Should, None), stopped);
@@ -1484,6 +1485,33 @@ mod tests {
         assert_eq!(close(ends_unverified(Consider, None)), Some(Close::Ready));
         let left = ends_unverified(Must, Some(Action::Leave));
         assert_eq!(close(left), Some(Close::Ready));
+    }
+
+    #[test]
+    fn turn_ended_says_what_the_worker_declined_beside_what_nobody_verified() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        next_round(&space, &repo, 4);
+        findings::record(&space, repo.path(), None, on_line(2), 5).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 2), "brief").unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 6).unwrap();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        let declines = Proposal::Wontfix;
+        reply_as_asked(&space, repo.path(), "F2", declines, "it's read", 10).unwrap();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "round 2 has nothing left for its worker to fix, 2 findings still open, and no verifier judged F1"
+            )
+        );
     }
 
     #[test]

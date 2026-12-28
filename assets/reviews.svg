@@ -105,10 +105,12 @@
 <path d="M910 302 H875 V568 H630 V598" class="arrow" fill="none" marker-end="url(#head)"/>
 <text x="640" y="559" class="small muted" text-anchor="start">some to fix</text>
 <path d="M1045 356 V438" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="1055" y="402" class="small muted" text-anchor="start">none</text>
+<text x="1055" y="392" class="small muted" text-anchor="start">none, and all</text>
+<text x="1055" y="412" class="small muted" text-anchor="start">have a verdict</text>
 <path d="M910 334 H893 V828 H862" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="883" y="734" class="small muted" text-anchor="end">some, a third</text>
-<text x="883" y="754" class="small muted" text-anchor="end">round in a row</text>
+<text x="883" y="714" class="small muted" text-anchor="end">some, a third</text>
+<text x="883" y="734" class="small muted" text-anchor="end">round in a row,</text>
+<text x="883" y="754" class="small muted" text-anchor="end">or one unverified</text>
 <path d="M480 648 H412" class="arrow" fill="none" marker-end="url(#head)"/>
 <path d="M560 696 V778" class="arrow" fill="none" marker-end="url(#head)"/>
 <text x="572" y="734" class="small muted" text-anchor="start">the worker starts</text>
