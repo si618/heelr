@@ -3206,6 +3206,7 @@ export default class HeelrReview extends View {
                 ...(group.items.length === 0 ? [small(group.empty)] : []),
                 ...group.items.map((item) =>
                   h_flex()
+                    .flex_wrap()
                     .gap(8)
                     .py(6)
                     .items_start()
@@ -3222,7 +3223,7 @@ export default class HeelrReview extends View {
                     .child(
                       v_flex()
                         .flex_1()
-                        .min_w(0)
+                        .min_w(110)
                         .child(div().truncate().child(item.claim))
                         .child(small(`${item.what} · ${item.place}`))
                         .when(item.adds !== null, (el) =>
@@ -3263,6 +3264,7 @@ export default class HeelrReview extends View {
         )
         .child(
           h_flex()
+            .flex_wrap()
             .px(12)
             .py(8)
             .gap(BUTTON_GAP)
@@ -3278,7 +3280,7 @@ export default class HeelrReview extends View {
             .child(
               div()
                 .flex_1()
-                .min_w(0)
+                .min_w(160)
                 .whitespace_normal()
                 .text_size(12)
                 .text_color(
@@ -3679,10 +3681,13 @@ export default class HeelrReview extends View {
       .bg(t.background)
       .text_color(t.foreground)
       .text_size(13);
+    // Its buttons go to the next row in a narrow pane, so each stays in reach.
     const header = (/** @type {string} */ name) =>
       h_flex()
-        .h(44)
+        .min_h(44)
+        .py(6)
         .flex_none()
+        .flex_wrap()
         .px(14)
         .gap(10)
         .items_center()
