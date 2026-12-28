@@ -569,14 +569,25 @@ impl Thread {
         self.state == LEFT && decided.is_some_and(|made| made.made.is_passed_on())
     }
 
-    /// Whether it waits for the engineer because a verifier couldn't tell, and would go to the worker
-    /// if one had confirmed it.
-    pub(crate) fn is_unsettled(&self) -> bool {
+    /// Whether it's a finding with `verdict` that would go to the worker if one had confirmed it.
+    fn is_open_as(&self, verdict: Verdict) -> bool {
         let judged = self.finding.as_ref();
-        self.group == Group::Decide
-            && judged.is_some_and(|it| {
-                it.verdict == Verdict::CantTell && it.finding.severity >= MUST_FIX
-            })
+        judged.is_some_and(|it| it.verdict == verdict && it.finding.severity >= MUST_FIX)
+    }
+
+    /// Whether it waits for the engineer because a verifier couldn't tell.
+    pub(crate) fn is_unsettled(&self) -> bool {
+        self.group == Group::Decide && self.is_open_as(Verdict::CantTell)
+    }
+
+    /// Whether it waits for the engineer because no verifier judged it.
+    pub(crate) fn lacks_verdict(&self) -> bool {
+        self.group == Group::Decide && self.is_open_as(Verdict::Unverified)
+    }
+
+    /// Whether the engineer decided what a verifier couldn't tell on, and hasn't sent it.
+    pub(crate) fn settles_when_sent(&self) -> bool {
+        self.group == Group::Sending && self.is_open_as(Verdict::CantTell)
     }
 
     /// Whether the engineer's words in it that wait to be sent ask for a change. None when

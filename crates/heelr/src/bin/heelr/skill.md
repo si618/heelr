@@ -36,7 +36,7 @@ heelr state      # what the state folder holds, for finding why something went w
 
 `(this terminal)` is you. A status is the one `hc` reports: `working`, `blocked`, `idle`, `done`, or `error`, and `-` for none. `error` means a turn failed.
 
-In the inbox, `ready` means that the review ended with nothing to fix, or that the delivery gets no review. `not reviewed` is a delivery whose review waits for `heelr up`. A run under review isn't listed.
+In the inbox, `ready` means that the review ended with nothing to fix and no `should` or `must` left unverified and undecided, or that the delivery gets no review. `not reviewed` is a delivery whose review waits for `heelr up`. A run under review isn't listed.
 
 ## Start and stop a space's drover
 

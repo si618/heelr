@@ -246,6 +246,7 @@ mod tests {
     use super::super::fixture::*;
     use super::super::{Close, Closed, ReviewRole, of_run, retry};
     use super::*;
+    use crate::decisions::Action;
     use crate::findings::{Proposal, Report, Reviewer};
     use crate::git;
     use crate::git::fixture::repository;
@@ -254,6 +255,7 @@ mod tests {
     use crate::review;
     use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
     use crate::state::write_whole;
+    use crate::threads::fixture::decide;
     use std::collections::BTreeSet;
 
     #[test]
@@ -1160,16 +1162,20 @@ mod tests {
         assert_eq!(rounds_of(&space, &repo).len(), 1);
     }
 
+    /// A finding on `line` that a run is ready with, whatever a verifier says of it.
+    fn minor(line: u32) -> Report {
+        Report {
+            severity: findings::Severity::Consider,
+            ..on_line(line)
+        }
+    }
+
     #[test]
     fn turn_ended_counts_the_findings_that_stand_when_none_is_to_fix() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
-        let minor = Report {
-            severity: findings::Severity::Consider,
-            ..on_line(1)
-        };
-        findings::record(&space, repo.path(), None, minor, 2).unwrap();
-        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::record(&space, repo.path(), None, minor(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, minor(2), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
@@ -1220,7 +1226,7 @@ mod tests {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
         findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
-        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::record(&space, repo.path(), None, minor(2), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::fixture::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
@@ -1444,6 +1450,40 @@ mod tests {
 
         assert_eq!(included, [None, Some(Close::Ready)]);
         assert_eq!(held, [None, Some(Close::Ready)]);
+    }
+
+    /// How the review of a round that nobody verified ends, once an included file's round found
+    /// nothing. Round 1 found F1, of `severity`, and the engineer made `decision` on it.
+    fn ends_unverified(severity: findings::Severity, decision: Option<Action>) -> Option<Closed> {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let found = Report {
+            severity,
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, found, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        if let Some(action) = decision {
+            decide(&space, &repo, "F1", action);
+        }
+        include_and_find_nothing(&space, &repo, 5);
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6).closed
+    }
+
+    #[test]
+    fn turn_ended_stops_for_what_an_earlier_round_found_and_nobody_verified() {
+        use findings::Severity::{Consider, Must, Should};
+
+        let stopped = closed(
+            Close::Stopped,
+            "round 2 found nothing to fix, and no verifier judged F1",
+        );
+        assert_eq!(ends_unverified(Must, None), stopped);
+        assert_eq!(ends_unverified(Should, None), stopped);
+        let close = |ended: Option<Closed>| ended.map(|it| it.close);
+        assert_eq!(close(ends_unverified(Consider, None)), Some(Close::Ready));
+        let left = ends_unverified(Must, Some(Action::Leave));
+        assert_eq!(close(left), Some(Close::Ready));
     }
 
     #[test]
