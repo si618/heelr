@@ -1,6 +1,7 @@
 //! What tests share of git: a repository to work in, and a way to run git in it.
 
 use std::fs;
+use std::sync::LazyLock;
 
 use tempfile::TempDir;
 
@@ -20,44 +21,96 @@ pub(crate) fn run(folder: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+/// The files and folders of a repository that git made once, for each test to have a copy of.
+/// They're kept in memory, because a static is never dropped and would leave its folder behind.
+struct Template {
+    folders: Vec<PathBuf>,
+    files: Vec<(PathBuf, Vec<u8>)>,
+}
+
+impl Template {
+    /// Reads all that `folder` holds, without the sample hooks, which git never runs.
+    fn of(folder: &Path) -> Self {
+        let mut template = Self {
+            folders: Vec::new(),
+            files: Vec::new(),
+        };
+        let mut left = vec![folder.to_path_buf()];
+        while let Some(next) = left.pop() {
+            for entry in fs::read_dir(next).unwrap() {
+                let path = entry.unwrap().path();
+                let within = path.strip_prefix(folder).unwrap().to_path_buf();
+                if path.is_dir() {
+                    template.folders.push(within);
+                    left.push(path);
+                } else if path.extension().is_none_or(|ending| ending != "sample") {
+                    template.files.push((within, fs::read(&path).unwrap()));
+                }
+            }
+        }
+        template
+    }
+
+    /// A new folder that holds a copy.
+    fn copy(&self) -> TempDir {
+        let copy = TempDir::new().unwrap();
+        for folder in &self.folders {
+            fs::create_dir_all(copy.path().join(folder)).unwrap();
+        }
+        for (path, bytes) in &self.files {
+            fs::write(copy.path().join(path), bytes).unwrap();
+        }
+        copy
+    }
+}
+
 /// A repository on `main` with one commit that holds `kept.txt`, which checks files out
 /// as they're committed whatever the machine's `core.autocrlf` is. [`run`] passes
 /// `core.autocrlf=false` to git, and the code under test doesn't. With a machine's
 /// `core.autocrlf=true`, as on CI's Windows runner, a worktree the code makes would hold
 /// CRLF files that `run` then sees as changed.
 pub(crate) fn repository() -> TempDir {
-    let folder = TempDir::new().unwrap();
-    run(
-        folder.path(),
-        &["init", "--quiet", "--initial-branch", "main"],
-    );
-    run(folder.path(), &["config", "core.autocrlf", "false"]);
-    fs::write(folder.path().join("kept.txt"), "one\ntwo\n").unwrap();
-    run(folder.path(), &["add", "kept.txt"]);
-    run(folder.path(), &["commit", "--quiet", "--message", "first"]);
-    folder
+    // Each test gets a copy, so the first commit has the same id in all of them.
+    static MADE: LazyLock<Template> = LazyLock::new(|| {
+        let folder = TempDir::new().unwrap();
+        run(
+            folder.path(),
+            &["init", "--quiet", "--initial-branch", "main"],
+        );
+        run(folder.path(), &["config", "core.autocrlf", "false"]);
+        fs::write(folder.path().join("kept.txt"), "one\ntwo\n").unwrap();
+        run(folder.path(), &["add", "kept.txt"]);
+        run(folder.path(), &["commit", "--quiet", "--message", "first"]);
+        Template::of(folder.path())
+    });
+    MADE.copy()
 }
 
 /// A bare clone of [`repository`] laid out with its worktrees beside it: the repository in
 /// `.bare/`, a `.git` file that points at it, and a worktree of `main` in `main/`. The top
 /// folder has no work tree. Like [`repository`], it checks files out as they're committed.
 pub(crate) fn bare_clone() -> TempDir {
-    let source = repository();
-    let folder = TempDir::new().unwrap();
-    let bare = folder.path().join(".bare");
-    let source_path = source.path().to_str().unwrap();
-    run(
-        folder.path(),
-        &[
-            "clone",
-            "--quiet",
-            "--bare",
-            source_path,
-            bare.to_str().unwrap(),
-        ],
-    );
-    fs::write(folder.path().join(".git"), "gitdir: ./.bare\n").unwrap();
-    run(folder.path(), &["config", "core.autocrlf", "false"]);
+    static MADE: LazyLock<Template> = LazyLock::new(|| {
+        let source = repository();
+        let folder = TempDir::new().unwrap();
+        let bare = folder.path().join(".bare");
+        let source_path = source.path().to_str().unwrap();
+        run(
+            folder.path(),
+            &[
+                "clone",
+                "--quiet",
+                "--bare",
+                source_path,
+                bare.to_str().unwrap(),
+            ],
+        );
+        fs::write(folder.path().join(".git"), "gitdir: ./.bare\n").unwrap();
+        run(folder.path(), &["config", "core.autocrlf", "false"]);
+        Template::of(folder.path())
+    });
+    let folder = MADE.copy();
+    // Git makes the worktree in each copy, because it writes the folder's own path in two files.
     let main = folder.path().join("main");
     run(
         folder.path(),
