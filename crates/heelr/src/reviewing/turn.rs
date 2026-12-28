@@ -1525,6 +1525,27 @@ mod tests {
     }
 
     #[test]
+    fn turn_ended_counts_once_what_a_verifier_could_not_tell_beside_what_nobody_verified() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        findings::fixture::cant_tell(&space, repo.path(), "F2", "run it", 4);
+        include_and_find_nothing(&space, &repo, 5);
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "round 2 found nothing to fix, 2 findings still open, 1 of them for the engineer to decide because a verifier couldn't tell, and no verifier judged F1"
+            )
+        );
+    }
+
+    #[test]
     fn turn_ended_says_what_the_worker_declined_beside_what_nobody_verified() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
