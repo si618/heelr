@@ -1498,7 +1498,9 @@ mod tests {
             log(&space, &repo, &[asked]);
             handled(&space, &repo);
             include_and_find_nothing(&space, &repo, 9);
-            turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 10).closed
+            let ended = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 10);
+            let shown = review::show(&space, "sp1", repo.path()).unwrap();
+            (ended.closed, shown.standing.unwrap().line)
         };
         let answers = |space: &Space, repo: &TempDir| {
             let says = Proposal::Answered;
@@ -1509,8 +1511,10 @@ mod tests {
             Close::Stopped,
             "round 2 found nothing to fix, 1 finding still open, and no verifier judged F1",
         );
-        assert_eq!(ends(&|_, _| ()), stopped);
-        assert_eq!(ends(&answers), stopped);
+        let decides = "1 for you to decide, because no verifier judged it";
+        let waits = format!("your question has no answer yet · {decides}");
+        assert_eq!(ends(&|_, _| ()), (stopped.clone(), waits.clone()));
+        assert_eq!(ends(&answers), (stopped, decides.to_string()));
         let leaves = |space: &Space, repo: &TempDir| {
             let told = r#"{"record":"decision","on":"F1","at":8,"action":"leave","relayed":{"round":1,"passed_on":true}}"#;
             log(space, repo, &[told]);
@@ -1519,9 +1523,15 @@ mod tests {
             leaves(space, repo);
             log(space, repo, &[&asked.replace("\"at\":4", "\"at\":9")]);
         };
-        let close = |ended: Option<Closed>| ended.map(|it| it.close);
-        assert_eq!(close(ends(&leaves)), Some(Close::Ready));
-        assert_eq!(close(ends(&asks_again)), Some(Close::Stopped));
+        let (left, line) = ends(&leaves);
+        assert_eq!(left.unwrap().close, Close::Ready);
+        assert_eq!(
+            line,
+            "your question has no answer yet · nothing for you to decide"
+        );
+        let (asked_again, line) = ends(&asks_again);
+        assert_eq!(asked_again.unwrap().close, Close::Stopped);
+        assert_eq!(line, waits);
     }
 
     /// How the review ends, and its line, when the worker marks F1 fixed with nobody asking. F1 is of

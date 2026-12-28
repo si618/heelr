@@ -78,15 +78,39 @@ struct Undecided {
     count: usize,
     /// How many wait because a verifier couldn't tell.
     unsettled: usize,
+    /// How many wait because no verifier judged them. The marked ones are counted apart.
+    unverified: usize,
 }
 
 impl Undecided {
     fn among<'a>(threads: impl Iterator<Item = &'a Thread> + Clone) -> Self {
-        let waits = threads.clone().filter(|it| it.group == Group::Decide);
+        // One that no verifier judged stops the review while the engineer's question waits too.
+        let is_unverified = |it: &Thread| it.group != Group::Marked && it.lacks_verdict();
+        let count = |is: &dyn Fn(&Thread) -> bool| threads.clone().filter(|it| is(it)).count();
         Self {
-            count: waits.count(),
-            unsettled: threads.filter(|it| it.is_unsettled()).count(),
+            count: count(&|it| it.group == Group::Decide || is_unverified(it)),
+            unsettled: count(&Thread::is_unsettled),
+            unverified: count(&is_unverified),
         }
+    }
+
+    /// Why they wait, to go after how many do. It's empty when there's no more to say.
+    fn why(&self, is_approved: bool) -> String {
+        let mut reasons = Vec::new();
+        if self.unsettled > 0 {
+            let which = of_them(self.unsettled, self.count);
+            reasons.push(format!("{which}because a verifier couldn't tell"));
+        }
+        // An approval takes them as they are.
+        if self.unverified > 0 && !is_approved {
+            let which = of_them(self.unverified, self.count);
+            let it = if self.unverified == 1 { "it" } else { "them" };
+            reasons.push(format!("{which}because no verifier judged {it}"));
+        }
+        if reasons.is_empty() {
+            return String::new();
+        }
+        format!(", {}", reasons.join(" and "))
     }
 }
 
@@ -258,15 +282,13 @@ impl Facts {
         if self.to_send > 0 {
             parts.push(format!("{} for you to send", self.to_send));
         }
-        let count = self.undecided.count - found.count;
-        let why = match self.undecided.unsettled - found.unsettled {
-            0 => String::new(),
-            unsettled => format!(
-                ", {}because a verifier couldn't tell",
-                of_them(unsettled, count)
-            ),
+        let undecided = Undecided {
+            count: self.undecided.count - found.count,
+            unsettled: self.undecided.unsettled - found.unsettled,
+            unverified: self.undecided.unverified - found.unverified,
         };
-        match count {
+        let why = undecided.why(self.is_approved);
+        match undecided.count {
             0 if self.is_approved || self.to_send > 0 => {}
             0 if found.count > 0 || self.marked_unverified > 0 => {}
             0 => parts.push("nothing for you to decide".to_string()),
@@ -1036,6 +1058,33 @@ mod tests {
     }
 
     #[test]
+    fn the_line_says_why_each_finding_waits_until_the_engineer_approves() {
+        let waits = |unsettled, is_approved| {
+            let undecided = Undecided {
+                count: 4,
+                unsettled,
+                unverified: 2,
+            };
+            let facts = Facts {
+                undecided,
+                is_approved,
+                ..Facts::default()
+            };
+            facts.to_line()
+        };
+
+        assert_eq!(
+            waits(1, false),
+            "4 for you to decide, 1 of them because a verifier couldn't tell and 2 of them because no verifier judged them"
+        );
+        assert_eq!(
+            waits(0, false),
+            "4 for you to decide, 2 of them because no verifier judged them"
+        );
+        assert_eq!(waits(0, true), "you approved round 0 · 4 not decided");
+    }
+
+    #[test]
     fn the_line_counts_the_threads_when_there_are_many_and_the_readers_and_questions() {
         let ids = |n: u32| (1..=n).map(|n| format!("F{n}")).collect::<Vec<_>>();
         let facts = |facts: Facts| facts.to_line();
@@ -1049,6 +1098,7 @@ mod tests {
                 undecided: Undecided {
                     count: 2,
                     unsettled: 0,
+                    unverified: 0,
                 },
                 ..Facts::default()
             }),
@@ -1061,6 +1111,7 @@ mod tests {
                 undecided: Undecided {
                     count: 1,
                     unsettled: 0,
+                    unverified: 0,
                 },
                 is_approved: true,
                 marked: 1,

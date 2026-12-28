@@ -112,7 +112,7 @@ mod tests {
         diff.ask(&ended, 9);
         let list = finish::asked(&ended, &space, "sp1", repo.path(), 9).unwrap();
 
-        let stands = "the security reviewer ended before it finished: send a fix or approve to go on · 1 for you to decide";
+        let stands = "the security reviewer ended before it finished: send a fix or approve to go on · 1 for you to decide, because no verifier judged it";
         let warning = "the security reviewer ended before it finished, so nobody carries the round on: a fix you send gets another round, and `heelr review verify` starts a verifier for what it found";
         assert_eq!(line(&ended, &space, &repo), stands);
         assert_eq!(diff.standing.line, stands);
@@ -159,9 +159,12 @@ mod tests {
         verifying.terminals.push(verifier);
 
         assert_eq!(next, "1 found, being verified");
-        assert_eq!(never, "1 for you to decide");
+        assert_eq!(never, "1 for you to decide, because no verifier judged it");
         assert_eq!(line(&verifying, &space, &repo), "1 found, being verified");
-        assert_eq!(line(&watcher(), &space, &repo), "1 for you to decide");
+        assert_eq!(
+            line(&watcher(), &space, &repo),
+            "1 for you to decide, because no verifier judged it"
+        );
     }
 
     #[test]
