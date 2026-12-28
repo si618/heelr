@@ -69,12 +69,12 @@ pub struct Said {
     pub stuck: Option<Closed>,
     /// What verifiers confirmed after the engineer approved the latest round.
     pub(crate) late: Option<Late>,
-    /// What waits for the engineer in a round whose other findings go back to the worker.
+    /// What waits for the engineer in the rounds whose other findings go back to the worker.
     pub(crate) unsettled: Option<Unsettled>,
 }
 
-/// The findings of a round that a verifier couldn't tell on and the engineer hasn't decided,
-/// when others of the round go back to the run's worker.
+/// The findings that a verifier couldn't tell on and the engineer hasn't decided, of each round
+/// whose others go back to the run's worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unsettled {
     /// The run last delivered in the review's worktree.

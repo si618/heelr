@@ -716,30 +716,33 @@ fn also_open(
     Ok(open)
 }
 
-/// What the engineer decides of the latest of `rounds` when others of it go back. `None`
-/// for a round with nothing to fix, or one too many, because that ends the review and counts them.
+/// What the engineer decides of each of `rounds` whose others go back. It leaves out a round with
+/// nothing to fix, or one too many, because that ends the review and counts them.
 fn unsettled_beside(
     space: &Space,
     worktree: &str,
     rounds: &[Round],
 ) -> anyhow::Result<Option<Unsettled>> {
-    let Some(round) = rounds.last() else {
+    let sent = sent_on(space, worktree)?;
+    let mut back = BTreeSet::new();
+    for round in rounds {
+        let (judged, _) = findings::threads(space, worktree, round.n)?;
+        let allowed = rounds_allowed(space, round)?;
+        if !to_fix(space, worktree, round.n, &judged)?.is_empty()
+            && !ran_out(space, worktree, &sent, round.n, allowed)
+        {
+            back.insert(round.n);
+        }
+    }
+    let Some(last) = rounds.last().filter(|_| !back.is_empty()) else {
         return Ok(None);
     };
-    let (judged, _) = findings::threads(space, worktree, round.n)?;
-    let allowed = rounds_allowed(space, round)?;
-    let sent = sent_on(space, worktree)?;
-    if to_fix(space, worktree, round.n, &judged)?.is_empty()
-        || ran_out(space, worktree, &sent, round.n, allowed)
-    {
-        return Ok(None);
-    }
     let findings: Vec<(String, u64)> = threads_of(space, worktree, rounds)?
         .into_iter()
-        .filter(|thread| thread.round == round.n && thread.is_unsettled())
+        .filter(|thread| back.contains(&thread.round) && thread.is_unsettled())
         .filter_map(|thread| Some((thread.id, thread.finding?.finding.at)))
         .collect();
-    let run = fixes::last_delivered(space, &round.root)?;
+    let run = fixes::last_delivered(space, &last.root)?;
     let worktree = worktree.to_string();
     Ok(run.map(|run| Unsettled {
         run,

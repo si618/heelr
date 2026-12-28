@@ -428,7 +428,7 @@ struct Steps {
     started: Vec<String>,
     /// What was confirmed after an approval.
     late: Vec<reviewing::Late>,
-    /// What waits for the engineer in a round whose other findings go back.
+    /// What waits for the engineer in the rounds whose other findings go back.
     unsettled: Vec<reviewing::Unsettled>,
 }
 
