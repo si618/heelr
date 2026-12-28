@@ -156,37 +156,36 @@ fn ask_records_a_rounds_count_once_and_the_latest_decides() {
 }
 
 #[test]
-fn verdict_is_cant_tell_only_when_no_majority_of_the_verifiers_asked_votes_either_way() {
+fn verdict_is_cant_tell_only_once_the_missing_votes_can_make_no_majority() {
     let unsure = || Vote {
         unsure: true,
         ..a_vote(false, false)
     };
     let (yes, no) = (|| a_vote(true, false), || a_vote(false, false));
-
-    let verdicts = [
-        verdict(&[unsure()], 1),
-        verdict(&[yes(), unsure()], 3),
-        verdict(&[yes(), no(), unsure()], 3),
-        verdict(&[unsure(), unsure(), no()], 3),
-        verdict(&[yes(), no()], 3),
-        verdict(&[yes(), unsure(), yes()], 3),
-        verdict(&[no(), unsure(), no()], 3),
-        verdict(&[unsure(), yes()], 1),
+    let cases = [
+        // Every vote is in.
+        (vec![unsure()], 1, Verdict::CantTell),
+        (vec![yes(), no(), unsure()], 3, Verdict::CantTell),
+        (vec![unsure(), unsure(), no()], 3, Verdict::CantTell),
+        (vec![yes(), unsure(), yes()], 3, Verdict::Confirmed),
+        (vec![no(), unsure(), no()], 3, Verdict::Rejected),
+        // The missing votes could decide.
+        (vec![unsure()], 3, Verdict::Unverified),
+        (vec![yes(), unsure()], 3, Verdict::Unverified),
+        (vec![no(), unsure()], 3, Verdict::Unverified),
+        (vec![yes(), no()], 3, Verdict::Unverified),
+        // The missing votes couldn't.
+        (vec![unsure()], 2, Verdict::CantTell),
+        (vec![unsure(), unsure()], 3, Verdict::CantTell),
+        // More voted than were asked.
+        (vec![unsure(), yes()], 1, Verdict::Confirmed),
+        (vec![unsure(), unsure()], 1, Verdict::CantTell),
+        (vec![yes(), no(), unsure()], 1, Verdict::CantTell),
     ];
 
-    assert_eq!(
-        verdicts,
-        [
-            Verdict::CantTell,
-            Verdict::CantTell,
-            Verdict::CantTell,
-            Verdict::CantTell,
-            Verdict::Unverified,
-            Verdict::Confirmed,
-            Verdict::Rejected,
-            Verdict::Confirmed,
-        ]
-    );
+    for (votes, asked, expected) in cases {
+        assert_eq!(verdict(&votes, asked), expected, "{asked} asked: {votes:?}");
+    }
 }
 
 #[test]
@@ -212,6 +211,28 @@ fn a_vote_that_cant_tell_settles_the_finding_for_verifiers_and_later_rounds() {
         ),
         "{}",
         again.to_text()
+    );
+}
+
+#[test]
+fn a_finding_whose_missing_vote_could_decide_is_asked_about_again_in_the_next_round() {
+    let (_state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(2), 5).unwrap();
+    ask(&space, &name_of(&repo), 1, 3).unwrap();
+
+    vote(&space, repo.path(), "F1", true, "traced it", false, 6).unwrap();
+    let voted = cant_tell(&space, repo.path(), "F1", "run it in fish", 6);
+    let waits = threads_waiting(&space, &repo);
+    fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 7).unwrap();
+    let again = record(&space, repo.path(), None, report(2), 8).unwrap();
+
+    let line = "recorded a vote on F1: it's not verified after 2 votes";
+    assert_eq!(voted.to_text(), line);
+    assert_eq!(waits, 1);
+    assert_eq!(
+        again.finding.map(|finding| finding.id),
+        Some("F2".to_string())
     );
 }
 

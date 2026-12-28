@@ -406,7 +406,8 @@ pub enum Verdict {
     PreExisting,
     /// Most verifiers say it can't happen.
     Rejected,
-    /// No majority says either, and a verifier said the code can't tell. The engineer decides.
+    /// A verifier said the code can't tell, and the votes still missing can make no majority. The
+    /// engineer decides.
     CantTell,
     /// Too few verifiers have voted either way. It isn't judged, and it isn't cleared.
     Unverified,
@@ -656,13 +657,15 @@ impl Replied {
     }
 }
 
-/// The verdict `votes` come to, when `verifiers` were asked. More votes than that count
-/// as they are. One that can't tell counts for neither side, so it never outvotes one that can.
+/// The verdict `votes` come to, when `verifiers` were asked. More votes than that count as they
+/// are. One that can't tell decides nothing while the missing votes could make a majority.
 pub fn verdict(votes: &[Vote], verifiers: usize) -> Verdict {
     let (unsure, told): (Vec<&Vote>, Vec<&Vote>) = votes.iter().partition(|vote| vote.unsure);
     let asked = verifiers.max(told.len());
     let real: Vec<&Vote> = told.iter().copied().filter(|vote| vote.real).collect();
     let not_real = told.len() - real.len();
+    let missing = verifiers.saturating_sub(votes.len());
+    let is_open = (real.len().max(not_real) + missing) * 2 > asked;
     if real.len() * 2 > asked {
         let before = real.iter().filter(|vote| vote.pre_existing).count();
         if before * 2 > real.len() {
@@ -672,7 +675,7 @@ pub fn verdict(votes: &[Vote], verifiers: usize) -> Verdict {
         }
     } else if not_real * 2 > asked {
         Verdict::Rejected
-    } else if !unsure.is_empty() {
+    } else if !unsure.is_empty() && !is_open {
         Verdict::CantTell
     } else {
         Verdict::Unverified

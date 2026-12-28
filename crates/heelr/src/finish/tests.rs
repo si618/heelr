@@ -5,7 +5,6 @@ use crate::comments::{self, Said};
 use crate::decisions::{self, Action};
 use crate::findings::{self, Proposal, Reviewer, Severity};
 use crate::fixes::fixture::with_worker;
-use crate::reviewer::fixture::name_of;
 use crate::submit::fixture::{approve, send};
 use crate::threads::fixture::{answered, comment, decide, delivered, found, listed, log, reply};
 use crate::{ask, review};
@@ -366,8 +365,6 @@ fn stamp_leaves_out_the_warnings_so_a_reviewer_that_starts_refuses_no_approval()
 #[test]
 fn list_warns_of_what_a_verifier_could_not_tell_and_names_what_the_worker_marked_fixed() {
     let (_state, repo, space) = found(Severity::Must);
-    findings::ask(&space, &name_of(&repo), 1, 3).unwrap();
-    findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
     findings::fixture::cant_tell(&space, repo.path(), "F1", "ask", 4);
     let unsettled = of(&space, repo.path()).unwrap();
 
