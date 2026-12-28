@@ -52,6 +52,23 @@ fn heelr_up_starts_a_demos_watcher_again_beside_its_drover_and_starts_no_drover(
 }
 
 #[test]
+fn heelr_up_for_a_demos_watcher_starts_nothing_once_the_demo_has_ended() {
+    let root = tempfile::tempdir().unwrap();
+    let hc = hc();
+    let extras = crate::up::Extras {
+        watcher_only: true,
+        ..Default::default()
+    };
+
+    let heelr = Path::new("/bin/heelr");
+    let result = crate::up::up_with(&hc, root.path(), "sp1", heelr, false, &extras);
+
+    assert_matches!(error_of(&result), Some(Error::NoDemo));
+    assert_eq!(hc.programs.borrow().len(), 0);
+    assert_eq!(hc.launched.borrow().len(), 0);
+}
+
+#[test]
 fn notice_is_none_for_a_space_that_runs_no_demo() {
     let root = tempfile::tempdir().unwrap();
 

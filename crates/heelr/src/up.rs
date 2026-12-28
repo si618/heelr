@@ -276,8 +276,8 @@ pub struct Options<'a> {
 /// the space's state can't be read or written, and the error `hc` reports when it fails.
 ///
 /// Also returns [`Error::PlaybookDrover`] when a playbook is named for a space with a live drover,
-/// [`Error::NoStartFolder`] when `options.folder` isn't there, and the error a setting in
-/// `options.set` is refused with.
+/// [`Error::NoStartFolder`] when `options.folder` isn't there, [`Error::NoDemo`] when the space's
+/// demo ends as this runs, and the error a setting in `options.set` is refused with.
 pub fn up_with_options(
     hc: &impl Hc,
     root: &Path,
@@ -534,8 +534,12 @@ pub(crate) fn up_with(
     let (settings, levels) = settings_lines(&reads);
     let drover = with_role(&terminals, &Role::Drover);
     let template = drover_template(extras.fake);
-    if let (None, true, Some(demo)) = (&drover, extras.watcher_only, folder.demo()) {
-        return Err(refuse_in_demo(hc, demo)?);
+    // The demo can end after the caller's check, and the space then reads as one with no demo.
+    if drover.is_none() && extras.watcher_only {
+        return Err(match folder.demo() {
+            Some(demo) => refuse_in_demo(hc, demo)?,
+            None => Error::NoDemo.into(),
+        });
     }
     match (&drover, extras.playbook) {
         // A drover reads its playbook once, so a live one would never see a new playbook.
