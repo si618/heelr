@@ -33,8 +33,10 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
             .and_then(|root| {
                 let hc = HcCli::from_env().within(CLI_LIMIT);
                 // `settings::levels` records in a space what it saw, and `--all` only reads.
+                let file = settings::file_from_env();
                 let levels = settings::Levels {
-                    user: settings::file_from_env()
+                    user: file
+                        .clone()
                         .map(|file| settings::Place::user(&file).read())
                         .transpose()?
                         .unwrap_or_default(),
@@ -42,7 +44,7 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
                 };
                 let none = settings::Set::default();
                 let days = settings::count(settings::Key::NewsDays, news_days, &none, &levels);
-                status::all::all(&hc, &root, days, run::now())
+                status::all::all(&hc, &root, file.as_deref(), days, run::now())
             })
             .map(|all| {
                 (
@@ -72,6 +74,7 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
                     &root,
                     space.as_deref(),
                     &heelr_program(),
+                    settings::file_from_env().as_deref(),
                     days,
                     run::now(),
                 )?;

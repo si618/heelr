@@ -433,11 +433,12 @@ pub fn report(
     at: u64,
 ) -> anyhow::Result<Report> {
     let gathered = gather(hc, root, space)?;
-    report_of(hc, root, gathered, news_days, at)
+    report_of(hc, root, gathered, None, news_days, at)
 }
 
 /// [`report`], after it starts the space's watcher when the space needs one, as
-/// [`up::revive`] says, and with what that did. `heelr` is the program the watcher runs.
+/// [`up::revive`] says, and with what that did. `heelr` is the program the watcher runs, and
+/// `settings` the engineer's settings file, which can set a review's rounds.
 /// The check and the report share one listing of the space, which is read again only when
 /// the check changed the space.
 ///
@@ -451,6 +452,7 @@ pub fn report_reviving(
     root: &Path,
     space: Option<&str>,
     heelr: &Path,
+    settings: Option<&Path>,
     news_days: u32,
     at: u64,
 ) -> anyhow::Result<Report> {
@@ -462,7 +464,7 @@ pub fn report_reviving(
         seen = seen_in_space(hc, &space)?;
     }
     let gathered = gather_from(hc, root, &space, seen)?;
-    let mut report = report_of(hc, root, gathered, news_days, at)?;
+    let mut report = report_of(hc, root, gathered, settings, news_days, at)?;
     report.watcher = revival.revived;
     Ok(report)
 }
@@ -472,6 +474,7 @@ fn report_of(
     hc: &impl Hc,
     root: &Path,
     gathered: Gathered,
+    settings: Option<&Path>,
     news_days: u32,
     at: u64,
 ) -> anyhow::Result<Report> {
@@ -491,7 +494,8 @@ fn report_of(
         entry.own = hc.own_address() == Some(entry.address.as_str());
     }
 
-    let folder = Space::new(root, &space)?;
+    let folder = Space::new(root, &space)?.only_viewed();
+    let folder = folder.with_settings(settings.map(Path::to_path_buf));
     let agents = terminals.iter().filter_map(|it| it.works_on.clone());
     let agents: Live = agents.collect();
     for entry in &mut terminals {
@@ -769,6 +773,33 @@ mod tests {
     }
 
     #[test]
+    fn report_counts_the_rounds_that_the_settings_allow() {
+        let (state, repo, space) = crate::reviewing::fixture::confirmed();
+        let file = state.path().join("settings.json");
+        std::fs::write(&file, r#"{"review": {"rounds": 1}}"#).unwrap();
+        let own = space.with_settings(Some(file.clone()));
+        let hc = crate::fixes::fixture::with_worker();
+        let ended = crate::reviewing::fixture::verifier_of(&repo);
+        reviewing::turn_ended(&hc, &own, "sp1", &ended, None, 5);
+        let copies = ["settings.seen.json", "user-settings.seen.json"].map(|it| own.dir().join(it));
+        copies
+            .iter()
+            .for_each(|copy| std::fs::remove_file(copy).unwrap());
+
+        let gathered = gather(&hc, state.path(), Some("sp1")).unwrap();
+        let report = report_of(&hc, state.path(), gathered, Some(&file), 7, 9).unwrap();
+        let all = all::all(&hc, state.path(), Some(&file), 7, 9).unwrap();
+
+        assert!(!copies.iter().any(|copy| copy.exists()));
+        let shown = crate::review::show(&own, "sp1", repo.path()).unwrap();
+        for terminals in [&report.terminals, &all.spaces[0].terminals] {
+            let worker = terminals.iter().find(|it| it.address == "t3").unwrap();
+            assert_eq!(worker.review_line.as_deref(), Some("1 for you to decide"));
+        }
+        assert_eq!(shown.standing.unwrap().line, "1 for you to decide");
+    }
+
+    #[test]
     fn report_reviving_lists_the_space_once_and_gets_each_terminal_once() {
         let state = tempfile::tempdir().unwrap();
         let hc = FakeHc {
@@ -785,6 +816,7 @@ mod tests {
             state.path(),
             Some("sp1"),
             Path::new("/bin/heelr"),
+            None,
             7,
             9,
         )
@@ -816,6 +848,7 @@ mod tests {
             state.path(),
             Some("sp1"),
             Path::new("/bin/heelr"),
+            None,
             7,
             9,
         )
