@@ -73,7 +73,7 @@ heelr route show                   # how far it has got, each step, and which is
 
 The drover does this, or an agent the engineer asks to start a worker.
 
-1. Work out the brief: the unit of work, its done-criterion, the sections of the repository's instruction files that apply, named and not copied, and what to report back. In a space with a playbook, add the line `Skills to load first: <name>, <name>` with the installed skills its stage needs, or `none`: the start warns when the brief names none of them.
+1. Work out the brief: the unit of work, its done-criterion, the sections of the repository's instruction files that apply, named and not copied, and what to report back. In a space with a playbook, add the line `Skills to load first: <name>, <name>` with the installed skills its stage needs, or `none`: the start warns when the brief names none that the worker can load.
 2. In the folder the worker should work in, run this, with each line at the left margin:
 
    ```sh

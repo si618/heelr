@@ -159,7 +159,7 @@ pub struct Started {
     /// The worktree `--worktree` made, which the worker started in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<Worktree>,
-    /// What to do when the brief names no skill of the space's playbook, from
+    /// What to do when the brief names none of the playbook's skills that the worker can load, from
     /// [`skills::checked_from_env`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills_warning: Option<String>,
