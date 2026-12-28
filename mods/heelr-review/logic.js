@@ -2218,12 +2218,13 @@ export function isViewed(stamps, viewed, path) {
  * @param {Record<string, string>} stamps
  * @param {Record<string, string>} viewed
  * @param {string} path
+ * @param {string[]} [listed] The files the list shows, when it's filtered.
  */
-export function nextToView(order, stamps, viewed, path) {
+export function nextToView(order, stamps, viewed, path, listed = order) {
   const at = order.indexOf(path);
   return (
     [...order.slice(at + 1), ...order.slice(0, at)].find(
-      (file) => !isViewed(stamps, viewed, file),
+      (file) => listed.includes(file) && !isViewed(stamps, viewed, file),
     ) ?? null
   );
 }
@@ -2401,11 +2402,14 @@ export function middle(name, most) {
 
 /**
  * The round's files in the order the tree lists them, which is the order Prev and Next
- * go through them, whatever folder is closed.
+ * go through them, whatever folder is closed. With a `filter`, only those it keeps.
  * @param {ReviewDiff} diff
+ * @param {string} [filter]
  */
-export function fileOrder(diff) {
-  return tree(diff).flatMap((row) => (row.kind === "file" ? [row.path] : []));
+export function fileOrder(diff, filter = "") {
+  return tree(diff, { filter }).flatMap((row) =>
+    row.kind === "file" ? [row.path] : [],
+  );
 }
 
 /**
@@ -2422,15 +2426,19 @@ export function shownFile(order, chosen) {
 
 /**
  * The file after `path` in the tree's order, or with `back` the one before it. Null
- * when there's none: at either end, and from the round's page.
+ * when there's none, as at either end. The round's page is before the first file.
  * @param {string[]} order
  * @param {string | null} path
  * @param {boolean} [back]
+ * @param {string[]} [listed] The files the list shows, when it's filtered.
  */
-export function fileAfter(order, path, back = false) {
+export function fileAfter(order, path, back = false, listed = order) {
   const at = path === null ? -1 : order.indexOf(path);
-  if (at < 0) return null;
-  return order[at + (back ? -1 : 1)] ?? null;
+  if (path !== null && at < 0) return null;
+  const on = back
+    ? order.slice(0, Math.max(at, 0)).reverse()
+    : order.slice(at + 1);
+  return on.find((file) => listed.includes(file)) ?? null;
 }
 
 /**

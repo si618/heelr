@@ -1057,8 +1057,14 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   step(back, cx) {
-    const to = fileAfter(this.order, this.file, back);
+    const to = fileAfter(this.order, this.file, back, this.listed());
     if (to !== null) this.show(to, cx);
+  }
+
+  // The files the keys go to: those the filter keeps, or all while the list is hidden.
+  listed() {
+    const filter = this.hidden ? "" : this.filter.value();
+    return this.diff ? fileOrder(this.diff, filter) : [];
   }
 
   /**
@@ -1114,7 +1120,13 @@ export default class HeelrReview extends View {
       // The tab still has them.
     }
     const next = on
-      ? nextToView(this.order, this.stamps, this.viewed, this.file)
+      ? nextToView(
+          this.order,
+          this.stamps,
+          this.viewed,
+          this.file,
+          this.listed(),
+        )
       : null;
     if (next !== null) this.show(next, cx);
     cx.notify();

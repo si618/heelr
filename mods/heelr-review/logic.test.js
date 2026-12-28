@@ -2021,7 +2021,32 @@ test("fileAfter is the next file or the one before, and null at either end", () 
   assert.equal(fileAfter(order, "c", true), "b");
   assert.equal(fileAfter(order, "a", true), null);
   assert.equal(fileAfter(order, "gone"), null);
-  assert.equal(fileAfter(order, null), null);
+  assert.equal(fileAfter(order, null), "a");
+  assert.equal(fileAfter(order, null, true), null);
+  assert.equal(fileAfter([], null), null);
+});
+
+test("fileAfter and nextToView keep to the files a filtered list shows", () => {
+  const order = ["a.rs", "b.md", "c.rs", "d.md", "e.rs"];
+  const listed = ["b.md", "d.md"];
+  const stamps = { "a.rs": "1", "b.md": "2", "c.rs": "3", "d.md": "4" };
+
+  assert.equal(fileAfter(order, null, false, listed), "b.md");
+  assert.equal(fileAfter(order, "b.md", false, listed), "d.md");
+  assert.equal(fileAfter(order, "d.md", false, listed), null);
+  assert.equal(fileAfter(order, "c.rs", true, listed), "b.md");
+  assert.equal(nextToView(order, stamps, {}, "b.md", listed), "d.md");
+  assert.equal(
+    nextToView(order, stamps, { "d.md": "4" }, "b.md", listed),
+    null,
+  );
+});
+
+test("fileOrder holds the files whose path has the filter's text", () => {
+  const files = ["src/a.rs", "docs/b.md"].map((path) => ({ ...changed, path }));
+
+  assert.deepEqual(fileOrder(diff(files)), ["docs/b.md", "src/a.rs"]);
+  assert.deepEqual(fileOrder(diff(files), "A.RS"), ["src/a.rs"]);
 });
 
 test("position says where a file is among the round's", () => {
