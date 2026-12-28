@@ -1,6 +1,10 @@
 //! Where a review stands: what's done, what's left, and whose turn it is. The pane, the panel,
 //! and `heelr review show` each print what this gives, so they say the same.
 
+use std::fs;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
 use serde::Serialize;
 
 use super::debt::{self, Debt};
@@ -49,8 +53,12 @@ struct Facts {
     undecided: Undecided,
     /// The latest round's own findings to decide. Nobody is asked for one until the round is judged.
     found: Undecided,
-    /// Whether a verifier started, and findings of the round still have no verdict.
+    /// Whether findings of the round still have no verdict.
+    lacks_verdicts: bool,
+    /// Whether a verifier has them to judge.
     is_judging: bool,
+    /// When the latest agent that the round waits for was started, or the last reviewer finished.
+    moved_at: Option<u64>,
     /// How many of the engineer's questions have no answer.
     asked: usize,
     reading: Vec<Reviewer>,
@@ -327,21 +335,33 @@ impl Standing {
         if self.awaits_agents()
             && let Ok(live) = Live::in_space(hc, space)
         {
-            self.see_agents(&live);
+            self.see_agents(&live, at);
         }
     }
 
     /// Whether the line rests on an agent of the review that might have ended.
     pub(crate) const fn awaits_agents(&self) -> bool {
-        !self.facts.reading.is_empty() || self.facts.is_judging
+        !self.facts.reading.is_empty() || self.facts.lacks_verdicts
     }
 
-    /// Says which of the round's agents have ended, from the `live` ones.
-    pub(crate) fn see_agents(&mut self, live: &Live) {
+    /// Whether the round's next agent might have no terminal yet at `at`. Heelr writes an agent's
+    /// brief first, and starts a verifier a moment after the last reviewer finishes.
+    pub(crate) fn is_between_agents(&self, at: u64) -> bool {
+        let since = self.facts.moved_at.and_then(|moved| at.checked_sub(moved));
+        since.is_some_and(|since| since < GRACE_MS)
+    }
+
+    /// Says which of the round's agents have ended by `at`, from the `live` ones.
+    pub(crate) fn see_agents(&mut self, live: &Live, at: u64) {
+        let is_between = self.is_between_agents(at);
         let mut facts = std::mem::take(&mut self.facts);
         let (worktree, n) = (&facts.worktree, facts.round);
-        (facts.reading, facts.ended) = live.split(worktree, n, &facts.reading);
-        facts.is_judging &= live.verifies(worktree, n);
+        if is_between {
+            facts.is_judging = facts.lacks_verdicts;
+        } else {
+            (facts.reading, facts.ended) = live.split(worktree, n, &facts.reading);
+            facts.is_judging &= live.verifies(worktree, n);
+        }
         *self = Self::new(facts);
     }
 
@@ -409,6 +429,13 @@ pub(crate) fn owed_by(
     Ok(standing.facts.owed)
 }
 
+/// When the file at `path` was written. None when it isn't there, or its time can't be read.
+fn written_at(path: &Path) -> Option<u64> {
+    let written = fs::metadata(path).and_then(|file| file.modified()).ok()?;
+    let since = written.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
 /// Where the review of `worktree` stands, whose `reading` still read its latest round. It also marks
 /// the button of `list`, its finish list, when an approval now would leave a change unmade.
 ///
@@ -436,7 +463,18 @@ pub(crate) fn standing(
         button.owed = debt.as_ref().and_then(|(_, debt)| refusal(debt, threads));
     }
     let owed = debt.and_then(|(run, debt)| Owed::of(run, &debt, threads));
-    let (judged, _) = findings::threads(space, worktree, last.n)?;
+    let (judged, done) = findings::threads(space, worktree, last.n)?;
+    let lacks_verdicts = judged.iter().any(findings::Judged::awaits_verdict);
+    let verifier = space.verifier_brief(worktree, last.n);
+    let moved_at = if reading.is_empty() {
+        let finished = done.iter().map(|done| done.at);
+        finished.chain(written_at(&verifier)).max()
+    } else {
+        let briefs = reading
+            .iter()
+            .map(|it| space.reviewer_brief(worktree, last.n, *it));
+        briefs.filter_map(|brief| written_at(&brief)).max()
+    };
     let of_round = |it: &&Thread| it.round == last.n && it.finding.is_some();
     let count = |is: fn(&Thread) -> bool| threads.iter().filter(|thread| is(thread)).count();
     Ok(Standing::new(Facts {
@@ -454,8 +492,9 @@ pub(crate) fn standing(
         marked: count(|it| it.group == Group::Marked),
         undecided: Undecided::among(threads.iter()),
         found: Undecided::among(threads.iter().filter(of_round)),
-        is_judging: space.verifier_brief(worktree, last.n).exists()
-            && judged.iter().any(findings::Judged::awaits_verdict),
+        lacks_verdicts,
+        is_judging: lacks_verdicts && verifier.exists(),
+        moved_at,
         asked: count(|it| it.asking),
         reading,
         ended: Vec::new(),

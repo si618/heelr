@@ -364,7 +364,13 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             folder: named_folder,
             ..
         } => {
-            let list = finish::asked(hc, &space, &space_id, &named_folder.unwrap_or(folder))?;
+            let list = finish::asked(
+                hc,
+                &space,
+                &space_id,
+                &named_folder.unwrap_or(folder),
+                run::now(),
+            )?;
             let output = render(&list, json, finish::List::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

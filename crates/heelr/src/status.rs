@@ -502,7 +502,7 @@ fn report_of(
             let mut standing =
                 reviewing::standing_of_run(&folder, run, entry.status.as_ref(), at).unwrap_or(None);
             if let Some(standing) = &mut standing {
-                standing.see_agents(&agents);
+                standing.see_agents(&agents, at);
             }
             if standing.as_ref().is_some_and(Standing::is_owed) {
                 let news = &mut entry.review_news;

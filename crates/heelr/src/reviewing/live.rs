@@ -93,9 +93,13 @@ mod tests {
 
     /// The review's line, as `heelr review show` gives it with what `hc` answers.
     fn line(hc: &FakeHc, space: &Space, repo: &TempDir) -> String {
+        line_at(hc, space, repo, 9)
+    }
+
+    fn line_at(hc: &FakeHc, space: &Space, repo: &TempDir, at: u64) -> String {
         let shown = crate::review::show(space, "sp1", repo.path()).unwrap();
         let mut standing = shown.standing.unwrap();
-        standing.ask(hc, "sp1", 9);
+        standing.ask(hc, "sp1", at);
         standing.line
     }
 
@@ -106,7 +110,7 @@ mod tests {
         let ended = watcher();
         let mut diff = crate::diff::of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
         diff.ask(&ended, 9);
-        let list = finish::asked(&ended, &space, "sp1", repo.path()).unwrap();
+        let list = finish::asked(&ended, &space, "sp1", repo.path(), 9).unwrap();
 
         let stands = "the security reviewer ended before it finished: send a fix or approve to go on · 1 for you to decide";
         let warning = "the security reviewer ended before it finished, so nobody carries the round on: a fix you send gets another round, and `heelr review verify` starts a verifier for what it found";
@@ -137,7 +141,7 @@ mod tests {
         assert_eq!(line(&securing(&repo), &space, &repo), reads);
         assert_eq!(line(&silent, &space, &repo), reads);
         assert_ne!(line(&of_round_2, &space, &repo), reads);
-        let list = finish::asked(&securing(&repo), &space, "sp1", repo.path()).unwrap();
+        let list = finish::asked(&securing(&repo), &space, "sp1", repo.path(), 9).unwrap();
         assert_eq!(list.warnings[0], "1 reviewer is still reading: `security`");
     }
 
@@ -146,15 +150,40 @@ mod tests {
         let (_state, repo, space) = reviewer_done_first();
         findings::done(&space, repo.path(), None, Reviewer::Security, None, 8).unwrap();
         let name = name_of(&repo);
-        let before = line(&watcher(), &space, &repo);
+        let next = line(&watcher(), &space, &repo);
+        let never = line_at(&watcher(), &space, &repo, 8 + 30_000);
         write_whole(&space.verifier_brief(&name, 1), "brief").unwrap();
         let mut verifying = watcher();
         let mut verifier = agent("t8", "verifier", Some("working"), 0);
         verifier.labels.insert(REVIEW_LABEL.to_string(), name);
         verifying.terminals.push(verifier);
 
-        assert_eq!(before, "1 for you to decide");
+        assert_eq!(next, "1 found, being verified");
+        assert_eq!(never, "1 for you to decide");
         assert_eq!(line(&verifying, &space, &repo), "1 found, being verified");
         assert_eq!(line(&watcher(), &space, &repo), "1 for you to decide");
+    }
+
+    #[test]
+    fn an_agent_whose_brief_was_just_written_has_not_ended() {
+        let (_state, repo, space) = reviewer_done_first();
+        let (none, now) = (watcher(), crate::run::now());
+        let mut diff = crate::diff::of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+        let reads = line_at(&none, &space, &repo, now);
+        diff.ask(&none, now);
+        let list = finish::asked(&none, &space, "sp1", repo.path(), now).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Security, None, 8).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+        let verifies = line_at(&none, &space, &repo, crate::run::now());
+
+        assert_eq!(
+            reads,
+            "the security reviewer is still reading · 1 found so far"
+        );
+        assert_eq!(diff.reading, [Reviewer::Security]);
+        assert_eq!(diff.ended, []);
+        assert_eq!(list.warnings[0], "1 reviewer is still reading: `security`");
+        assert_eq!(verifies, "1 found, being verified");
     }
 }

@@ -365,15 +365,22 @@ pub fn of(space: &Space, folder: &Path) -> anyhow::Result<List> {
 }
 
 /// [`of`], with what `hc` says of the round's reviewers that haven't finished, in the space with
-/// the id `space_id`.
+/// the id `space_id`, at `at`.
 ///
 /// # Errors
 ///
 /// Returns what [`of`] does.
-pub fn asked(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<List> {
+pub fn asked(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    folder: &Path,
+    at: u64,
+) -> anyhow::Result<List> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
-    let mut list = read(space, &worktree, &rounds)?.0;
+    let (mut list, standing) = read(space, &worktree, &rounds)?;
     if !list.reading.is_empty()
+        && !standing.is_between_agents(at)
         && let Ok(live) = Live::in_space(hc, space_id)
     {
         list.see_agents(&live, &worktree);

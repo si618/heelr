@@ -714,7 +714,10 @@ impl Diff {
         if (self.standing.awaits_agents() || !self.reading.is_empty())
             && let Ok(live) = Live::in_space(hc, &self.space)
         {
-            self.standing.see_agents(&live);
+            self.standing.see_agents(&live, at);
+            if self.standing.is_between_agents(at) {
+                return;
+            }
             self.finish.see_agents(&live, &self.worktree);
             (self.reading, self.ended) = live.split(&self.worktree, self.round, &self.reading);
         }
