@@ -14,11 +14,13 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
   wait [seconds]             wait until each run is ready, stopped, failed, or approved
   news                       print the news of each run, the oldest first
   shot <name>                save the window as <folder>/shots/<name>.png
-  run [--drover] [--in <run>] -- <command>...
-                             run a command in the sample, as its drover or in a run's folder
+  run [--drover <space>] [--in <run>] -- <command>...
+                             run a command in the sample, as a space's drover, or in the
+                             folder of a demo's run or of a lab
   lab <space> [--finds] [--rounds <n>] [--files <n>] [--lines <n>]
                              start a space with one run, and play its review
   pr [--files <n>]           open a pull request of a stand-in for GitHub
+  look light|dark            change the app's colours
   links                      print each link the app opened
   end                        end the demo, the window, and every terminal of the sample`;
 
@@ -118,9 +120,9 @@ class Sample {
   }
 
   /** The drover's process, by the terminal its environment names, in this session alone. */
-  drover() {
-    const [drover] = this.terminals(DEMO, "drover");
-    if (!drover) throw new Error("the demo has no live drover");
+  drover(space = DEMO) {
+    const [drover] = this.terminals(space, "drover");
+    if (!drover) throw new Error(`${space} has no live drover`);
     const wanted = [
       `HC_SESSION=${this.env.HC_SESSION}`,
       `HC_TERMINAL_ID=${drover.address}`,
@@ -140,7 +142,7 @@ class Sample {
         return false;
       }
     });
-    if (!pid) throw new Error("found no process for the demo's drover");
+    if (!pid) throw new Error("found no process for that drover");
     return { ...drover, pid: Number(pid) };
   }
 
@@ -182,6 +184,21 @@ class Sample {
   }
 }
 
+/** Adds the Heelr button to the sample's tab bar, from the text docs/dock.md gives for it. */
+function addButton(home) {
+  const doc = fs.readFileSync(join(CHECKOUT, "docs/dock.md"), "utf8");
+  const button = doc.match(/^```js\n(\.child\(\(\(\) => \{\n.*?)^```$/ms)?.[1];
+  const path = join(home, "mods/sheet-tabs/main.js");
+  const bar = fs.readFileSync(path, "utf8");
+  const windowButtons = /^ *\.when\(w\?\.buttons/m;
+  if (!button || !windowButtons.test(bar))
+    throw new Error("the tab bar or docs/dock.md changed, so no Heelr button");
+  fs.writeFileSync(
+    path,
+    bar.replace(windowButtons, (at) => button + at),
+  );
+}
+
 const commands = {
   async start() {
     const just = spawnSync("just", ["sample-window", resolve(folder)], {
@@ -198,8 +215,11 @@ const commands = {
           join(templates, "heelr-fake-worker.md"),
           join(templates, name),
         );
+    addButton(sample.env.HERDR_APP_HOME);
     sample.heelr("dock");
     sample.run("herdr-app", ["do", "layout.switch", "--name", "heelr"]);
+    // The window hangs off the display until it's maximised, and a click there would miss.
+    sample.run("herdr-app", ["do", "window.maximize"]);
     console.log(`started: end it with \`node sample.mjs end ${folder}\``);
   },
 
@@ -258,14 +278,19 @@ const commands = {
     const at = rest.indexOf("--");
     const [program, ...args] = at < 0 ? [] : rest.slice(at + 1);
     if (!program) stopWith(USAGE);
-    const flags = rest.slice(0, at);
+    const flag = (name) => {
+      const found = rest.slice(0, at).indexOf(name);
+      return found < 0 ? null : rest[found + 1];
+    };
     const env = { ...sample.env };
-    if (flags.includes("--drover"))
-      env.HC_TERMINAL_ID = sample.drover().address;
-    const run = flags.includes("--in")
-      ? flags[flags.indexOf("--in") + 1]
-      : null;
-    const cwd = run ? join(sample.demo, run) : sample.root;
+    const [drover, run] = [flag("--drover"), flag("--in")];
+    if (drover) env.HC_TERMINAL_ID = sample.drover(drover).address;
+    const folders = [
+      join(sample.demo, run ?? ""),
+      join(sample.root, "work", `${run}-run`),
+    ];
+    const cwd = run ? folders.find((path) => fs.existsSync(path)) : sample.root;
+    if (!cwd) stopWith(`${run} is no run of the demo, and no lab`);
     const ran = spawnSync(program, args, { cwd, env, stdio: "inherit" });
     if (ran.error) stopWith(ran.error.message);
     process.exitCode = ran.status ?? 1;
@@ -291,6 +316,10 @@ const commands = {
       fs.writeFileSync(path, JSON.stringify({ steps }));
       return path;
     };
+    // The watcher holds a fake drover's news until it has played a scenario.
+    const [drover] = sample.terminals(space, "drover");
+    const ready = scenario(`${space}-drover`, [{ say: "Ready." }]);
+    sample.run("hc", ["send", drover.address, `Play ${ready}`]);
     const finds = rest.includes("--finds");
     const deliver = { run: ["heelr", "run", "deliver", "made the change"] };
     const fixes = Array.from({ length: finds ? rounds : 0 }, (_, at) => [
@@ -400,6 +429,16 @@ const commands = {
     }
     const link = "https://github.com/contoso/site/pull/1";
     console.log(sample.heelr("pr", "review", link).trim());
+  },
+
+  async look(sample) {
+    if (!["light", "dark"].includes(rest[0])) stopWith(USAGE);
+    const path = join(sample.env.HERDR_APP_HOME, "settings.json");
+    const settings = JSON.parse(fs.readFileSync(path, "utf8"));
+    fs.writeFileSync(
+      path,
+      JSON.stringify({ ...settings, appearance: rest[0] }),
+    );
   },
 
   async links(sample) {

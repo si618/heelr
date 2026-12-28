@@ -123,10 +123,23 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 - **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
 - **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
 - **Source `env` again after each start,** because the display's number can change.
-- **To send keys,** use XTEST on the `DISPLAY` that `env` sets. XTEST's Shift and Ctrl are dropped there, so set them with `XkbLockModifiers`, and clear them after the key.
-- **To click,** use XTEST too, and add the window's place on the display to each position in a shot. Weston doesn't put the window at 0,0, and `XTranslateCoordinates` on the window named `Herdr` gives its place. The app's log line that it found no mouse pointer doesn't stop a click.
+- **To send clicks and keys,** run `node .agents/skills/test-heelr-demo/scripts/window.mjs <folder> <action>`. It needs Node alone, and its places are the pixels of a shot. Built on 2026-12-28.
+  - **Modifiers:** XTEST's Shift and Ctrl are dropped there, so the script sets them with XKB's lock request, and clears them after the key.
+  - **Places:** Weston doesn't put the window at 0,0, and won't move it. The script adds the window's place to each position, and refuses one that's off the display. `herdr-app do window.maximize` brings the whole window onto it.
+  - **Focus:** the hidden window is never active, so the app sends no focus event, and a letter typed in a box runs as the pane's key. The script sends a `FocusIn` event first, and each key with `SendEvent`.
+- **A key sent to a terminal's tab stays there as a draft,** and `hc` holds each send to that agent for up to a minute. Take a shot before you type.
+- **A link opens nothing on your desktop,** from 2026-12-28. `xdg-open` is a stub that adds the address to `opened` in the folder. A file picker, as `Browse…` in New Space opens, isn't stubbed and would open on your desktop, and neither is showing a file in its folder.
+- **`appearance` in `app/settings.json`** is `light` or `dark`, and the app reads a change at once. `app.theme` sets the theme of one of the two alone.
 - **Try each key both before any click and after one.** A click moves the focus, so a test that clicks first misses a view that starts with none, and one that never clicks misses a view that loses it.
 
 ## Reviewing the manual
 
 The `review-heelr-skill` skill, in `.agents/skills/review-heelr-skill/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command.
+
+## Testing the demo
+
+The `test-heelr-demo` skill, in `.agents/skills/test-heelr-demo/`, has an agent use the fake demo in a sample window as the engineer would, with clicks and keys, and report what's wrong. It has a checklist for each scenario and the scripts they need, which use only Node and what [A sample window](#a-sample-window) needs. Written on 2026-12-28, after such a test found faults that no other test covers.
+
+- **Every agent is fake.** The skill's `sample.mjs start` puts the fake agent in all of Heelr's templates, so a space that isn't a demo starts no model either.
+- **A space of its own shows what the demo can't.** A demo with fake agents reads no setting, and lets its drover act as the engineer. So the script starts another space for a review with no rounds left, a decision the drover records, and a very large change.
+- **A pull request comes from a stand-in,** the `fake` provider that `REAVR_FAKE` names.

@@ -74,7 +74,10 @@ export class Display {
     if (head[0] !== 1) throw new Error(`the display refused: ${setup}`);
     this.keycodes = { first: setup[26], count: setup[27] - setup[26] + 1 };
     const vendor = Math.ceil(setup.readUInt16LE(16) / 4) * 4;
-    this.root = setup.readUInt32LE(32 + vendor + setup[21] * 8);
+    const screen = 32 + vendor + setup[21] * 8;
+    this.root = setup.readUInt32LE(screen);
+    this.width = setup.readUInt16LE(screen + 20);
+    this.height = setup.readUInt16LE(screen + 22);
     this.xtest = await this.#extension("XTEST");
     this.xkb = await this.#extension("XKEYBOARD");
     // The server ignores an XKB request from a client that hasn't said its version.
@@ -151,8 +154,12 @@ export class Display {
   /** Moves the pointer to a place in the window, as a shot at the same size shows it. */
   async move(x, y) {
     const place = await this.#ask(40, 0, words(this.window, this.root, 0));
-    const [left, top] = [place.readInt16LE(12), place.readInt16LE(14)];
-    await this.#fake(MOTION, 0, Math.round(left + x), Math.round(top + y));
+    const left = Math.round(place.readInt16LE(12) + x);
+    const top = Math.round(place.readInt16LE(14) + y);
+    // The display would move the pointer to its edge, and the click would hit something else.
+    if (left < 0 || top < 0 || left >= this.width || top >= this.height)
+      throw new Error(`${x},${y} is off the display: make the window smaller`);
+    await this.#fake(MOTION, 0, left, top);
     await pause(120);
   }
 
@@ -235,6 +242,8 @@ export class Display {
   async resize(width, height) {
     this.#send(12, 0, words(this.window, 0b1100, width, height));
     await this.settle();
+    // The app lays its views out again after this, so an earlier click would miss.
+    await pause(800);
   }
 
   close() {
