@@ -715,11 +715,14 @@ impl Diff {
             && let Ok(live) = Live::in_space(hc, &self.space)
         {
             self.standing.see_agents(&live, at);
-            if self.standing.is_between_agents(at) {
-                return;
+            // Only the latest round's agents can still be starting, and the finish list is its own.
+            let is_between = self.standing.is_between_agents(at);
+            if !is_between {
+                self.finish.see_agents(&live, &self.worktree);
             }
-            self.finish.see_agents(&live, &self.worktree);
-            (self.reading, self.ended) = live.split(&self.worktree, self.round, &self.reading);
+            if !is_between || !self.standing.is_of(self.round) {
+                (self.reading, self.ended) = live.split(&self.worktree, self.round, &self.reading);
+            }
         }
     }
 

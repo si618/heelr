@@ -358,6 +358,11 @@ impl Standing {
         !self.facts.reading.is_empty() || self.facts.lacks_verdicts
     }
 
+    /// Whether it's about round `n`, which is the latest.
+    pub(crate) const fn is_of(&self, n: u32) -> bool {
+        self.facts.round == n
+    }
+
     /// Whether the round's next agent might have no terminal yet at `at`. Heelr writes an agent's
     /// brief first, and starts a verifier a moment after the last reviewer finishes.
     pub(crate) fn is_between_agents(&self, at: u64) -> bool {

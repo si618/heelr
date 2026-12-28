@@ -15,7 +15,7 @@ pub struct WorksOn {
     /// The review, by its worktree's name.
     pub(crate) worktree: String,
     /// None for a terminal started before Heelr labelled rounds.
-    round: Option<u32>,
+    pub(crate) round: Option<u32>,
 }
 
 impl WorksOn {
@@ -82,7 +82,7 @@ impl Live {
 mod tests {
     use tempfile::TempDir;
 
-    use super::super::fixture::{agent, reviewer_done_first, securing, watcher};
+    use super::super::fixture::{agent, next_round, reviewer_done_first, securing, watcher};
     use super::*;
     use crate::findings;
     use crate::finish;
@@ -188,5 +188,25 @@ mod tests {
         assert_eq!(diff.ended, []);
         assert_eq!(list.warnings[0], "1 reviewer is still reading: `security`");
         assert_eq!(verifies, "1 found, being verified");
+    }
+
+    #[test]
+    fn an_older_round_gets_none_of_the_time_that_the_latest_has_to_start_its_agents() {
+        let (_state, repo, space) = reviewer_done_first();
+        next_round(&space, &repo, 10);
+        write_whole(
+            &space.reviewer_brief(&name_of(&repo), 2, Reviewer::Security),
+            "",
+        )
+        .unwrap();
+        let of_round = |n| {
+            let now = crate::run::now();
+            let mut diff = crate::diff::of_round(&space, "sp1", repo.path(), Some(n), &[]).unwrap();
+            diff.ask(&watcher(), now);
+            (diff.reading, diff.ended)
+        };
+
+        assert_eq!(of_round(1), (vec![], vec![Reviewer::Security]));
+        assert_eq!(of_round(2), (vec![Reviewer::Security], vec![]));
     }
 }
