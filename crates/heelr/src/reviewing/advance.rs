@@ -844,6 +844,23 @@ fn ids(threads: &[&Judged]) -> String {
     ids.join(", ")
 }
 
+/// How the news says what the engineer decides because no verifier could.
+const DECIDES: &str = "for the engineer to decide because a verifier couldn't tell";
+
+/// The news `detail` of a review that ended, once the engineer has decided some of what a verifier
+/// couldn't tell on, and `left` of those are still to decide.
+pub(crate) fn decided_since(detail: &str, left: usize) -> String {
+    let parts = detail.split_once(DECIDES);
+    let Some((before, after)) = parts.and_then(|(b, after)| Some((b.rsplit_once(", ")?.0, after)))
+    else {
+        return detail.to_string();
+    };
+    match left {
+        0 => format!("{before}{after}"),
+        left => format!("{before}, {left} of them {DECIDES}{after}"),
+    }
+}
+
 /// How the review of `worktree` ended, from its latest round. `None` while it goes on: no
 /// reviewer finished the round, or its worker has the round's findings to fix. Its caller
 /// has checked that no reviewer runs. `None` too when no run was delivered in the worktree,
@@ -904,11 +921,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         open => format!(", {} still open", findings(open)),
     };
     if unsettled > 0 {
-        let _ = write!(
-            still_open,
-            ", {}for the engineer to decide because a verifier couldn't tell",
-            of_them(unsettled, open)
-        );
+        let _ = write!(still_open, ", {}{DECIDES}", of_them(unsettled, open));
     }
     if marked > 0 {
         let marked = findings(marked);
@@ -1132,6 +1145,20 @@ mod tests {
     use crate::reviewer::fixture::{a_finding, name_of, reviewed};
     use crate::state::write_whole;
     use crate::submit;
+
+    #[test]
+    fn decided_since_keeps_the_count_of_what_a_verifier_left_to_the_engineer_current() {
+        let of = |who: &str| format!("round 2 found nothing to fix, 3 findings still open{who}");
+        let marked = ", 1 finding marked fixed by its worker";
+        let news = of(&format!(", 2 of them {DECIDES}{marked}"));
+
+        assert_eq!(decided_since(&news, 0), of(marked));
+        assert_eq!(
+            decided_since(&news, 1),
+            of(&format!(", 1 of them {DECIDES}{marked}"))
+        );
+        assert_eq!(decided_since(&of(marked), 0), of(marked));
+    }
 
     #[test]
     fn read_clean_is_false_while_a_reviewer_reads_and_true_once_each_has_finished() {

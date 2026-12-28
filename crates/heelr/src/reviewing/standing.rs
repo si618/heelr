@@ -203,14 +203,14 @@ impl Owed {
 impl Facts {
     fn to_line(&self) -> String {
         let mut parts = Vec::new();
+        if self.is_approved {
+            parts.push(format!("you approved round {}", self.round));
+        }
         if self.fixed > 0 {
             parts.push(format!("{} fixed since round {}", self.fixed, self.round));
         }
         if self.marked > 0 {
             parts.push(format!("{} marked fixed by the worker", self.marked));
-        }
-        if self.is_approved {
-            parts.push(format!("you approved round {}", self.round));
         }
         if let Some(owed) = &self.owed {
             parts.push(owed.to_line());
@@ -972,9 +972,10 @@ mod tests {
                     unsettled: 0,
                 },
                 is_approved: true,
+                marked: 1,
                 ..Facts::default()
             }),
-            "you approved round 4 · 2 of your questions have no answer yet · 1 not decided"
+            "you approved round 4 · 1 marked fixed by the worker · 2 of your questions have no answer yet · 1 not decided"
         );
     }
 }

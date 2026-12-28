@@ -56,7 +56,10 @@ export function rows(report) {
   return report.terminals
     .filter((terminal) => terminal.role !== "watch")
     .map((terminal) => {
-      const role = [terminal.reviewer_title ?? terminal.role, terminal.run]
+      const role = [
+        terminal.reviewer_title ?? terminal.role,
+        terminal.run ?? terminal.reviews,
+      ]
         .filter(Boolean)
         .join(" ");
       const message = messageOf(terminal);

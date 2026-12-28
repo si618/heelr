@@ -728,6 +728,10 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
         let note = review.to_note();
         let run = Some(&review.run);
         if let Some(item) = items.iter_mut().find(|item| item.run.as_ref() == run) {
+            // The news is older than what the engineer decided since.
+            if let (Some(detail), Some(left)) = (&mut item.detail, review.left_unsettled) {
+                *detail = reviewing::decided_since(detail, left);
+            }
             item.detail = Some(match item.detail.take() {
                 Some(detail) => format!("{detail}; {note}"),
                 None => note,
@@ -2406,6 +2410,7 @@ mod tests {
             folder: PathBuf::from("/work").join(run),
             since,
             count,
+            left_unsettled: None,
         }
     }
 
@@ -2488,6 +2493,25 @@ mod tests {
             ]
         );
         assert_eq!(items[1].since, Some(4), "the item keeps its own time");
+    }
+
+    #[test]
+    fn note_unsent_takes_out_of_the_news_what_the_engineer_has_decided_since() {
+        let live = [delivered("t2", "fix-anchors")];
+        let detail = "round 2 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell";
+        let log = [news(4, Kind::Ready, "fix-anchors", "t2", Some(detail))];
+        let mut items = items(&live, &log, &nowhere(), 9);
+        let decided = Unsent {
+            left_unsettled: Some(0),
+            ..unsent("fix-anchors", 1, 6)
+        };
+
+        note_unsent(&mut items, &[decided], &live, &log);
+
+        assert_eq!(
+            items[0].detail.as_deref(),
+            Some("round 2 found nothing to fix, 1 finding still open; 1 decision to send")
+        );
     }
 
     #[test]

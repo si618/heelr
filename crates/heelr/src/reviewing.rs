@@ -27,7 +27,9 @@ mod turn;
 mod unstarted;
 mod untasked;
 
-pub(crate) use advance::{earlier, handed_back, handed_back_within, read_clean, threads_of};
+pub(crate) use advance::{
+    decided_since, earlier, handed_back, handed_back_within, read_clean, threads_of,
+};
 pub use agents::{Agents, Ended, ReviewRole};
 pub(crate) use debt::claimed;
 pub use delivery::{expected, of_run};

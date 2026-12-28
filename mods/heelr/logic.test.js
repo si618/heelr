@@ -151,6 +151,20 @@ test("rows leaves out the watcher, which the debug dialog's Logs shows", () => {
   assert.deepEqual(addresses, ["t3", "t1"]);
 });
 
+test("rows names the run whose review a reviewer or a verifier works on", () => {
+  const security = { reviewer_title: "security reviewer", reviews: "alpha" };
+  const input = report(
+    terminal("t1", "working", { role: "reviewer", ...security }),
+    terminal("t2", "working", { role: "verifier", reviews: "beta" }),
+    terminal("t3", "working", { role: "verifier" }),
+  );
+
+  assert.deepEqual(
+    rows(input).map((row) => row.role),
+    ["security reviewer alpha", "verifier beta", "verifier"],
+  );
+});
+
 test("rows turns missing fields into empty text", () => {
   const [row] = rows(report(terminal("t1", null, { agent: null })));
 
