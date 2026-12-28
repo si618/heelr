@@ -27,7 +27,7 @@ use crate::reviewers;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
 use crate::text::{QUOTING, one_line};
-use crate::threads::{self, Thread};
+use crate::threads::{self, Thread, Who};
 
 mod declared;
 
@@ -233,6 +233,8 @@ pub(crate) fn read(
     // Only what the worker was told holds: a decision the engineer hasn't sent can change.
     let entries = findings::entries(space, &worktree)?;
     let mut left_alone = threads::all(&entries, &BTreeSet::new());
+    let marked = left_alone.iter().filter(|it| it.is_marked);
+    let marked: Vec<Thread> = marked.cloned().collect();
     left_alone.retain(|thread| thread.state == threads::LEFT || thread.kind_left().is_some());
     let others = if reviewer == Reviewer::Standards {
         readers_of(space, &worktree, round.n, before, &live)?
@@ -278,6 +280,7 @@ pub(crate) fn read(
             readers: &readers(space, &worktree, round)?,
             known: &known,
             left: &left_alone,
+            marked: &marked,
         })
     };
     let path = space.reviewer_brief(&worktree, round.n, reviewer);
@@ -508,6 +511,8 @@ struct Slice<'a> {
     known: &'a [Judged],
     /// The threads the engineer left as they are.
     left: &'a [Thread],
+    /// The threads the worker marked fixed with nobody asking.
+    marked: &'a [Thread],
 }
 
 /// The brief a reviewer reads before it starts. The template holds what every reviewer is
@@ -659,8 +664,15 @@ fn brief(slice: &Slice) -> String {
         }
     }
 
-    let (settled, mut open): (Vec<&Judged>, Vec<&Judged>) =
-        slice.known.iter().partition(|judged| {
+    let is_marked = |judged: &&Judged| {
+        let mut marked = slice.marked.iter();
+        marked.any(|thread| thread.ids.contains(&judged.finding.id))
+    };
+    let (settled, mut open): (Vec<&Judged>, Vec<&Judged>) = slice
+        .known
+        .iter()
+        .filter(|judged| !is_marked(judged))
+        .partition(|judged| {
             let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
             !judged.awaits_verdict() || slice.left.iter().any(left)
         });
@@ -669,8 +681,8 @@ fn brief(slice: &Slice) -> String {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\
              Don't record these again. Heelr refuses one that's already confirmed, \
-             pre-existing, or rejected, and a note over an earlier note. The engineer left \
-             any other as it is.\n\n",
+             pre-existing, or rejected, one a verifier couldn't tell on, and a note over an \
+             earlier note. The engineer left any other as it is.\n\n",
         );
         for thread in settled {
             let _ = writeln!(text, "- {}", thread.to_line());
@@ -684,6 +696,27 @@ fn brief(slice: &Slice) -> String {
         );
         for thread in open {
             let _ = writeln!(text, "- {}", thread.to_line());
+        }
+    }
+
+    let mut claimed = slice.marked.iter().filter_map(|thread| {
+        let judged = thread.finding.as_ref()?;
+        let is_own = raiser(slice.readers, judged.finding.reviewer) == Some(slice.reviewer);
+        is_own.then_some((judged, thread))
+    });
+    if let Some(first) = claimed.next() {
+        text.push_str(
+            "\n## Findings the worker says it also fixed\n\n\
+             Nobody asked the worker to fix these. It says a change it made dealt with them, \
+             which is a claim for you alone to check. If the code still has one, record it \
+             again, so it's judged. If it doesn't, record nothing.\n\n",
+        );
+        for (judged, thread) in std::iter::once(first).chain(claimed) {
+            let _ = writeln!(text, "- {}", judged.to_line());
+            if let Some(said) = thread.said.iter().rfind(|it| it.who == Who::Worker) {
+                let body = one_line(&said.body);
+                let _ = writeln!(text, "  - The worker {}: {body}", said.did);
+            }
         }
     }
 

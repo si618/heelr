@@ -19,7 +19,7 @@ Reserve Important for these. Everything else is Nit at most.
 
 ## Severity in a Heelr review
 
-A Heelr reviewer records each finding as `must`, `should`, `consider`, or `note`. Heelr sends the confirmed findings of `should` or `must` back to the run's worker to fix, and a round with none of them is clean (`crates/heelr/src/fixes.rs`, `MUST_FIX`). The engineer reads the rest. Use these words as follows:
+A Heelr reviewer records each finding as `must`, `should`, `consider`, or `note`. Heelr sends the confirmed findings of `should` or `must` back to the run's worker to fix, and a round with none of them is clean (`crates/heelr/src/findings.rs`, `MUST_FIX`). The engineer reads the rest. Use these words as follows:
 
 | Severity   | Use it for                                                                                                                                | What it causes                                         |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |

@@ -9,7 +9,7 @@ use super::{Round, worktree_name};
 use crate::findings::joined;
 use crate::git;
 use crate::state::Space;
-use crate::threads::{self, Thread};
+use crate::threads::{self, Group, Thread};
 
 /// What came after round `round`, the review's latest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,7 +43,8 @@ pub(crate) fn of(
     let included = round.includes(space, &worktree)?;
     let work = work_since(round, &space.compare(), &included)
         .unwrap_or_else(|_| Some("work git can't read".to_string()));
-    let fixed = fixed_since(round, threads);
+    let fixed = fixed_since(round, threads).map(|thread| thread.id.clone());
+    let fixed: Vec<String> = fixed.collect();
     Ok((work.is_some() || !fixed.is_empty()).then_some(After {
         round: round.n,
         work: work.unwrap_or_else(|| "no change".to_string()),
@@ -60,14 +61,16 @@ pub(crate) fn is_live_changed(space: &Space, round: &Round) -> anyhow::Result<bo
     Ok(!git::paths_changed(&round.root, &round.snapshot, &live.id, index)?.is_empty())
 }
 
-/// The ones of `threads` that the worker says it fixed since `round`, by id.
-pub(crate) fn fixed_since(round: &Round, threads: &[Thread]) -> Vec<String> {
+/// The ones of `threads` that the worker says it fixed since `round`, asked to or not.
+pub(crate) fn fixed_since<'a>(
+    round: &Round,
+    threads: &'a [Thread],
+) -> impl Iterator<Item = &'a Thread> {
+    let at = round.at;
     threads
         .iter()
-        .filter(|thread| thread.state == threads::FIXED)
-        .filter(|thread| thread.fixed_at.is_some_and(|at| at > round.at))
-        .map(|thread| thread.id.clone())
-        .collect()
+        .filter(|thread| thread.state == threads::FIXED || thread.group == Group::Marked)
+        .filter(move |thread| thread.fixed_at.is_some_and(|fixed| fixed > at))
 }
 
 /// The work that differs from what `round` froze, in words. None when the next delivery would
@@ -361,7 +364,7 @@ mod tests {
 
         assert_eq!(
             crate::threads::fixture::listed(&space, &repo)[0].state,
-            threads::FIXED
+            "the worker marked it fixed"
         );
         assert_eq!(after, None);
     }

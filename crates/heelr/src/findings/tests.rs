@@ -5,7 +5,7 @@ use std::fs;
 
 use tempfile::TempDir;
 
-use super::fixture::{vote, vote_same};
+use super::fixture::{cant_tell, reply_as_asked as reply, vote, vote_same};
 use super::*;
 use crate::git::fixture::repository;
 use crate::hc::ROLE_LABEL;
@@ -41,6 +41,7 @@ fn report(line: u32) -> Report {
         evidence: Some("read every caller".to_string()),
         instances: vec!["kept.txt:1".to_string()],
         not_same: Vec::new(),
+        marked: crate::replies::marked,
     }
 }
 
@@ -49,6 +50,7 @@ fn a_vote(real: bool, pre_existing: bool) -> Vote {
         finding: "F1".to_string(),
         at: 0,
         real,
+        unsure: false,
         reason: "read it".to_string(),
         pre_existing,
         same_as: None,

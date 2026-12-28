@@ -9,7 +9,7 @@ use crate::findings::Reviewer;
 use crate::fixes::fixture::{deliver, with_worker};
 use crate::reviewer::fixture::{a_finding, reviewed};
 use crate::state::Space;
-use crate::{git, submit};
+use crate::{git, replies, submit};
 
 /// A review whose round 1 reads the work of the run `fix-anchors`.
 pub(crate) fn delivered() -> (TempDir, TempDir, Space) {
@@ -50,7 +50,7 @@ pub(crate) fn comment(space: &Space, repo: &TempDir, body: &str) {
 }
 
 pub(crate) fn reply(space: &Space, repo: &TempDir, id: &str, proposes: Proposal) {
-    findings::reply(space, repo.path(), id, proposes, "call it `total`", 7).unwrap();
+    replies::reply(space, repo.path(), id, proposes, "call it `total`", None, 7).unwrap();
 }
 
 /// Decides `id` with no note.

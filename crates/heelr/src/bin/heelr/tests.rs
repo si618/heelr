@@ -116,6 +116,32 @@ fn review_commands_take_text_that_starts_with_a_bullet() {
     assert_eq!(replied, [list]);
 }
 
+#[test]
+fn review_vote_takes_one_answer_and_no_option_that_needs_a_verdict_when_it_cant_tell() {
+    let parses = |answer: &[&str]| {
+        let typed = ["heelr", "review", "vote", "F1", "--reason", "r"].iter();
+        Cli::try_parse_from(typed.chain(answer)).is_ok()
+    };
+
+    let taken = [
+        &["--cant-tell"][..],
+        &["--real", "--pre-existing"],
+        &["--not-real", "--same-as", "F2"],
+    ]
+    .map(parses);
+    let refused = [
+        &[][..],
+        &["--cant-tell", "--real"],
+        &["--real", "--not-real"],
+        &["--cant-tell", "--pre-existing"],
+        &["--cant-tell", "--same-as", "F2"],
+    ]
+    .map(parses);
+
+    assert_eq!(taken, [true; 3]);
+    assert_eq!(refused, [false; 5]);
+}
+
 /// A title that starts with a dash is the title, and an option after it is still an option.
 #[test]
 fn route_commands_take_text_that_starts_with_a_dash() {

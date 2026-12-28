@@ -15,6 +15,9 @@ use crate::threads::fixture::found;
 /// What happens in the space just before the watcher handles an event.
 type Step<'a> = (Event, &'a dyn Fn());
 
+/// What the verifiers say in a space of the review of a repository.
+type Verdicts<'a> = &'a dyn Fn(&Space, &TempDir);
+
 /// A space where the engineer approved round 1 of the run `fix-anchors` at 4, while nobody
 /// had judged its one finding, which is for the engineer and not its worker.
 fn approved_not_judged() -> (TempDir, TempDir, Space) {
@@ -320,4 +323,124 @@ fn a_late_finding_is_settled_when_the_fix_the_engineer_sent_was_delivered_while_
     assert_eq!(kinds(&space)[4..], [Kind::Reviewing, Kind::Ready]);
     let listed = listed(&state);
     assert!(says_ready(&listed), "{listed:?}");
+}
+
+/// A review of `fix-anchors` whose verifier has F1 and F2 of round 1 to judge.
+fn two_to_judge() -> (TempDir, TempDir, Space) {
+    let (state, repo, space) = found(Severity::Must);
+    let mut other = crate::reviewer::fixture::a_finding();
+    other.line = 1;
+    findings::record(&space, repo.path(), None, other, 3).unwrap();
+    crate::state::write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+    space.news().append(&news(Kind::Reviewing, None)).unwrap();
+    (state, repo, space)
+}
+
+/// Runs a watcher from 10 in which the verifier of round 1 ends, once `judged` happens.
+fn end_verifier(state: &TempDir, repo: &TempDir, judged: &dyn Fn()) {
+    let worker = worker("t3", "fix-anchors");
+    let live = vec![drover("t1"), worker, verifier(repo, "t6")];
+    let starts = (Event::Snapshot(live.clone()), NOTHING);
+    follow(state, live, 10, &[starts, (status("t6", "done"), judged)]);
+}
+
+#[test]
+fn what_a_verifier_cant_tell_beside_findings_that_go_back_is_news_once_across_a_restart() {
+    let (state, repo, space) = two_to_judge();
+    let live = vec![drover("t1"), worker("t3", "fix-anchors")];
+    let judged = || {
+        vote(&space, &repo, 11);
+        findings::fixture::cant_tell(&space, repo.path(), "F2", "ask", 11);
+    };
+
+    end_verifier(&state, &repo, &judged);
+    let told = space.news().read::<News>().unwrap().records;
+    let beats = [Event::Snapshot(live.clone()), Event::Heartbeat].map(|it| (it, NOTHING));
+    follow(&state, live, 40, &beats);
+
+    let name = name_of(&repo);
+    let went = std::fs::read_to_string(space.fixes(&name, 1)).unwrap();
+    assert!(went.contains("### F1: ") && !went.contains("### F2: "));
+    let says = format!(
+        "1 finding waits for the engineer in the review of {name}, because a verifier couldn't tell: F2"
+    );
+    assert_eq!(told.last().unwrap().detail, Some(says));
+    assert_eq!(kinds(&space), [Kind::Reviewing, Kind::Unsettled]);
+    let tracker = Tracker::new(&told);
+    assert_eq!(tracker.reviewing_runs(), ["fix-anchors"]);
+    assert_eq!(listed(&state), []);
+    let again = [(&*name, 3), ("other", 3), (&*name, 50)].map(|(review, since)| {
+        let waiting = crate::reviewing::Unsettled {
+            run: "fix-anchors".to_string(),
+            worktree: review.to_string(),
+            findings: vec![("F2".to_string(), since)],
+        };
+        tracker.unsettled(waiting, &told, 60).is_some()
+    });
+    assert_eq!(again, [false, true, true], "each review has its own F2");
+}
+
+#[test]
+fn what_a_verifier_cant_tell_is_news_once_when_the_worker_delivered_again_before_it_ended() {
+    let (state, repo, space) = two_to_judge();
+    let live = vec![drover("t1"), worker("t3", "fix-anchors")];
+    let judged = || {
+        fix_and_deliver(&space, &repo, 11);
+        vote(&space, &repo, 12);
+        findings::fixture::cant_tell(&space, repo.path(), "F2", "ask", 12);
+    };
+
+    end_verifier(&state, &repo, &judged);
+    let beats = [Event::Snapshot(live.clone()), Event::Heartbeat].map(|it| (it, NOTHING));
+    follow(&state, live, 40, &beats);
+
+    let went = std::fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();
+    assert!(went.contains("### F1: ") && !went.contains("### F2: "));
+    let told = space.news().read::<News>().unwrap().records;
+    let of_f2 = |told: &&News| told.kind == Kind::Unsettled;
+    let details: Vec<_> = told.iter().filter(of_f2).map(|it| &it.detail).collect();
+    assert!(
+        matches!(details[..], [Some(detail)] if detail.ends_with("couldn't tell: F2")),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn what_a_verifier_cant_tell_is_no_news_of_its_own_in_a_round_that_sends_nothing_back() {
+    let unsure = |space: &Space, repo: &TempDir, id| {
+        findings::fixture::cant_tell(space, repo.path(), id, "ask", 11);
+    };
+    let nothing_to_fix = |space: &Space, repo: &TempDir| {
+        unsure(space, repo, "F1");
+        unsure(space, repo, "F2");
+    };
+    let one_too_many = |space: &Space, repo: &TempDir| {
+        let one = r#"{"review": {"rounds": 1}}"#;
+        std::fs::write(space.dir().join("settings.json"), one).unwrap();
+        vote(space, repo, 11);
+        unsure(space, repo, "F2");
+    };
+    let only_a_later_one_does = |space: &Space, repo: &TempDir| {
+        nothing_to_fix(space, repo);
+        fix_and_deliver(space, repo, 11);
+        let mut later = crate::reviewer::fixture::a_finding();
+        (later.file, later.line) = ("more.txt".to_string(), 1);
+        findings::record(space, repo.path(), None, later, 11).unwrap();
+        findings::fixture::vote(space, repo.path(), "F3", true, "ran it", false, 11).unwrap();
+    };
+    let stopped = vec![Kind::Reviewing, Kind::Setting, Kind::ReviewStopped];
+    let cases: [(Verdicts<'_>, _); 3] = [
+        (&nothing_to_fix, (vec![Kind::Reviewing, Kind::Ready], None)),
+        (&one_too_many, (stopped, Some(1))),
+        (&only_a_later_one_does, (vec![Kind::Reviewing], Some(2))),
+    ];
+
+    for (judged, ends) in cases {
+        let (state, repo, space) = two_to_judge();
+
+        end_verifier(&state, &repo, &|| judged(&space, &repo));
+
+        let written = (1..3).find(|n| space.fixes(&name_of(&repo), *n).exists());
+        assert_eq!((kinds(&space), written), ends);
+    }
 }

@@ -213,6 +213,7 @@ mod tests {
     use crate::ask::ask;
     use crate::comments::{self, Said as Words};
     use crate::decisions::{On, Relay, decide, relay as relay_to};
+    use crate::findings::fixture::reply_as_asked;
     use crate::findings::{Proposal, Report, Reviewer, Severity};
     use crate::hc::fake::{FakeHc, reported};
     use crate::record::Action;
@@ -432,12 +433,12 @@ mod tests {
     /// round went at 13, and the worker turned F2 down.
     fn owes_after_a_later_finding(then: impl Fn(&Space, &TempDir)) -> (Debt, Debt) {
         let (_state, repo, space, hc) = handed_back_with_one_not_judged();
-        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
         then(&space, &repo);
         findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 12).unwrap();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 13);
         let has_the_second = debt_of(&space, &repo);
-        findings::reply(&space, repo.path(), "F2", Proposal::Wontfix, "no", 14).unwrap();
+        reply_as_asked(&space, repo.path(), "F2", Proposal::Wontfix, "no", 14).unwrap();
         (has_the_second, debt_of(&space, &repo))
     }
 
@@ -480,7 +481,7 @@ mod tests {
         findings::fixture::vote_same(&space, &repo, "F2", "F1", true);
         findings::fixture::vote(&space, repo.path(), "F3", true, "traced it", false, 12).unwrap();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 13);
-        findings::reply(&space, repo.path(), "F3", Proposal::Wontfix, "no", 14).unwrap();
+        reply_as_asked(&space, repo.path(), "F3", Proposal::Wontfix, "no", 14).unwrap();
 
         // The file names the finding that's shown, and the record names the one that went.
         let shown = fixes::written(&space, &name_of(&repo), 1).unwrap();
@@ -521,7 +522,7 @@ mod tests {
         fs::write(repo.path().join("other.txt"), "other\n").unwrap();
         deliver_tree(&space, &repo, 5);
         gives(&hc, &space, &repo);
-        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 12).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", Proposal::Fixed, "done", 12).unwrap();
         debt_of(&space, &repo)
     }
 
@@ -559,7 +560,7 @@ mod tests {
         include_and_find_nothing(&space, &repo, 2);
         findings::record(&space, repo.path(), None, on_line(1), 3).unwrap();
         relay_to(&space, repo.path(), "F1", &passed_on(Action::Fix), 5).unwrap();
-        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 6).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", Proposal::Fixed, "done", 6).unwrap();
 
         assert_eq!(debt_of(&space, &repo).claimed, ["F1"]);
     }
@@ -576,7 +577,7 @@ mod tests {
                 relay_to(&space, repo.path(), "F1", &passed_on(Action::Fix), 9).unwrap();
             }
             let waits = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 12);
-            findings::reply(&space, repo.path(), "F1", Proposal::Wontfix, "no", 13).unwrap();
+            reply_as_asked(&space, repo.path(), "F1", Proposal::Wontfix, "no", 13).unwrap();
             let said = waits.owed.map(|owed| retry(&hc, &space, "sp1", &owed, 14));
             said.and_then(|said| ended(&said))
         });
@@ -593,7 +594,7 @@ mod tests {
         hc.terminals
             .push(crate::fixes::fixture::worker("t4", "other-work"));
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
-        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
 
         let claims = ["other-work", "fix-anchors"].map(|run| claimed(&space, run).unwrap());
 
@@ -694,7 +695,7 @@ mod tests {
             };
             findings::record(&space, repo.path(), None, note, 2).unwrap();
             findings::done(&space, repo.path(), None, Reviewer::Standards, None, 2).unwrap();
-            findings::reply(&space, repo.path(), "F1", Proposal::WillChange, "x", 7).unwrap();
+            reply_as_asked(&space, repo.path(), "F1", Proposal::WillChange, "x", 7).unwrap();
             let sent = format!(
                 r#"{{"record":"submission","id":"S1","round":1,"at":9,"verdict":"request-changes","comments":[],{asks}}}"#
             );
@@ -741,7 +742,7 @@ mod tests {
     fn an_answer_made_while_a_submission_waited_does_not_answer_it() {
         let owes = [Proposal::Fixed, Proposal::Wontfix].map(|proposes| {
             held(|space, repo| {
-                findings::reply(space, repo.path(), "C1", proposes, "x", 7).unwrap();
+                reply_as_asked(space, repo.path(), "C1", proposes, "x", 7).unwrap();
             })
             .waits
         });

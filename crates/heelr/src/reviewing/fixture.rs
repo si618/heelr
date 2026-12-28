@@ -7,6 +7,7 @@ use std::path::Path;
 use tempfile::TempDir;
 
 use super::{Close, Closed, Ended, Owed, ReviewRole, of_run, turn_ended};
+use crate::findings::fixture::reply_as_asked;
 use crate::findings::{self, Proposal, Report, Reviewer};
 use crate::fixes;
 use crate::git::fixture::{repository, run};
@@ -255,7 +256,7 @@ pub(super) fn answered(proposes: Proposal) -> (TempDir, TempDir, Space, FakeHc) 
     let (state, repo, space) = confirmed();
     let hc = with_worker();
     turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
-    findings::reply(&space, repo.path(), "F1", proposes, "main reads beta", 10).unwrap();
+    reply_as_asked(&space, repo.path(), "F1", proposes, "main reads beta", 10).unwrap();
     (state, repo, space, hc)
 }
 

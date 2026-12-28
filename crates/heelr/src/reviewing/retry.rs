@@ -1,6 +1,6 @@
 //! Trying again what the watcher still owes a review.
 
-use super::advance::{advance, said};
+use super::advance::{Found, advance, said};
 use super::{Owed, Said};
 use crate::clock::Clock;
 use crate::hc::Hc;
@@ -9,7 +9,7 @@ use crate::state::Space;
 /// Tries again what the review `owed` still owes, and says what came of it.
 pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, clock: impl Clock) -> Said {
     let mut lines = Vec::new();
-    let mut news = None;
+    let mut found = Found::default();
     let advanced = advance(
         hc,
         space,
@@ -18,9 +18,9 @@ pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, clock: im
         owed.delivered.as_deref(),
         &clock,
         &mut lines,
-        &mut news,
+        &mut found,
     );
-    said(space, lines, news, advanced, owed.worktree.clone())
+    said(space, lines, found, advanced, owed.worktree.clone())
 }
 
 #[cfg(test)]

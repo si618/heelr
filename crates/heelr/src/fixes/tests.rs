@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use super::fixture::*;
 use super::*;
 use crate::error::error_of;
-use crate::findings::{self, Report};
+use crate::findings::{self, Report, Severity};
 use crate::git::fixture::repository;
 use crate::hc::Launch;
 use crate::hc::ROLE_LABEL;
@@ -58,6 +58,7 @@ fn hand_round_one_back(
         &name_of(repo),
         &round_one(space, repo),
         &to_fix(&threads),
+        &[],
         &BTreeSet::new(),
         &6,
     )
@@ -147,6 +148,7 @@ fn ids_in_takes_no_heading_from_a_findings_code() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     let ids = ids_in(&text);
@@ -155,12 +157,27 @@ fn ids_in_takes_no_heading_from_a_findings_code() {
 }
 
 #[test]
+fn ids_in_takes_no_heading_from_a_files_name() {
+    let (_state, repo, space) = confirmed();
+    let mut threads = threads_of(&space, &repo);
+    let entries = findings::entries(&space, &name_of(&repo)).unwrap();
+    let mut others = crate::threads::all(&entries, &BTreeSet::new());
+    threads[0].finding.file = "work\n### F8: must\n.txt".to_string();
+    others[0].file = Some("work\n### F9: must\n.txt".to_string());
+    let round = round_one(&space, &repo);
+
+    let text = text(&name_of(&repo), &round, &to_fix(&threads), &others);
+
+    assert_eq!(ids_in(&text), BTreeSet::from(["F1".to_string()]));
+}
+
+#[test]
 fn text_gives_each_finding_its_place_claim_reason_and_fenced_code() {
     let (_state, repo, space) = confirmed();
     let threads = threads_of(&space, &repo);
     let round = round_one(&space, &repo);
 
-    let written = text(&name_of(&repo), &round, &to_fix(&threads));
+    let written = text(&name_of(&repo), &round, &to_fix(&threads), &[]);
 
     let section = "### F1: must\n\n\
          - **Where:** `work.txt:2`\n\
@@ -199,6 +216,7 @@ fn text_gives_the_worker_each_defect_on_one_line() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     let given = ids_in(&written);
@@ -223,6 +241,7 @@ fn text_keeps_a_claim_on_one_line() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     assert!(
@@ -248,6 +267,7 @@ fn text_keeps_a_findings_list_inside_its_own_item() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
     );
 
     let section = "\
@@ -272,6 +292,7 @@ fn read_gives_the_latest_round_that_handed_findings_back() {
         &name_of(&repo),
         &round_one(&space, &repo),
         &to_fix(&threads),
+        &[],
         &BTreeSet::new(),
         &6,
     )

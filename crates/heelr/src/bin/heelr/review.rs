@@ -7,8 +7,8 @@ use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::roles::Command as Checked;
 use heelr::{
-    ask, comments, decisions, diff, findings, finish, fixes, pr, review, reviewer, reviewing,
-    roles, run, settings, state, submit, verifier,
+    ask, comments, decisions, diff, findings, finish, fixes, pr, replies, review, reviewer,
+    reviewing, roles, run, settings, state, submit, verifier,
 };
 
 use crate::args::ReviewCommand;
@@ -186,6 +186,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 evidence,
                 instances,
                 not_same,
+                marked: replies::marked,
             };
             let recorded =
                 findings::record(&space, &folder, assigned.as_ref(), report, run::now())?;
@@ -195,6 +196,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         ReviewCommand::Vote {
             finding,
             real,
+            cant_tell,
             reason,
             pre_existing,
             same_as,
@@ -204,6 +206,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 finding,
                 at: run::now(),
                 real,
+                unsure: cant_tell,
                 reason,
                 pre_existing,
                 same_as,
@@ -218,6 +221,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             answered,
             will_change,
             note,
+            commit,
             ..
         } => {
             // clap takes exactly one of the four.
@@ -230,7 +234,15 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             } else {
                 findings::Proposal::Fixed
             };
-            let replied = findings::reply(&space, &folder, &id, proposes, &note, run::now())?;
+            let replied = replies::reply(
+                &space,
+                &folder,
+                &id,
+                proposes,
+                &note,
+                commit.as_deref(),
+                run::now(),
+            )?;
             let output = render(&replied, json, findings::Replied::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

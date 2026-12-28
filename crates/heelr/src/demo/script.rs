@@ -400,6 +400,9 @@ fn fake_scenario(run: &str) -> String {
         "heelr", "review", "reply", "F1", "--fixed", "--note", "added a sixth step",
     ] }));
     steps.push(json!({ "run": [
+        "heelr", "review", "reply", FAKE_MARKED, "--fixed", "--note", "the sixth step covers it",
+    ] }));
+    steps.push(json!({ "run": [
         "heelr", "learn", "the review asked for a sixth step that the brief didn't name",
         "--helped", "a brief that says how many steps the run needs",
         "--about", "prompt",
@@ -429,8 +432,34 @@ pub(crate) fn fake_finder(space: &Space) -> anyhow::Result<Option<Reviewer>> {
     Ok(standards.or(reviewers.first()).copied())
 }
 
+/// What the fake reviewer finds: how much each matters, what it says, and what the demo shows
+/// with it. They're F1 to F3, because one reviewer records them in a review's first round.
+const FAKE_FINDINGS: [(&str, &str, &str); 3] = [
+    (
+        "must",
+        "The demo's reviewer asks for one more step.",
+        "a round that hands one back",
+    ),
+    (
+        "should",
+        "The demo's reviewer asks what the repository can't answer.",
+        "one that no verifier can settle",
+    ),
+    (
+        "consider",
+        "The demo's reviewer says the steps end early.",
+        "one that a fix for another also covers",
+    ),
+];
+
+/// The one of [`FAKE_FINDINGS`] that the fake verifier can't tell on.
+const FAKE_UNSETTLED: &str = "F2";
+
+/// The one of [`FAKE_FINDINGS`] that the fake worker marks fixed with nobody asking.
+const FAKE_MARKED: &str = "F3";
+
 /// The brief of a fake reviewer of a round: the scenario it plays. The one that `finds`
-/// records one finding, on the first line of the first file in
+/// records [`FAKE_FINDINGS`], on the first line of the first file in
 /// `files` that the round added lines to, so a demo shows a round that hands a finding
 /// back. Every other reviewer finds nothing.
 pub(crate) fn fake_reading(
@@ -450,18 +479,23 @@ pub(crate) fn fake_reading(
         .find(|change| change.added.is_some_and(|lines| lines > 0))
         .filter(|_| finds);
     if let Some(change) = added {
-        steps.push(json!({ "run": [
-            "heelr", "review", "finding",
-            "--file", change.path,
-            "--line", "1",
-            "--severity", "must",
-            "--summary", "The demo's reviewer asks for one more step.",
-            "--scenario", "Nothing fails. A fake reviewer records this finding in a review's first round, so the demo shows a round that hands one back.",
-        ] }));
+        for (severity, summary, shows) in FAKE_FINDINGS {
+            let scenario = format!(
+                "Nothing fails. A fake reviewer records this finding in a review's first round, so the demo shows {shows}."
+            );
+            steps.push(json!({ "run": [
+                "heelr", "review", "finding",
+                "--file", change.path,
+                "--line", "1",
+                "--severity", severity,
+                "--summary", summary,
+                "--scenario", scenario,
+            ] }));
+        }
     }
     steps.push(json!({ "run": ["heelr", "review", "done"] }));
     let found = if added.is_some() {
-        "1 finding"
+        "3 findings"
     } else {
         "nothing"
     };
@@ -470,7 +504,7 @@ pub(crate) fn fake_reading(
 }
 
 /// The brief of a fake verifier: the scenario it plays, which confirms each of the
-/// findings `ids` names.
+/// findings `ids` names but [`FAKE_UNSETTLED`].
 pub(crate) fn fake_verifying(review: &str, ids: &[String]) -> String {
     let mut steps = vec![
         json!({ "title": session::round_title(review, session::VERIFIER_TITLE) }),
@@ -478,9 +512,19 @@ pub(crate) fn fake_verifying(review: &str, ids: &[String]) -> String {
         json!({ "sleep_ms": FAKE_READ_MS }),
     ];
     for id in ids {
+        let (answer, reason) = if id == FAKE_UNSETTLED {
+            (
+                "--cant-tell",
+                "Nothing would settle it. A demo's fake verifier can't tell on one finding.",
+            )
+        } else {
+            (
+                "--real",
+                "A demo's fake verifier confirms every other finding.",
+            )
+        };
         steps.push(json!({ "run": [
-            "heelr", "review", "vote", id, "--real",
-            "--reason", "A demo's fake verifier confirms every finding.",
+            "heelr", "review", "vote", id, answer, "--reason", reason,
         ] }));
     }
     steps.push(json!({ "say": format!("Voted on {}.", ids.join(", ")) }));
@@ -799,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn fake_reading_records_one_finding_for_the_reviewer_that_finds() {
+    fn fake_reading_records_each_finding_for_the_reviewer_that_finds() {
         let files = [changed("image.png", None), changed("work.txt", Some(2))];
 
         let scenario = fake_reading("alpha", Reviewer::Standards, &files, true);
@@ -813,8 +857,11 @@ mod tests {
             "--scenario", "Nothing fails. A fake reviewer records this finding in a review's first round, so the demo shows a round that hands one back.",
         ]
         .map(String::from);
-        let done = ["heelr", "review", "done"].map(String::from);
-        assert_eq!(runs(&scenario), [finding.to_vec(), done.to_vec()]);
+        let runs = runs(&scenario);
+        assert_eq!(runs[0], finding);
+        let severities: Vec<&str> = runs[..3].iter().map(|argv| argv[8].as_str()).collect();
+        assert_eq!(severities, ["must", "should", "consider"]);
+        assert_eq!(runs[3..], [["heelr", "review", "done"]]);
     }
 
     #[test]
@@ -836,25 +883,19 @@ mod tests {
     }
 
     #[test]
-    fn fake_verifying_confirms_each_finding_it_is_given() {
-        let ids = ["F1".to_string(), "F3".to_string()];
+    fn fake_verifying_confirms_each_finding_it_is_given_but_the_one_it_cant_tell_on() {
+        let ids = ["F1", "F2", "F3"].map(String::from);
 
         let scenario = fake_verifying("alpha", &ids);
 
-        let vote = |id: &str| {
-            [
-                "heelr",
-                "review",
-                "vote",
-                id,
-                "--real",
-                "--reason",
-                "A demo's fake verifier confirms every finding.",
-            ]
-            .map(String::from)
-            .to_vec()
-        };
-        assert_eq!(runs(&scenario), [vote("F1"), vote("F3")]);
+        let votes: Vec<[String; 2]> = runs(&scenario)
+            .into_iter()
+            .map(|argv| [argv[3].clone(), argv[4].clone()])
+            .collect();
+        assert_eq!(
+            votes,
+            [["F1", "--real"], ["F2", "--cant-tell"], ["F3", "--real"]]
+        );
     }
 
     #[test]
@@ -1091,7 +1132,7 @@ mod tests {
 
         let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&brief).unwrap();
 
-        let after_delivery = &scenario.steps[26..32];
+        let after_delivery = &scenario.steps[26..33];
         assert_eq!(
             after_delivery,
             [
@@ -1108,6 +1149,15 @@ mod tests {
                     "--fixed",
                     "--note",
                     "added a sixth step"
+                ]),
+                ran(&[
+                    "heelr",
+                    "review",
+                    "reply",
+                    "F3",
+                    "--fixed",
+                    "--note",
+                    "the sixth step covers it"
                 ]),
                 ran(&[
                     "heelr",
@@ -1133,7 +1183,7 @@ mod tests {
 
         let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&brief).unwrap();
 
-        let after_second_delivery = &scenario.steps[32..];
+        let after_second_delivery = &scenario.steps[33..];
         let sent_back = |step: u8, nth: &str| {
             let commit = format!("feat: beta in {step} steps");
             [

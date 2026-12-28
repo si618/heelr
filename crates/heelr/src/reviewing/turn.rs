@@ -6,7 +6,7 @@ use std::path::Path;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::advance::{advance, lacks_reviewer, said};
+use super::advance::{Found, advance, lacks_reviewer, said};
 use super::agents::named;
 use super::stuck::{self, Stopped, Stuck};
 use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
@@ -165,21 +165,21 @@ pub fn turn_ended_among(
             ended.address
         ));
     }
-    let mut news = None;
+    let mut found = Found::default();
     let advanced = advance(
-        hc, space, space_id, worktree, delivered, &clock, &mut lines, &mut news,
+        hc, space, space_id, worktree, delivered, &clock, &mut lines, &mut found,
     );
     // The last of a round's reviewers to read has finished, and others of the round
     // stopped while it read, so the news of them that waited goes now.
-    if news.is_none() && ended.role.reviewer().is_some() {
+    if found.news.is_none() && ended.role.reviewer().is_some() {
         let terminals = live_terminals(hc, space_id).unwrap_or_default();
         if let Stuck::Stopped(stopped) =
             stuck::of_round(&terminals, worktree, round.n, &reviewers, stopped, None)
         {
-            news = stopped_news(space, round, &stopped);
+            found.news = stopped_news(space, round, &stopped);
         }
     }
-    said(space, lines, news, advanced, worktree.clone())
+    said(space, lines, found, advanced, worktree.clone())
 }
 
 /// The news that `stopped`, reviewers of `round`, ended their turns without `heelr review

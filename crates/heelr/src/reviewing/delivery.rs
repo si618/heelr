@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::advance::{advance, said};
+use super::advance::{Found, advance, said};
 use super::settings::reviews_on;
 use super::{Close, Closed, Said};
 use crate::checks;
@@ -22,7 +22,7 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, clock: imp
     match reviewed_in(space, run) {
         Ok(Ok((folder, worktree))) => {
             let mut lines = Vec::new();
-            let mut news = None;
+            let mut found = Found::default();
             let advanced = advance(
                 hc,
                 space,
@@ -31,9 +31,9 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, clock: imp
                 Some(&folder),
                 &clock,
                 &mut lines,
-                &mut news,
+                &mut found,
             );
-            let mut said = said(space, lines, news, advanced, worktree);
+            let mut said = said(space, lines, found, advanced, worktree);
             said.line = format!("run `{run}`: {}", said.line);
             said
         }
@@ -118,6 +118,7 @@ mod tests {
     use super::super::{Owed, retry, turn_ended};
     use super::*;
     use crate::error::Error;
+    use crate::findings::fixture::reply_as_asked;
     use crate::findings::{self, Proposal, Reviewer};
     use crate::git::fixture::{repository, run};
     use crate::hc::fake::FakeHc;
@@ -915,7 +916,7 @@ mod tests {
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
         assert!(space.fixes(&name_of(&repo), 2).exists());
-        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
 
         changes(repo.path());
         deliver_tree(&space, &repo, 11);
@@ -988,7 +989,7 @@ mod tests {
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
         let wontfix = Proposal::Wontfix;
-        findings::reply(&space, repo.path(), "F1", wontfix, "main reads it", 10).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", wontfix, "main reads it", 10).unwrap();
 
         deliver_tree(&space, &repo, 11);
         let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);

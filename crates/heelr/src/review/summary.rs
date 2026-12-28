@@ -62,6 +62,8 @@ pub struct Summary {
     pub fixed: u32,
     /// The threads that are over with no fix: left as they are, answered, or not real.
     pub no_fix: u32,
+    /// The findings the worker marked fixed with nobody asking.
+    pub marked: u32,
     /// The threads that still wait for the engineer or the worker.
     pub open: u32,
 }
@@ -127,6 +129,7 @@ pub(crate) fn earlier(
         let open = found.open.saturating_sub(declined + to_send + unanswered);
         let mut parts: Vec<String> = [
             (found.fixed, "fixed"),
+            (found.marked, "marked fixed"),
             (found.no_fix, "no fix"),
             (declined, "declined"),
             (to_send, "to send"),
@@ -176,6 +179,7 @@ impl Summary {
         *match thread.group {
             Group::Settled if thread.state == threads::FIXED => &mut self.fixed,
             Group::Settled => &mut self.no_fix,
+            Group::Marked => &mut self.marked,
             Group::Decide | Group::Sending | Group::Waiting => &mut self.open,
         } += 1;
     }
@@ -187,8 +191,10 @@ mod tests {
 
     use super::*;
     use crate::findings::Proposal;
+    use crate::fixes::fixture::with_worker;
     use crate::record::Action;
     use crate::review;
+    use crate::submit::fixture::send;
     use crate::threads::fixture::{comment, decide, found, listed, reply};
 
     fn round(n: u32, size: Option<(u32, u32, u32)>) -> Round {
@@ -277,6 +283,10 @@ mod tests {
 
         let open = of(&[round(1, None), round(2, None)], &listed(&space, &repo));
         reply(&space, &repo, "F1", Proposal::Fixed);
+        let marked = of(&[round(1, None)], &listed(&space, &repo));
+        decide(&space, &repo, "F1", Action::Fix);
+        send(&with_worker(), &space, repo.path(), 9).unwrap();
+        reply(&space, &repo, "F1", Proposal::Fixed);
         let fixed = of(&[round(1, None)], &listed(&space, &repo));
 
         let counts = Summary {
@@ -297,6 +307,14 @@ mod tests {
                     ..Summary::default()
                 }
             ]
+        );
+        assert_eq!(
+            marked,
+            [Summary {
+                marked: 1,
+                open: 1,
+                ..counts.clone()
+            }]
         );
         assert_eq!(
             fixed,

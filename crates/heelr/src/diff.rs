@@ -23,7 +23,7 @@ use crate::run::{self, RunBrief};
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
 use crate::text::for_terminal;
-use crate::threads::{self, Thread};
+use crate::threads::{self, Group, Thread};
 use crate::waiting::{self, Waited};
 
 /// What a row of a diff is.
@@ -789,8 +789,11 @@ impl Diff {
             .iter()
             .filter(|it| it.round != self.round)
             .partition(|it| it.left_by_drover());
+        let (marked, open): (Vec<&Thread>, Vec<&Thread>) =
+            open.into_iter().partition(|it| it.group == Group::Marked);
         for (threads, which) in [
             (open, "still open from an earlier round"),
+            (marked, threads::MARKED_EARLIER),
             (left, threads::LEFT_EARLIER),
         ] {
             if !threads.is_empty() {

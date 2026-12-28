@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::debt::{self, Debt};
 use super::unstarted::GRACE_MS;
-use crate::findings::{Entry, Reviewer, joined};
+use crate::findings::{self, Entry, Reviewer, joined};
 use crate::finish::{self, Destination, List};
 use crate::fixes;
 use crate::git;
@@ -13,7 +13,7 @@ use crate::hc::{AgentState, Hc, Role, SPACE_LABEL};
 use crate::review::{self, Round, after, worktree_name};
 use crate::run;
 use crate::state::Space;
-use crate::threads::{Group, Thread};
+use crate::threads::{self, Group, Thread};
 
 /// The most threads the line names. It counts more than that.
 const NAMED: usize = 3;
@@ -42,7 +42,11 @@ struct Facts {
     fixed: usize,
     /// How many of the engineer's decisions and comments wait to be sent.
     to_send: usize,
+    /// How many findings the worker marked fixed with nobody asking.
+    marked: usize,
     undecided: usize,
+    /// How many of the undecided wait because a verifier couldn't tell.
+    unsettled: usize,
     /// How many of the engineer's questions have no answer.
     asked: usize,
     reading: Vec<Reviewer>,
@@ -54,19 +58,19 @@ struct Facts {
 
 /// What the worker of a run still has to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Owed {
+pub(crate) struct Owed {
     run: String,
     /// The threads it hasn't said it fixed, by id. With none, it has the fixes to deliver.
     to_fix: Vec<String>,
     /// Whether the engineer sent any of it. Heelr sent the rest by itself.
     is_given: bool,
     went_at: u64,
-    worker: Worker,
+    pub(crate) worker: Worker,
 }
 
 /// What `hc` says of the worker that owes a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Worker {
+pub(crate) enum Worker {
     /// It works, or `hc` wasn't asked.
     Works,
     Blocked,
@@ -93,6 +97,15 @@ fn named(ids: &[String]) -> String {
         format!("{} threads", ids.len())
     } else {
         joined(ids)
+    }
+}
+
+/// `part` of the `whole` a line has just counted, such as `1 of them `. It's empty for all of it.
+pub(super) fn of_them(part: usize, whole: usize) -> String {
+    if part == whole {
+        String::new()
+    } else {
+        format!("{part} of them ")
     }
 }
 
@@ -148,7 +161,7 @@ impl Owed {
         })
     }
 
-    fn to_line(&self) -> String {
+    pub(crate) fn to_line(&self) -> String {
         let ids = named(&self.to_fix);
         match (self.worker, self.to_fix.is_empty()) {
             (Worker::Works, false) => format!("the worker is fixing {ids}"),
@@ -168,6 +181,9 @@ impl Facts {
         let mut parts = Vec::new();
         if self.fixed > 0 {
             parts.push(format!("{} fixed since round {}", self.fixed, self.round));
+        }
+        if self.marked > 0 {
+            parts.push(format!("{} marked fixed by the worker", self.marked));
         }
         if self.is_approved {
             parts.push(format!("you approved round {}", self.round));
@@ -190,11 +206,18 @@ impl Facts {
         if self.to_send > 0 {
             parts.push(format!("{} for you to send", self.to_send));
         }
+        let why = match self.unsettled {
+            0 => String::new(),
+            unsettled => format!(
+                ", {}because a verifier couldn't tell",
+                of_them(unsettled, self.undecided)
+            ),
+        };
         match self.undecided {
             0 if self.is_approved || self.to_send > 0 => {}
             0 => parts.push("nothing for you to decide".to_string()),
-            undecided if self.is_approved => parts.push(format!("{undecided} not decided")),
-            undecided => parts.push(format!("{undecided} for you to decide")),
+            undecided if self.is_approved => parts.push(format!("{undecided} not decided{why}")),
+            undecided => parts.push(format!("{undecided} for you to decide{why}")),
         }
         parts.join(" · ")
     }
@@ -227,6 +250,11 @@ impl Standing {
             status: facts.to_status(),
             facts,
         }
+    }
+
+    /// Whether the worker still has a change to make.
+    pub(crate) const fn is_owed(&self) -> bool {
+        self.facts.owed.is_some()
     }
 
     /// Says what the worker does when it owes a change, from what `hc` says of the space with the
@@ -269,6 +297,31 @@ impl Standing {
     }
 }
 
+/// What the worker of `run`, which reports `status` at `at`, still has to do. It reads less than
+/// [`standing_of_run`], because it doesn't compare the live work.
+pub(crate) fn owed_by(
+    space: &Space,
+    run: &str,
+    status: Option<&AgentState>,
+    at: u64,
+) -> anyhow::Result<Option<Owed>> {
+    let Some(root) = fixes::delivered_at(space, run)? else {
+        return Ok(None);
+    };
+    let worktree = worktree_name(&root);
+    let rounds = review::rounds(space, &worktree, &root)?;
+    let entries = findings::entries(space, &worktree)?;
+    // `threads_of` starts git for each round, to say what this doesn't ask.
+    let threads = threads::all(&entries, &Default::default());
+    let debt = debt_of(space, &worktree, &rounds, entries)?;
+    let mut standing = Standing::new(Facts {
+        owed: debt.and_then(|(run, debt)| Owed::of(run, &debt, &threads)),
+        ..Facts::default()
+    });
+    standing.see(status, at);
+    Ok(standing.facts.owed)
+}
+
 /// Where the review of `worktree` stands, whose `reading` still read its latest round. It also marks
 /// the button of `list`, its finish list, when an approval now would leave a change unmade.
 ///
@@ -299,14 +352,18 @@ pub(crate) fn standing(
     let count = |is: fn(&Thread) -> bool| threads.iter().filter(|thread| is(thread)).count();
     Ok(Standing::new(Facts {
         round: last.n,
-        fixed: after::fixed_since(last, threads).len(),
+        fixed: after::fixed_since(last, threads)
+            .filter(|thread| thread.group != Group::Marked)
+            .count(),
         to_send: list
             .groups
             .iter()
             .filter(|group| group.to == Destination::Author)
             .map(|group| group.items.len())
             .sum(),
+        marked: count(|it| it.group == Group::Marked),
         undecided: count(|it| it.group == Group::Decide),
+        unsettled: count(Thread::is_unsettled),
         asked: count(|it| it.asking),
         reading,
         is_approved,
@@ -390,7 +447,8 @@ mod tests {
     use super::*;
     use crate::decisions::{Relay, relay};
     use crate::error::{Error, error_of};
-    use crate::findings::{self, Proposal};
+    use crate::findings::Proposal;
+    use crate::findings::fixture::reply_as_asked;
     use crate::fixes::fixture::worker;
     use crate::git::fixture::run;
     use crate::hc::fake::{FakeHc, reported};
@@ -497,7 +555,7 @@ mod tests {
     fn a_fix_is_the_workers_to_deliver_and_then_waits_for_its_round() {
         let (_state, repo, space) = handed_back();
 
-        findings::reply(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
+        reply_as_asked(&space, repo.path(), "F1", Proposal::Fixed, "done", 10).unwrap();
         let fixed = stands(&space, &repo);
         let refused = approve(&with_worker(), &space, repo.path(), 10);
         deliver_a_fix(&space, &repo, 11);

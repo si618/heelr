@@ -282,6 +282,10 @@ fn brief(worktree: &str, round: &Round, waiting: &[&Judged], entries: &[Entry]) 
          --real --pre-existing --reason '<the path, and where the base holds it>'`\n\
          - **It can't happen:** `heelr review vote <id> --not-real --reason '<what in the \
          code rules it out>'`\n\
+         - **Nothing the repository holds can answer it,** such as how another program behaves: \
+         `heelr review vote <id> --cant-tell --reason '<what would settle it>'`. The engineer \
+         then decides it. It's never a way out of reading: use it only once you've read \
+         everything the scenario rests on.\n\
          - **It's the same defect as one listed as earlier on its line:** give it the same \
          verdict, and add `--same-as <id>`, so the worker fixes it once. A different defect \
          on that line gets a vote of its own.\n",
@@ -759,6 +763,10 @@ mod tests {
         );
         assert!(
             brief.contains("`heelr review vote <id> --not-real --reason '<"),
+            "{brief}"
+        );
+        assert!(
+            brief.contains("`heelr review vote <id> --cant-tell --reason '<what would settle it>'`. The engineer then decides it. It's never a way out of reading"),
             "{brief}"
         );
         assert!(

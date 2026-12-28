@@ -447,6 +447,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::findings::fixture::reply_as_asked;
     use crate::git::fixture::{repository, run};
 
     /// A space, and a repository whose review has one round. The base holds `work.txt`
@@ -495,7 +496,7 @@ mod tests {
         let (_state, repo, space) = reviewed();
         add(&space, repo.path(), on_line(2), 5).unwrap();
 
-        let replied = findings::reply(
+        let replied = reply_as_asked(
             &space,
             repo.path(),
             "C1",
@@ -510,6 +511,8 @@ mod tests {
             at: 6,
             proposes: findings::Proposal::Answered,
             note: "it counts rows".to_string(),
+            commit: None,
+            unasked: false,
         };
         assert_eq!(replied.reply, said);
         let logged = fs::read_to_string(space.threads(&worktree(&repo)).path()).unwrap();
@@ -524,7 +527,7 @@ mod tests {
         let (_state, repo, space) = reviewed();
         add(&space, repo.path(), on_line(2), 5).unwrap();
 
-        let result = findings::reply(
+        let result = reply_as_asked(
             &space,
             repo.path(),
             "C7",
@@ -739,6 +742,7 @@ mod tests {
             evidence: None,
             instances: Vec::new(),
             not_same: Vec::new(),
+            marked: crate::replies::marked,
         };
         findings::record(&space, repo.path(), None, finding, 2).unwrap();
         add(&space, repo.path(), on_line(1), 3).unwrap();
@@ -905,7 +909,7 @@ mod tests {
         let (_state, repo, space) = reviewed();
         add(&space, repo.path(), on_line(2), 7).unwrap();
         let answered = findings::Proposal::Answered;
-        findings::reply(&space, repo.path(), "C1", answered, "it counts", 8).unwrap();
+        reply_as_asked(&space, repo.path(), "C1", answered, "it counts", 8).unwrap();
 
         let refused = remove(&space, repo.path(), "C1");
 

@@ -19,7 +19,7 @@ use crate::run::{self, included, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
 use crate::text::for_terminal;
-use crate::threads::{self, Thread};
+use crate::threads::{self, Group, Thread};
 use crate::waiting::{self, Waiting};
 
 pub use crate::state::worktree_name;
@@ -249,9 +249,12 @@ impl Review {
         let (left, open): (Vec<&Thread>, Vec<&Thread>) = before
             .into_iter()
             .partition(|thread| thread.left_by_drover());
+        let (marked, open): (Vec<&Thread>, Vec<&Thread>) =
+            open.into_iter().partition(|it| it.group == Group::Marked);
         for (threads, which) in [
             (own, ""),
             (open, "still open from an earlier round"),
+            (marked, threads::MARKED_EARLIER),
             (left, threads::LEFT_EARLIER),
         ] {
             if !threads.is_empty() {

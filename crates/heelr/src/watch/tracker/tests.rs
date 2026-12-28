@@ -61,6 +61,10 @@ impl Runs for Space {
         None
     }
 
+    fn owes(&mut self, _: &str) -> Option<String> {
+        None
+    }
+
     fn stopped(&mut self, _: &str, turns: u64) -> bool {
         self.stopped.is_some_and(|stopped| turns <= stopped)
     }

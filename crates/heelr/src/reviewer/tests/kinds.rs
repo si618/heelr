@@ -532,3 +532,35 @@ fn read_gives_each_finding_no_verifier_judged_to_one_reviewer_of_the_round() {
     assert_eq!(all_off, [["F1", "F2", "F3", "F4"]]);
     assert_eq!(by_hand, [["F1", "F2", "F3", "F4"]]);
 }
+
+#[test]
+fn read_gives_each_claim_of_the_worker_to_the_reviewer_that_found_the_defect() {
+    let (_state, repo, space) = reviewed();
+    for reviewer in [Reviewer::Security, Reviewer::Standards] {
+        let report = findings::Report {
+            reviewer,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, report, 2).unwrap();
+    }
+    let fixed = findings::Proposal::Fixed;
+    crate::replies::reply(&space, repo.path(), "F1", fixed, "as F9", None, 3).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+    write_whole(
+        &space.reviewers(&name_of(&repo), 2),
+        "security\nstandards\n",
+    )
+    .unwrap();
+
+    let names_f1 = [Reviewer::Security, Reviewer::Standards].map(|reviewer| {
+        let reading = read_as(&shell(), &space, &repo, reviewer).unwrap();
+        let brief = fs::read_to_string(reading.brief).unwrap();
+        (
+            brief.contains("## Findings the worker says it also fixed"),
+            brief.contains("- F1 "),
+        )
+    });
+
+    assert_eq!(names_f1, [(true, true), (false, false)]);
+}

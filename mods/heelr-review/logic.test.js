@@ -3805,6 +3805,10 @@ test("boxOf says what each kind of reply did in plain words", () => {
       "The worker replied later",
     ],
   );
+  assert.equal(
+    label("replied `fixed` in abc1234"),
+    "The worker fixed it in abc1234",
+  );
 });
 
 test("boxOf shows the claim, the last two things said, and the suggestion, and folds the rest", () => {
@@ -3862,6 +3866,36 @@ test("boxOf shows the claim, the last two things said, and the suggestion, and f
       ],
       ["Earlier in this thread · 1", ["You asked: why?"]],
     ],
+  );
+});
+
+test("boxOf shows why a verifier couldn't tell in sight, and the other votes in a fold", () => {
+  const votes = [
+    { unsure: true, real: false, reason: "run it in fish" },
+    { unsure: false, real: true, reason: "traced it" },
+  ];
+  const state = { state: "can't tell" };
+  const unsettled = thread("F1", state, {}, { verdict: "cant-tell", votes });
+  const confirmed = thread("F1", {}, {}, { votes });
+  const verifier = (shown) =>
+    boxOf(shown).folds.find((fold) => fold.name === "verifier");
+
+  assert.deepEqual(
+    chipsOf(diff(), unsettled).map((chip) => chip.text),
+    ["must", "can't tell"],
+  );
+  assert.deepEqual(boxOf(unsettled).parts[1], {
+    label: "A verifier couldn't tell",
+    text: "run it in fish",
+  });
+  assert.equal(verifier(unsettled)?.label, "Verifier: can't tell");
+  assert.deepEqual(verifier(unsettled)?.parts, [
+    { label: "Real", text: "traced it" },
+  ]);
+  assert.equal(boxOf(confirmed).parts.length, 1);
+  assert.deepEqual(
+    verifier(confirmed)?.parts.map((part) => part.label),
+    ["Can't tell", "Real"],
   );
 });
 
@@ -4172,6 +4206,7 @@ test("rail groups the threads by what each waits for, and leaves out an empty gr
     comment("C1"),
     comment("C2", { group: "waiting", asking: true }),
     thread("F4", { round: 1 }),
+    thread("F5", { group: "marked", state: "the worker marked it fixed" }),
   ];
 
   const groups = rail(diff([changed], threads));
@@ -4190,6 +4225,7 @@ test("rail groups the threads by what each waits for, and leaves out an empty gr
           "F4 blocked  null",
         ],
       ],
+      ["Marked fixed by the worker", ["F5 foreground  src/a.rs"]],
       ["In your review", ["C1 accent Fix it src/a.rs"]],
       [
         "Waiting for an answer",
@@ -4300,13 +4336,14 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
     item("F1", "y, fix F1", true),
     item("C1", "and this"),
   ];
-  list.groups[1].items = [item("F2"), item("C2"), item("F9")];
+  list.groups[1].items = [item("F2"), item("C2"), item("F9"), item("F3")];
   list.groups[1].items[0].claim = "**Fails:** on `x`";
   const threads = [
     decided("fix"),
     comment("C1"),
     thread("F2"),
     comment("C2", { group: "waiting" }),
+    thread("F3", { group: "marked" }),
   ];
 
   const [goes, stays] = finishRows(diff([changed], threads), list);
@@ -4319,7 +4356,9 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
     [...goes.items, stays.items[0]].map((it) => it.adds),
     ["The drover quotes you: y, fix F1", "You add: and this", null],
   );
-  assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
+  assert.deepEqual(buttons(stays), [
+    ...["Leave it,Open", "Open", "", "Leave it,Open"],
+  ]);
   assert.equal(stays.items[0].claim, "Fails: on x");
   const label = (finish) => finishControl({ ...diff(), finish }).label;
   assert.equal(label(list), "Finish review · 2");
@@ -5796,6 +5835,7 @@ const summary = (n, extra = {}) => ({
   comments: 0,
   fixed: 0,
   no_fix: 0,
+  marked: 0,
   open: 0,
   ...extra,
 });
@@ -5846,11 +5886,11 @@ test("roundRows lists the newest round first", () => {
 test("roundRows says what a round found, what became of it, and what's open", () => {
   const counts = { must: 1, should: 2, consider: 3, note: 1, comments: 2 };
   const [row] = roundRows([
-    summary(1, { ...counts, fixed: 4, no_fix: 3, open: 2 }),
+    summary(1, { ...counts, fixed: 4, marked: 1, no_fix: 3, open: 2 }),
   ]);
 
   assert.equal(row.found, "1 must, 2 should, 3 consider, 1 note, 2 comments");
-  assert.equal(row.became, "4 fixed, 3 no fix");
+  assert.equal(row.became, "4 fixed, 1 marked fixed, 3 no fix");
   assert.equal(row.open, "2 open");
 });
 
