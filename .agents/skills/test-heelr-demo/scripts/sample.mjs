@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sampleEnv, stopWith } from "./env.mjs";
+import { sampleEnv, stopUnlessRunning, stopWith } from "./env.mjs";
 
 const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
   start                      start a sample window whose every agent is fake
@@ -35,14 +35,18 @@ const SETTLED = ["ready", "review-stopped", "failed", "approved", "done"];
 const [command, folder, ...rest] = process.argv.slice(2);
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** Reads a whole number from 1 up, or stops the script. */
+function whole(name, text) {
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1)
+    stopWith(`${name} takes a whole number from 1 up`);
+  return value;
+}
+
 /** The value after `--name`, or `otherwise`. */
 function option(name, otherwise) {
   const at = rest.indexOf(`--${name}`);
-  if (at < 0) return otherwise;
-  const value = Number(rest[at + 1]);
-  if (!Number.isInteger(value) || value < 1)
-    stopWith(`--${name} takes a whole number from 1 up`);
-  return value;
+  return at < 0 ? otherwise : whole(`--${name}`, rest[at + 1]);
 }
 
 /** A sample window that's running, and what the commands do in it. */
@@ -95,8 +99,8 @@ class Sample {
     }
   }
 
-  /** The news of a space, the oldest first. */
-  news(space) {
+  /** The lines of a space's logs whose file name matches `name`. */
+  log(space, name) {
     const state =
       space === DEMO
         ? join(this.demo, "state")
@@ -104,16 +108,35 @@ class Sample {
     if (!fs.existsSync(state)) return [];
     return fs
       .readdirSync(state)
-      .filter((name) => /^news.*\.jsonl$/.test(name))
-      .flatMap((name) =>
-        fs.readFileSync(join(state, name), "utf8").split("\n").filter(Boolean),
+      .filter((file) => name.test(file))
+      .flatMap((file) =>
+        fs.readFileSync(join(state, file), "utf8").split("\n").filter(Boolean),
       )
-      .map((line) => JSON.parse(line))
-      .sort((one, other) => one.at - other.at);
+      .map((line) => JSON.parse(line));
+  }
+
+  /** The news of a space, the oldest first. */
+  news(space) {
+    const news = this.log(space, /^news.*\.jsonl$/);
+    return news.sort((one, other) => one.at - other.at);
+  }
+
+  /** Whether the watcher still has news to make of a review the engineer sent or approved. */
+  untold(space) {
+    const inbox = this.log(space, /^inbox\.jsonl$/);
+    const told = inbox.filter((it) => it.kind === "told");
+    // The watcher records that it told a verdict just before it writes the news.
+    if (told.some((it) => Date.now() - it.at < 2000)) return true;
+    const same = (one, other) =>
+      one.worktree === other.worktree && one.submission === other.submission;
+    return inbox.some(
+      (it) => it.kind === "decided" && !told.some((by) => same(it, by)),
+    );
   }
 
   /** The latest news of each run of a space, once each of `runs` waits or is over. */
   settled(space, runs) {
+    if (this.untold(space)) return false;
     const news = this.news(space);
     const last = runs.map((run) => news.findLast((it) => it.run === run));
     return last.every((it) => SETTLED.includes(it?.kind)) && last;
@@ -248,7 +271,9 @@ const commands = {
   },
 
   async wait(sample) {
-    const seconds = Number(rest[0] ?? 60);
+    const seconds = whole("wait", rest[0] ?? 60);
+    // A review that a key just sent is recorded within about a second.
+    await pause(1500);
     const settled = () => sample.settled(DEMO, ["alpha", "beta"]);
     for (const news of await sample.until("both runs", seconds, settled))
       console.log(`${news.run}: ${news.kind}, ${news.detail ?? "no detail"}`);
@@ -403,8 +428,12 @@ const commands = {
 
   async pr(sample) {
     const owner = join(sample.env.REAVR_FAKE, "contoso");
-    const work = join(sample.root, "work", "site");
-    if (!fs.existsSync(work)) {
+    const work = join(sample.root, "stand-in");
+    // The answer is written last, so without it an earlier try didn't finish.
+    const answered = join(owner, "site/1.json");
+    if (!fs.existsSync(answered)) {
+      for (const path of [work, owner])
+        fs.rmSync(path, { recursive: true, force: true });
       sample.repository(work);
       const git = (...args) => sample.run("git", args, { cwd: work }).trim();
       const base = git("rev-parse", "HEAD");
@@ -425,7 +454,7 @@ const commands = {
         base: { ref: "main", sha: base, repo },
         head: { ref: "fix", sha: head, repo },
       };
-      fs.writeFileSync(join(owner, "site/1.json"), JSON.stringify(answer));
+      fs.writeFileSync(answered, JSON.stringify(answer));
     }
     const link = "https://github.com/contoso/site/pull/1";
     console.log(sample.heelr("pr", "review", link).trim());
@@ -449,19 +478,25 @@ const commands = {
   async end(sample) {
     try {
       sample.endDemo();
-    } finally {
-      const stop = ["sample-window", sample.root, "stop"];
-      const just = spawnSync("just", stop, { cwd: CHECKOUT, stdio: "inherit" });
-      if (just.status !== 0)
-        stopWith(`the sample didn't stop, so keep ${sample.root} and say so`);
+    } catch (error) {
+      console.error(`the demo didn't end: ${error.message}`);
+      process.exitCode = 1;
     }
+    const stop = ["sample-window", sample.root, "stop"];
+    const just = spawnSync("just", stop, { cwd: CHECKOUT, stdio: "inherit" });
+    if (just.status !== 0)
+      stopWith(`the sample didn't stop, so keep ${sample.root} and say so`);
     console.log(`ended: ${sample.root} keeps the shots until you delete it`);
   },
 };
 
 if (!folder || !Object.hasOwn(commands, command)) stopWith(USAGE);
 try {
-  await commands[command](command === "start" ? null : new Sample());
+  const sample = command === "start" ? null : new Sample();
+  // These three send nothing to the sample, or have to work after its window ended.
+  if (sample && !["news", "links", "end"].includes(command))
+    stopUnlessRunning(sample);
+  await commands[command](sample);
 } catch (error) {
   stopWith(`sample: ${error.message}`);
 }

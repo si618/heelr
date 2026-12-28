@@ -1,7 +1,7 @@
 // Sends clicks and keys to the app of a sample window: `node window.mjs <folder> <action>`.
 // Each place is in pixels of the window, as a shot has it.
 
-import { sampleEnv, stopWith } from "./env.mjs";
+import { sampleEnv, stopUnlessRunning, stopWith } from "./env.mjs";
 import { Display } from "./x11.mjs";
 
 const USAGE = `node window.mjs <folder> <action>, where the action is one of:
@@ -40,14 +40,24 @@ const actions = {
   },
   async drag(display) {
     const [x, y, toX, toY] = numbers(4);
+    await display.place(toX, toY);
     await display.move(x, y);
-    await display.button(LEFT, true);
-    for (let step = 1; step <= 8; step++)
-      await display.move(
-        x + ((toX - x) * step) / 8,
-        y + ((toY - y) * step) / 8,
-      );
-    await display.button(LEFT, false);
+    let signal;
+    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"])
+      process.once(name, () => (signal = name));
+    // The display keeps a button down after its client leaves, so release it however this ends.
+    try {
+      await display.button(LEFT, true);
+      for (let step = 1; step <= 8; step++) {
+        if (signal) throw new Error(`${signal} ended the drag`);
+        await display.move(
+          x + ((toX - x) * step) / 8,
+          y + ((toY - y) * step) / 8,
+        );
+      }
+    } finally {
+      await display.button(LEFT, false);
+    }
   },
   async wheel(display) {
     const [x, y, steps] = numbers(3);
@@ -80,9 +90,10 @@ async function press(display, button) {
 }
 
 if (!folder || !Object.hasOwn(actions, action)) stopWith(USAGE);
-const { env } = sampleEnv(folder);
+const sample = sampleEnv(folder);
+stopUnlessRunning(sample);
 try {
-  const display = await Display.open(env.DISPLAY);
+  const display = await Display.open(sample.env.DISPLAY);
   await display.focus();
   await actions[action](display);
   display.close();

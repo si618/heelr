@@ -55,3 +55,25 @@ export function sampleEnv(folder) {
   env.REAVR_FAKE = join(root, "github");
   return { root, env };
 }
+
+/**
+ * Stops the script unless the sample's display and app both run. Its `env` outlives them, and
+ * another sample can get the same display.
+ * @param {{ root: string, env: Record<string, string> }} sample
+ */
+export function stopUnlessRunning({ root, env }) {
+  const live = (program, ...wanted) => {
+    try {
+      const pid = readFileSync(join(root, `${program}.pid`), "utf8").trim();
+      const its = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+      return wanted.every((name) => its.includes(`${name}=${env[name]}`));
+    } catch {
+      return false;
+    }
+  };
+  if (
+    !live("weston", "HC_SESSION") ||
+    !live("herdr-app", "HC_SESSION", "DISPLAY")
+  )
+    stopWith(`the sample in ${root} isn't running, so nothing was sent`);
+}

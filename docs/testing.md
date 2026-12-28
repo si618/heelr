@@ -123,7 +123,7 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 - **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
 - **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
 - **Source `env` again after each start,** because the display's number can change.
-- **To send clicks and keys,** run `node .agents/skills/test-heelr-demo/scripts/window.mjs <folder> <action>`. It needs Node alone, and its places are the pixels of a shot. Built on 2026-12-28.
+- **To send clicks and keys,** run `node .agents/skills/test-heelr-demo/scripts/window.mjs <folder> <action>`. It needs Node alone, and its places are the pixels of a shot. It sends nothing once the sample has ended, because the next sample can get the same display number. Built on 2026-12-28.
   - **Modifiers:** XTEST's Shift and Ctrl are dropped there, so the script sets them with XKB's lock request, and clears them after the key.
   - **Places:** Weston doesn't put the window at 0,0, and won't move it. The script adds the window's place to each position, and refuses one that's off the display. `herdr-app do window.maximize` brings the whole window onto it.
   - **Focus:** the hidden window is never active, so the app sends no focus event, and a letter typed in a box runs as the pane's key. The script sends a `FocusIn` event first, and each key with `SendEvent`.
