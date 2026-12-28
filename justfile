@@ -227,6 +227,10 @@ install-lychee:
 install-hyperfine:
     cargo install hyperfine@2.0.0 --locked
 
+# Measure what two checkouts' builds of Heelr cost to leave running, on Linux, with fake agents and a lab of its own. It takes several minutes, so leave the machine alone while it runs.
+benchmark old new:
+    node scripts/benchmark.mjs "$1" "$2"
+
 # Write mods/types/heelr.d.ts again from the CLI's Rust types, after a change to what the CLI prints
 types:
     HEELR_WRITE_TYPES=1 cargo test --locked -p heelr --lib mod_types
@@ -265,7 +269,7 @@ _test-js:
         --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
         "mods/*/*.test.js"
     # The scripts' tests: the leak and comment checks, which make git repositories of their
-    # own, and the panel's mark, which fails when its drawing and the favicon's drift apart.
+    # own, what the benchmark works out, and the panel's mark against the favicon's.
     node --test "scripts/*.test.mjs"
 
 # Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them, or into ~/.local/bin when you can't write there

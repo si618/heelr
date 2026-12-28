@@ -133,7 +133,9 @@ The `review-manual` skill, in `.agents/skills/review-manual/`, has an agent run 
 
 ## Measuring performance
 
-The `benchmark-performance` skill, in `.agents/skills/benchmark-performance/`, has an agent measure what Heelr costs to leave running, and compare two builds. It covers the calls the app repeats every 5 seconds and the watcher, with fake agents, in an empty space, a busy one, and one with long logs. Written on 2026-12-28, because no test covers it.
+`just benchmark <old> <new>` measures what two checkouts' builds of Heelr cost to leave running: the calls the app repeats every 5 seconds, and the watcher. It uses fake agents, in an empty space, a busy one, and one with a long progress log. The `benchmark-performance` skill, in `.agents/skills/benchmark-performance/`, has an agent choose the commits, run the recipe, and find the cause of what it shows. Built on 2026-12-28, because no test covers performance.
 
+- **`scripts/benchmark.mjs` holds the whole measurement,** so each run does the same work in the same order. An agent that followed a written procedure instead wrote scripts of its own, and two of those needn't measure the same thing.
 - **It counts programs before it times anything.** A count is the same on each run, and a time isn't. On `30e385e`, `heelr status` started 5 `hc` and no `git` in an empty space, and 25 of each with five runs under review. It read each run's `.heelr.json` from `git` twice.
+- **It takes five medians for each build, in turn.** When the builds don't differ, all five of one land above all five of the other about once in 125 tries. With three medians, it's once in 10.
 - **It isn't a check in CI.** A shared runner's times vary by more than most changes make.

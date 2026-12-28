@@ -1,7 +1,7 @@
 ---
 name: benchmark-performance
 description: Measure what Heelr costs to leave running, and compare two builds. Counts the programs the calls the app repeats start, times those calls, and measures the watcher's processor time and memory, with fake agents, in an empty space, a busy one, and one with long logs. Use when the engineer asks to benchmark or profile Heelr, asks whether a change made it slower, or says that the panel or the inbox is slow.
-compatibility: Needs hc on PATH, git, jq, strace, hyperfine from `just install-hyperfine`, and the Rust toolchain, on Linux. It needs no model.
+compatibility: Needs just, Node, hc, git, strace, hyperfine from `just install-hyperfine`, and the Rust toolchain, on Linux. It needs no model for the fake agents.
 ---
 
 # Benchmark Heelr
@@ -17,84 +17,48 @@ The Herdr app runs these again and again while its window shows, so a small cost
 
 The app also runs both `status` calls when a terminal changes. The watcher, `heelr watch`, runs for as long as its space is up.
 
-Report what you measure. Change the code only when the engineer asks.
+`just benchmark` measures these the same way each time. Your part is what it can't do: choose the commits, find the cause, and say what matters. Report what you find, and change the code only when the engineer asks.
 
-## 1. Set up
+## 1. Choose the commits
 
-1. Settle which commits to compare: the change under test, and the commit it started from. With no change to test, use `main` and the commit the engineer names.
-2. Give each commit a worktree of its own, and build each with `cargo build --release --locked --workspace`. A debug build's times say nothing about a release. Record which commit each path holds, because `heelr --version` might not say.
-3. Follow [review-manual: Set up a lab](../review-manual/SKILL.md#1-set-up-a-lab), where `<checkout>` is the newer build's worktree. In the repository for the workers, run `heelr up --space lab`.
-4. Run `type -a git hc`. When the first of either is a wrapper, its cost is in every time you measure, and the programs it starts are in the trace. Say so in the report.
-5. End every build and test of your own before you time anything, and start none until you've finished. Anything that uses the processor changes every time you take.
-6. Take the watcher's first reading, as [Measure the watcher](#3-measure-the-watcher) says.
+Settle which two to compare: the change under test, and the commit it started from. With no change to test, use `main` and the commit the engineer names. Give each a worktree of its own.
 
-Call the builds by their full paths, `<old>` and `<new>`. Run both on the same state, because the state decides most of the cost. Stop when either prints an error or another `schema`: the two can't be compared on one state.
+## 2. Run it
 
-## 2. Measure an empty space, then a busy one
-
-Do this section with no runs, then again with five that each have an open review. Write review-manual's scenario that commits and delivers to a brief, with the step `{ "run": ["heelr", "run", "status", "halfway", "--done", "50"] }` before the one that delivers. Start each with `heelr run start r<n> --worktree --brief <file>`. A fake reviewer waits, so the rounds stay open. Go on once `heelr status` lists 15 reviewers, which takes a minute or two.
-
-Measure each call in the table, with `lab` as the space. Run `heelr review diff` in a run's worktree, and only in the busy space.
-
-### Count
-
-A count is the same on any machine, so take it first. For each call and each build:
+End every build and test of your own, because anything that uses the processor changes the times. Then, in a checkout that has the recipe:
 
 ```sh
-strace -f -s 200 -e trace=execve -o "$LAB/calls" <build> status --json --space lab > /dev/null
-grep 'execve(.*= 0' "$LAB/calls" | grep -oE '\["([^"]*/)?(git|hc)", .*\]' | sort | uniq -c | sort -rn
+just benchmark <old worktree> <new worktree>
 ```
 
-`heelr` starts `git` by its name, so with a wrapper on `PATH`, leave out the lines that start `["/usr/bin/git"`. Look for:
+It can take 15 minutes, so run it in the background and start nothing else until it ends. It builds each worktree, and makes an `hc` core, a repository, and Heelr's state of its own, which it removes. No model runs. It prints a table, and writes every number to `target/benchmark/results.json`.
 
-- **A count that differs between the builds.** A higher one is slower, even when the times can't show it.
-- **A count that grows with the runs or the terminals.** Give it as programs for each run or terminal, from the empty and the busy count.
-- **The same command more than once.** `git` runs in each run's worktree, and the trace doesn't show the folder, so divide by the runs first.
+- **The spaces:** an empty one, a busy one with five runs under review, and the busy one with 5,000 more records in its progress log.
+- **The counts:** how many `git` and `hc` programs each call starts, and which commands it runs again in the same folder.
+- **The times:** five medians for each build, taken in turn. It calls a build slower only when none of its medians reaches the other's.
+- **The watcher:** the new build's processor time in an idle minute, and its memory. To measure the old one's, run it again with the worktrees swapped.
 
-### Time
+Don't edit the script to suit one comparison. When it lacks something you need, measure that by hand, and say so in the report.
 
-Time the builds in turn, three times each:
+## 3. Read the results
 
-```sh
-hyperfine -N --warmup 3 --runs 25 --export-json "$LAB/times.json" \
-  '<old> status --json --space lab' '<new> status --json --space lab' \
-  '<old> status --json --space lab' '<new> status --json --space lab' \
-  '<old> status --json --space lab' '<new> status --json --space lab'
-jq -r '.results[] | [.command, .summary.time_wall_clock.median, .summary.time_cpu.median, .summary.memory_peak_resident.max] | @tsv' "$LAB/times.json"
-```
+1. **Trust a count over a time.** A count is the same on each run, so a higher one is slower, even when the times show no difference.
+2. **Run it again before you report a difference that only the times show.** Report one that both runs find.
+3. **Look for a cost that grows.** Compare the empty and the busy counts, and give the difference for each run or terminal. Compare the busy times with the long logs' in the same way.
+4. **Take a warning seriously.** A `git` or `hc` that's a script on `PATH` adds its own cost to every time, so rely on the counts.
+5. **Find the cause.** Read the diff between the commits, and name the file and the line that starts the extra program or repeats the work.
 
-The times are in seconds, and cover the programs the call starts. The memory is in bytes, and is the largest single program's, which can be `git`'s and not Heelr's.
-
-Call a build slower only when all three of its medians are above all three of the other's. Otherwise say that you found no difference, and give the range of one build's medians, because a smaller change than that wouldn't show.
-
-## 3. Measure the watcher
-
-`heelr up` started it from the build on `PATH`, so this measures one build. Compare two only when the change reaches the watcher, or the engineer asks. To do that, end the lab, set `LAB` to a new folder with the other build first on `PATH`, and repeat only the setup, the five runs, and these readings.
-
-Find it with `pgrep -f 'heelr watch --space lab'`. Its processor time is the sum of fields 14 to 17 of `/proc/<pid>/stat`, in ticks of `getconf CLK_TCK` a second. That covers the programs it started that have ended, and not `hc events`, which it keeps running. Its memory is `VmRSS` in `/proc/<pid>/status`.
-
-Read both in the empty space, in the busy one, and again after 60 seconds in which you run nothing. Report the processor time of that idle minute, and the memory at each reading.
-
-## 4. Measure long logs
-
-Do this last, because it changes the lab's state. Every status reads the space's logs, and only `heelr clean` shortens them.
-
-1. In the busy space, time `status` and `inbox --all` once more, for a baseline.
-2. Copy one `"done":50` line of `$HEELR_STATE/spaces/lab/progress.jsonl`, and append it 5,000 times. Don't copy a line with `"ready":true`, because that's a delivery.
-3. Time both again, and report what each 1,000 records add.
-
-## 5. Report
+## 4. Report
 
 Lead with the answer: which build is slower, at what, and by how much, or that you found no difference. Then give:
 
-- a table with a row for each call and state, and each build's count of `git` and `hc`, median time, and peak memory
-- the watcher's idle minute and its memory
-- each cost that grows, with what it grows with, and the file and line that causes it
-- both commits, the processor, how far one build's medians were apart, and anything on `PATH` that wraps `git` or `hc`
+- the table, as the recipe printed it
+- each cause, with its file and line
+- each cost that grows, and what it grows with, whichever build has it
+- any call that takes over a second in the busy space, even when the old build took as long, because the app asks every 5 seconds and ends a `heelr status` at 10
+- what you measured by hand, if anything
 
-Flag any call that takes over a second in the busy space, even when the older build took as long, because the app asks every 5 seconds and ends a `heelr status` at 10.
-
-Then source the lab's file and run `if [ "$HC_SESSION" = heelr-lab ]; then hc server stop; fi`. Run no `hc` command after it, because any of them starts the core again. Remove `$LAB` and the worktrees you made.
+Then remove the worktrees you made.
 
 ## Limits
 
@@ -103,3 +67,4 @@ State these in the report:
 - **It measures no drawing.** The app and the mods' own time need a window: [docs/testing.md: A sample window](../../../docs/testing.md#a-sample-window).
 - **The repository is tiny,** so `git` answers sooner than in the engineer's.
 - **It says nothing of Windows or macOS,** where starting a program costs a different amount.
+- **A time compares only with another from the same run,** because machines differ, and one machine differs from day to day.
