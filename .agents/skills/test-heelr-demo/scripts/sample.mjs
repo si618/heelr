@@ -451,7 +451,9 @@ const commands = {
       sample.endDemo();
     } finally {
       const stop = ["sample-window", sample.root, "stop"];
-      spawnSync("just", stop, { cwd: CHECKOUT, stdio: "inherit" });
+      const just = spawnSync("just", stop, { cwd: CHECKOUT, stdio: "inherit" });
+      if (just.status !== 0)
+        stopWith(`the sample didn't stop, so keep ${sample.root} and say so`);
     }
     console.log(`ended: ${sample.root} keeps the shots until you delete it`);
   },

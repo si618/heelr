@@ -2,7 +2,7 @@
 // of them reaches the engineer's own core, app, or state.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /** @param {string} why */
@@ -13,14 +13,19 @@ export function stopWith(why) {
 
 /**
  * The full path and the environment of the sample window in `folder`. It stops the script
- * when the folder holds none, or when its `env` names another session.
+ * when the folder holds none or isn't yours alone, or when its `env` names another session.
  * @param {string} folder
  */
 export function sampleEnv(folder) {
-  const mark = join(folder, ".heelr-sample-window");
+  if (!existsSync(folder)) stopWith(`${folder} isn't there`);
+  const root = realpathSync(folder);
+  // The folder's `env` runs as you, so nobody else may own the folder or write in it.
+  const { uid, mode } = statSync(root);
+  if (uid !== process.getuid()) stopWith(`${folder} belongs to another user`);
+  if (mode & 0o022) stopWith(`other users can write to ${folder}`);
+  const mark = join(root, ".heelr-sample-window");
   if (!existsSync(mark))
     stopWith(`${folder} holds no sample window: run sample.mjs start first`);
-  const root = realpathSync(folder);
   const source = '. "$1/env" && env -0';
   const printed = execFileSync("bash", ["-c", source, "bash", root], {
     encoding: "utf8",
