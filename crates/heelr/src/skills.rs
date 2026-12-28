@@ -1,4 +1,4 @@
-//! Whether the agent a space's drover runs can load the skills its playbook names.
+//! Whether the agent a space's drover or a worker runs can load the skills its playbook names.
 //!
 //! A playbook works from its own summaries without its skills, so what this finds is a
 //! warning, never a refusal. It reads files and changes none of them.
@@ -18,7 +18,7 @@
 //! <https://code.claude.com/docs/en/settings> on 2026-12-17, for Claude Code 2.1.351.
 
 use std::cell::OnceCell;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -44,7 +44,7 @@ fn drover_template_file() -> String {
 /// The values of `skillOverrides` that hide a skill from the agent.
 const HIDDEN: [&str; 2] = ["off", "user-invocable-only"];
 
-/// Where Claude Code looks for a drover's skills and their switches.
+/// Where Claude Code looks for a drover's or a worker's skills and their switches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
     /// Claude Code's config folder, which holds its personal `skills/` and the user's
@@ -53,12 +53,12 @@ pub struct Places {
     /// Claude Code's plugins root, which holds its record of installed plugins. `None`
     /// when no variable names a home folder.
     pub plugins: Option<PathBuf>,
-    /// The folder the drover starts in.
+    /// The folder the drover or the worker starts in.
     pub start: PathBuf,
     /// The engineer's home folder. Claude Code keeps a repository's local settings in the
     /// start folder when the repository's root is this folder.
     pub home: Option<PathBuf>,
-    /// Whether the drover runs on Windows, where Claude Code keeps a repository's local
+    /// Whether the agent runs on Windows, where Claude Code keeps a repository's local
     /// settings in the start folder.
     pub windows: bool,
 }
@@ -73,11 +73,11 @@ pub enum Skills {
         named: Vec<String>,
         unavailable: Vec<Unavailable>,
     },
-    /// The drover doesn't run Claude Code, or what it runs isn't known.
+    /// The template doesn't run Claude Code, or what it runs isn't known.
     Skipped { reason: String },
 }
 
-/// A skill the drover's agent can't load, and why.
+/// A skill the drover's or the worker's agent can't load, or might not, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unavailable {
     pub skill: String,
@@ -103,6 +103,34 @@ pub enum Why {
     PluginScope { plugin: String },
 }
 
+impl fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let skill = &self.skill;
+        match &self.why {
+            Why::NotInstalled => write!(f, "`{skill}` isn't installed"),
+            Why::NotFound { record } => write!(
+                f,
+                "`{skill}` isn't in a skills folder, and {} couldn't be read, so a plugin might provide it",
+                record.display()
+            ),
+            Why::PluginScope { plugin } => write!(
+                f,
+                "`{skill}` comes from the plugin `{plugin}`, and its install record doesn't say it's for this repository, so it might not load"
+            ),
+            Why::PluginOff { plugin, file } => write!(
+                f,
+                "`{skill}` comes from the plugin `{plugin}`, which `enabledPlugins` turns off in {}",
+                file.display()
+            ),
+            Why::TurnedOff { file, value } => write!(
+                f,
+                "`{skill}` is turned off, set to `{value}` in `skillOverrides` in {}",
+                file.display()
+            ),
+        }
+    }
+}
+
 impl Skills {
     /// Whether anything needs the engineer: a skill the agent can't load.
     pub fn warns(&self) -> bool {
@@ -125,32 +153,7 @@ impl Skills {
                     if unavailable.len() == 1 { "it" } else { "them" }
                 );
                 for skill in unavailable {
-                    let _ = match &skill.why {
-                        Why::NotInstalled => write!(text, " `{}` isn't installed;", skill.skill),
-                        Why::NotFound { record } => write!(
-                            text,
-                            " `{}` isn't in a skills folder, and {} couldn't be read, so a plugin might provide it;",
-                            skill.skill,
-                            record.display()
-                        ),
-                        Why::PluginScope { plugin } => write!(
-                            text,
-                            " `{}` comes from the plugin `{plugin}`, and its install record doesn't say it's for this repository, so it might not load;",
-                            skill.skill
-                        ),
-                        Why::PluginOff { plugin, file } => write!(
-                            text,
-                            " `{}` comes from the plugin `{plugin}`, which `enabledPlugins` turns off in {};",
-                            skill.skill,
-                            file.display()
-                        ),
-                        Why::TurnedOff { file, value } => write!(
-                            text,
-                            " `{}` is turned off, set to `{value}` in `skillOverrides` in {};",
-                            skill.skill,
-                            file.display()
-                        ),
-                    };
+                    let _ = write!(text, " {skill};");
                 }
                 text.pop();
                 text
@@ -240,13 +243,23 @@ fn is_claude(program: &str) -> bool {
 /// template in `templates` runs. `None` when the space has no playbook, or it names no
 /// skill.
 pub fn of_space(space: &Space, templates: Option<&Path>, places: &Places) -> Option<Skills> {
+    of_template(space, DROVER_TEMPLATE, templates, places)
+}
+
+/// [`of_space`] for the agent that the template `name` runs.
+pub(crate) fn of_template(
+    space: &Space,
+    name: &str,
+    templates: Option<&Path>,
+    places: &Places,
+) -> Option<Skills> {
     let text = fs::read_to_string(space.playbook()).ok()?;
     let named = playbook::skills(&text);
     if named.is_empty() {
         return None;
     }
     let template =
-        templates.and_then(|folder| fs::read_to_string(folder.join(drover_template_file())).ok());
+        templates.and_then(|folder| fs::read_to_string(folder.join(format!("{name}.md"))).ok());
     Some(check(&named, template.as_deref(), places))
 }
 
@@ -272,7 +285,7 @@ pub fn plugins_root(
         .or_else(|| config.map(|config| config.join("plugins")))
 }
 
-/// Where this process's Claude Code keeps its skills, for a drover that starts in `start`,
+/// Where this process's Claude Code keeps its skills, for an agent that starts in `start`,
 /// or else in the folder this runs in. `None` when neither is known.
 pub fn places_from_env(start: Option<PathBuf>) -> Option<Places> {
     let config = claude_code_config_folder_from_env();
@@ -302,8 +315,8 @@ pub fn of_space_from_env(root: &Path, space: &str, start: Option<PathBuf>) -> Op
     of_space(&space, templates.as_deref(), &places_from_env(start)?)
 }
 
-/// Checks `named` for the agent that the drover's template `template` runs. A template
-/// that isn't there, or runs another agent, skips the check.
+/// Checks `named` for the agent that the template `template` runs. A template that isn't there,
+/// or runs another agent, skips the check, and the reason calls it the drover's.
 pub fn check(named: &[String], template: Option<&str>, places: &Places) -> Skills {
     let Some(template) = template else {
         return Skills::Skipped {
@@ -442,7 +455,7 @@ fn plain(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-/// The folders Claude Code loads skills from, for a drover that starts in `start`: the
+/// The folders Claude Code loads skills from, for an agent that starts in `start`: the
 /// personal one, then `.claude/skills/` from the start folder up to the repository's
 /// root, a folder that holds `.git`.
 fn skill_folders(places: &Places) -> Vec<PathBuf> {
@@ -482,7 +495,7 @@ fn settings_files(places: &Places) -> Vec<PathBuf> {
     files
 }
 
-/// The folder whose `.claude/settings.local.json` Claude Code reads for a drover that
+/// The folder whose `.claude/settings.local.json` Claude Code reads for an agent that
 /// starts in a folder of a git repository other than its root: the repository's root, or
 /// for a worktree the main checkout's root. Claude Code still reads a local file in the
 /// start folder, and the root's value wins. `None` outside a repository, at the root, in a

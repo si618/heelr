@@ -52,6 +52,7 @@ pub(crate) fn command(hc: &HcCli, command: RunCommand) -> anyhow::Result<(String
                 run::now(),
                 settings::file_from_env().as_deref(),
             )?;
+            let started = run::skills::checked_from_env(&root, started);
             Ok((
                 demo::with_notice(
                     hc,
