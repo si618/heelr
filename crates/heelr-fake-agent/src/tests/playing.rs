@@ -326,6 +326,20 @@ fn play_takes_a_scenario_from_a_later_message_after_one_that_names_none() {
 }
 
 #[test]
+fn play_stays_blocked_on_its_question_after_the_line_that_resumes_a_paused_space() {
+    let steps = r#"[{"status":{"state":"blocked","kind":"question"}},"wait_for_message"]"#;
+    let resumed = "The engineer resumed this space with `heelr resume`. Carry on.";
+
+    let (waiting, _folder) = play_steps(steps, &[resumed], None);
+    let (answered, _folder) = play_steps(steps, &[resumed, "because"], None);
+
+    let blocked = ["idle", "working", "blocked:kind=question"];
+    assert_eq!(waiting.states(), blocked);
+    assert_eq!(answered.states()[..3], blocked);
+    assert_eq!(answered.states()[3..], ["working", "idle"]);
+}
+
+#[test]
 fn play_waits_on_after_the_line_that_resumes_a_paused_space() {
     let steps = r#"[{"wait_for_message":null},{"run":["heelr","review","reply","F1"]}]"#;
     // The stop key that `heelr pause` pressed is still in the input before the line.
@@ -335,6 +349,10 @@ fn play_waits_on_after_the_line_that_resumes_a_paused_space() {
     let (went_on, _folder) = play_steps(steps, &[resumed, "fix F1"], None);
 
     assert_eq!(waiting.ran, [] as [&[&str]; 0]);
-    assert_eq!(waiting.states().last().unwrap(), "idle");
+    // `heelr resume` watches for the turn that the line starts.
+    assert_eq!(
+        waiting.states(),
+        ["idle", "working", "idle", "working", "idle"]
+    );
     assert_eq!(went_on.ran, [["heelr", "review", "reply", "F1"]]);
 }

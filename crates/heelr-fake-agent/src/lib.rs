@@ -579,9 +579,13 @@ impl<W: World> Agent<'_, W> {
                 self.report(&Status::of("idle"));
             }
             let message = self.world.next_message()?;
-            self.report(&Status::of("working"));
+            let resumes = message.contains(RESUMED);
+            // The line answers no question, so an agent that's blocked on one stays blocked.
+            if !(resumes && self.state == "blocked") {
+                self.report(&Status::of("working"));
+            }
             // The stop key ends no turn here, so there's nothing to carry on with.
-            if message.contains(RESUMED) {
+            if resumes {
                 self.say("Nothing stopped, so the wait goes on.");
                 continue;
             }
