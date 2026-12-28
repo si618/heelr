@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use super::debt::{self, Debt};
+use super::live::Live;
 use super::unstarted::GRACE_MS;
 use crate::findings::{self, Entry, Reviewer, joined};
 use crate::finish::{self, Destination, List};
@@ -37,6 +38,7 @@ pub struct Standing {
 /// What the line is worked out from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Facts {
+    worktree: String,
     round: u32,
     /// How many threads the worker fixed since the round.
     fixed: usize,
@@ -44,16 +46,38 @@ struct Facts {
     to_send: usize,
     /// How many findings the worker marked fixed with nobody asking.
     marked: usize,
-    undecided: usize,
-    /// How many of the undecided wait because a verifier couldn't tell.
-    unsettled: usize,
+    undecided: Undecided,
+    /// The latest round's own findings to decide. Nobody is asked for one until the round is judged.
+    found: Undecided,
+    /// Whether a verifier started, and findings of the round still have no verdict.
+    is_judging: bool,
     /// How many of the engineer's questions have no answer.
     asked: usize,
     reading: Vec<Reviewer>,
+    /// The reviewers whose terminal ended before they finished the round.
+    ended: Vec<Reviewer>,
     is_approved: bool,
     owed: Option<Owed>,
     /// Whether the worker delivered work since the round, which the next round reads.
     is_delivered: bool,
+}
+
+/// How many findings and answers wait for the engineer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Undecided {
+    count: usize,
+    /// How many wait because a verifier couldn't tell.
+    unsettled: usize,
+}
+
+impl Undecided {
+    fn among<'a>(threads: impl Iterator<Item = &'a Thread> + Clone) -> Self {
+        let waits = threads.clone().filter(|it| it.group == Group::Decide);
+        Self {
+            count: waits.count(),
+            unsettled: threads.filter(|it| it.is_unsettled()).count(),
+        }
+    }
 }
 
 /// What the worker of a run still has to do.
@@ -198,6 +222,17 @@ impl Facts {
             [one] => parts.push(format!("the {} is still reading", one.title())),
             many => parts.push(format!("{} reviewers are still reading", many.len())),
         }
+        if let Some(ended) = self.ended_line() {
+            parts.push(ended);
+        }
+        let found = self.not_judged();
+        if found.count > 0 {
+            parts.push(if self.reading.is_empty() {
+                format!("{} found, being verified", found.count)
+            } else {
+                format!("{} found so far", found.count)
+            });
+        }
         match self.asked {
             0 => {}
             1 => parts.push("your question has no answer yet".to_string()),
@@ -206,20 +241,48 @@ impl Facts {
         if self.to_send > 0 {
             parts.push(format!("{} for you to send", self.to_send));
         }
-        let why = match self.unsettled {
+        let count = self.undecided.count - found.count;
+        let why = match self.undecided.unsettled - found.unsettled {
             0 => String::new(),
             unsettled => format!(
                 ", {}because a verifier couldn't tell",
-                of_them(unsettled, self.undecided)
+                of_them(unsettled, count)
             ),
         };
-        match self.undecided {
+        match count {
             0 if self.is_approved || self.to_send > 0 => {}
+            0 if found.count > 0 => {}
             0 => parts.push("nothing for you to decide".to_string()),
             undecided if self.is_approved => parts.push(format!("{undecided} not decided{why}")),
             undecided => parts.push(format!("{undecided} for you to decide{why}")),
         }
         parts.join(" · ")
+    }
+
+    /// The latest round's findings that aren't the engineer's to decide yet, because a reviewer
+    /// still reads the round or a verifier judges it.
+    fn not_judged(&self) -> Undecided {
+        if (self.is_judging || !self.reading.is_empty()) && !self.is_approved {
+            self.found
+        } else {
+            Undecided::default()
+        }
+    }
+
+    /// Who ended before they finished the round, with how the review goes on while nothing else
+    /// says so.
+    fn ended_line(&self) -> Option<String> {
+        let who = finish::ended_early(&self.ended)?;
+        let is_moving = self.is_approved
+            || self.is_delivered
+            || self.owed.is_some()
+            || self.to_send > 0
+            || !self.reading.is_empty();
+        Some(if is_moving {
+            who
+        } else {
+            format!("{who}: send a fix or approve to go on")
+        })
     }
 
     fn to_status(&self) -> Option<String> {
@@ -257,9 +320,33 @@ impl Standing {
         self.facts.owed.is_some()
     }
 
-    /// Says what the worker does when it owes a change, from what `hc` says of the space with the
-    /// id `space` at `at`. The standing stays as it is when `hc` can't answer.
+    /// Says what `hc` knows of the worker and the review's agents in the space with the id
+    /// `space` at `at`. The standing stays as it is when `hc` can't answer.
     pub fn ask(&mut self, hc: &impl Hc, space: &str, at: u64) {
+        self.ask_worker(hc, space, at);
+        if self.awaits_agents()
+            && let Ok(live) = Live::in_space(hc, space)
+        {
+            self.see_agents(&live);
+        }
+    }
+
+    /// Whether the line rests on an agent of the review that might have ended.
+    pub(crate) const fn awaits_agents(&self) -> bool {
+        !self.facts.reading.is_empty() || self.facts.is_judging
+    }
+
+    /// Says which of the round's agents have ended, from the `live` ones.
+    pub(crate) fn see_agents(&mut self, live: &Live) {
+        let mut facts = std::mem::take(&mut self.facts);
+        let (worktree, n) = (&facts.worktree, facts.round);
+        (facts.reading, facts.ended) = live.split(worktree, n, &facts.reading);
+        facts.is_judging &= live.verifies(worktree, n);
+        *self = Self::new(facts);
+    }
+
+    /// The part of [`Standing::ask`] about the worker.
+    pub(crate) fn ask_worker(&mut self, hc: &impl Hc, space: &str, at: u64) {
         let Some(owed) = &self.facts.owed else {
             return;
         };
@@ -279,7 +366,7 @@ impl Standing {
         self.see(status.as_ref(), at);
     }
 
-    /// [`Standing::ask`], for a caller that has the worker's `status`.
+    /// [`Standing::ask_worker`], for a caller that has the worker's `status`.
     pub(crate) fn see(&mut self, status: Option<&AgentState>, at: u64) {
         let Some(owed) = &mut self.facts.owed else {
             return;
@@ -349,8 +436,11 @@ pub(crate) fn standing(
         button.owed = debt.as_ref().and_then(|(_, debt)| refusal(debt, threads));
     }
     let owed = debt.and_then(|(run, debt)| Owed::of(run, &debt, threads));
+    let (judged, _) = findings::threads(space, worktree, last.n)?;
+    let of_round = |it: &&Thread| it.round == last.n && it.finding.is_some();
     let count = |is: fn(&Thread) -> bool| threads.iter().filter(|thread| is(thread)).count();
     Ok(Standing::new(Facts {
+        worktree: worktree.to_string(),
         round: last.n,
         fixed: after::fixed_since(last, threads)
             .filter(|thread| thread.group != Group::Marked)
@@ -362,10 +452,13 @@ pub(crate) fn standing(
             .map(|group| group.items.len())
             .sum(),
         marked: count(|it| it.group == Group::Marked),
-        undecided: count(|it| it.group == Group::Decide),
-        unsettled: count(Thread::is_unsettled),
+        undecided: Undecided::among(threads.iter()),
+        found: Undecided::among(threads.iter().filter(of_round)),
+        is_judging: space.verifier_brief(worktree, last.n).exists()
+            && judged.iter().any(findings::Judged::awaits_verdict),
         asked: count(|it| it.asking),
         reading,
+        ended: Vec::new(),
         is_approved,
         is_delivered: owed.is_none() && has_unread_delivery(space, last)?,
         owed,
@@ -724,7 +817,7 @@ mod tests {
         assert_eq!(
             stands(&space, &repo),
             says(
-                "the security reviewer is still reading · 1 for you to decide",
+                "the security reviewer is still reading · 1 found so far",
                 None
             )
         );
@@ -862,7 +955,10 @@ mod tests {
             facts(Facts {
                 reading: vec![Reviewer::Security, Reviewer::Standards],
                 asked: 1,
-                undecided: 2,
+                undecided: Undecided {
+                    count: 2,
+                    unsettled: 0,
+                },
                 ..Facts::default()
             }),
             "2 reviewers are still reading · your question has no answer yet · 2 for you to decide"
@@ -871,7 +967,10 @@ mod tests {
             facts(Facts {
                 round: 4,
                 asked: 2,
-                undecided: 1,
+                undecided: Undecided {
+                    count: 1,
+                    unsettled: 0,
+                },
                 is_approved: true,
                 ..Facts::default()
             }),

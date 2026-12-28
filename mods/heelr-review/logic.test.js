@@ -4526,6 +4526,14 @@ test("headline's tooltip gives the files, and who has read the round", () => {
   assert.equal(says({}), "1 file");
   assert.equal(says({ files: [] }), "0 files");
   assert.equal(
+    says({ reading: [], ended: ["security"] }),
+    "1 file · the security reviewer ended before it finished",
+  );
+  assert.equal(
+    says({ ended: ["security", "adversary"] }),
+    "1 file · the security reviewer and the adversarial reviewer ended before they finished",
+  );
+  assert.equal(
     says({ read_by: ["security", "spec"], reading: ["standards"] }),
     "1 file · read by security and spec · the standards reviewer hasn't finished",
   );

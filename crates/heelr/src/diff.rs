@@ -15,10 +15,11 @@ use crate::findings::{self, Reviewer};
 use crate::finish;
 use crate::fixes;
 use crate::git::{self, Change};
+use crate::hc::Hc;
 use crate::pr::Pull;
 use crate::review::{self, After, Summary, after, summary};
 use crate::reviewers;
-use crate::reviewing::{self, Standing};
+use crate::reviewing::{self, Live, Standing};
 use crate::run::{self, RunBrief};
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
@@ -147,9 +148,11 @@ pub struct Diff {
     /// the engineer hasn't decided.
     pub threads: Vec<Thread>,
     /// The reviewers Heelr started for the round that haven't said they're done, so the
-    /// round's findings aren't all in yet. A reviewer that ended before it finished stays
-    /// here, because it never read the whole round.
+    /// round's findings aren't all in yet.
     pub reading: Vec<Reviewer>,
+    /// The reviewers of the round whose terminal ended before they finished it, so nobody reads it
+    /// for them. `Diff::ask` moves them here from `reading`.
+    pub ended: Vec<Reviewer>,
     /// The reviewers that read the round and said they're done, in the order the round
     /// started them.
     pub read_by: Vec<Reviewer>,
@@ -364,6 +367,7 @@ fn read(
         files,
         threads,
         reading,
+        ended: Vec::new(),
         read_by,
         unplaced,
         after,
@@ -703,6 +707,19 @@ fn place(files: &mut [File], threads: &[Thread], n: u32) -> Vec<String> {
 }
 
 impl Diff {
+    /// Says what the review's agents do, from what `hc` says of the space at `at`. The diff stays
+    /// as it is when `hc` can't answer.
+    pub fn ask(&mut self, hc: &impl Hc, at: u64) {
+        self.standing.ask_worker(hc, &self.space, at);
+        if (self.standing.awaits_agents() || !self.reading.is_empty())
+            && let Ok(live) = Live::in_space(hc, &self.space)
+        {
+            self.standing.see_agents(&live);
+            self.finish.see_agents(&live, &self.worktree);
+            (self.reading, self.ended) = live.split(&self.worktree, self.round, &self.reading);
+        }
+    }
+
     /// The result as a person reads it in a terminal: each file, its rows with both line
     /// numbers, and each thread under the line it's about.
     pub fn to_text(&self) -> String {

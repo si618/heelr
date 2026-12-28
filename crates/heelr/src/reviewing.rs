@@ -17,6 +17,7 @@ mod delivery;
 #[cfg(test)]
 pub(crate) mod fixture;
 mod late;
+mod live;
 mod resume;
 mod retry;
 mod settings;
@@ -31,6 +32,7 @@ pub use agents::{Agents, Ended, ReviewRole};
 pub(crate) use debt::claimed;
 pub use delivery::{expected, of_run};
 pub(crate) use late::{Late, confirmed_since, late_in};
+pub use live::{Live, WorksOn};
 pub use resume::{at_start, owed_at_start};
 pub use retry::retry;
 pub use settings::verifiers_in;

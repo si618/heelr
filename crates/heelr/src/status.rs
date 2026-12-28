@@ -12,6 +12,7 @@ use crate::down::reflection::Outlook;
 #[cfg(doc)]
 use crate::error::Error;
 use crate::findings::{Reviewer, role_title};
+use crate::fixes;
 use crate::hc::{
     AgentState, Hc, MODEL_LABEL, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of,
     space_shown,
@@ -20,7 +21,7 @@ use crate::inbox::{self, Item};
 use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
 use crate::review;
-use crate::reviewing::{self, Standing};
+use crate::reviewing::{self, Live, Standing, WorksOn};
 use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
@@ -122,6 +123,10 @@ pub struct Entry {
     pub reviewer_title: Option<String>,
     /// The run a worker is doing.
     pub run: Option<String>,
+    /// The run whose review a reviewer or a verifier works on. Only [`report`] sets it.
+    pub reviews: Option<String>,
+    #[serde(skip)]
+    pub works_on: Option<WorksOn>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
     /// The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
@@ -188,7 +193,7 @@ impl Report {
             if let Some(model) = &entry.model {
                 let _ = write!(line, " on {model}");
             }
-            if let Some(run) = &entry.run {
+            if let Some(run) = entry.run.as_ref().or(entry.reviews.as_ref()) {
                 let _ = write!(line, " {run}");
             }
             if let Some(progress) = &entry.progress {
@@ -224,6 +229,8 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                 role: Role::of(&detail.labels),
                 reviewer,
                 reviewer_title: reviewer.map(Reviewer::title),
+                works_on: WorksOn::of(&detail.labels),
+                reviews: None,
                 run: detail.labels.remove(RUN_LABEL),
                 model: detail.labels.remove(MODEL_LABEL),
                 progress: None,
@@ -374,6 +381,17 @@ fn gather_from(
         .map(Vec::from)
         .unwrap_or_default();
     let reviews = review::all(&folder)?;
+    for entry in &mut terminals {
+        let Some(works_on) = &entry.works_on else {
+            continue;
+        };
+        let mut all = reviews.iter();
+        if let Some((_, rounds)) = all.find(|(worktree, _)| *worktree == works_on.worktree)
+            && let Some(first) = rounds.first()
+        {
+            entry.reviews = fixes::last_delivered(&folder, &first.root)?;
+        }
+    }
     Ok(Gathered {
         paused: pause::read(&folder)?,
         held_down: folder.watcher_down().exists(),
@@ -474,13 +492,18 @@ fn report_of(
     }
 
     let folder = Space::new(root, &space)?;
+    let agents = terminals.iter().filter_map(|it| it.works_on.clone());
+    let agents: Live = agents.collect();
     for entry in &mut terminals {
         if entry.role == Some(Role::Worker)
             && let Some(run) = &entry.run
         {
             // A review that can't be read costs the line that says where it stands, and no more.
-            let standing =
+            let mut standing =
                 reviewing::standing_of_run(&folder, run, entry.status.as_ref(), at).unwrap_or(None);
+            if let Some(standing) = &mut standing {
+                standing.see_agents(&agents);
+            }
             if standing.as_ref().is_some_and(Standing::is_owed) {
                 let news = &mut entry.review_news;
                 news.take_if(|told| told.news.kind == Kind::Ready);
@@ -528,7 +551,11 @@ mod tests {
     use crate::error::Error;
     use crate::error::error_of;
     use crate::hc::fake::{FakeHc, reporting, terminal};
-    use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
+    use crate::hc::{
+        REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL,
+    };
+    use crate::reviewer::fixture::name_of;
+    use crate::state::write_whole;
 
     /// A state folder with nothing in it. No test writes to it.
     fn root() -> std::path::PathBuf {
@@ -704,6 +731,41 @@ mod tests {
             later,
             "the worker ended its turn with C1 not fixed · nothing for you to decide"
         );
+    }
+
+    #[test]
+    fn report_names_the_run_of_a_reviewer_and_says_when_the_only_one_ended() {
+        let (state, repo, space) = crate::threads::fixture::delivered();
+        write_whole(
+            &space.reviewer_brief(&name_of(&repo), 1, Reviewer::Security),
+            "",
+        )
+        .unwrap();
+        let reviewer = |worktree: &str| {
+            let labels = [
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "reviewer"),
+                (REVIEWER_LABEL, "security"),
+                (REVIEW_LABEL, worktree),
+            ];
+            terminal("t7", &labels)
+        };
+        let seen = |worktree: &str| {
+            let mut hc = crate::fixes::fixture::with_worker();
+            hc.terminals.push(reviewer(worktree));
+            let report = report(&hc, state.path(), Some("sp1"), 7, 9).unwrap();
+            let entry = |address: &str| report.terminals.iter().find(|it| it.address == address);
+            let line = entry("t3").unwrap().review_line.clone().unwrap();
+            (entry("t7").unwrap().reviews.clone(), line)
+        };
+
+        let (run, reads) = seen(&name_of(&repo));
+        let (other, ended) = seen("other");
+
+        assert_eq!(run.as_deref(), Some("fix-anchors"));
+        assert_eq!(other, None);
+        assert!(reads.contains("is still reading"), "{reads}");
+        assert!(ended.contains("ended before it finished"), "{ended}");
     }
 
     #[test]

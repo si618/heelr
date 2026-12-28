@@ -801,6 +801,8 @@ mod tests {
             reviewer: None,
             reviewer_title: None,
             run: run.map(str::to_string),
+            reviews: None,
+            works_on: None,
             progress: None,
             delivery: None,
             own: false,

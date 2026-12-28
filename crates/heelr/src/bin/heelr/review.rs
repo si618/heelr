@@ -364,7 +364,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             folder: named_folder,
             ..
         } => {
-            let list = finish::of(&space, &named_folder.unwrap_or(folder))?;
+            let list = finish::asked(hc, &space, &space_id, &named_folder.unwrap_or(folder))?;
             let output = render(&list, json, finish::List::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
@@ -424,7 +424,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             } else {
                 diff::of_round(&space, &space_id, &folder, round, &expand)?
             };
-            diff.standing.ask(hc, &space_id, run::now());
+            diff.ask(hc, run::now());
             let output = render(&diff, json, diff::Diff::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

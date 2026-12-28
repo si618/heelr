@@ -9,10 +9,11 @@ use serde::Serialize;
 
 use crate::change::Change;
 use crate::findings::{self, Done, Entry, Judged, Reviewer, Verdict};
+use crate::hc::Hc;
 use crate::record::Finish;
 use crate::review::{self, Round};
 use crate::reviewers;
-use crate::reviewing::{self, Standing};
+use crate::reviewing::{self, Live, Standing};
 use crate::state::Space;
 use crate::text::{for_terminal, one_line};
 use crate::threads::{Group, Thread};
@@ -87,6 +88,10 @@ pub struct List {
     /// What the list says, as a short string that differs when any of it does. It leaves
     /// out the warnings, so a reviewer that finishes doesn't refuse a list you read.
     pub stamp: String,
+    /// Who hasn't finished the round, which `warnings` then starts with.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    reading: Vec<Reviewer>,
 }
 
 /// Why `thread` is in the list and isn't sent, if it's to be listed so.
@@ -141,6 +146,30 @@ pub(crate) fn still_reading(
     Ok(reading(space, worktree, n, &started, &done))
 }
 
+fn still_reads(reading: &[Reviewer]) -> Option<String> {
+    match reading {
+        [] => None,
+        [one] => Some(format!("1 reviewer is still reading: `{}`", one.name())),
+        many => Some(format!(
+            "{} reviewers are still reading: {}",
+            many.len(),
+            findings::named(many)
+        )),
+    }
+}
+
+/// That `ended`, reviewers of a round, ended before they finished it. None when there are none.
+pub(crate) fn ended_early(ended: &[Reviewer]) -> Option<String> {
+    match ended {
+        [] => None,
+        [one] => Some(format!("the {} ended before it finished", one.title())),
+        many => Some(format!(
+            "{} reviewers ended before they finished",
+            many.len()
+        )),
+    }
+}
+
 /// What isn't over in a review with `threads`, whose latest round `reading` still read: who
 /// hasn't finished, what isn't verified, what's confirmed and not decided, and what the drover left.
 fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
@@ -156,16 +185,7 @@ fn warnings(threads: &[Thread], reading: &[Reviewer]) -> Vec<String> {
             .collect()
     };
     let be = |count: usize| if count == 1 { "is" } else { "are" };
-    let mut warnings = Vec::new();
-    match reading {
-        [] => {}
-        [one] => warnings.push(format!("1 reviewer is still reading: `{}`", one.name())),
-        many => warnings.push(format!(
-            "{} reviewers are still reading: {}",
-            many.len(),
-            findings::named(many)
-        )),
-    }
+    let mut warnings: Vec<String> = still_reads(reading).into_iter().collect();
     let unverified = ids(Judged::awaits_verdict);
     if !unverified.is_empty() {
         warnings.push(format!(
@@ -283,6 +303,7 @@ pub(crate) fn list(
         }),
         outcome: change.outcome(fixes, n),
         stamp: String::new(),
+        reading: reading.to_vec(),
     };
     if !change.sends() {
         list.groups
@@ -343,6 +364,23 @@ pub fn of(space: &Space, folder: &Path) -> anyhow::Result<List> {
     Ok(read(space, &worktree, &rounds)?.0)
 }
 
+/// [`of`], with what `hc` says of the round's reviewers that haven't finished, in the space with
+/// the id `space_id`.
+///
+/// # Errors
+///
+/// Returns what [`of`] does.
+pub fn asked(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<List> {
+    let (worktree, rounds) = findings::review_of(space, folder)?;
+    let mut list = read(space, &worktree, &rounds)?.0;
+    if !list.reading.is_empty()
+        && let Ok(live) = Live::in_space(hc, space_id)
+    {
+        list.see_agents(&live, &worktree);
+    }
+    Ok(list)
+}
+
 /// The finish list of the review of `worktree`, whose rounds are `rounds`, and where it stands.
 ///
 /// # Errors
@@ -367,6 +405,21 @@ pub(crate) fn read(
 }
 
 impl List {
+    /// Says which reviewers of the round ended before they finished it, from the `live` agents, and
+    /// how the review of `worktree` goes on without them.
+    pub(crate) fn see_agents(&mut self, live: &Live, worktree: &str) {
+        let (reading, ended) = live.split(worktree, self.round, &self.reading);
+        let Some(who) = ended_early(&ended) else {
+            return;
+        };
+        let gone = format!(
+            "{who}, so nobody carries the round on: a fix you send gets another round, and `heelr review verify` starts a verifier for what it found"
+        );
+        let first = still_reads(&reading).into_iter().chain([gone]);
+        self.warnings.splice(..1, first);
+        self.reading = reading;
+    }
+
     /// The list as the engineer reads it in a terminal.
     pub fn to_text(&self) -> String {
         let mut text = format!("round {}", self.round);

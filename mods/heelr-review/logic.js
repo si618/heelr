@@ -1490,6 +1490,7 @@ export function headline(diff) {
     sinceRound(diff.after),
     readBy(diff),
     stillReading(diff),
+    endedEarly(diff),
   ];
   return { line, tooltip: tooltip.filter(Boolean).join(" · ") };
 }
@@ -1833,6 +1834,30 @@ const sized = (buttons) =>
     ...button,
     width: buttonWidth(button.label),
   }));
+
+/**
+ * What's drawn beside each other, as the rows it takes in `room` pixels. One wider than
+ * that has a row of its own.
+ * @template {{ width: number }} T
+ * @param {T[]} things
+ * @param {number} room
+ * @param {number} [gap] What's between two of them.
+ * @returns {T[][]}
+ */
+export function wrapped(things, room, gap = BUTTON_GAP) {
+  /** @type {T[][]} */
+  const rows = [];
+  let left = 0;
+  for (const thing of things) {
+    if (rows.length > 0 && thing.width <= left) rows.at(-1)?.push(thing);
+    else {
+      rows.push([thing]);
+      left = room;
+    }
+    left -= thing.width + gap;
+  }
+  return rows;
+}
 
 /**
  * A button's label in three parts, so the letter that presses it can be drawn bolder: what's
@@ -4259,19 +4284,29 @@ const REVIEWERS = {
  * @param {ReviewDiff} diff
  */
 function stillReading(diff) {
-  const names = (diff.reading ?? []).map(
+  const names = titled(diff.reading);
+  if (names.length === 0) return "";
+  return `${listed(names)} ${names.length === 1 ? "hasn't" : "haven't"} finished`;
+}
+
+/**
+ * The reviewers whose terminal ended before they finished the round, as a clause. Empty for
+ * none.
+ * @param {ReviewDiff} diff
+ */
+function endedEarly(diff) {
+  const names = titled(diff.ended);
+  if (names.length === 0) return "";
+  return `${listed(names)} ended before ${names.length === 1 ? "it" : "they"} finished`;
+}
+
+// What a sentence calls each reviewer. A CLI from before a field was added gives none.
+const titled = (/** @type {string[] | undefined} */ reviewers) =>
+  (reviewers ?? []).map(
     // A reviewer can be named `constructor`, which every object has without owning it.
     (reviewer) =>
       `the ${Object.hasOwn(REVIEWERS, reviewer) ? REVIEWERS[reviewer] : `\`${reviewer}\` reviewer`}`,
   );
-  if (names.length === 0) return "";
-  const last = names.pop();
-  const who =
-    names.length === 0
-      ? last
-      : `${names.join(", ")}${names.length > 1 ? "," : ""} and ${last}`;
-  return `${who} ${names.length === 0 ? "hasn't" : "haven't"} finished`;
-}
 
 /**
  * Names as a list in a sentence: "a", "a and b", or "a, b, and c".
