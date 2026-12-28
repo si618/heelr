@@ -88,7 +88,7 @@ The drover does this, or an agent the engineer asks to start a worker.
 4. Wait for the worker with `hc wait <address>`. It returns when the turn ends, when the worker is blocked, or after 180 seconds with `reason: timeout`: then wait again. A drover doesn't: the watcher types it a line that says to run `heelr news read`.
 5. Read `heelr inbox`. A worker that ended its turn without delivering has a question or stopped early, or its run only reads and its report is ready. After a delivery, its review can take several rounds and no command waits for it, so check the inbox again later.
 
-A run is ready when its worker ran `heelr run deliver`, the checks in `.heelr.json` passed, and its review left the worker nothing to fix, and no `should` or `must` unverified and undecided.
+A run is ready when its worker ran `heelr run deliver`, the checks in `.heelr.json` passed, and its review left the worker nothing to fix. No `should` or `must` can be left without a verdict or a decision either.
 
 Only a drover's terminal can end a run, with `heelr run done <name>`, once the engineer says its work was accepted, merged, or dropped. It refuses uncommitted changes. When the engineer asks, `--worktree` also removes the run's own worktree and branch, and refuses while the branch has commits no remote holds. In a space with no drover, tell the engineer: the run stays in the inbox until they have you run `heelr up` and the new drover ends it.
 
