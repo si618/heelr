@@ -525,3 +525,77 @@ fn a_mark_on_a_finding_the_engineer_left_is_an_answer_to_open_once_they_reopen_i
 
     assert_eq!(stands, [(true, false), (true, false), (false, false)]);
 }
+
+/// The thread of F1, of `severity` and judged by nobody, after `steps`. A small letter is a
+/// decision that the drover passed on, and its capital is one that waits for `S` to send it.
+fn after(severity: Severity, steps: &str) -> Thread {
+    let (_state, repo, space) = found(severity);
+    for (at, step) in (10..).zip(steps.chars()) {
+        let decides = |action: &str, relayed: &str| {
+            format!(r#"{{"record":"decision","on":"F1","at":{at},"action":"{action}"{relayed}}}"#)
+        };
+        let replies = |proposes: &str, unasked: bool| {
+            format!(
+                r#"{{"record":"reply","on":"F1","at":{at},"proposes":"{proposes}","note":"n","unasked":{unasked}}}"#
+            )
+        };
+        let passed_on = r#","relayed":{"round":1,"passed_on":true}"#;
+        let line = match step {
+            'L' => decides("leave", ""),
+            'l' => decides("leave", passed_on),
+            'F' => decides("fix", ""),
+            'f' => decides("fix", passed_on),
+            'S' => format!(
+                r#"{{"record":"submission","id":"S1","round":1,"at":{at},"verdict":"request-changes","comments":[],"decisions":["F1"]}}"#
+            ),
+            'Q' => format!(
+                r#"{{"record":"follow-up","on":"F1","at":{at},"body":"Is it real?","asked":true}}"#
+            ),
+            // The worker's answers, and then its mark with nobody asking.
+            'A' => replies("answered", false),
+            'X' => replies("fixed", false),
+            'W' => replies("wontfix", false),
+            'M' => replies("fixed", true),
+            step => panic!("`{step}` is no step"),
+        };
+        log(&space, &repo, &[&line]);
+    }
+    listed(&space, &repo).remove(0)
+}
+
+// cspell:ignore LSQA LSQM LSQAL FSQA FSXQA
+#[test]
+fn lacks_verdict_until_a_decision_is_the_last_word_or_the_worker_has_the_fix() {
+    let stops = [
+        "", "Q", "QA", "M", "QM", "QAM", "MQ", "MQA", // Nobody decided it.
+        "LQ", "LQA", "LQM", "LSQ", "LSQA", "LSQM", "lQ", "lQA",
+        "lQM", // Asked after `Leave it`.
+        "FQ", "FQA", "FQM", // Asked after a `Fix it` that never went.
+        "fW", "fWQ", "fWQA", "FSW", // The worker declined the fix.
+    ];
+    let goes_on = [
+        "L", "LS", "l", "lM", "LSM", "QL", "QLS", "Ql", "QAL", "QAl", "ML", "MLS", "Ml", "QMl",
+        "lQl", "lQAl", "LSQAL", "LQS", // Decided last. Sending a decision says it again.
+        "F", "f", "FS", "fQ", "fQA", "FSQA", "QF",
+        "MF", // The worker has the fix, or gets it.
+        "fX", "fXQ", "fXQA", "FSX", "FSXQA", // The worker made it.
+    ];
+
+    for severity in [Severity::Should, Severity::Must] {
+        for steps in stops {
+            let thread = after(severity, steps);
+            assert!(thread.lacks_verdict(), "{severity:?} {steps}");
+            // A settled thread is counted nowhere, so nothing would say why the review stopped.
+            assert_ne!(thread.group, Group::Settled, "{severity:?} {steps}");
+        }
+        for steps in goes_on {
+            assert!(
+                !after(severity, steps).lacks_verdict(),
+                "{severity:?} {steps}"
+            );
+        }
+    }
+    for steps in stops.into_iter().chain(goes_on) {
+        assert!(!after(Severity::Consider, steps).lacks_verdict(), "{steps}");
+    }
+}

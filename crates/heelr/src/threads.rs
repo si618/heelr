@@ -131,6 +131,9 @@ pub struct Thread {
     /// Whether the worker's answer to the latest thing it was given is that it's fixed.
     #[serde(skip)]
     pub(crate) fixed: bool,
+    /// Whether the engineer's last word in it is a decision, with no question after.
+    #[serde(skip)]
+    pub(crate) decided_last: bool,
     /// Whether the worker was ever given it to fix, by Heelr or by the engineer.
     #[serde(skip)]
     pub(crate) was_given: bool,
@@ -157,6 +160,8 @@ struct Standing {
     /// The worker says it's fixed, and nobody asked for that.
     marked: bool,
     left: bool,
+    /// The engineer's last word in it is a decision, made or sent after anything they asked.
+    decided_last: bool,
     /// A mark or a follow-up in it was never sent, which only an older log holds.
     unsent: bool,
     /// The engineer's own comment, until a submission sends it.
@@ -174,13 +179,14 @@ impl Standing {
     /// The engineer decided or asked, having read the answer made at `read`.
     fn engage(&mut self, read: Option<u64>) {
         self.engaged = true;
+        self.decided_last = false;
         self.unopened = !is_latest(self.answered, read);
     }
 
     /// The worker was given what the engineer decided at `at`.
     fn given(&mut self, action: Action, at: u64) {
         let leaves = action == Action::Leave;
-        self.marked = false;
+        (self.marked, self.decided_last) = (false, true);
         (self.owed, self.left, self.fixed) = (!leaves, leaves, false);
         // A change the engineer turned down is no longer suggested.
         if leaves {
@@ -250,7 +256,9 @@ impl Standing {
         if self.fixed {
             return (Group::Settled, FIXED);
         }
-        if self.left {
+        // The engineer asked about it again, and nobody else said whether it's real.
+        let reopened = !self.decided_last && finding.is_some_and(must_be_judged);
+        if self.left && !reopened {
             return (Group::Settled, LEFT);
         }
         if last == Some(Proposal::Wontfix) {
@@ -272,6 +280,11 @@ impl Standing {
             _ => (Group::Decide, "to decide"),
         }
     }
+}
+
+/// Whether no verifier judged it, and it would go to the worker if one confirmed it.
+fn must_be_judged(judged: &Judged) -> bool {
+    judged.verdict == Verdict::Unverified && judged.finding.severity >= MUST_FIX
 }
 
 /// Whether the answer made at `read` is the latest, which was made at `answered`. With none
@@ -364,7 +377,7 @@ fn thread(
                 } else {
                     now.engage(made.read);
                 }
-                now.unsent = false;
+                (now.unsent, now.decided_last) = (false, true);
                 let mut body = made.note.clone().unwrap_or_default();
                 if let Some(kind) = &made.kind {
                     let gap = if body.is_empty() { "" } else { "\n\n" };
@@ -390,7 +403,7 @@ fn thread(
             }
             Entry::Opened(opened) if ids.contains(&opened.on) => now.unopened = false,
             Entry::Mark(marking) if ids.contains(&marking.on) => {
-                (now.engaged, now.unopened) = (true, false);
+                (now.engaged, now.unopened, now.decided_last) = (true, false, false);
                 marked_up = marking.mark == Some(Mark::Up);
                 now.unsent = marking.mark.is_some() && !marked_up;
                 if is_note {
@@ -478,6 +491,7 @@ fn thread(
         given_at: now.given_at,
         owed: now.owed,
         fixed: now.fixed,
+        decided_last: now.decided_last,
         was_given: handed || now.given_at.is_some(),
         is_marked: now.marked,
         finding,
@@ -580,23 +594,13 @@ impl Thread {
         self.group == Group::Decide && self.is_open_as(Verdict::CantTell)
     }
 
-    /// Whether no verifier judged it and the engineer still has to decide it, which a question
-    /// of theirs or the worker's mark doesn't.
+    /// Whether no verifier judged it, and neither the engineer's last word nor a fix the worker has
+    /// or made covers it. docs/review.md: "The watcher's part as built".
     pub(crate) fn lacks_verdict(&self) -> bool {
-        let waits = match self.group {
-            Group::Decide | Group::Marked => true,
-            Group::Waiting => !self.owed && !self.fixed && !self.is_decided_last(),
-            Group::Sending | Group::Settled => false,
-        };
-        waits && self.is_open_as(Verdict::Unverified)
-    }
-
-    /// Whether a decision is the last thing the engineer said in it, themselves or through the
-    /// drover, with no question after.
-    fn is_decided_last(&self) -> bool {
-        let last = self.said.iter().rfind(|said| said.who != Who::Worker);
-        let decided = self.decision.as_ref().map(|made| made.made.at);
-        decided.is_some() && last.map(|said| said.at) == decided
+        // The worker declining or answering a `Fix it` puts the thread back in `decide`.
+        let stands = !matches!(self.group, Group::Decide | Group::Marked);
+        let is_covered = self.owed || self.fixed || (self.decided_last && stands);
+        !is_covered && self.finding.as_ref().is_some_and(must_be_judged)
     }
 
     /// Whether the engineer decided what a verifier couldn't tell on, and hasn't sent it.
