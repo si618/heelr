@@ -529,7 +529,24 @@ fn a_mark_on_a_finding_the_engineer_left_is_an_answer_to_open_once_they_reopen_i
 /// The thread of F1, of `severity` and judged by nobody, after `steps`. A small letter is a
 /// decision that the drover passed on, and its capital is one that waits for `S` to send it.
 fn after(severity: Severity, steps: &str) -> Thread {
-    let (_state, repo, space) = found(severity);
+    let found = findings::Finding {
+        id: "F1".to_string(),
+        round: 1,
+        at: 2,
+        reviewer: findings::Reviewer::Standards,
+        file: "work.txt".to_string(),
+        line: 2,
+        end_line: 2,
+        severity,
+        summary: "beta is never read".to_string(),
+        failure_scenario: "a caller that passes beta gets alpha".to_string(),
+        evidence: None,
+        instances: Vec::new(),
+        code: "beta".to_string(),
+        key: "work.txt beta".to_string(),
+        apart: false,
+    };
+    let mut entries = vec![Entry::Finding(found)];
     for (at, step) in (10..).zip(steps.chars()) {
         let decides = |action: &str, relayed: &str| {
             format!(r#"{{"record":"decision","on":"F1","at":{at},"action":"{action}"{relayed}}}"#)
@@ -558,9 +575,9 @@ fn after(severity: Severity, steps: &str) -> Thread {
             'M' => replies("fixed", true),
             step => panic!("`{step}` is no step"),
         };
-        log(&space, &repo, &[&line]);
+        entries.push(serde_json::from_str(&line).unwrap());
     }
-    listed(&space, &repo).remove(0)
+    all(&entries, &BTreeSet::new()).remove(0)
 }
 
 // cspell:ignore LSQA LSQM LSQAL FSQA FSXQA
