@@ -63,6 +63,10 @@ impl FromStr for Severity {
     }
 }
 
+/// The least serious confirmed finding that a worker must fix. `review.must_fix` sets it
+/// once the settings are read.
+pub const MUST_FIX: Severity = Severity::Should;
+
 /// Which of a round's reviewers recorded something. Heelr builds three in. Any other is one
 /// a playbook names, by the name of its file in `reviewers/`.
 ///
@@ -242,6 +246,9 @@ pub struct Vote {
     pub at: u64,
     /// Whether the failure can happen from the code as written.
     pub real: bool,
+    /// Whether the code can't say, so `real` says nothing. `reason` is then what would settle it.
+    #[serde(default)]
+    pub unsure: bool,
     pub reason: String,
     /// Whether the defect was there before the review's base.
     pub pre_existing: bool,
@@ -289,6 +296,14 @@ pub struct Reply {
     pub proposes: Proposal,
     /// What the worker changed, or why it changed nothing.
     pub note: String,
+    /// The commit that holds the fix, in full, when the worker named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(skip))]
+    pub commit: Option<String>,
+    /// Whether it says a finding is fixed that nobody had asked the worker to fix.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(skip))]
+    pub unasked: bool,
 }
 
 /// A reviewer's word that it has finished a round.
@@ -391,6 +406,9 @@ pub enum Verdict {
     PreExisting,
     /// Most verifiers say it can't happen.
     Rejected,
+    /// A verifier said the code can't tell, and the votes still missing can make no majority. The
+    /// engineer decides.
+    CantTell,
     /// Too few verifiers have voted either way. It isn't judged, and it isn't cleared.
     Unverified,
 }
@@ -401,6 +419,7 @@ impl Verdict {
             Self::Confirmed => "confirmed",
             Self::PreExisting => "pre-existing",
             Self::Rejected => "rejected",
+            Self::CantTell => "can't tell",
             Self::Unverified => "not verified",
         }
     }
@@ -451,6 +470,12 @@ impl Judged {
         self.verdict == Verdict::Unverified && self.finding.severity != Severity::Note
     }
 
+    /// What would settle the finding, from each verifier that couldn't tell.
+    pub(crate) fn unsettled_by(&self) -> impl Iterator<Item = &str> {
+        let votes = self.votes.iter().filter(|vote| vote.unsure);
+        votes.map(|vote| vote.reason.as_str())
+    }
+
     /// Whether the worker left the code as it is: its latest reply proposes `wontfix`.
     pub fn declined(&self) -> bool {
         self.replies
@@ -474,7 +499,7 @@ impl Judged {
 }
 
 /// What a reviewer says about one place in the round's snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Report {
     pub reviewer: Reviewer,
     pub file: String,
@@ -488,6 +513,9 @@ pub struct Report {
     pub instances: Vec<String>,
     /// The earlier findings with the same key that this one isn't, by id.
     pub not_same: Vec<String>,
+    /// Finds in the log what the worker says it also fixed, by id. That's a claim, so one of these
+    /// keeps no report of the same defect out.
+    pub marked: fn(&[Entry]) -> BTreeSet<String>,
 }
 
 /// What `heelr review finding` did.
@@ -516,6 +544,9 @@ impl Recorded {
                 let why = match verdict {
                     Verdict::Unverified => {
                         "note from an earlier round, and it's kept for the engineer".to_string()
+                    }
+                    Verdict::CantTell => {
+                        "finding from an earlier round, and it waits for the engineer because a verifier couldn't tell".to_string()
                     }
                     verdict => format!(
                         "finding from an earlier round, and it was {}",
@@ -609,6 +640,10 @@ impl Replied {
     pub fn to_text(&self) -> String {
         let reply = &self.reply;
         match reply.proposes {
+            Proposal::Fixed if reply.unasked => format!(
+                "marked {} fixed, though nobody asked you to fix it: the next round checks it and the engineer still sees it, unless they left it as it is",
+                reply.on
+            ),
             Proposal::Wontfix => format!(
                 "recorded your reply on {}: you propose wontfix, and the engineer decides",
                 reply.on
@@ -622,12 +657,15 @@ impl Replied {
     }
 }
 
-/// The verdict `votes` come to, when `verifiers` were asked. More votes than that count
-/// as they are.
+/// The verdict `votes` come to, when `verifiers` were asked. More votes than that count as they
+/// are. One that can't tell decides nothing while the missing votes could make a majority.
 pub fn verdict(votes: &[Vote], verifiers: usize) -> Verdict {
-    let asked = verifiers.max(votes.len());
-    let real: Vec<&Vote> = votes.iter().filter(|vote| vote.real).collect();
-    let not_real = votes.len() - real.len();
+    let (unsure, told): (Vec<&Vote>, Vec<&Vote>) = votes.iter().partition(|vote| vote.unsure);
+    let asked = verifiers.max(told.len());
+    let real: Vec<&Vote> = told.iter().copied().filter(|vote| vote.real).collect();
+    let not_real = told.len() - real.len();
+    let missing = verifiers.saturating_sub(votes.len());
+    let is_open = (real.len().max(not_real) + missing) * 2 > asked;
     if real.len() * 2 > asked {
         let before = real.iter().filter(|vote| vote.pre_existing).count();
         if before * 2 > real.len() {
@@ -637,6 +675,8 @@ pub fn verdict(votes: &[Vote], verifiers: usize) -> Verdict {
         }
     } else if not_real * 2 > asked {
         Verdict::Rejected
+    } else if !unsure.is_empty() && !is_open {
+        Verdict::CantTell
     } else {
         Verdict::Unverified
     }
@@ -902,9 +942,11 @@ pub fn record(
     space
         .threads(&worktree)
         .append_after(|entries: Vec<Entry>| {
+            let marked = (report.marked)(&entries);
             let earlier: Vec<(String, Verdict)> = findings_of(&entries)
                 .into_iter()
                 .filter(|finding| finding.round < round.n && finding.key == key)
+                .filter(|finding| !marked.contains(&finding.id))
                 .map(|finding| {
                     let verdict = verdict(
                         &votes_on(&entries, &finding.id),
@@ -987,7 +1029,7 @@ pub fn cast(space: &Space, folder: &Path, vote: Vote) -> anyhow::Result<Voted> {
     }
     if vote.reason.trim().is_empty() {
         return Err(Error::FindingIncomplete { what: "reason" }
-            .advise("say why the finding is real, or why it isn't"));
+            .advise("say why the finding is real, why it isn't, or what would settle it"));
     }
     space
         .threads(&worktree)
@@ -1002,56 +1044,52 @@ pub fn cast(space: &Space, folder: &Path, vote: Vote) -> anyhow::Result<Voted> {
     })
 }
 
-/// Records a worker's reply on the finding or the comment with the id `id`: what it
-/// proposes, and a note that says what it changed or why it changed nothing. A reply
-/// closes nothing.
+/// Records `reply`, a worker's on the finding or the comment it names. A reply closes nothing.
+/// `is_unasked` says from the log, which nothing else can write meanwhile, whether it's a mark.
 ///
 /// # Errors
 ///
 /// Returns the errors [`round_of`] does when there's no review to record against. Returns
-/// [`Error::NoComment`] or [`Error::NoFinding`] when nothing has the id `id`,
+/// [`Error::NoComment`] or [`Error::NoFinding`] when nothing has the id it's on,
 /// [`Error::FindingIncomplete`] for an empty note, and [`Error::State`] when the threads can't be
 /// read or written.
-pub fn reply(
+pub(crate) fn record_reply(
     space: &Space,
     folder: &Path,
-    id: &str,
-    proposes: Proposal,
-    note: &str,
-    at: u64,
+    reply: Reply,
+    is_unasked: impl FnOnce(&[Entry]) -> bool,
 ) -> anyhow::Result<Replied> {
     let (worktree, _) = review_of(space, folder)?;
-    let entries = entries(space, &worktree)?;
-    let known = entries.iter().any(|entry| match entry {
-        Entry::Finding(finding) => finding.id == id,
-        Entry::Comment(comment) => comment.id == id,
-        _ => false,
-    });
-    if !known {
-        let id = id.to_string();
-        // A comment's id starts with C, so the error names what the worker meant.
-        return Err(if id.starts_with('C') {
-            Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
-        } else {
-            Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
+    let threads = space.threads(&worktree);
+    threads.append_after(|entries: Vec<Entry>| {
+        let known = entries.iter().any(|entry| match entry {
+            Entry::Finding(finding) => finding.id == reply.on,
+            Entry::Comment(comment) => comment.id == reply.on,
+            _ => false,
         });
-    }
-    if note.trim().is_empty() {
-        return Err(Error::FindingIncomplete { what: "note" }
-            .advise("say what you changed, or why you changed nothing"));
-    }
-    let reply = Reply {
-        on: id.to_string(),
-        at,
-        proposes,
-        note: note.trim().to_string(),
-    };
-    space
-        .threads(&worktree)
-        .append(&Entry::Reply(reply.clone()))?;
-    Ok(Replied {
-        schema: review::SCHEMA,
-        reply,
+        if !known {
+            let id = reply.on;
+            // A comment's id starts with C, so the error names what the worker meant.
+            return Err(if id.starts_with('C') {
+                Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
+            } else {
+                Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
+            });
+        }
+        if reply.note.trim().is_empty() {
+            return Err(Error::FindingIncomplete { what: "note" }
+                .advise("say what you changed, or why you changed nothing"));
+        }
+        let reply = Reply {
+            note: reply.note.trim().to_string(),
+            unasked: is_unasked(&entries),
+            ..reply
+        };
+        let replied = Replied {
+            schema: review::SCHEMA,
+            reply: reply.clone(),
+        };
+        Ok((Some(Entry::Reply(reply)), replied))
     })
 }
 

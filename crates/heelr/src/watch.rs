@@ -10,8 +10,8 @@ use crate::clean;
 use crate::clock::Clock;
 use crate::error::Error;
 use crate::hc::{
-    DEMO_LABEL, Detail, Event, Hc, Line, RUN_LABEL, Role, SILENCE, SPACE_LABEL, live_terminals,
-    space_name, space_of, space_shown,
+    AgentState, DEMO_LABEL, Detail, Event, Hc, Line, RUN_LABEL, Role, SILENCE, SPACE_LABEL,
+    live_terminals, space_name, space_of, space_shown,
 };
 use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
@@ -79,6 +79,13 @@ impl tracker::Runs for Runs<'_> {
             .map_err(|error| self.unread = Some(error))
             .ok()
             .flatten()
+    }
+
+    fn owes(&mut self, run: &str) -> Option<String> {
+        reviewing::owed_by(self.space, run, Some(&AgentState::Done), u64::MAX)
+            .map_err(|error| self.unread = Some(error))
+            .ok()?
+            .map(|owed| owed.to_line())
     }
 
     fn stopped(&mut self, address: &str, turns: u64) -> bool {
@@ -421,6 +428,8 @@ struct Steps {
     started: Vec<String>,
     /// What was confirmed after an approval.
     late: Vec<reviewing::Late>,
+    /// What waits for the engineer in the rounds whose other findings go back.
+    unsettled: Vec<reviewing::Unsettled>,
 }
 
 /// Writes what a step of a review said, keeps what the review still owes, and adds what it
@@ -440,6 +449,7 @@ fn keep(
         closed,
         stuck,
         late,
+        unsettled,
     } = said;
     let (trouble, failed) = before
         .map(|before| (before.trouble, before.failing))
@@ -458,6 +468,7 @@ fn keep(
     }
     steps.closed.extend(closed);
     steps.late.extend(late);
+    steps.unsettled.extend(unsettled);
     match owes {
         Some(owes) => {
             let mut trouble = trouble;
@@ -1475,6 +1486,7 @@ pub fn watch(
                 closed,
                 started,
                 late,
+                unsettled,
             } = std::mem::take(&mut steps);
             for run in started {
                 if let Some(item) = tracker.started_after_all(&run, at) {
@@ -1527,6 +1539,19 @@ pub fn watch(
                     );
                 }
                 if let Some(item) = item {
+                    unwritten.write(&log, Some(&item), &mut journal);
+                    journal.line(&item.to_text());
+                    waits = Waits::Owed;
+                    ended_reviews = true;
+                }
+            }
+            for waiting in unsettled {
+                // News told twice, when the log can't be read, is better than none.
+                let mut told = log
+                    .read::<News>()
+                    .map_or_else(|_| Vec::new(), |log| log.records);
+                told.extend(unwritten.news.iter().cloned());
+                if let Some(item) = tracker.unsettled(waiting, &told, at) {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
                     waits = Waits::Owed;

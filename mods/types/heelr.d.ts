@@ -96,7 +96,8 @@ run: string | null,
 progress: Progress | null, 
 /**
  * The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
- * terminal of the run, and an `approved` one then counts only while its delivery stands.
+ * terminal of the run, and an `approved` one then counts only while its delivery stands. `ready`
+ * is None while the worker has a change to make.
  */
 review_news: Told | null, 
 /**
@@ -333,7 +334,7 @@ fix: string | null, };
 
 export type DoctorOutcome = "ok" | "warn" | "fail" | "skipped";
 
-export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "confirmed-late" | "changes-requested" | "work-sent" | "done" | "drover-ended" | "setting";
+export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "confirmed-late" | "unsettled" | "changes-requested" | "work-sent" | "done" | "drover-ended" | "setting";
 
 export type Logged = { 
 /**
@@ -1139,6 +1140,10 @@ fixed: number,
  */
 no_fix: number, 
 /**
+ * The findings the worker marked fixed with nobody asking.
+ */
+marked: number, 
+/**
  * The threads that still wait for the engineer or the worker.
  */
 open: number, };
@@ -1255,7 +1260,7 @@ finding: Judged | null,
  */
 comment: Comment | null, };
 
-export type ThreadGroup = "decide" | "sending" | "waiting" | "settled";
+export type ThreadGroup = "decide" | "sending" | "marked" | "waiting" | "settled";
 
 export type ThreadTurn = { who: Who, 
 /**
@@ -1381,13 +1386,17 @@ export type Reviewer = string;
 
 export type Severity = "note" | "consider" | "should" | "must";
 
-export type FindingVerdict = "confirmed" | "pre-existing" | "rejected" | "unverified";
+export type FindingVerdict = "confirmed" | "pre-existing" | "rejected" | "cant-tell" | "unverified";
 
 export type Vote = { finding: string, at: number, 
 /**
  * Whether the failure can happen from the code as written.
  */
-real: boolean, reason: string, 
+real: boolean, 
+/**
+ * Whether the code can't say, so `real` says nothing. `reason` is then what would settle it.
+ */
+unsure: boolean, reason: string, 
 /**
  * Whether the defect was there before the review's base.
  */

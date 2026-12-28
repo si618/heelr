@@ -20,7 +20,7 @@ use crate::inbox::{self, Item};
 use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
 use crate::review;
-use crate::reviewing;
+use crate::reviewing::{self, Standing};
 use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
@@ -125,7 +125,8 @@ pub struct Entry {
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
     /// The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
-    /// terminal of the run, and an `approved` one then counts only while its delivery stands.
+    /// terminal of the run, and an `approved` one then counts only while its delivery stands. `ready`
+    /// is None while the worker has a change to make.
     pub review_news: Option<Told>,
     /// Where the review of a worker's run stands, as its pane's header says it. None without a
     /// review, or when it can't be read. Only [`report`] sets it.
@@ -313,7 +314,7 @@ fn review_news<'a>(news: &'a [News], entry: &Entry, started: u64) -> Option<&'a 
     let mut told = news
         .iter()
         .rev()
-        .filter(|told| told.run == run && told.at >= started)
+        .filter(|told| told.run == run && told.at >= started && told.kind != Kind::Unsettled)
         .peekable();
     // A worker started again in a new terminal keeps an approval only while its delivery stands.
     let last = told.peek().copied().filter(|told| {
@@ -480,6 +481,10 @@ fn report_of(
             // A review that can't be read costs the line that says where it stands, and no more.
             let standing =
                 reviewing::standing_of_run(&folder, run, entry.status.as_ref(), at).unwrap_or(None);
+            if standing.as_ref().is_some_and(Standing::is_owed) {
+                let news = &mut entry.review_news;
+                news.take_if(|told| told.news.kind == Kind::Ready);
+            }
             entry.review_line = standing.map(|standing| standing.line);
         }
     }

@@ -52,11 +52,11 @@ Stop at a read whose `base` isn't the base the engineer gave: its reviewer read 
 
 Each of `threads` shows one finding, with its `finding.severity` and its `verdict`, and every one is the read's reviewer's. Stop at a thread whose `finding.reviewer` is another's: the read started a reviewer its playbook didn't name.
 
-Heelr merges findings that start on one line of a file into one thread when the verifiers say they're one defect, and shows only the most serious. So each id in a thread's `merged` is a finding of its own, with no text and no severity in the JSON. Count it with a severity of `unknown`. Work out its verdict from its own votes, with `n` the number the round asked: `confirmed` when more than half of `n` have `real` `true`, or `pre-existing` when most of those have `pre_existing` `true`. `rejected` when more than half of `n` have `real` `false`. Else `unverified`.
+Heelr merges findings that start on one line of a file into one thread when the verifiers say they're one defect, and shows only the most serious. So each id in a thread's `merged` is a finding of its own, with no text and no severity in the JSON. Count it with a severity of `unknown`. Work out its verdict from its own votes, with `n` the number the round asked: `confirmed` when more than half of `n` have `real` `true`, or `pre-existing` when most of those have `pre_existing` `true`. `rejected` when more than half of `n` have `real` `false` and `unsure` `false`. Else `cant-tell` when any has `unsure` `true`, and `unverified` when none has.
 
 For each reviewer, work out:
 
-- **Findings:** by severity, with the merged ones as `unknown`, and by verdict: `confirmed`, `rejected`, `pre-existing`, and `unverified`.
+- **Findings:** by severity, with the merged ones as `unknown`, and by verdict: `confirmed`, `rejected`, `pre-existing`, `cant-tell`, and `unverified`.
 - **Known defects found:** a finding counts when it's on the defect's file, its lines overlap the defect's, and its `failure_scenario` is the same failure. Quote the finding beside each defect. List the defects it missed.
 - **Only this reviewer:** its confirmed findings that no other read matches, by the same three tests.
 - **Tokens and cost:** write `not reported`. When `heelr usage --space <id> --json` exists, fill both from it.
@@ -67,8 +67,8 @@ Write `<trial>/findings.md` first: every finding of every read in one shuffled l
 
 Then write `<trial>/comparison.md`: the change, the base, the date, each limit below, then one row for each reviewer.
 
-| Reviewer | Findings: must, should, consider, note, unknown | Confirmed | Rejected | Pre-existing | Unverified | Known defects found | Only this reviewer | Useful | Tokens | Cost |
-| -------- | ----------------------------------------------- | --------- | -------- | ------------ | ---------- | ------------------- | ------------------ | ------ | ------ | ---- |
+| Reviewer | Findings: must, should, consider, note, unknown | Confirmed | Rejected | Pre-existing | Can't tell | Unverified | Known defects found | Only this reviewer | Useful | Tokens | Cost |
+| -------- | ----------------------------------------------- | --------- | -------- | ------------ | ---------- | ---------- | ------------------- | ------------------ | ------ | ------ | ---- |
 
 Fill `Useful` from `findings.md` once the engineer has graded, or leave it empty when they decline. Under the table, give each known defect with the reviewers that found it.
 

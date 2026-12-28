@@ -22,10 +22,11 @@ pub const KINDS: [Kind; 4] = [
 ];
 
 /// The verdicts a digest counts findings by, in the order it shows them.
-pub const VERDICTS: [Verdict; 4] = [
+pub const VERDICTS: [Verdict; 5] = [
     Verdict::Confirmed,
     Verdict::PreExisting,
     Verdict::Rejected,
+    Verdict::CantTell,
     Verdict::Unverified,
 ];
 
@@ -349,12 +350,12 @@ mod tests {
         let fixing = of_run(&digests, "fix-anchors");
         assert_eq!(fixing.review.as_deref(), Some("fix-anchors"));
         assert_eq!(fixing.rounds, 2);
-        // Confirmed, pre-existing, rejected, not verified.
+        // Confirmed, pre-existing, rejected, can't tell, not verified.
         assert_eq!(
             fixing.findings,
             BTreeMap::from([
-                ("security".to_string(), [0, 1, 1, 0]),
-                ("standards".to_string(), [1, 0, 0, 1]),
+                ("security".to_string(), [0, 1, 1, 0, 0]),
+                ("standards".to_string(), [1, 0, 0, 0, 1]),
             ])
         );
     }

@@ -86,6 +86,7 @@ pub(crate) fn a_finding() -> Report {
         evidence: None,
         instances: Vec::new(),
         not_same: Vec::new(),
+        marked: crate::replies::marked,
     }
 }
 

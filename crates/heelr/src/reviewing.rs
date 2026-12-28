@@ -35,7 +35,7 @@ pub use resume::{at_start, owed_at_start};
 pub use retry::retry;
 pub use settings::verifiers_in;
 pub use standing::Standing;
-pub(crate) use standing::{owed, standing, standing_of_run};
+pub(crate) use standing::{Worker, owed, owed_by, standing, standing_of_run};
 #[cfg(test)]
 pub use turn::turn_ended;
 pub use turn::turn_ended_among;
@@ -69,6 +69,19 @@ pub struct Said {
     pub stuck: Option<Closed>,
     /// What verifiers confirmed after the engineer approved the latest round.
     pub(crate) late: Option<Late>,
+    /// What waits for the engineer in the rounds whose other findings go back to the worker.
+    pub(crate) unsettled: Option<Unsettled>,
+}
+
+/// The findings that a verifier couldn't tell on and the engineer hasn't decided, of each round
+/// whose others go back to the run's worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unsettled {
+    /// The run last delivered in the review's worktree.
+    pub run: String,
+    pub worktree: String,
+    /// Each finding's id, and when it was recorded.
+    pub findings: Vec<(String, u64)>,
 }
 
 /// How a review ended.

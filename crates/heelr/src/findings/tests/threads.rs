@@ -27,6 +27,8 @@ fn reply_records_what_the_worker_proposes_with_its_note() {
         at: 6,
         proposes: Proposal::Wontfix,
         note: "main reads beta".to_string(),
+        commit: None,
+        unasked: false,
     };
     assert_eq!(replied.reply, said);
     let logged = fs::read_to_string(space.threads(&worktree).path()).unwrap();
@@ -48,6 +50,8 @@ fn a_reply_logged_before_comments_could_be_answered_is_still_read() {
         at: 6,
         proposes: Proposal::Fixed,
         note: "reads it".to_string(),
+        commit: None,
+        unasked: false,
     };
     assert_eq!(entry, Entry::Reply(reply));
 }
@@ -85,6 +89,8 @@ fn replied_to_text_says_the_engineer_decides_a_wontfix() {
             at: 6,
             proposes,
             note: "main reads beta".to_string(),
+            commit: None,
+            unasked: false,
         },
     };
 

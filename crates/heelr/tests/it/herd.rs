@@ -118,6 +118,15 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_keep
     let diff: Value = serde_json::from_slice(&diff.stdout).unwrap();
     let threads = diff["threads"].as_array().unwrap();
     let asked_for = threads.iter().find(|thread| thread["id"] == "C1").unwrap();
+    // One finding no verifier could settle, and one the worker marked fixed with nobody asking.
+    for (id, group, state) in [
+        ("F2", "decide", "can't tell"),
+        ("F3", "marked", "the worker marked it fixed"),
+    ] {
+        let thread = threads.iter().find(|thread| thread["id"] == id).unwrap();
+        assert_eq!(thread["group"], group, "{diff:#}");
+        assert_eq!(thread["state"], state, "{diff:#}");
+    }
     let reply = &asked_for["said"][0];
     assert_eq!(reply["did"], "replied `fixed`", "{diff:#}");
     assert_eq!(reply["body"], "added a seventh step", "{diff:#}");

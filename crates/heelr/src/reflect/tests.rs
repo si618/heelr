@@ -536,8 +536,8 @@ fn digest_section_gives_each_line_that_states_a_fact_an_id_and_counts_them() {
         review: Some("fix-anchors".to_string()),
         rounds: 1,
         findings: [
-            ("security".to_string(), [1, 0, 2, 0]),
-            ("standards".to_string(), [0, 1, 0, 0]),
+            ("security".to_string(), [1, 0, 2, 0, 0]),
+            ("standards".to_string(), [0, 1, 0, 0, 0]),
         ]
         .into(),
         wontfix: vec![digest::Wontfix {
@@ -563,8 +563,8 @@ fn digest_section_gives_each_line_that_states_a_fact_an_id_and_counts_them() {
     assert_eq!(ids, ["1", "2", "3", "4", "5"]);
     for line in [
         "- **Review:** **D1**, `fix-anchors`, 1 round",
-        "  | **D2** | `security` | 1 | 0 | 2 | 0 |",
-        "  | **D3** | `standards` | 0 | 1 | 0 | 0 |",
+        "  | **D2** | `security` | 1 | 0 | 2 | 0 | 0 |",
+        "  | **D3** | `standards` | 0 | 1 | 0 | 0 | 0 |",
         "  - **D4**, on `F1`: by design",
         "  - **D5**, round 1, `adversary`: no brief",
     ] {

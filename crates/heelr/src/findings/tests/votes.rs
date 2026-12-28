@@ -154,3 +154,103 @@ fn ask_records_a_rounds_count_once_and_the_latest_decides() {
     assert_eq!(raised, Verdict::Unverified);
     assert_eq!(lowered, Verdict::Confirmed);
 }
+
+#[test]
+fn verdict_is_cant_tell_only_once_the_missing_votes_can_make_no_majority() {
+    let unsure = || Vote {
+        unsure: true,
+        ..a_vote(false, false)
+    };
+    let (yes, no) = (|| a_vote(true, false), || a_vote(false, false));
+    let cases = [
+        // Every vote is in.
+        (vec![unsure()], 1, Verdict::CantTell),
+        (vec![yes(), no(), unsure()], 3, Verdict::CantTell),
+        (vec![unsure(), unsure(), no()], 3, Verdict::CantTell),
+        (vec![yes(), unsure(), yes()], 3, Verdict::Confirmed),
+        (vec![no(), unsure(), no()], 3, Verdict::Rejected),
+        // The missing votes could decide.
+        (vec![unsure()], 3, Verdict::Unverified),
+        (vec![yes(), unsure()], 3, Verdict::Unverified),
+        (vec![no(), unsure()], 3, Verdict::Unverified),
+        (vec![yes(), no()], 3, Verdict::Unverified),
+        // The missing votes couldn't.
+        (vec![unsure()], 2, Verdict::CantTell),
+        (vec![unsure(), unsure()], 3, Verdict::CantTell),
+        // More voted than were asked.
+        (vec![unsure(), yes()], 1, Verdict::Confirmed),
+        (vec![unsure(), unsure()], 1, Verdict::CantTell),
+        (vec![yes(), no(), unsure()], 1, Verdict::CantTell),
+    ];
+
+    for (votes, asked, expected) in cases {
+        assert_eq!(verdict(&votes, asked), expected, "{asked} asked: {votes:?}");
+    }
+}
+
+#[test]
+fn a_vote_that_cant_tell_settles_the_finding_for_verifiers_and_later_rounds() {
+    let (_state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(2), 5).unwrap();
+
+    let voted = cant_tell(&space, repo.path(), "F1", "run it in fish", 6);
+    let waits = threads_waiting(&space, &repo);
+    fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 7).unwrap();
+    let again = record(&space, repo.path(), None, report(2), 8).unwrap();
+
+    assert_eq!(
+        voted.to_text(),
+        "recorded a vote on F1: it's can't tell after 1 vote"
+    );
+    assert_eq!(waits, 0);
+    assert_eq!(again.known, Some(("F1".to_string(), Verdict::CantTell)));
+    assert!(
+        again.to_text().starts_with(
+            "not recorded: F1 is the same finding from an earlier round, and it waits for the engineer because a verifier couldn't tell. "
+        ),
+        "{}",
+        again.to_text()
+    );
+}
+
+#[test]
+fn a_finding_whose_missing_vote_could_decide_is_asked_about_again_in_the_next_round() {
+    let (_state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(2), 5).unwrap();
+    ask(&space, &name_of(&repo), 1, 3).unwrap();
+
+    vote(&space, repo.path(), "F1", true, "traced it", false, 6).unwrap();
+    let voted = cant_tell(&space, repo.path(), "F1", "run it in fish", 6);
+    let waits = threads_waiting(&space, &repo);
+    fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 7).unwrap();
+    let again = record(&space, repo.path(), None, report(2), 8).unwrap();
+
+    let line = "recorded a vote on F1: it's not verified after 2 votes";
+    assert_eq!(voted.to_text(), line);
+    assert_eq!(waits, 1);
+    assert_eq!(
+        again.finding.map(|finding| finding.id),
+        Some("F2".to_string())
+    );
+}
+
+/// How many threads of round 1 still wait for a verifier.
+fn threads_waiting(space: &Space, repo: &TempDir) -> usize {
+    let (threads, _) = super::super::threads(space, &name_of(repo), 1).unwrap();
+    threads.iter().filter(|it| it.awaits_verdict()).count()
+}
+
+#[test]
+fn a_vote_written_before_a_verifier_could_say_it_cant_tell_reads_as_it_did() {
+    let line =
+        r#"{"record":"vote","finding":"F1","at":2,"real":false,"reason":"r","pre_existing":false}"#;
+
+    let vote = match serde_json::from_str(line).unwrap() {
+        Entry::Vote(vote) => vote,
+        other => panic!("{other:?}"),
+    };
+
+    assert_eq!(verdict(&[vote], 1), Verdict::Rejected);
+}
