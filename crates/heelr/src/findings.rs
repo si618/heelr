@@ -300,8 +300,7 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(skip))]
     pub commit: Option<String>,
-    /// Whether it says a finding is fixed that nobody had asked the worker to fix. A log written
-    /// before Heelr told the two apart never says so.
+    /// Whether it says a finding is fixed that nobody had asked the worker to fix.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(skip))]
     pub unasked: bool,
