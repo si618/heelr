@@ -580,9 +580,23 @@ impl Thread {
         self.group == Group::Decide && self.is_open_as(Verdict::CantTell)
     }
 
-    /// Whether it waits for the engineer because no verifier judged it.
+    /// Whether no verifier judged it and the engineer still has to decide it, which a question
+    /// of theirs doesn't.
     pub(crate) fn lacks_verdict(&self) -> bool {
-        self.group == Group::Decide && self.is_open_as(Verdict::Unverified)
+        let waits = match self.group {
+            Group::Decide => true,
+            Group::Waiting => !self.owed && !self.fixed && !self.is_decided_last(),
+            _ => false,
+        };
+        waits && self.is_open_as(Verdict::Unverified)
+    }
+
+    /// Whether a decision is the last thing the engineer said in it, themselves or through the
+    /// drover, with no question after.
+    fn is_decided_last(&self) -> bool {
+        let last = self.said.iter().rfind(|said| said.who != Who::Worker);
+        let decided = self.decision.as_ref().map(|made| made.made.at);
+        decided.is_some() && last.map(|said| said.at) == decided
     }
 
     /// Whether the engineer decided what a verifier couldn't tell on, and hasn't sent it.

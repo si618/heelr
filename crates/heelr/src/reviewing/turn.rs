@@ -256,7 +256,7 @@ mod tests {
     use crate::review;
     use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
     use crate::state::write_whole;
-    use crate::threads::fixture::decide;
+    use crate::threads::fixture::{decide, log};
     use std::collections::BTreeSet;
 
     #[test]
@@ -1485,6 +1485,43 @@ mod tests {
         assert_eq!(close(ends_unverified(Consider, None)), Some(Close::Ready));
         let left = ends_unverified(Must, Some(Action::Leave));
         assert_eq!(close(left), Some(Close::Ready));
+    }
+
+    #[test]
+    fn turn_ended_stops_for_what_nobody_verified_and_the_engineer_only_asked_about() {
+        let asked = r#"{"record":"follow-up","on":"F1","at":4,"body":"Is it real?","asked":true}"#;
+        let ends = |handled: &dyn Fn(&Space, &TempDir)| {
+            let (_state, repo, space) = reviewed();
+            deliver(&space, Some(repo.path()));
+            findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+            findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+            log(&space, &repo, &[asked]);
+            handled(&space, &repo);
+            include_and_find_nothing(&space, &repo, 9);
+            turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 10).closed
+        };
+        let answers = |space: &Space, repo: &TempDir| {
+            let says = Proposal::Answered;
+            reply_as_asked(space, repo.path(), "F1", says, "it is", 5).unwrap();
+        };
+
+        let stopped = closed(
+            Close::Stopped,
+            "round 2 found nothing to fix, 1 finding still open, and no verifier judged F1",
+        );
+        assert_eq!(ends(&|_, _| ()), stopped);
+        assert_eq!(ends(&answers), stopped);
+        let leaves = |space: &Space, repo: &TempDir| {
+            let told = r#"{"record":"decision","on":"F1","at":8,"action":"leave","relayed":{"round":1,"passed_on":true}}"#;
+            log(space, repo, &[told]);
+        };
+        let asks_again = |space: &Space, repo: &TempDir| {
+            leaves(space, repo);
+            log(space, repo, &[&asked.replace("\"at\":4", "\"at\":9")]);
+        };
+        let close = |ended: Option<Closed>| ended.map(|it| it.close);
+        assert_eq!(close(ends(&leaves)), Some(Close::Ready));
+        assert_eq!(close(ends(&asks_again)), Some(Close::Stopped));
     }
 
     #[test]
