@@ -1493,6 +1493,25 @@ export function receiptCloses({ result }, diff) {
 }
 
 /**
+ * What the page of the whole change says while no thread is on it. A settled thread shows in
+ * its own round, so the page names the rounds that hold some.
+ * @param {ReviewDiff} diff
+ */
+function nothingSaid(diff) {
+  const settled = (diff.rounds ?? [])
+    .map(({ n, fixed, no_fix }) => ({ n, count: fixed + no_fix }))
+    .filter(({ n, count }) => n !== diff.round && count > 0)
+    .map(({ n, count }) => `${count} in round ${n}`);
+  return settled.length === 0
+    ? ["Nothing is said about the whole change yet"]
+    : [
+        "Nothing is open on the whole change",
+        `Settled: ${listed(settled)}`,
+        "To see them, choose the round above, or press o",
+      ];
+}
+
+/**
  * What the header says: heelr's line of where the review stands, and in `tooltip` the round's
  * size, what came after the last round, and who read it too.
  * @param {ReviewDiff} diff
@@ -2092,13 +2111,11 @@ export function filePage(diff, path, view) {
     const said =
       notes.length > 0
         ? notes
-        : [
-            {
-              key: "message",
-              kind: "message",
-              text: "Nothing is said about the whole change yet",
-            },
-          ];
+        : nothingSaid(diff).map((text, n) => ({
+            key: `message${n || ""}`,
+            kind: "message",
+            text,
+          }));
     return said.map((item) => ({ ...item, path: "" }));
   }
   const all = fold(

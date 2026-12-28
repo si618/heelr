@@ -4353,6 +4353,23 @@ test("filePage puts a file's own threads first, and says when the whole change h
       path: "",
     },
   ]);
+  const rounds = [
+    { n: 1, fixed: 1, no_fix: 1 },
+    { n: 2, fixed: 0, no_fix: 0 },
+    { n: 3, fixed: 0, no_fix: 1 },
+    { n: 4, fixed: 2, no_fix: 0 },
+  ];
+  const later = { ...diff([changed], []), round: 4, rounds };
+  const said = filePage(later, null, view());
+  assert.deepEqual(
+    said.map((item) => item.text),
+    [
+      "Nothing is open on the whole change",
+      "Settled: 2 in round 1 and 1 in round 3",
+      "To see them, choose the round above, or press o",
+    ],
+  );
+  assert.equal(new Set(said.map((item) => item.key)).size, 3);
 });
 
 test("noteKey is the key of the row a page draws for a thread", () => {
