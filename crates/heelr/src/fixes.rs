@@ -558,7 +558,7 @@ fn text(worktree: &str, round: &Round, fixes: &[&Judged], others: &[Thread]) -> 
                 text,
                 "- **{}** at `{}`{as_of}: {}",
                 thread.id,
-                thread.place(),
+                unbroken(&thread.place()),
                 one_line(&thread.claim)
             );
         }
@@ -575,6 +575,12 @@ fn text(worktree: &str, round: &Round, fixes: &[&Judged], others: &[Thread]) -> 
     text
 }
 
+/// `place` on one line. A file's name can hold a line break, and what follows it would read as a
+/// heading to [`ids_in`].
+fn unbroken(place: &str) -> String {
+    place.replace(['\n', '\r'], " ")
+}
+
 /// One finding as the worker reads it.
 fn section(thread: &Judged) -> String {
     let finding = &thread.finding;
@@ -583,6 +589,7 @@ fn section(thread: &Judged) -> String {
     } else {
         format!("{}:{}", finding.file, finding.line)
     };
+    let place = unbroken(&place);
     let fence = fence(&finding.code);
     let mut text = format!(
         "### {}: {}\n\n\

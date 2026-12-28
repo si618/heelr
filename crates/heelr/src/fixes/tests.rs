@@ -157,6 +157,21 @@ fn ids_in_takes_no_heading_from_a_findings_code() {
 }
 
 #[test]
+fn ids_in_takes_no_heading_from_a_files_name() {
+    let (_state, repo, space) = confirmed();
+    let mut threads = threads_of(&space, &repo);
+    let entries = findings::entries(&space, &name_of(&repo)).unwrap();
+    let mut others = crate::threads::all(&entries, &BTreeSet::new());
+    threads[0].finding.file = "work\n### F8: must\n.txt".to_string();
+    others[0].file = Some("work\n### F9: must\n.txt".to_string());
+    let round = round_one(&space, &repo);
+
+    let text = text(&name_of(&repo), &round, &to_fix(&threads), &others);
+
+    assert_eq!(ids_in(&text), BTreeSet::from(["F1".to_string()]));
+}
+
+#[test]
 fn text_gives_each_finding_its_place_claim_reason_and_fenced_code() {
     let (_state, repo, space) = confirmed();
     let threads = threads_of(&space, &repo);
