@@ -181,6 +181,7 @@ import {
   standsAt,
   summaryOf,
   threadButtons,
+  tickArgs,
   wrapped,
   waitingDecision,
 } from "./logic.js";
@@ -4189,6 +4190,39 @@ test("standsAt says when a decision goes, and nothing for one that waits for non
 test("kindRow offers the tick only under a decision to leave that hasn't gone", () => {
   assert.equal(kindRow(decided("fix")), null);
   assert.equal(kindRow(decided("leave", { sent: "S1" })), null);
+  const mine = { ...decided("leave"), finding: null };
+  assert.equal(kindRow(mine), null, "a thread you started");
+  const shown = (extra) => {
+    const row = kindRow(decided("leave", extra));
+    return [row?.kind, row?.buttons.map(({ label }) => label)];
+  };
+  const label = "Don't raise this kind again in this run";
+  assert.deepEqual(shown({ kind: null }), [null, [`☐ ${label}`]]);
+  assert.deepEqual(shown({ kind: "names" }), ["names", [`☑ ${label}`, "Edit"]]);
+});
+
+test("tickArgs ticks a kind with the finding's own words, and takes the tick off", () => {
+  const where = { space: "sp1", folder: "/work" };
+  const off = decided("leave", { note: "too small", kind: null });
+  const on = decided("leave", { note: "too small", kind: "names" });
+
+  const ticks = tickArgs(where, off);
+  const clears = tickArgs(where, on);
+
+  assert.deepEqual(
+    ticks,
+    decideArgs(where, off, "leave", {
+      note: "too small",
+      kind: summaryOf(off),
+    }),
+  );
+  assert.ok(ticks.some((arg) => arg.includes(summaryOf(off))));
+  assert.deepEqual(
+    clears,
+    decideArgs(where, on, "leave", { note: "too small" }),
+  );
+});
+
 test("wrapped starts a row for what the last has no room for, and loses nothing", () => {
   const things = [60, 70, 40, 200, 30].map((width) => ({ width }));
   const widths = (room, gap) =>

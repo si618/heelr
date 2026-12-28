@@ -1207,17 +1207,22 @@ export function standsAt(thread) {
 }
 
 /**
- * The tick under a decision to leave a thread as it is, or null for any other thread. With
- * the tick, nothing of the kind you name is raised again in this run.
+ * The tick under a decision to leave a finding as it is: nothing of the kind it names is
+ * raised again in this run. Null for any other thread, and for one you started.
  * @param {Thread} thread
  */
 export function kindRow(thread) {
   const made = waitingDecision(thread);
-  if (made?.action !== "leave") return null;
-  const label = "Don't raise this kind again in this run";
-  return made.kind
-    ? { on: true, label: `☑ ${label}: ${made.kind}` }
-    : { on: false, label: `☐ ${label}` };
+  if (made?.action !== "leave" || !thread.finding) return null;
+  const { kind } = made;
+  const label = `${kind ? "☑" : "☐"} Don't raise this kind again in this run`;
+  const tick = { name: "tick", label, width: Math.ceil(label.length * 5.3) };
+  return {
+    kind,
+    buttons: kind
+      ? [tick, ...sized([{ name: "kind", label: "Edit" }])]
+      : [tick],
+  };
 }
 
 /**

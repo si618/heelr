@@ -210,6 +210,7 @@ import {
   waitingDecision,
   summaryOf,
   threadButtons,
+  tickArgs,
   wrapped,
   isNamed,
   threadOf,
@@ -1697,18 +1698,20 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Ticks the kind of thing not to raise again, by asking what kind it is, or takes the
-   * tick off.
+   * Does what the click on a kind's row says: ticks it with the finding's own words, takes
+   * the tick off, or opens the words to change.
    * @param {Thread} thread
+   * @param {string} name
    * @param {Context} cx
    */
-  tick(thread, cx) {
+  tick(thread, name, cx) {
     const where = target(props(), spaces());
-    if (!where || !thread.decision) return;
-    const { kind } = thread.decision;
-    if (!kind) return this.write(thread, "kind", summaryOf(thread), cx);
-    const note = ownNote(thread);
-    this.run(cx, where, decideArgs(where, thread, "leave", { note }));
+    if (!where || !thread.decision || this.sending) return;
+    if (name === "kind")
+      return this.write(thread, "kind", thread.decision.kind ?? "", cx);
+    this.run(cx, where, tickArgs(where, thread), (_, error) => {
+      this.notice = error;
+    });
   }
 
   /**
@@ -2805,13 +2808,53 @@ export default class HeelrReview extends View {
         click: mark,
       });
     if (tick)
+      rows.push(
+        ...wrapped(tick.buttons, this.room()).map((buttons, n) => ({
+          key: `kind${n || ""}|${key}`,
+          height: BOX.fold,
+          draw: () =>
+            this.boxRow(
+              `kind${n || ""}|${key}`,
+              BOX.fold,
+              at,
+              t,
+              h_flex()
+                .size_full()
+                .gap(BUTTON_GAP)
+                .items_center()
+                .children(
+                  buttons.map((button) =>
+                    button.name === "tick"
+                      ? line(button.label)
+                          .flex_none()
+                          .w(button.width)
+                          .cursor_pointer()
+                      : this.push(button.label, t, null, button),
+                  ),
+                ),
+            ),
+          click: (/** @type {Context} */ cx) => {
+            const button = buttonAt(buttons, this.pointer, inner);
+            if (button) this.tick(thread, button.name, cx);
+          },
+        })),
+      );
+    if (tick?.kind) {
+      const words = laid([{ label: "Not raised again", text: tick.kind }]);
       rows.push({
-        key: `kind|${key}`,
-        height: BOX.fold,
+        key: `kind-words|${key}`,
+        height: detailHeight(words),
         draw: () =>
-          this.boxRow(`kind|${key}`, BOX.fold, at, t, line(tick.label)),
-        click: (cx) => this.tick(thread, cx),
+          this.boxRow(
+            `kind-words|${key}`,
+            detailHeight(words),
+            at,
+            t,
+            this.parts(words, `kind-words|${key}`, t),
+          ),
+        click: mark,
       });
+    }
     const mode = this.mode;
     if (mode && "id" in mode && isNamed(thread, mode.id))
       rows.push(...this.composerRows(mode, t, at.marked));
