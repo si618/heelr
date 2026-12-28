@@ -13,7 +13,7 @@
 //! which field names that repository. The record Claude Code 2.1.351 writes gives
 //! `projectPath` on each `project` install, so that's what's read for a `project` or a
 //! `local` install, and an install that gives none, or has another scope, might or might
-//! not be the drover's.
+//! not be the agent's.
 
 use std::cell::OnceCell;
 use std::fs;
@@ -54,7 +54,7 @@ enum Scope {
     Unknown,
 }
 
-/// Whether a plugin provides a skill for a drover's folder.
+/// Whether a plugin provides a skill for an agent's folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Provides {
     No,
@@ -64,7 +64,7 @@ pub(super) enum Provides {
 }
 
 impl Plugin {
-    /// Whether the plugin provides `skill` to a drover that starts in `start`: an install
+    /// Whether the plugin provides `skill` to an agent that starts in `start`: an install
     /// for it has a folder of skills that holds `<skill>/SKILL.md`, or is itself the folder
     /// `<skill>` holding `SKILL.md`. A `user` install is for every folder. A `project` or
     /// `local` install with a `projectPath` is for `start` when `start` is that path or a

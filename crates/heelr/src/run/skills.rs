@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use super::{Started, template_of};
-use crate::skills::{self, Places};
+use crate::skills::{self, Places, Skills};
 use crate::stamp;
 use crate::state::{Platform, Space};
 
@@ -13,44 +13,71 @@ use crate::state::{Platform, Space};
 /// `templates/heelr-drover.md` shows the drover the same line.
 const LINE: &str = "Skills to load first:";
 
-/// Whether `brief` has a [`LINE`] that names one of `skills`, or says that none applies.
-/// A skill's name anywhere else counts for nothing, because many are ordinary words.
-fn settles(brief: &str, skills: &[String]) -> bool {
-    brief.lines().any(|line| {
+/// The skills of `playbook` that a [`LINE`] of `brief` names, or `None` when one says that no
+/// skill applies. A name anywhere else counts for nothing, because many are ordinary words.
+fn named_in(brief: &str, playbook: &[String]) -> Option<Vec<String>> {
+    let mut found = Vec::new();
+    for line in brief.lines() {
         let line = line.replace(['*', '`'], "");
-        let Some(named) = line
+        let Some(names) = line
             .trim_start_matches(['-', ' ', '\t'])
             .strip_prefix(LINE)
             .map(|rest| rest.trim().trim_end_matches('.'))
         else {
-            return false;
+            continue;
         };
-        let first = named.split(|c: char| c.is_whitespace() || ",.;:".contains(c));
-        first.take(1).any(|word| word.eq_ignore_ascii_case("none"))
-            || named.split(',').any(|name| {
-                // Claude Code lists a plugin's skill as `<plugin>:<skill>`.
-                let name = name.trim().rsplit(':').next().unwrap_or_default();
-                skills.iter().any(|skill| skill == name)
-            })
-    })
+        let mut words = names.split(|c: char| c.is_whitespace() || ",.;:".contains(c));
+        if words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("none"))
+        {
+            return None;
+        }
+        // Claude Code lists a plugin's skill as `<plugin>:<skill>`.
+        let names = names.split(',').filter_map(|name| name.rsplit(':').next());
+        found.extend(
+            names
+                .map(|name| name.trim().to_string())
+                .filter(|name| playbook.contains(name)),
+        );
+    }
+    Some(found)
 }
 
 /// The warning for the run `started` in `space`, when the worker can load skills that the
-/// space's playbook names and the brief doesn't say which. `None` also when that can't be told.
+/// space's playbook names and the brief names none of those. `None` also when that can't be told.
 fn warning(
     space: &Space,
     started: &Started,
     templates: Option<&Path>,
     places: &Places,
 ) -> Option<String> {
-    let skills = skills::loadable(space, template_of(space), templates, places);
-    let brief = fs::read_to_string(&started.brief).ok()?;
-    if skills.is_empty() || settles(&brief, &skills) {
+    let skills = skills::of_template(space, template_of(space), templates, places)?;
+    let Skills::Checked { named, unavailable } = skills else {
+        return None;
+    };
+    let brief = named_in(&fs::read_to_string(&started.brief).ok()?, &named)?;
+    let mut can = named;
+    can.retain(|skill| unavailable.iter().all(|it| it.skill != *skill));
+    if can.is_empty() || brief.iter().any(|skill| can.contains(skill)) {
         return None;
     }
+    let wrong = if brief.is_empty() {
+        format!("the brief has no line `{LINE} <names>` that names a skill of the space's playbook")
+    } else {
+        let why: Vec<String> = unavailable
+            .iter()
+            .filter(|it| brief.contains(&it.skill))
+            .map(ToString::to_string)
+            .collect();
+        format!(
+            "of the playbook's skills, the brief names only ones the worker might not load: {}",
+            why.join("; ")
+        )
+    };
     Some(format!(
-        "the brief has no line `{LINE} <names>` that names a skill of the space's playbook, and the worker can load `{}`. Send it the ones its stage needs: `hc send {} 'Load these skills before you go on: <names>'`. When none applies, send nothing, and give such a brief the line `{LINE} none`",
-        skills.join("`, `"),
+        "{wrong}. The worker can load `{}`. Send it the ones its stage needs: `hc send {} 'Load these skills before you go on: <names>'`. When none applies, send nothing, and give such a brief the line `{LINE} none`",
+        can.join("`, `"),
         started.address
     ))
 }
@@ -132,7 +159,7 @@ mod tests {
             write(&self.started.brief, brief);
             let places = Places {
                 config: Some(self.dir.path().join("claude")),
-                plugins: None,
+                plugins: Some(self.dir.path().join("plugins")),
                 start: self.dir.path().join("work"),
                 home: None,
                 windows: false,
@@ -155,7 +182,7 @@ mod tests {
         assert_eq!(
             warning.as_deref(),
             Some(
-                "the brief has no line `Skills to load first: <names>` that names a skill of the space's playbook, and the worker can load `plan`, `tdd`. Send it the ones its stage needs: `hc send t99 'Load these skills before you go on: <names>'`. When none applies, send nothing, and give such a brief the line `Skills to load first: none`"
+                "the brief has no line `Skills to load first: <names>` that names a skill of the space's playbook. The worker can load `plan`, `tdd`. Send it the ones its stage needs: `hc send t99 'Load these skills before you go on: <names>'`. When none applies, send nothing, and give such a brief the line `Skills to load first: none`"
             )
         );
     }
@@ -185,11 +212,41 @@ mod tests {
             "Skills to load first: planning, plan the work",
             "Skills to load first:\nplan",
             "See the line Skills to load first: plan",
-            // The worker can't load it, so it has none it can.
-            "Skills to load first: tdd",
         ] {
             assert!(home.warning(brief).is_some(), "{brief}");
         }
+    }
+
+    #[test]
+    fn warning_says_why_a_skill_the_brief_names_might_not_load() {
+        let home = Home::new(&["plan"]);
+        let plugin = home.dir.path().join("plugin");
+        write(&plugin.join("skills/testing/SKILL.md"), "A skill.\n");
+        let installs = serde_json::json!([{"scope": "project", "installPath": plugin}]);
+        write(
+            &home.dir.path().join("plugins/installed_plugins.json"),
+            &serde_json::json!({"plugins": {"kit@market": installs}}).to_string(),
+        );
+
+        for (names, why) in [
+            (
+                "tdd",
+                "load: `tdd` isn't installed. The worker can load `plan`.",
+            ),
+            (
+                "testing",
+                "load: `testing` comes from the plugin `kit@market`, and",
+            ),
+            (
+                "testing, tdd",
+                "; `tdd` isn't installed. The worker can load `plan`.",
+            ),
+        ] {
+            let warning = home.warning(&format!("{LINE} {names}")).unwrap();
+            assert!(warning.contains(why), "{names}: {warning}");
+            assert!(!warning.contains("has no line"), "{names}: {warning}");
+        }
+        assert_eq!(home.warning(&format!("{LINE} tdd, plan")), None);
     }
 
     #[test]

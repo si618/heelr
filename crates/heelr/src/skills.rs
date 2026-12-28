@@ -18,7 +18,7 @@
 //! <https://code.claude.com/docs/en/settings> on 2026-12-17, for Claude Code 2.1.351.
 
 use std::cell::OnceCell;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -73,11 +73,11 @@ pub enum Skills {
         named: Vec<String>,
         unavailable: Vec<Unavailable>,
     },
-    /// The drover doesn't run Claude Code, or what it runs isn't known.
+    /// The template doesn't run Claude Code, or what it runs isn't known.
     Skipped { reason: String },
 }
 
-/// A skill the drover's agent can't load, and why.
+/// A skill the drover's or the worker's agent can't load, or might not, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unavailable {
     pub skill: String,
@@ -103,6 +103,34 @@ pub enum Why {
     PluginScope { plugin: String },
 }
 
+impl fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let skill = &self.skill;
+        match &self.why {
+            Why::NotInstalled => write!(f, "`{skill}` isn't installed"),
+            Why::NotFound { record } => write!(
+                f,
+                "`{skill}` isn't in a skills folder, and {} couldn't be read, so a plugin might provide it",
+                record.display()
+            ),
+            Why::PluginScope { plugin } => write!(
+                f,
+                "`{skill}` comes from the plugin `{plugin}`, and its install record doesn't say it's for this repository, so it might not load"
+            ),
+            Why::PluginOff { plugin, file } => write!(
+                f,
+                "`{skill}` comes from the plugin `{plugin}`, which `enabledPlugins` turns off in {}",
+                file.display()
+            ),
+            Why::TurnedOff { file, value } => write!(
+                f,
+                "`{skill}` is turned off, set to `{value}` in `skillOverrides` in {}",
+                file.display()
+            ),
+        }
+    }
+}
+
 impl Skills {
     /// Whether anything needs the engineer: a skill the agent can't load.
     pub fn warns(&self) -> bool {
@@ -125,32 +153,7 @@ impl Skills {
                     if unavailable.len() == 1 { "it" } else { "them" }
                 );
                 for skill in unavailable {
-                    let _ = match &skill.why {
-                        Why::NotInstalled => write!(text, " `{}` isn't installed;", skill.skill),
-                        Why::NotFound { record } => write!(
-                            text,
-                            " `{}` isn't in a skills folder, and {} couldn't be read, so a plugin might provide it;",
-                            skill.skill,
-                            record.display()
-                        ),
-                        Why::PluginScope { plugin } => write!(
-                            text,
-                            " `{}` comes from the plugin `{plugin}`, and its install record doesn't say it's for this repository, so it might not load;",
-                            skill.skill
-                        ),
-                        Why::PluginOff { plugin, file } => write!(
-                            text,
-                            " `{}` comes from the plugin `{plugin}`, which `enabledPlugins` turns off in {};",
-                            skill.skill,
-                            file.display()
-                        ),
-                        Why::TurnedOff { file, value } => write!(
-                            text,
-                            " `{}` is turned off, set to `{value}` in `skillOverrides` in {};",
-                            skill.skill,
-                            file.display()
-                        ),
-                    };
+                    let _ = write!(text, " {skill};");
                 }
                 text.pop();
                 text
@@ -243,27 +246,8 @@ pub fn of_space(space: &Space, templates: Option<&Path>, places: &Places) -> Opt
     of_template(space, DROVER_TEMPLATE, templates, places)
 }
 
-/// The skills the space's copy of its playbook names that the agent the template `name` runs
-/// can load, in the playbook's order. Empty too when that can't be checked.
-pub(crate) fn loadable(
-    space: &Space,
-    name: &str,
-    templates: Option<&Path>,
-    places: &Places,
-) -> Vec<String> {
-    let Some(Skills::Checked {
-        mut named,
-        unavailable,
-    }) = of_template(space, name, templates, places)
-    else {
-        return Vec::new();
-    };
-    named.retain(|skill| unavailable.iter().all(|it| it.skill != *skill));
-    named
-}
-
 /// [`of_space`] for the agent that the template `name` runs.
-fn of_template(
+pub(crate) fn of_template(
     space: &Space,
     name: &str,
     templates: Option<&Path>,
@@ -471,7 +455,7 @@ fn plain(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-/// The folders Claude Code loads skills from, for a drover that starts in `start`: the
+/// The folders Claude Code loads skills from, for an agent that starts in `start`: the
 /// personal one, then `.claude/skills/` from the start folder up to the repository's
 /// root, a folder that holds `.git`.
 fn skill_folders(places: &Places) -> Vec<PathBuf> {
@@ -511,7 +495,7 @@ fn settings_files(places: &Places) -> Vec<PathBuf> {
     files
 }
 
-/// The folder whose `.claude/settings.local.json` Claude Code reads for a drover that
+/// The folder whose `.claude/settings.local.json` Claude Code reads for an agent that
 /// starts in a folder of a git repository other than its root: the repository's root, or
 /// for a worktree the main checkout's root. Claude Code still reads a local file in the
 /// start folder, and the root's value wins. `None` outside a repository, at the root, in a
