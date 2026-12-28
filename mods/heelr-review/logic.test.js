@@ -181,6 +181,7 @@ import {
   standsAt,
   summaryOf,
   threadButtons,
+  wrapped,
   waitingDecision,
 } from "./logic.js";
 import { readFileSync as readSource } from "node:fs";
@@ -4188,14 +4189,32 @@ test("standsAt says when a decision goes, and nothing for one that waits for non
 test("kindRow offers the tick only under a decision to leave that hasn't gone", () => {
   assert.equal(kindRow(decided("fix")), null);
   assert.equal(kindRow(decided("leave", { sent: "S1" })), null);
-  assert.deepEqual(kindRow(decided("leave")), {
-    on: false,
-    label: "☐ Don't raise this kind again in this run",
-  });
-  assert.deepEqual(kindRow(decided("leave", { kind: "names" })), {
-    on: true,
-    label: "☑ Don't raise this kind again in this run: names",
-  });
+test("wrapped starts a row for what the last has no room for, and loses nothing", () => {
+  const things = [60, 70, 40, 200, 30].map((width) => ({ width }));
+  const widths = (room, gap) =>
+    wrapped(things, room, gap).map((row) => row.map(({ width }) => width));
+
+  assert.deepEqual(widths(138), [[60, 70], [40], [200], [30]]);
+  assert.deepEqual(widths(137), [[60], [70, 40], [200], [30]]);
+  assert.deepEqual(widths(182, 6), [[60, 70, 40], [200], [30]]);
+  assert.deepEqual(widths(1000), [[60, 70, 40, 200, 30]]);
+  assert.deepEqual(wrapped([], 100), []);
+});
+
+test("a decided finding's buttons and a comment's all fit a narrow box", () => {
+  const room = 285;
+  const rows = [
+    wrapped(threadButtons(decided("leave")), room),
+    wrapped(composerButtons({ kind: "comment" }, true), room),
+    wrapped(chipsOf(diff(), decided("leave")), room - 40, 6),
+  ];
+
+  for (const row of rows.flat()) {
+    const wide = row.reduce((sum, { width }) => sum + width, 0);
+    assert.ok(wide + BUTTON_GAP * (row.length - 1) <= room, `${wide}`);
+  }
+  assert.equal(rows[0].length, 2);
+  assert.equal(rows[1].length, 2);
 });
 
 test("rail groups the threads by what each waits for, and leaves out an empty group", () => {

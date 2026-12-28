@@ -210,6 +210,7 @@ import {
   waitingDecision,
   summaryOf,
   threadButtons,
+  wrapped,
   isNamed,
   threadOf,
 } from "./logic.js";
@@ -293,7 +294,10 @@ const SIDE_ROW = 28;
 
 // How high the rows of a thread's box are: the chips, with the space over the box, the
 // buttons, and a closed fold or the tick.
-const BOX = { top: 34, buttons: 36, fold: 26, under: 8 };
+const BOX = { top: 34, chips: 24, buttons: 36, fold: 26, under: 8 };
+
+// The space between two chips.
+const CHIP_GAP = 6;
 
 // The radius of a box's corners.
 const CORNER = 8;
@@ -2167,10 +2171,10 @@ export default class HeelrReview extends View {
     const alone = marked === undefined;
     const at = { marked: marked ?? true, indent: BOX_LEFT };
     const buttons = composerButtons(mode, this.offered() !== null);
-    const error = this.composerErrors(this.width - BOX_INNER - 25);
+    const error = this.composerErrors(this.room());
     const text =
       typedHeight(this.typedText, this.pane) + COMPOSER_PAD + (alone ? 6 : 0);
-    const foot = COMPOSER_BUTTONS + (alone ? BOX.under : 0);
+    const lines = wrapped(buttons, this.room());
     return [
       {
         key: "composer",
@@ -2200,23 +2204,33 @@ export default class HeelrReview extends View {
             },
           ]
         : []),
-      {
-        key: "composer-buttons",
-        height: foot,
-        draw: () =>
-          this.boxRow(
-            "composer-buttons-row",
-            foot,
-            { ...at, last: alone },
-            t,
-            this.composerFoot(mode, buttons, t, false),
-          ),
-        click: (/** @type {Context} */ cx) => {
-          const button = buttonAt(buttons, this.pointer, BOX_INNER);
-          if (button) this.send(button.name, cx);
-        },
-      },
+      ...lines.map((line, n) => {
+        const last = n === lines.length - 1;
+        const key = last ? "composer-buttons" : `composer-buttons|${n}`;
+        const height = COMPOSER_BUTTONS + (last && alone ? BOX.under : 0);
+        return {
+          key,
+          height,
+          draw: () =>
+            this.boxRow(
+              `${key}-row`,
+              height,
+              { ...at, last: last && alone },
+              t,
+              this.composerFoot(mode, line, t, false, last),
+            ),
+          click: (/** @type {Context} */ cx) => {
+            const button = buttonAt(line, this.pointer, BOX_INNER);
+            if (button) this.send(button.name, cx);
+          },
+        };
+      }),
     ];
+  }
+
+  // How wide a row of buttons in a thread's box can be.
+  room() {
+    return this.width - BOX_INNER - 25;
   }
 
   /**
@@ -2245,13 +2259,14 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The composer's buttons, and beside them what it's for.
+   * A row of the composer's buttons, and beside the last of them what it's for.
    * @param {Mode} mode
    * @param {ReturnType<typeof composerButtons>} buttons
    * @param {Theme} t
    * @param {boolean} live Whether each button takes its own click, as one outside a list can.
+   * @param {boolean} last Whether it's the last row.
    */
-  composerFoot(mode, buttons, t, live) {
+  composerFoot(mode, buttons, t, live, last) {
     const round = this.diff?.round ?? 0;
     const thread = this.composedIn(mode);
     const place = this.place ?? (thread ? placeFor(thread) : placeOfFile(null));
@@ -2265,7 +2280,7 @@ export default class HeelrReview extends View {
       ),
     );
     return h_flex()
-      .id("composer-buttons")
+      .id(`composer-buttons-${buttons[0].name}`)
       .w_full()
       .h(COMPOSER_BUTTONS)
       .flex_none()
@@ -2281,28 +2296,30 @@ export default class HeelrReview extends View {
           ),
         ),
       )
-      .when(this.sending, (el) => el.child(spinner(t)))
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_size(11)
-          .text_color(t.muted)
-          .child(
-            this.sending
-              ? "Sending"
-              : composerLine(
-                  mode,
-                  says,
-                  this.place,
-                  staleSuggestion(
-                    this.input.value(),
-                    this.suggested?.place ?? null,
+      .when(last && this.sending, (el) => el.child(spinner(t)))
+      .when(last, (el) =>
+        el.child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .truncate()
+            .text_size(11)
+            .text_color(t.muted)
+            .child(
+              this.sending
+                ? "Sending"
+                : composerLine(
+                    mode,
+                    says,
                     this.place,
+                    staleSuggestion(
+                      this.input.value(),
+                      this.suggested?.place ?? null,
+                      this.place,
+                    ),
                   ),
-                ),
-          ),
+            ),
+        ),
       );
   }
 
@@ -2389,7 +2406,11 @@ export default class HeelrReview extends View {
       .when(error.length > 0, (el) =>
         el.child(this.composerError(error, t).mt(8)),
       )
-      .child(this.composerFoot(mode, buttons, t, true));
+      .children(
+        wrapped(buttons, this.width - 24).map((line, n, lines) =>
+          this.composerFoot(mode, line, t, true, n === lines.length - 1),
+        ),
+      );
   }
 
   /**
@@ -2674,41 +2695,62 @@ export default class HeelrReview extends View {
         .text_size(12)
         .text_color(t.muted)
         .child(text);
+    // The chips go under each other from where the first starts, after the box's mark and id.
+    const lead = 18 + id.length * 8;
+    const chipRoom = this.room() - lead - CHIP_GAP;
+    const chipped = wrapped(chipsOf(diff, thread), chipRoom, CHIP_GAP);
+    const chipLines = chipped.length > 0 ? chipped : [[]];
     /** @type {Line[]} */
-    const rows = [
-      {
-        key,
-        height: BOX.top + (shut ? BOX.under : 0),
-        note: id,
+    const rows = chipLines.map((chips, n) => {
+      const first = n === 0;
+      const last = n === chipLines.length - 1;
+      const under = shut && last ? BOX.under : 0;
+      const height = (first ? BOX.top : BOX.chips) + under;
+      const name = first ? key : `chips${n}|${key}`;
+      return {
+        key: name,
+        height,
+        ...(first ? { note: id } : {}),
         draw: () =>
           this.boxRow(
-            key,
-            BOX.top + (shut ? BOX.under : 0),
-            { ...at, first: true, last: shut },
+            name,
+            height,
+            { ...at, first, last: shut && last },
             t,
             h_flex()
               .size_full()
-              .gap(6)
+              .gap(CHIP_GAP)
               .items_center()
               .cursor_pointer()
               .child(
-                div()
+                h_flex()
+                  .w(lead)
                   .flex_none()
+                  .gap(CHIP_GAP)
                   .text_size(11)
-                  .text_color(t.muted)
-                  .child(shut ? "▸" : "▾"),
+                  .children(
+                    first
+                      ? [
+                          div()
+                            .text_color(t.muted)
+                            .child(shut ? "▸" : "▾"),
+                          div().font_semibold().child(id),
+                        ]
+                      : [],
+                  ),
               )
-              .child(div().flex_none().text_size(11).font_semibold().child(id))
-              .children(chipsOf(diff, thread).map((chip) => this.chip(chip, t)))
-              .when(thread.group === "waiting", (el) => el.child(spinner(t)))
-              .when(shut, (el) => el.child(line(summaryOf(thread)))),
+              .children(chips.map((chip) => this.chip(chip, t)))
+              .when(last && thread.group === "waiting", (el) =>
+                el.child(spinner(t)),
+              )
+              .when(shut && last, (el) => el.child(line(summaryOf(thread)))),
           ),
-        click: (cx) => {
+        click: (/** @type {Context} */ cx) => {
           this.shut[id] = !shut;
           mark(cx);
         },
-      },
-    ];
+      };
+    });
     if (shut) return rows;
     const { parts, folds } = boxOf(thread);
     const body = laid(parts);
@@ -2731,12 +2773,12 @@ export default class HeelrReview extends View {
         },
         click: mark,
       },
-      {
-        key: `buttons|${key}`,
+      ...wrapped(buttons, this.room()).map((line, n) => ({
+        key: `buttons${n || ""}|${key}`,
         height: BOX.buttons,
         draw: () =>
           this.boxRow(
-            `buttons|${key}`,
+            `buttons${n || ""}|${key}`,
             BOX.buttons,
             at,
             t,
@@ -2745,17 +2787,15 @@ export default class HeelrReview extends View {
               .gap(BUTTON_GAP)
               .items_center()
               .children(
-                buttons.map((button) =>
-                  this.push(button.label, t, null, button),
-                ),
+                line.map((button) => this.push(button.label, t, null, button)),
               ),
           ),
-        click: (cx) => {
+        click: (/** @type {Context} */ cx) => {
           mark(cx);
-          const button = buttonAt(buttons, this.pointer, inner);
+          const button = buttonAt(line, this.pointer, inner);
           if (button) this.act(thread, button.name, cx);
         },
-      },
+      })),
     );
     if (stands)
       rows.push({

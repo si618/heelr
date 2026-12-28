@@ -1008,7 +1008,7 @@ export const colourOf = (/** @type {Thread} */ thread) =>
  * what the thread waits for, unless the verdict or the buttons already say it.
  * @param {ReviewDiff} diff
  * @param {Thread} thread
- * @returns {Chip[]}
+ * @returns {(Chip & { width: number })[]}
  */
 export function chipsOf(diff, thread) {
   const { finding, state } = thread;
@@ -1030,7 +1030,7 @@ export function chipsOf(diff, thread) {
     ...(thread.round === diff.round
       ? []
       : [{ text: `round ${thread.round}`, colour: "muted" }]),
-  ];
+  ].map((chip) => ({ ...chip, width: chip.text.length * 6 + 12 }));
 }
 
 /**
@@ -1219,6 +1219,17 @@ export function kindRow(thread) {
     ? { on: true, label: `☑ ${label}: ${made.kind}` }
     : { on: false, label: `☐ ${label}` };
 }
+
+/**
+ * The arguments that tick a finding's kind with the finding's own words, or take the tick off.
+ * @param {Target} target
+ * @param {Thread} thread
+ */
+export const tickArgs = (target, thread) =>
+  decideArgs(target, thread, "leave", {
+    note: ownNote(thread),
+    kind: thread.decision?.kind ? null : summaryOf(thread),
+  });
 
 /**
  * The rail's groups of threads, each with a row for a thread: those you have to decide,
