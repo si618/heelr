@@ -1044,8 +1044,7 @@ pub fn cast(space: &Space, folder: &Path, vote: Vote) -> anyhow::Result<Voted> {
     })
 }
 
-/// Records `reply`, which a worker made on a finding or a comment, in the review of `worktree`.
-/// It closes nothing.
+/// Records a worker's `reply` on a finding or a comment in `worktree`'s review. It closes nothing.
 /// `is_unasked` says from the log, which nothing else can write meanwhile, whether it's a mark.
 ///
 /// # Errors
