@@ -26,7 +26,9 @@ export function sampleEnv(folder) {
   const mark = join(root, ".heelr-sample-window");
   if (!existsSync(mark))
     stopWith(`${folder} holds no sample window: run sample.mjs start first`);
-  const source = '. "$1/env" && env -0';
+  // The names are git's own, so a caller's GIT_DIR can't point a command at their repository.
+  const source =
+    'names=$(git rev-parse --local-env-vars) && . "$1/env" && unset $names && env -0';
   const printed = execFileSync("bash", ["-c", source, "bash", root], {
     encoding: "utf8",
   });

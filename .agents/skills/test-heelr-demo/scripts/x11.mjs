@@ -164,14 +164,31 @@ export class Display {
 
   /** Moves the pointer to a place in the window, as a shot at the same size shows it. */
   async move(x, y) {
+    this.check();
     const [left, top] = await this.place(x, y);
     await this.#fake(MOTION, 0, left, top);
     await pause(120);
   }
 
-  async button(number, down) {
-    await this.#fake(down ? BUTTON_PRESS : BUTTON_RELEASE, number);
-    await pause(50);
+  /** Throws once `signal` names a signal, so what's held is released before the script ends. */
+  check() {
+    if (this.signal) throw new Error(`${this.signal} ended it`);
+  }
+
+  /**
+   * Presses a button, does `held`, and releases the button however that ends, because the
+   * display keeps it down after its client leaves.
+   */
+  async press(number, held = async () => {}) {
+    this.check();
+    try {
+      await this.#fake(BUTTON_PRESS, number);
+      await pause(50);
+      await held();
+    } finally {
+      await this.#fake(BUTTON_RELEASE, number);
+      await pause(50);
+    }
   }
 
   /** Tells the app its window is active, because a hidden one never is. */
@@ -206,6 +223,7 @@ export class Display {
    * @param {string} name
    */
   async key(name) {
+    this.check();
     const parts = name.length > 1 ? name.split(/\+(?=.)/) : [name];
     const last = parts.pop();
     const keysym =
@@ -218,22 +236,26 @@ export class Display {
       if (!MODIFIERS[part]) throw new Error(`no modifier ${part}`);
       state |= MODIFIERS[part];
     }
-    this.#modifiers(state);
-    for (const type of [KEY_PRESS, KEY_RELEASE]) {
-      const event = Buffer.alloc(32);
-      event[0] = type;
-      event[1] = key.code;
-      event.writeUInt32LE(Date.now() & 0x7fffffff, 4);
-      event.writeUInt32LE(this.root, 8);
-      event.writeUInt32LE(this.window, 12);
-      event.writeUInt16LE(state, 28);
-      event[30] = 1;
-      this.#send(25, 0, Buffer.concat([words(this.window, type - 1), event]));
+    try {
+      this.#modifiers(state);
+      for (const type of [KEY_PRESS, KEY_RELEASE]) {
+        const event = Buffer.alloc(32);
+        event[0] = type;
+        event[1] = key.code;
+        event.writeUInt32LE(Date.now() & 0x7fffffff, 4);
+        event.writeUInt32LE(this.root, 8);
+        event.writeUInt32LE(this.window, 12);
+        event.writeUInt16LE(state, 28);
+        event[30] = 1;
+        this.#send(25, 0, Buffer.concat([words(this.window, type - 1), event]));
+        await this.settle();
+        await pause(20);
+      }
+    } finally {
+      // The display keeps a lock after its client leaves, as it does a button.
+      this.#modifiers(0);
       await this.settle();
-      await pause(20);
     }
-    this.#modifiers(0);
-    await this.settle();
   }
 
   /** Locks the modifiers in `state` and no others, because XTEST's own are dropped. */

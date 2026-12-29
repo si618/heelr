@@ -42,30 +42,19 @@ const actions = {
     const [x, y, toX, toY] = numbers(4);
     await display.place(toX, toY);
     await display.move(x, y);
-    let signal;
-    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"])
-      process.once(name, () => (signal = name));
-    // The display keeps a button down after its client leaves, so release it however this ends.
-    try {
-      await display.button(LEFT, true);
-      for (let step = 1; step <= 8; step++) {
-        if (signal) throw new Error(`${signal} ended the drag`);
+    await display.press(LEFT, async () => {
+      for (let step = 1; step <= 8; step++)
         await display.move(
           x + ((toX - x) * step) / 8,
           y + ((toY - y) * step) / 8,
         );
-      }
-    } finally {
-      await display.button(LEFT, false);
-    }
+    });
   },
   async wheel(display) {
     const [x, y, steps] = numbers(3);
     await display.move(x, y);
-    for (let step = 0; step < Math.abs(steps); step++) {
-      await display.button(steps > 0 ? 5 : 4, true);
-      await display.button(steps > 0 ? 5 : 4, false);
-    }
+    for (let step = 0; step < Math.abs(steps); step++)
+      await display.press(steps > 0 ? 5 : 4);
   },
   async type(display) {
     for (const character of args.join(" ")) await display.key(character);
@@ -85,8 +74,7 @@ const actions = {
 async function press(display, button) {
   const [x, y] = numbers(2);
   await display.move(x, y);
-  await display.button(button, true);
-  await display.button(button, false);
+  await display.press(button);
 }
 
 if (!folder || !Object.hasOwn(actions, action)) stopWith(USAGE);
@@ -95,7 +83,10 @@ stopUnlessRunning(sample);
 try {
   const display = await Display.open(sample.env.DISPLAY);
   await display.focus();
+  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"])
+    process.once(name, () => (display.signal = name));
   await actions[action](display);
+  display.check();
   display.close();
 } catch (error) {
   stopWith(`window: ${error.message}`);

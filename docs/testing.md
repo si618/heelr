@@ -119,12 +119,13 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 ```
 
 - **What's its own:** the X display, the app home, the `hc` session, Heelr's state and settings, and the `hc` templates, which are this branch's. `heelr` is `target/debug/heelr`, and `claude` is a stub that starts nothing.
+- **Its git is its own,** from 2026-12-29. `env` drops the variables that name a repository, such as `GIT_DIR`, which a git hook sets. `GIT_CONFIG_GLOBAL` names a `gitconfig` in the folder that replaces your own settings: it commits as Ada Example and signs nothing. It isn't `GIT_CONFIG_COUNT`, because Heelr drops that before it runs git.
 - **What it refuses:** a folder that holds something it didn't make, one that you don't own or that others can write to, your own app home, a window that's already running, a process it can't tell is its own, a path too long for the app's socket, and one with an apostrophe or another character that breaks the sample's commands. It makes a new folder with mode 700 before anything else, and gives nobody else access to the files it writes there.
 - **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
 - **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
 - **Source `env` again after each start,** because the display's number can change.
 - **To send clicks and keys,** run `node .agents/skills/test-heelr-demo/scripts/window.mjs <folder> <action>`. It needs Node alone, and its places are the pixels of a shot. It sends nothing once the sample has ended, because the next sample can get the same display number. Built on 2026-12-28.
-  - **Modifiers:** XTEST's Shift and Ctrl are dropped there, so the script sets them with XKB's lock request, and clears them after the key.
+  - **Modifiers:** XTEST's Shift and Ctrl are dropped there, so the script sets them with XKB's lock request, and clears them after the key, also when a signal ends the script.
   - **Places:** Weston doesn't put the window at 0,0, and won't move it. The script adds the window's place to each position, and refuses one that's off the display. `herdr-app do window.maximize` brings the whole window onto it.
   - **Focus:** the hidden window is never active, so the app sends no focus event, and a letter typed in a box runs as the pane's key. The script sends a `FocusIn` event first, and each key with `SendEvent`.
 - **A key sent to a terminal's tab stays there as a draft,** and `hc` holds each send to that agent for up to a minute. Take a shot before you type.
