@@ -18,8 +18,9 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
                              run a command in the sample, as a space's drover, or in the
                              folder of a demo's run or of a lab
   lab <space> [--finds] [--unverified] [--rounds <n>] [--files <n>] [--lines <n>]
-                             start a space with one run, and play its review: a finding to
-                             fix in each round, and one in round 1 that no verifier judges
+                             start a space with one run, and play its review. In round 1,
+                             --finds adds a finding to fix, and --unverified one that no
+                             verifier judges. Each later round finds nothing
   pr [--files <n>]           open a pull request of a stand-in for GitHub
   look light|dark            change the app's colours
   links                      print each link the app opened
@@ -327,6 +328,11 @@ const commands = {
     const space = rest[0] ?? "";
     if (!/^[a-z][a-z0-9-]*$/.test(space))
       stopWith("name the space, such as lab-1");
+    const unverified = rest.includes("--unverified");
+    if (unverified && option("files", 3) < 2)
+      stopWith(
+        "--unverified needs --files 2 or more: its finding is on file-2.ts",
+      );
     const repository = join(sample.root, "work", space);
     if (fs.existsSync(repository)) stopWith(`${space} is there already`);
     sample.repository(repository);
@@ -348,31 +354,25 @@ const commands = {
     const ready = scenario(`${space}-drover`, [{ say: "Ready." }]);
     sample.run("hc", ["send", drover.address, `Play ${ready}`]);
     const finds = rest.includes("--finds");
-    const unverified = rest.includes("--unverified");
     const review = (...args) => ({ run: ["heelr", "review", ...args] });
-    // The one that no verifier judges comes after round 1's other, and takes the next id.
-    const id = (round) => `F${unverified && round > 1 ? round + 1 : round}`;
     const found = (file, claim) => {
       const at = ["--file", `src/part-1/${file}.ts`, "--line", "1"];
       const why = ["--summary", claim, "--scenario", "A caller gets it."];
       return review("finding", ...at, "--severity", "must", ...why);
     };
     const deliver = { run: ["heelr", "run", "deliver", "made the change"] };
-    const fixes = Array.from({ length: finds ? rounds : 0 }, (_, at) => [
+    const fix = [
       "wait_for_message",
-      { append: { path: "README.md", text: `fix ${at + 1}\n` } },
-      review("reply", id(at + 1), "--fixed", "--note", "fixed it"),
+      { append: { path: "README.md", text: "fix 1\n" } },
+      review("reply", "F1", "--fixed", "--note", "fixed it"),
       deliver,
-    ]);
-    const brief = scenario(space, [
-      { title: "work" },
-      deliver,
-      ...fixes.flat(),
-    ]);
+    ];
+    const steps = [{ title: "work" }, deliver, ...(finds ? fix : [])];
+    const brief = scenario(space, steps);
     const start = ["run", "start", "work", "--brief", brief, "--space", space];
     sample.run("heelr", start, { cwd: work });
     const played = new Set();
-    let round = 0;
+    let isRead = false;
     const [news] = await sample.until("the review", 55, () => {
       for (const it of sample.terminals(space, "reviewer", "verifier")) {
         if (played.has(it.address) || it.status !== "idle") continue;
@@ -381,13 +381,13 @@ const commands = {
         if (it.role === "verifier") {
           steps.push({ say: "I judge what I can." });
           if (finds)
-            steps.push(review("vote", id(round), "--real", "--reason", "true"));
+            steps.push(review("vote", "F1", "--real", "--reason", "true"));
         } else {
-          if (it.reviewer === "standards") {
-            round += 1;
+          // Heelr refuses the same finding again, so only round 1 has any.
+          if (it.reviewer === "standards" && !isRead) {
+            isRead = true;
             if (finds) steps.push(found("file-1", "The value is wrong."));
-            if (unverified && round === 1)
-              steps.push(found("file-2", "The name is wrong."));
+            if (unverified) steps.push(found("file-2", "The name is wrong."));
           }
           steps.push(review("done"));
         }
