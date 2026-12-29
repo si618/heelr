@@ -541,25 +541,24 @@ pub(crate) fn files_at(
     commit: &str,
     paths: &[String],
 ) -> anyhow::Result<Option<BTreeMap<String, String>>> {
-    let mut args = vec![
-        NO_REPLACE,
-        "--literal-pathspecs",
-        "ls-tree",
-        "-z",
-        "--full-tree",
-    ];
-    args.extend([commit, "--"]);
-    args.extend(paths.iter().map(String::as_str));
-    let Some(printed) = try_git(root, &args)? else {
-        return Ok(None);
-    };
-    // Each is `mode SP type SP id TAB path NUL`, and a file's type is `blob`.
-    let files = printed.split_terminator('\0').filter_map(|entry| {
-        let (about, path) = entry.split_once('\t')?;
-        let id = about.split_once(" blob ")?.1;
-        Some((path.to_string(), id.to_string()))
-    });
-    Ok(Some(files.collect()))
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut files = BTreeMap::new();
+    // No paths give no run, where git would list the whole tree.
+    for paths in batches(&paths, PATHS_MOST) {
+        let mut args = vec![NO_REPLACE, "--literal-pathspecs", "ls-tree", "-z"];
+        args.extend(["--full-tree", commit, "--"]);
+        args.extend(paths);
+        let Some(printed) = try_git(root, &args)? else {
+            return Ok(None);
+        };
+        // Each is `mode SP type SP id TAB path NUL`, and a file's type is `blob`.
+        files.extend(printed.split_terminator('\0').filter_map(|entry| {
+            let (about, path) = entry.split_once('\t')?;
+            let id = about.split_once(" blob ")?.1;
+            Some((path.to_string(), id.to_string()))
+        }));
+    }
+    Ok(Some(files))
 }
 
 /// The text of the file whose content has the id `id`, as [`files_at`] gives it. `None` when the
@@ -1039,6 +1038,31 @@ mod tests {
         let text = text_of(repo.path(), &files["deep/kept.txt"]).unwrap();
         assert_eq!(text.as_deref(), Some("one\r\ntwo"));
         assert_eq!(unknown, None);
+    }
+
+    #[test]
+    fn files_at_joins_the_answers_for_more_paths_than_one_command_takes() {
+        let repo = repository();
+        let commit = commit_file(repo.path(), "last.txt", "last");
+        let missing = (0..200).map(|at| format!("{at:0>200}"));
+        let mut paths = vec!["kept.txt".to_string()];
+        paths.extend(missing);
+        paths.push("last.txt".to_string());
+
+        let files = files_at(repo.path(), &commit, &paths).unwrap().unwrap();
+        let unknown = files_at(repo.path(), &"1".repeat(40), &paths).unwrap();
+
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["kept.txt", "last.txt"]);
+        assert_eq!(unknown, None);
+    }
+
+    #[test]
+    fn files_at_gives_no_file_for_no_paths() {
+        let repo = repository();
+
+        let files = files_at(repo.path(), "HEAD", &[]).unwrap();
+
+        assert_eq!(files, Some(BTreeMap::new()));
     }
 
     #[test]
