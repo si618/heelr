@@ -17,6 +17,7 @@ use crate::git;
 use crate::record::Action;
 use crate::review::{self, Round};
 use crate::state::{Amend, Space};
+use crate::text::for_terminal;
 
 /// Which of a round's two commits a comment's lines are counted in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,11 +146,11 @@ pub struct Commented {
 impl Commented {
     /// The result as the engineer sees it in a terminal.
     pub fn to_text(&self) -> String {
-        format!(
+        for_terminal(&format!(
             "{}: {}",
             self.change.kept(self.comment.action),
             self.comment.to_line()
-        )
+        ))
     }
 }
 
@@ -336,7 +337,7 @@ impl Changed {
     /// The result as the engineer sees it in a terminal.
     pub fn to_text(&self) -> String {
         let did = if self.removed { "removed" } else { "changed" };
-        format!("{did} {}", self.comment.to_line())
+        for_terminal(&format!("{did} {}", self.comment.to_line()))
     }
 }
 
@@ -872,6 +873,27 @@ mod tests {
         assert_eq!(made[0], changed.comment);
         assert_eq!(made[1].body, "name this");
         assert_eq!(changed.to_text(), "changed C1 at work.txt:2: call it two");
+    }
+
+    #[test]
+    fn to_text_prints_a_body_with_nothing_a_terminal_acts_on_and_the_log_keeps_it() {
+        let (_state, repo, space) = reviewed();
+        let body = "a\u{1b}[31m\u{202e}b";
+        let said = Said {
+            body: body.to_string(),
+            ..on_line(2)
+        };
+
+        let added = add(&space, repo.path(), said, 7).unwrap();
+        let edited = edit(&space, repo.path(), "C1", body).unwrap();
+        let kept = made_in(&space, &repo);
+        let removed = remove(&space, repo.path(), "C1").unwrap();
+
+        for text in [added.to_text(), edited.to_text(), removed.to_text()] {
+            assert!(text.ends_with(": a\u{fffd}[31m\u{fffd}b"), "{text:?}");
+        }
+        assert_eq!(kept[0].body, body);
+        assert_eq!(removed.comment.body, body);
     }
 
     #[test]

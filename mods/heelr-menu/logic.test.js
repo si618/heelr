@@ -5,7 +5,8 @@ import { test } from "node:test";
 import {
   PULLS_KEY,
   PULL_ASK_KEY,
-  linkKey,
+  NO_LINK,
+  pullAsk,
   pullSays,
   CHECKING_FLOOR_MS,
   COMMANDS_SCHEMA,
@@ -2089,15 +2090,34 @@ test("a pull request's keys are names the heelr mod reads, and its dialog is mod
   assert.equal(heelr.overlay("pull").modal, true);
 });
 
-test("linkKey is one key for each way to write a pull request's link", () => {
-  const same = [
-    "https://github.com/contoso/site/pull/1",
-    " github.com/Contoso/Site/pull/1/files?w=1#top ",
-  ].map(linkKey);
+test("pullAsk is one key and no more than the link, for each way to write it", () => {
+  for (const typed of [
+    "https://github.com/Contoso/Site.js/pull/12",
+    " https://github.com/Contoso/Site.js/pull/12/files?w=1#top\n",
+    "\u0085https://github.com/Contoso/Site.js/pull/12\u0085",
+    "https://github.com/Contoso/Site.js/pull/12?token=secret words",
+  ])
+    assert.deepEqual(pullAsk(typed), {
+      link: "https://github.com/Contoso/Site.js/pull/12",
+      key: "contoso/site.js#12",
+    });
+});
 
-  assert.deepEqual(same, ["contoso/site#1", "contoso/site#1"]);
-  assert.notEqual(linkKey("https://github.com/contoso/site/pull/12"), same[0]);
-  assert.equal(linkKey(" example.com "), "example.com");
+test("pullAsk is null for what holds no pull request's link, which the dialog then says", () => {
+  for (const typed of [
+    "",
+    "a password",
+    "github.com/contoso/site/pull/1",
+    "https://github.com/contoso/site/issues/1",
+    "https://github.com/contoso/site/pull/1 a password",
+    "a password https://github.com/contoso/site/pull/1",
+    "https://github.com/a password/site/pull/1",
+  ])
+    assert.equal(pullAsk(typed), null, typed);
+
+  const { busy, error } = pullSays({}, NO_LINK);
+  assert.equal(busy, false);
+  assert.match(error ?? "", /^That isn't a link to a GitHub pull request/);
 });
 
 test("pullSays tells a link that's being read from one that failed, or wasn't asked for", () => {

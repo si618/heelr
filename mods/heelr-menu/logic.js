@@ -167,23 +167,37 @@ export function keySections(pull) {
 export const PULL_ASK_KEY = "heelr-pull";
 export const PULLS_KEY = "heelr-pulls";
 
+// Every link that `heelr` takes, and some that it refuses. `\s` leaves out `\x85`, which it trims.
+const PULL_LINK =
+  /^[\s\x85]*(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+))(?:[/?#]|[\s\x85]*$)/;
+
 /**
- * What tells one pull request's link from another's, however each is typed.
- * @param {string} link
+ * The pull request's link in what's typed, without what follows its number, and a key that's
+ * the same however it's typed. Null when it holds none, so nothing else typed is shared.
+ * @param {string} typed
  */
-export function linkKey(link) {
-  const at = /github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/i.exec(link);
-  return at ? `${at[1]}#${at[2]}`.toLowerCase() : link.trim();
+export function pullAsk(typed) {
+  const at = PULL_LINK.exec(typed);
+  return at && { link: at[1], key: `${at[2]}#${at[3]}`.toLowerCase() };
 }
+
+/** What stands for the key of text that holds no pull request's link. */
+export const NO_LINK = "";
 
 /**
  * What the dialog says of the link it asked for: that heelr reads it, or why it failed.
+ * `NO_LINK` was never asked for.
  * @param {any} states What `PULLS_KEY` holds.
  * @param {string | null} key
  * @returns {{ busy: boolean, error: string | null, said: string[] }}
  */
 export function pullSays(states, key) {
-  const state = key === null ? undefined : states?.[key];
+  const state =
+    key === NO_LINK
+      ? "That isn't a link to a GitHub pull request. One looks like https://github.com/contoso/site/pull/1"
+      : key === null
+        ? undefined
+        : states?.[key];
   const busy = state === null;
   return {
     busy,

@@ -32,7 +32,8 @@ Run a `heelr review` command in the folder `heelr pr review` names, or give that
 Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab-bars-heelr-button) opens a dialog with one box for the link. It runs `heelr pr review` on the machine the app runs on, then shows the review as a tab named `🔍 <owner>/<repository>#<number>`.
 
 - **You can close the dialog while it works.** The docked signal runs the command, because a dialog's own code ends as it closes. A notification then says the review is ready, and a click on it goes to the tab. One that fails says why in a notification too.
-- **A link that's still being read isn't read twice,** however it's written: `linkKey` in `heelr-menu` compares the repository and the number.
+- **A link that's still being read isn't read twice,** however it's written: `pullAsk` in `heelr-menu` compares the repository and the number.
+- **Text that holds no pull request's link is refused in the dialog,** which shares nothing of it with the other mods. For a link, it shares the part up to the number and drops the rest, and `heelr` still decides whether to take it.
 - **An error shows under the box,** as `heelr` words it, and the link stays.
 - **It stops after 10 minutes,** the longest the app lets a program run. It then says to run `heelr pr review` in a terminal, which has no limit, and to open the link again.
 - **A pull request that's open already goes to its tab.** `heelr` runs first, so a push since then is there as a new round.
@@ -93,7 +94,7 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 - **Sign in as you:** the fetch turns off git's credential helpers, its prompts, and any `http.extraHeader`, and allows no protocol but HTTPS. Git can still read `~/.netrc`, and uses it only when the server asks for a sign-in, which GitHub doesn't for a public repository.
 - **Run anything:** the clone takes no template of yours, and the fetch and the checkout run with hooks off. They take no submodules, and Git LFS downloads nothing.
-- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in the diff `heelr` prints. `--json` keeps them, so the pane [replaces them itself](#strangers-text-in-the-pane). A base branch with one in its name is refused. In a diff, most emoji keep the two characters that draw them: U+FE0F after a symbol, and the joiner between two. `is_emoji` in `text.rs` lists the blocks of Unicode it goes by. An emoji whose symbol is outside them still shows a `�`, such as the information sign, the trade mark sign, or a digit drawn as a key. So does a flag spelt with tag characters, such as England's.
+- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in the diff and the notes `heelr review` prints. `--json` keeps them, so the pane [replaces them itself](#strangers-text-in-the-pane). A base branch with one in its name is refused. In a diff, most emoji keep the two characters that draw them: U+FE0F after a symbol, and the joiner between two. `is_emoji` in `text.rs` lists the blocks of Unicode it goes by. An emoji whose symbol is outside them still shows a `�`, such as the information sign, the trade mark sign, or a digit drawn as a key. So does a flag spelt with tag characters, such as England's.
 
 ## Not built yet
 

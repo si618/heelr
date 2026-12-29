@@ -1,6 +1,6 @@
-// The New Space, Review a pull request, and Demo dialogs. main.js opens them as it does the others. Each function
-// takes that view, whose state they keep. Every decision is in logic.js; this file asks
-// the CLI and builds elements.
+// The New Space, Review a pull request, and Demo dialogs. main.js opens them as it does
+// the others. Each function takes that view, whose state they keep. Every decision is in
+// logic.js; this file asks the CLI and builds elements.
 import { div, svg } from "gpui-kit";
 import {
   Input,
@@ -59,7 +59,8 @@ import {
   SIGNAL_KEY,
   formKey,
   formLayout,
-  linkKey,
+  NO_LINK,
+  pullAsk,
   listKey,
   lateSpace,
   madeSpace,
@@ -1620,18 +1621,19 @@ export function openPull(view) {
 /** @param {Menu} view @param {Theme} t @param {ReturnType<typeof import("./logic.js").dialogSize>} size */
 export function pullPage(view, t, size) {
   const input = /** @type {InputState} */ (view.link);
-  const link = input.value().trim();
+  const link = input.value();
   const { busy, error, said } = pullSays(shared(PULLS_KEY), view.pull);
   view.error = error;
   view.said = said;
   // The signal does the work, because this dialog can close before it ends.
   const start = (/** @type {Context} */ cx) => {
     const { overlay } = props();
-    view.pull = linkKey(link);
-    setShared(PULL_ASK_KEY, { link, key: view.pull, overlay, at: Date.now() });
+    const ask = pullAsk(link);
+    view.pull = ask?.key ?? NO_LINK;
+    if (ask) setShared(PULL_ASK_KEY, { ...ask, overlay, at: Date.now() });
     cx.notify();
   };
-  const act = busy || link === "" ? null : start;
+  const act = busy || link.trim() === "" ? null : start;
   view.submit = act;
   return {
     title: "Review a pull request",

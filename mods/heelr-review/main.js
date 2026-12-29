@@ -1597,7 +1597,7 @@ export default class HeelrReview extends View {
               .truncate()
               .text_size(11)
               .text_color(t.muted)
-              .child("Which side is the comment on? · Esc closes"),
+              .child(this.says().side),
           ),
       click: (cx) => {
         const button = buttonAt(buttons, this.pointer, indent);

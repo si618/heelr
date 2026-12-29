@@ -6504,6 +6504,8 @@ test("a pull request's words say its notes are yours, and a run's stay as they a
   assert.equal(outcomeOf(list, null), "Nothing is posted yet");
   assert.equal(saysFor(null).onFile, "Comment on file");
   assert.equal(saysFor(pull).onFile, "Note on file");
+  assert.match(saysFor(null).side, /^Which side is the comment on\?/);
+  assert.match(saysFor(pull).side, /^Which side is the note on\?/);
 });
 
 test("finishing a pull request never takes the accent, because it does nothing yet", () => {

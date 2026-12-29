@@ -103,6 +103,7 @@ const RUN_SAYS = {
   mine: "In your review",
   stands: "Sent when you finish the review",
   count: "comment",
+  side: "Which side is the comment on? · Esc closes",
 };
 const PULL_SAYS = {
   add: "Add note",
@@ -115,6 +116,7 @@ const PULL_SAYS = {
   mine: "Your notes",
   stands: "Only you see it",
   count: "note",
+  side: "Which side is the note on? · Esc closes",
 };
 
 /** @param {Pull} pull */
@@ -3780,7 +3782,7 @@ export function markdownControl(mode) {
 
 /**
  * How a Markdown file is shown. A pull request's is always its source, because the app opens
- * a document's links and loads its images from the web.
+ * a document's links, and might load its images from the web.
  * @param {string} chosen
  * @param {Pull} pull
  */
