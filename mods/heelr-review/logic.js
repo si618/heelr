@@ -476,12 +476,18 @@ const widen = (/** @type {string} */ text) => {
   );
 };
 
+// Whether a cut at `at` would halve a letter that JavaScript holds as two characters, such
+// as an emoji. The app refuses half of one, and draws the whole page blank.
+const halves = (/** @type {string} */ text, /** @type {number} */ at) =>
+  at > 0 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(at - 1, at + 1));
+
 // A line wraps in the pane, so one of a minified file would fill it.
 const LONGEST = 2000;
-const clip = (/** @type {string} */ text) =>
-  text.length > LONGEST
-    ? `${text.slice(0, LONGEST)} … (${text.length - LONGEST} more characters)`
-    : text;
+const clip = (/** @type {string} */ text) => {
+  if (text.length <= LONGEST) return text;
+  const cut = halves(text, LONGEST) ? LONGEST - 1 : LONGEST;
+  return `${text.slice(0, cut)} … (${text.length - cut} more characters)`;
+};
 
 /**
  * What the diff pane draws for a file: each row of its diff, and under a row each
@@ -2414,7 +2420,8 @@ export function middle(name, most) {
   if (name.length <= most) return name;
   const tail = Math.floor((most - 1) / 2);
   const head = most - 1 - tail;
-  return `${name.slice(0, head)}…${name.slice(name.length - tail)}`;
+  const end = name.length - tail;
+  return `${name.slice(0, halves(name, head) ? head - 1 : head)}…${name.slice(halves(name, end) ? end + 1 : end)}`;
 }
 
 /**
@@ -3025,6 +3032,68 @@ export const stillWaits = (restore, on) =>
  * numbers, and `right`, or `half` in a split half, is kept clear for the scrollbar.
  */
 export const LINE = { bar: 3, edge: 4, gap: 6, right: 24, half: 13 };
+
+// The letters measured at once for a letter's width. The app rounds a text's width up to a
+// whole pixel, so each letter of 200 is at most 0.005 too wide, and never too narrow.
+export const SAMPLE = "M".repeat(200);
+
+/**
+ * How wide a letter of a font is for each pixel of its size, once the app has measured one.
+ * @typedef {{ font: string, each: number }} Letter
+ */
+
+/**
+ * What the width of [`SAMPLE`] says of a font, or null for a text that wasn't laid out.
+ * @param {string} font
+ * @param {number} size
+ * @param {number} width
+ * @returns {Letter | null}
+ */
+export const letterOfSample = (font, size, width) =>
+  width > 0 ? { font, each: width / SAMPLE.length / size } : null;
+
+/**
+ * The width of a letter of code. A font that isn't measured yet has a guess wider than most.
+ * @param {Letter | null} letter The last font measured.
+ * @param {string} font
+ * @param {number} size
+ */
+export const letterWidth = (letter, font, size) =>
+  size * (letter?.font === font ? letter.each : 0.64);
+
+/**
+ * The width to draw each run of a row of code at, so the pixel the app rounds each one up by
+ * doesn't add up along the row. Null leaves a run its own width: its letters might be wider.
+ * @param {{ text: string }[]} runs
+ * @param {number} mono The width of a letter.
+ * @param {number} zoom
+ */
+export function runWidths(runs, mono, zoom) {
+  let letters = 0;
+  const edge = () => Math.round(letters * mono * zoom);
+  return runs.map(({ text }) => {
+    const start = edge();
+    letters += text.length;
+    return /^[ -~]*$/.test(text) ? (edge() - start) / zoom : null;
+  });
+}
+
+// Letters taken to be as wide as an emoji: Chinese, Japanese, and Korean ones, emoji, and
+// any that JavaScript holds as two characters, because the app refuses half of one.
+const WIDE =
+  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{10000}-\u{10ffff}]|\p{Emoji_Presentation}/u;
+
+/**
+ * How many columns each character of a line takes, or undefined when each takes one.
+ * @param {string} text
+ */
+export const columnsOf = (text) =>
+  WIDE.test(text)
+    ? [...text].flatMap((letter) => {
+        const columns = WIDE.test(letter) ? 2.1 : 1;
+        return letter.length === 2 ? [columns, 0] : [columns];
+      })
+    : undefined;
 
 /**
  * Where a line's code starts, from the left edge of its row or of its half.
@@ -3772,21 +3841,27 @@ export function renderedDoc(file) {
 export function wrap(text, columns, least = 20, wide) {
   const width = Math.max(least, Math.floor(columns));
   const rows = [];
+  // A row takes a whole letter at least, so this always ends.
+  const fit = (/** @type {number} */ start) => {
+    const most = wide ? fitting(wide, start, width) : width;
+    return halves(text, start + most) ? most + (most > 1 ? -1 : 1) : most;
+  };
   let rest = text;
-  let fits = wide ? fitting(wide, 0, width) : width;
+  let fits = fit(0);
   while (rest.length > fits) {
     const space = rest.lastIndexOf(" ", fits);
     // A cut in the indentation would leave a row of nothing but spaces.
     const cut = space > 0 && rest.slice(0, space).trim() ? space + 1 : fits;
     rows.push(rest.slice(0, cut));
     rest = rest.slice(cut);
-    if (wide) fits = fitting(wide, text.length - rest.length, width);
+    fits = fit(text.length - rest.length);
   }
   rows.push(rest);
   return rows;
 }
 
-// How many characters from `start` fit in `width` columns.
+// How many characters from `start` fit in `width` columns, and at least one whole letter, so
+// `wrap` always ends. The second character of a letter takes no columns.
 const fitting = (
   /** @type {number[]} */ wide,
   /** @type {number} */ start,
@@ -3795,7 +3870,7 @@ const fitting = (
   let end = start;
   for (let took = 0; end < wide.length; end++) {
     took += wide[end];
-    if (took > width) break;
+    if (took > width && end > start && wide[end] > 0) break;
   }
   return end - start;
 };
@@ -3804,6 +3879,9 @@ const fitting = (
 // around its parts, the gap between two parts, a part's label with the space under it,
 // and one row of a part's text.
 export const DETAIL = { around: 28, pad: 8, gap: 8, label: 18, row: 20 };
+
+// The space at each side of a row of code in a box, inside its fill.
+export const CODE_PAD = 6;
 
 // How wide a character of a part's text is taken to be, in pixels, and one of the code in it.
 const LETTER = 6.5;
@@ -4001,9 +4079,10 @@ export function detailRows(parts, width, mono = 7.5) {
       );
       return plain ? { ...part, rows } : { ...part, rows, said };
     }
+    const columns = (room - 2 * CODE_PAD) / mono;
     const lines = part.text.split("\n").map((line) => {
       const text = widen(line);
-      const rows = wrap(text, room / mono);
+      const rows = wrap(text, columns, 20, columnsOf(text));
       return {
         rows,
         inked: runRows(tokens(text, part.language ?? null), rows),

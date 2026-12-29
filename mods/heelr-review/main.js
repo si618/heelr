@@ -58,7 +58,9 @@ import {
   awaitsRows,
   digits,
   LINE,
+  CODE_PAD,
   codeStart,
+  columnsOf,
   fullColumns,
   extendPlace,
   fileAfter,
@@ -126,6 +128,8 @@ import {
   reveal,
   rowAtOffset,
   runRows,
+  runWidths,
+  SAMPLE,
   samePlace,
   scrollTo,
   capShowing,
@@ -154,6 +158,8 @@ import {
   typedHeight,
   stripOf,
   receipt,
+  letterOfSample,
+  letterWidth,
   lineFits,
   receiptCloses,
   receiptLine,
@@ -266,7 +272,6 @@ const visible = () =>
 
 // A line of the diff is at least this high, and higher when its text wraps.
 const rowHeight = (/** @type {number} */ size) => Math.ceil(size * 1.6);
-const charWidth = (/** @type {number} */ size) => size * 0.64;
 
 /** @typedef {import("./logic.js").Tone} Tint */
 
@@ -651,6 +656,13 @@ export default class HeelrReview extends View {
     this.reveal = null;
     /** @type {number} */
     this.width = WIDTH;
+    // The width of a letter of the code font, once the app has measured it.
+    /** @type {import("./logic.js").Letter | null} */
+    this.letter = null;
+    // The width the last render took a letter to have, and whether that was measured.
+    /** @type {number} */
+    this.mono = 0;
+    this.measured = false;
     // How high the page's box is, and the marks beside its scrollbar.
     /** @type {number} */
     this.tall = 0;
@@ -2156,19 +2168,25 @@ export default class HeelrReview extends View {
    * @param {Theme} t
    */
   codeRow(runs, added, t) {
+    const row = runs.length > 0 ? runs : [{ text: " ", kind: null }];
+    const widths = this.widths(row);
     return h_flex()
       .h(DETAIL.row)
       .flex_none()
-      .px(6)
+      .px(CODE_PAD)
       .whitespace_nowrap()
       .font_family(codeFont())
       .text_size(/** @type {number} */ (settings().font_size))
       .when(added, (el) => el.bg(coloursOf(this.diff).added.line))
       .children(
-        (runs.length > 0 ? runs : [{ text: " ", kind: null }]).map((run) =>
-          run.kind
-            ? div().flex_none().text_color(t[INK[run.kind]]).child(run.text)
-            : div().flex_none().child(run.text),
+        row.map((run, n) =>
+          div()
+            .flex_none()
+            .when(widths[n] !== null, (el) => el.w(widths[n] ?? 0))
+            .when(run.kind !== null, (el) =>
+              el.text_color(t[INK[run.kind ?? "comment"]]),
+            )
+            .child(run.text),
         ),
       );
   }
@@ -2368,6 +2386,49 @@ export default class HeelrReview extends View {
   }
 
   /**
+   * A row of letters, unseen, because the app gives a text's width only once it's laid out.
+   * It sets the width this render takes a letter to have.
+   */
+  letterMeasure() {
+    const font = codeFont();
+    const size = /** @type {number} */ (settings().font_size);
+    const zoom = zoomOf();
+    this.mono = letterWidth(this.letter, font, size);
+    this.measured = this.letter?.font === font;
+    return (
+      div()
+        // Another font, size, or zoom is another element, so the app says its size again.
+        .id(`letter-measure-${font}-${size}-${zoom}`)
+        .absolute()
+        .top(0)
+        .left(0)
+        .invisible()
+        .whitespace_nowrap()
+        .font_family(font)
+        .text_size(size)
+        .on_size_change((box, cx) => {
+          this.letter = letterOfSample(font, size, box.width / zoom);
+          const mono = letterWidth(this.letter, font, size);
+          if (this.measured && this.mono === mono) return;
+          // The lines wrap elsewhere, so the row at the top is kept there.
+          this.refit = true;
+          cx.notify();
+        })
+        .child(SAMPLE)
+    );
+  }
+
+  /**
+   * How wide to draw each run of a row of code. Until the font is measured, each has its own.
+   * @param {{ text: string }[]} runs
+   */
+  widths(runs) {
+    return this.measured
+      ? runWidths(runs, this.mono, zoomOf())
+      : runs.map(() => null);
+  }
+
+  /**
    * The composer's text again, unseen, because the app tells a mod how high an element is
    * and not how many rows a box's text takes. Its sides are where that text wraps.
    * @param {boolean} foot Whether the composer is at the foot of the page.
@@ -2523,10 +2584,8 @@ export default class HeelrReview extends View {
       const thread = threadOf(diff, item.id);
       return thread ? this.thread(thread, key, diff, t) : [];
     }
-    const text = wrap(
-      item.text,
-      fullColumns(this.width, gutter, charWidth(size)),
-    );
+    const columns = fullColumns(this.width, gutter, this.mono);
+    const text = wrap(item.text, columns, 20, columnsOf(item.text));
     return [
       {
         key,
@@ -2550,10 +2609,12 @@ export default class HeelrReview extends View {
    */
   pairRow(item, key, diff, t, size, gutter) {
     const height = rowHeight(size);
-    const columns = halfColumns(this.width, gutter, charWidth(size));
+    const columns = halfColumns(this.width, gutter, this.mono);
     // A half of a narrow pane holds few columns, and a longer row would be cut off.
-    const left = item.left ? wrap(item.left.text, columns, 1) : [];
-    const right = item.right ? wrap(item.right.text, columns, 1) : [];
+    const cut = (/** @type {string} */ text) =>
+      wrap(text, columns, 1, columnsOf(text));
+    const left = item.left ? cut(item.left.text) : [];
+    const right = item.right ? cut(item.right.text) : [];
     const rows = Math.max(left.length, right.length);
     const half = (
       /** @type {RowItem | null} */ line,
@@ -2587,6 +2648,7 @@ export default class HeelrReview extends View {
             .px(LINE.edge)
             .flex_none()
             .text_right()
+            .whitespace_nowrap()
             .text_color(tint ? t.foreground : t.dim)
             .when(tint !== null, (el) =>
               el.bg(/** @type {Tint} */ (tint).gutter),
@@ -2595,7 +2657,7 @@ export default class HeelrReview extends View {
         )
         .child(
           div()
-            .w(Math.ceil(charWidth(size)))
+            .w(Math.ceil(this.mono))
             .flex_none()
             .text_color(colour)
             .child(sign),
@@ -2657,15 +2719,17 @@ export default class HeelrReview extends View {
       .flex_1()
       .min_w(0)
       .children(
-        rows.map((runs) =>
-          h_flex()
+        rows.map((runs) => {
+          const widths = this.widths(runs);
+          return h_flex()
             .h(height)
             .flex_none()
             .whitespace_nowrap()
             .children(
-              runs.map((run) =>
+              runs.map((run, n) =>
                 div()
                   .flex_none()
+                  .when(widths[n] !== null, (el) => el.w(widths[n] ?? 0))
                   .when(run.kind !== null, (el) =>
                     el.text_color(t[INK[run.kind ?? "comment"]]),
                   )
@@ -2674,8 +2738,8 @@ export default class HeelrReview extends View {
                   )
                   .child(run.text),
               ),
-            ),
-        ),
+            );
+        }),
       );
   }
 
@@ -2695,7 +2759,7 @@ export default class HeelrReview extends View {
     const shut =
       this.shut[id] ?? (thread.group === "settled" && !thread.unopened);
     const at = { marked: this.at === key, indent };
-    const mono = charWidth(/** @type {number} */ (settings().font_size));
+    const mono = this.mono;
     const laid = (/** @type {import("./logic.js").DetailPart[]} */ parts) =>
       detailRows(parts, this.width - indent - 12, mono);
     const mark = (/** @type {Context} */ cx) => {
@@ -2940,6 +3004,7 @@ export default class HeelrReview extends View {
         .w(gutter)
         .flex_none()
         .text_right()
+        .whitespace_nowrap()
         .text_color(tint ? t.foreground : t.dim)
         .child(text);
     return h_flex()
@@ -2970,7 +3035,7 @@ export default class HeelrReview extends View {
       )
       .child(
         div()
-          .w(Math.ceil(charWidth(size)))
+          .w(Math.ceil(this.mono))
           .flex_none()
           .text_color(colour)
           .child(sign),
@@ -3680,7 +3745,8 @@ export default class HeelrReview extends View {
       })
       .bg(t.background)
       .text_color(t.foreground)
-      .text_size(13);
+      .text_size(13)
+      .child(this.letterMeasure());
     // Its buttons go to the next row in a narrow pane, so each stays in reach.
     const header = (/** @type {string} */ name) =>
       h_flex()
@@ -3715,7 +3781,7 @@ export default class HeelrReview extends View {
 
     const diff = this.diff;
     const size = /** @type {number} */ (settings().font_size);
-    const gutter = Math.ceil(this.wide * charWidth(size));
+    const gutter = Math.ceil(this.wide * this.mono);
     const shown = diff.files.find((file) => file.path === this.file);
     const rendered = showsRendered(shown, this.markdown);
     // A thread chosen in the rail can be past the rows a long file's page draws, so the page draws as many as it takes. A held file's rows aren't here
@@ -3779,7 +3845,7 @@ export default class HeelrReview extends View {
     const split =
       !rendered &&
       shown !== undefined &&
-      isSplit(this.layout(), shown.status, this.width, gutter, charWidth(size));
+      isSplit(this.layout(), shown.status, this.width, gutter, this.mono);
     // Another layout of the same file keeps the row at the top where it was. The rows and
     // their heights are still the last render's here.
     const same = this.drew?.file === this.file;
@@ -3815,7 +3881,7 @@ export default class HeelrReview extends View {
               : item.key === last,
           );
     // Under the code of the left half: only the split view asks for a side.
-    const indent = codeStart(1, gutter, charWidth(size));
+    const indent = codeStart(1, gutter, this.mono);
     /** @type {Line[]} */
     const rows = rendered
       ? []
@@ -3924,7 +3990,6 @@ export default class HeelrReview extends View {
     const headlineRow = div()
       .id("headline")
       .min_w(0)
-      .truncate()
       .text_size(11)
       .text_color(t.muted)
       .tooltip(stands.tooltip)
@@ -3942,7 +4007,7 @@ export default class HeelrReview extends View {
               cx.notify();
             })
             .child(this.roundControl(t))
-            .child(fits ? headlineRow.flex_1() : div().flex_1())
+            .child(fits ? headlineRow.flex_1().truncate() : div().flex_1())
             .child(this.layoutSwitch(t))
             .child(
               this.push("?", t, () =>
@@ -3970,11 +4035,12 @@ export default class HeelrReview extends View {
                     .child(finishing.status),
             ),
         )
-        // In a narrow pane the line has a row of its own, so it isn't cut.
+        // In a narrow pane the line has its own row, on as many lines as it takes.
         .when(!fits, (el) =>
           el.child(
             headlineRow
               .flex_none()
+              .whitespace_normal()
               .px(14)
               .py(6)
               .border_b(1)
