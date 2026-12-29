@@ -48,6 +48,7 @@ Start at `crates/heelr/src/lib.rs`, which declares every module. Each module's `
 - **`playbooks/` and `reviewers/`:** The playbooks and reviewers Heelr ships. `just install-playbooks` copies them to the config folder.
 - **`website/`:** The heelr.dev site: the Zensical configuration, the pages under `website/pages/`, and `wrangler.jsonc` for Cloudflare.
 - **`scripts/`:** `leaks.mjs` is the leak check, `install-hooks.mjs` installs the git hooks that run it, and `comment-length.mjs` is the comment check.
+- **`.agents/skills/`:** The agent skills. `test-heelr-demo` alone has scripts, which drive a sample window: `sample.mjs` starts, fills, and ends one, `window.mjs` sends it clicks and keys through the X11 client in `x11.mjs`, and `env.mjs` gives both the sample's environment, and refuses a folder that isn't yours alone.
 - **`docs/`:** One file for each area as built, with its dated history. [PLAN.md: What's built](PLAN.md#whats-built) lists them.
 - **`assets/`:** The architecture, review, and playbook diagrams, and `render-diagrams.mjs`, which `just diagrams` runs.
 

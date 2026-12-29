@@ -1,0 +1,475 @@
+// Runs a sample window for a test of the demo: `node sample.mjs <command> <folder>`.
+
+import { execFileSync, spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { sampleEnv, stopUnlessRunning, stopWith } from "./env.mjs";
+
+const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
+  start                      start a sample window whose every agent is fake
+  demo [--live]              start a new fake demo, and hold its drover unless --live
+  release                    let the drover go on
+  wait [seconds]             wait until each run is ready, stopped, failed, or approved
+  news                       print the news of each run, the oldest first
+  shot <name>                save the window as <folder>/shots/<name>.png
+  run [--drover <space>] [--in <run>] -- <command>...
+                             run a command in the sample, as a space's drover, or in the
+                             folder of a demo's run or of a lab
+  lab <space> [--finds] [--unverified] [--rounds <n>] [--files <n>] [--lines <n>]
+                             start a space with one run, and play its review. In round 1,
+                             --finds adds a finding to fix, and --unverified one that no
+                             verifier judges. Each later round finds nothing
+  pr [--files <n>]           open a pull request of a stand-in for GitHub
+  look light|dark            change the app's colours
+  links                      print each link the app opened
+  end                        end the demo, the window, and every terminal of the sample`;
+
+const CHECKOUT = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../..",
+);
+const DEMO = "heelr-demo-fake";
+/** The kinds of news after which a run waits for the engineer or is over. */
+const SETTLED = ["ready", "review-stopped", "failed", "approved", "done"];
+
+const [command, folder, ...rest] = process.argv.slice(2);
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Reads a whole number from 1 up, or stops the script. */
+function whole(name, text) {
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1)
+    stopWith(`${name} takes a whole number from 1 up`);
+  return value;
+}
+
+/** The value after `--name`, or `otherwise`. */
+function option(name, otherwise) {
+  const at = rest.indexOf(`--${name}`);
+  return at < 0 ? otherwise : whole(`--${name}`, rest[at + 1]);
+}
+
+/** A sample window that's running, and what the commands do in it. */
+class Sample {
+  constructor() {
+    Object.assign(this, sampleEnv(folder));
+    this.demo = join(this.env.HEELR_STATE, "demo");
+  }
+
+  /** Runs a program in the sample, and gives what it printed. */
+  run(program, args, options = {}) {
+    try {
+      return execFileSync(program, args, {
+        cwd: this.root,
+        env: this.env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 50_000,
+        ...options,
+      });
+    } catch (error) {
+      const said = `${error.stdout ?? ""}${error.stderr ?? ""}`.trim();
+      throw new Error(
+        `${program} ${args.join(" ")}: ${said || error.message}`,
+        {
+          cause: error,
+        },
+      );
+    }
+  }
+
+  heelr(...args) {
+    return this.run("heelr", args);
+  }
+
+  /** The live terminals of a space with a role. */
+  terminals(space, ...roles) {
+    const status = JSON.parse(this.heelr("status", "--space", space, "--json"));
+    return status.terminals.filter((it) => roles.includes(it.role));
+  }
+
+  /** Waits until `done` gives something, for `seconds` at most. */
+  async until(what, seconds, done) {
+    const end = Date.now() + seconds * 1000;
+    for (;;) {
+      const found = await done();
+      if (found) return found;
+      if (Date.now() > end) throw new Error(`waited ${seconds} s for ${what}`);
+      await pause(300);
+    }
+  }
+
+  /** The lines of a space's logs whose file name matches `name`. */
+  log(space, name) {
+    const state =
+      space === DEMO
+        ? join(this.demo, "state")
+        : join(this.env.HEELR_STATE, "spaces", space);
+    if (!fs.existsSync(state)) return [];
+    return fs
+      .readdirSync(state)
+      .filter((file) => name.test(file))
+      .flatMap((file) =>
+        fs.readFileSync(join(state, file), "utf8").split("\n").filter(Boolean),
+      )
+      .map((line) => JSON.parse(line));
+  }
+
+  /** The news of a space, the oldest first. */
+  news(space) {
+    const news = this.log(space, /^news.*\.jsonl$/);
+    return news.sort((one, other) => one.at - other.at);
+  }
+
+  /** Whether the watcher still has news to make of a review the engineer sent or approved. */
+  untold(space) {
+    const inbox = this.log(space, /^inbox\.jsonl$/);
+    // The watcher records that it told a verdict just before it writes the news.
+    const untold = new Set();
+    for (const { kind, worktree, submission, at } of inbox) {
+      const id = `${worktree} ${submission}`;
+      // A failed send gives its id back, so only a told line after the decided one counts.
+      if (kind === "decided") untold.add(id);
+      if (kind === "told" && Date.now() - at >= 2000) untold.delete(id);
+    }
+    return untold.size > 0;
+  }
+
+  /** The latest news of each run of a space, once each of `runs` waits or is over. */
+  settled(space, runs) {
+    if (this.untold(space)) return false;
+    const news = this.news(space);
+    const last = runs.map((run) => news.findLast((it) => it.run === run));
+    return last.every((it) => SETTLED.includes(it?.kind)) && last;
+  }
+
+  /** The drover's process, by the terminal its environment names, in this session alone. */
+  drover(space = DEMO) {
+    const [drover] = this.terminals(space, "drover");
+    if (!drover) throw new Error(`${space} has no live drover`);
+    const wanted = [
+      `HC_SESSION=${this.env.HC_SESSION}`,
+      `HC_TERMINAL_ID=${drover.address}`,
+    ];
+    const pid = fs.readdirSync("/proc").find((name) => {
+      if (!/^\d+$/.test(name)) return false;
+      try {
+        const program = fs.readFileSync(`/proc/${name}/comm`, "utf8");
+        const its = fs
+          .readFileSync(`/proc/${name}/environ`, "utf8")
+          .split("\0");
+        return (
+          program.trim() === "heelr-fake-agent".slice(0, 15) &&
+          wanted.every((it) => its.includes(it))
+        );
+      } catch {
+        return false;
+      }
+    });
+    if (!pid) throw new Error("found no process for that drover");
+    return { ...drover, pid: Number(pid) };
+  }
+
+  /** Ends a demo when one runs. A held drover goes on first, so that it can end. */
+  endDemo() {
+    if (!fs.existsSync(join(this.demo, "demo.json"))) return;
+    if (this.terminals(DEMO, "drover").length > 0)
+      process.kill(this.drover().pid, "SIGCONT");
+    this.heelr("demo", "end", "--no-reflect");
+  }
+
+  /** Makes a git repository with one commit. */
+  repository(path) {
+    fs.mkdirSync(path, { recursive: true });
+    this.run("git", ["init", "--quiet", "--initial-branch", "main"], {
+      cwd: path,
+    });
+    fs.writeFileSync(join(path, "README.md"), "# Site\n");
+    this.commit(path, "first");
+  }
+
+  commit(path, message) {
+    this.run("git", ["add", "--all"], { cwd: path });
+    this.run("git", ["commit", "--quiet", "--message", message], { cwd: path });
+    return this.run("git", ["rev-parse", "HEAD"], { cwd: path }).trim();
+  }
+
+  /** Writes `files` source files of `lines` lines each, for a change of any size. */
+  change(path, files, lines) {
+    for (let file = 1; file <= files; file++) {
+      const place = join(path, "src", `part-${Math.ceil(file / 20)}`);
+      fs.mkdirSync(place, { recursive: true });
+      const text = Array.from(
+        { length: lines },
+        (_, line) => `export const value${line + 1} = ${file * (line + 1)};\n`,
+      );
+      fs.writeFileSync(join(place, `file-${file}.ts`), text.join(""));
+    }
+  }
+}
+
+/** Adds the Heelr button to the sample's tab bar, from the text docs/dock.md gives for it. */
+function addButton(home) {
+  const doc = fs.readFileSync(join(CHECKOUT, "docs/dock.md"), "utf8");
+  const button = doc.match(/^```js\n(\.child\(\(\(\) => \{\n.*?)^```$/ms)?.[1];
+  const path = join(home, "mods/sheet-tabs/main.js");
+  const bar = fs.readFileSync(path, "utf8");
+  const windowButtons = /^ *\.when\(w\?\.buttons/m;
+  if (!button || !windowButtons.test(bar))
+    throw new Error("the tab bar or docs/dock.md changed, so no Heelr button");
+  fs.writeFileSync(
+    path,
+    bar.replace(windowButtons, (at) => button + at),
+  );
+}
+
+const commands = {
+  async start() {
+    const just = spawnSync("just", ["sample-window", resolve(folder)], {
+      cwd: CHECKOUT,
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+    if (just.status !== 0) stopWith("the sample window didn't start");
+    const sample = new Sample();
+    // Heelr's own templates get the fake agent too, so no space here can start a model.
+    const templates = join(sample.env.XDG_CONFIG_HOME, "herdr-core/templates");
+    for (const name of fs.readdirSync(templates))
+      if (!name.startsWith("heelr-fake-"))
+        fs.copyFileSync(
+          join(templates, "heelr-fake-worker.md"),
+          join(templates, name),
+        );
+    addButton(sample.env.HERDR_APP_HOME);
+    sample.heelr("dock");
+    sample.run("herdr-app", ["do", "layout.switch", "--name", "heelr"]);
+    // The window hangs off the display until it's maximised, and a click there would miss.
+    sample.run("herdr-app", ["do", "window.maximize"]);
+    console.log(`started: end it with \`node sample.mjs end ${folder}\``);
+  },
+
+  async demo(sample) {
+    sample.endDemo();
+    sample.heelr("demo", "--fake");
+    await sample.until("both workers", 20, () => {
+      const [drover] = sample.terminals(DEMO, "drover");
+      const workers = sample.terminals(DEMO, "worker");
+      // The drover's turn ends once it has started both and waits for news.
+      return workers.length === 2 && drover?.status === "idle";
+    });
+    if (!rest.includes("--live")) {
+      const { address, pid } = sample.drover();
+      process.kill(pid, "SIGSTOP");
+      console.log(`the drover in ${address} is held`);
+    }
+    sample.run("herdr-app", ["do", "space.select", "--id", DEMO]);
+    console.log("the demo runs, and its first round starts in about 20 s");
+  },
+
+  async release(sample) {
+    const { address, pid } = sample.drover();
+    process.kill(pid, "SIGCONT");
+    console.log(`the drover in ${address} goes on`);
+  },
+
+  async wait(sample) {
+    const seconds = whole("wait", rest[0] ?? 60);
+    // A review that a key just sent is recorded within about a second.
+    await pause(1500);
+    const settled = () => sample.settled(DEMO, ["alpha", "beta"]);
+    for (const news of await sample.until("both runs", seconds, settled))
+      console.log(`${news.run}: ${news.kind}, ${news.detail ?? "no detail"}`);
+  },
+
+  async news(sample) {
+    for (const { at, run, kind, detail } of sample.news(rest[0] ?? DEMO))
+      console.log(new Date(at).toISOString(), run, kind, detail ?? "");
+  },
+
+  async shot(sample) {
+    if (!/^[\w-]+$/.test(rest[0] ?? ""))
+      stopWith("name the shot, such as ready-1");
+    const shots = join(sample.root, "shots");
+    fs.mkdirSync(shots, { recursive: true });
+    // A view draws what a click or a key did within about a second.
+    await pause(1000);
+    const path = join(shots, `${rest[0]}.png`);
+    sample.run("herdr-app", ["shot", path]);
+    const { errors } = JSON.parse(sample.run("herdr-app", ["status"]));
+    console.log(path);
+    for (const error of errors)
+      console.log(`the app reports: ${JSON.stringify(error)}`);
+  },
+
+  async run(sample) {
+    const at = rest.indexOf("--");
+    const [program, ...args] = at < 0 ? [] : rest.slice(at + 1);
+    if (!program) stopWith(USAGE);
+    const flag = (name) => {
+      const found = rest.slice(0, at).indexOf(name);
+      return found < 0 ? null : rest[found + 1];
+    };
+    const env = { ...sample.env };
+    const [drover, run] = [flag("--drover"), flag("--in")];
+    if (drover) env.HC_TERMINAL_ID = sample.drover(drover).address;
+    const folders = [
+      join(sample.demo, run ?? ""),
+      join(sample.root, "work", `${run}-run`),
+    ];
+    const cwd = run ? folders.find((path) => fs.existsSync(path)) : sample.root;
+    if (!cwd) stopWith(`${run} is no run of the demo, and no lab`);
+    const ran = spawnSync(program, args, { cwd, env, stdio: "inherit" });
+    if (ran.error) stopWith(ran.error.message);
+    process.exitCode = ran.status ?? 1;
+  },
+
+  async lab(sample) {
+    const space = rest[0] ?? "";
+    if (!/^[a-z][a-z0-9-]*$/.test(space))
+      stopWith("name the space, such as lab-1");
+    const unverified = rest.includes("--unverified");
+    if (unverified && option("files", 3) < 2)
+      stopWith(
+        "--unverified needs --files 2 or more: its finding is on file-2.ts",
+      );
+    const repository = join(sample.root, "work", space);
+    if (fs.existsSync(repository)) stopWith(`${space} is there already`);
+    sample.repository(repository);
+    const rounds = option("rounds", 3);
+    const up = ["up", "--space", space, "--folder", repository];
+    sample.heelr(...up, "--set", `review.rounds=${rounds}`);
+    // The run's change is there before its worker, so it can be of any size.
+    const work = join(sample.root, "work", `${space}-run`);
+    const branch = ["worktree", "add", "--quiet", "-b", `${space}-run`, work];
+    sample.run("git", branch, { cwd: repository });
+    sample.change(work, option("files", 3), option("lines", 20));
+    const scenario = (name, steps) => {
+      const path = join(sample.root, "work", `${name}.json`);
+      fs.writeFileSync(path, JSON.stringify({ steps }));
+      return path;
+    };
+    // The watcher holds a fake drover's news until it has played a scenario.
+    const [drover] = sample.terminals(space, "drover");
+    const ready = scenario(`${space}-drover`, [{ say: "Ready." }]);
+    sample.run("hc", ["send", drover.address, `Play ${ready}`]);
+    const finds = rest.includes("--finds");
+    const review = (...args) => ({ run: ["heelr", "review", ...args] });
+    const found = (file, claim) => {
+      const at = ["--file", `src/part-1/${file}.ts`, "--line", "1"];
+      const why = ["--summary", claim, "--scenario", "A caller gets it."];
+      return review("finding", ...at, "--severity", "must", ...why);
+    };
+    const deliver = { run: ["heelr", "run", "deliver", "made the change"] };
+    const fix = [
+      "wait_for_message",
+      { append: { path: "README.md", text: "fix 1\n" } },
+      review("reply", "F1", "--fixed", "--note", "fixed it"),
+      deliver,
+    ];
+    const steps = [{ title: "work" }, deliver, ...(finds ? fix : [])];
+    const brief = scenario(space, steps);
+    const start = ["run", "start", "work", "--brief", brief, "--space", space];
+    sample.run("heelr", start, { cwd: work });
+    const played = new Set();
+    let isRead = false;
+    const [news] = await sample.until("the review", 55, () => {
+      for (const it of sample.terminals(space, "reviewer", "verifier")) {
+        if (played.has(it.address) || it.status !== "idle") continue;
+        played.add(it.address);
+        const steps = [];
+        if (it.role === "verifier") {
+          steps.push({ say: "I judge what I can." });
+          if (finds)
+            steps.push(review("vote", "F1", "--real", "--reason", "true"));
+        } else {
+          // Heelr refuses the same finding again, so only round 1 has any.
+          if (it.reviewer === "standards" && !isRead) {
+            isRead = true;
+            if (finds) steps.push(found("file-1", "The value is wrong."));
+            if (unverified) steps.push(found("file-2", "The name is wrong."));
+          }
+          steps.push(review("done"));
+        }
+        const plays = scenario(`${space}-${it.address}`, steps);
+        sample.run("hc", ["send", it.address, `Play ${plays}`]);
+      }
+      return sample.settled(space, ["work"]);
+    });
+    console.log(`${space}: ${news.kind}, ${news.detail ?? "no detail"}`);
+  },
+
+  async pr(sample) {
+    const owner = join(sample.env.REAVR_FAKE, "contoso");
+    const work = join(sample.root, "stand-in");
+    // The answer is written last, so without it an earlier try didn't finish.
+    const answered = join(owner, "site/1.json");
+    if (!fs.existsSync(answered)) {
+      for (const path of [work, owner])
+        fs.rmSync(path, { recursive: true, force: true });
+      sample.repository(work);
+      const git = (...args) => sample.run("git", args, { cwd: work }).trim();
+      const base = git("rev-parse", "HEAD");
+      sample.change(work, option("files", 3), 20);
+      const head = sample.commit(work, "fix: correct the header");
+      git("update-ref", "refs/pull/1/head", head);
+      git("reset", "--quiet", "--hard", base);
+      fs.mkdirSync(join(owner, "site"), { recursive: true });
+      git("clone", "--quiet", "--mirror", ".", join(owner, "site.git"));
+      const repo = {
+        full_name: "contoso/site",
+        private: false,
+        visibility: "public",
+      };
+      const answer = {
+        title: "Correct the header",
+        user: { login: "ada" },
+        base: { ref: "main", sha: base, repo },
+        head: { ref: "fix", sha: head, repo },
+      };
+      fs.writeFileSync(answered, JSON.stringify(answer));
+    }
+    const link = "https://github.com/contoso/site/pull/1";
+    console.log(sample.heelr("pr", "review", link).trim());
+  },
+
+  async look(sample) {
+    if (!["light", "dark"].includes(rest[0])) stopWith(USAGE);
+    const path = join(sample.env.HERDR_APP_HOME, "settings.json");
+    const settings = JSON.parse(fs.readFileSync(path, "utf8"));
+    fs.writeFileSync(
+      path,
+      JSON.stringify({ ...settings, appearance: rest[0] }),
+    );
+  },
+
+  async links(sample) {
+    const opened = join(sample.root, "opened");
+    if (fs.existsSync(opened)) process.stdout.write(fs.readFileSync(opened));
+  },
+
+  async end(sample) {
+    try {
+      sample.endDemo();
+    } catch (error) {
+      console.error(`the demo didn't end: ${error.message}`);
+      process.exitCode = 1;
+    }
+    const stop = ["sample-window", sample.root, "stop"];
+    const just = spawnSync("just", stop, { cwd: CHECKOUT, stdio: "inherit" });
+    if (just.status !== 0)
+      stopWith(`the sample didn't stop, so keep ${sample.root} and say so`);
+    console.log(`ended: ${sample.root} keeps the shots until you delete it`);
+  },
+};
+
+if (!folder || !Object.hasOwn(commands, command)) stopWith(USAGE);
+try {
+  const sample = command === "start" ? null : new Sample();
+  // These three send nothing to the sample, or have to work after its window ended.
+  if (sample && !["news", "links", "end"].includes(command))
+    stopUnlessRunning(sample);
+  await commands[command](sample);
+} catch (error) {
+  stopWith(`sample: ${error.message}`);
+}
