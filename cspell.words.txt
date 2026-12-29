@@ -169,6 +169,7 @@ userns
 USERPROFILE
 vars
 venv
+vfork
 wordmark
 workitems
 worktrees
