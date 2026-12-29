@@ -87,6 +87,21 @@ fn start_after_a_merge_gives_the_files_and_counts_of_the_pull_request() {
 }
 
 #[test]
+fn start_of_a_first_round_after_a_merge_gives_the_files_of_the_pull_request() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let base = git::head(repo.path()).unwrap().unwrap();
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "own.txt", "own\n");
+    commit_file(repo.path(), "merged.txt", "from main\n");
+    merge(&fix, "main");
+
+    let opened = start(&space(&state), "sp1", &fix, Some(&base), 1).unwrap();
+
+    assert_eq!(paths(&opened.files), ["own.txt"]);
+    assert_eq!(opened.files, of_pull_request(&fix));
+}
+
+#[test]
 fn start_after_two_merges_leaves_out_another_run_squashed_between_them() {
     let (_state, repo, fix, space) = first_round();
     commit_file(repo.path(), "first.txt", "first\n");

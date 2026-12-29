@@ -57,7 +57,8 @@ pub(crate) fn reply_as_asked(
         commit: None,
         unasked: false,
     };
-    record_reply(space, folder, reply, |_| false)
+    let (worktree, _) = review_of(space, folder)?;
+    record_reply(space, worktree, reply, |_| false)
 }
 
 /// Votes on `id`, and says it's the same defect as `other`.
