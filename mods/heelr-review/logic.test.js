@@ -181,6 +181,8 @@ import {
   standsAt,
   summaryOf,
   threadButtons,
+  tickArgs,
+  wrapped,
   waitingDecision,
 } from "./logic.js";
 import { readFileSync as readSource } from "node:fs";
@@ -2019,7 +2021,32 @@ test("fileAfter is the next file or the one before, and null at either end", () 
   assert.equal(fileAfter(order, "c", true), "b");
   assert.equal(fileAfter(order, "a", true), null);
   assert.equal(fileAfter(order, "gone"), null);
-  assert.equal(fileAfter(order, null), null);
+  assert.equal(fileAfter(order, null), "a");
+  assert.equal(fileAfter(order, null, true), null);
+  assert.equal(fileAfter([], null), null);
+});
+
+test("fileAfter and nextToView keep to the files a filtered list shows", () => {
+  const order = ["a.rs", "b.md", "c.rs", "d.md", "e.rs"];
+  const listed = ["b.md", "d.md"];
+  const stamps = { "a.rs": "1", "b.md": "2", "c.rs": "3", "d.md": "4" };
+
+  assert.equal(fileAfter(order, null, false, listed), "b.md");
+  assert.equal(fileAfter(order, "b.md", false, listed), "d.md");
+  assert.equal(fileAfter(order, "d.md", false, listed), null);
+  assert.equal(fileAfter(order, "c.rs", true, listed), "b.md");
+  assert.equal(nextToView(order, stamps, {}, "b.md", listed), "d.md");
+  assert.equal(
+    nextToView(order, stamps, { "d.md": "4" }, "b.md", listed),
+    null,
+  );
+});
+
+test("fileOrder holds the files whose path has the filter's text", () => {
+  const files = ["src/a.rs", "docs/b.md"].map((path) => ({ ...changed, path }));
+
+  assert.deepEqual(fileOrder(diff(files)), ["docs/b.md", "src/a.rs"]);
+  assert.deepEqual(fileOrder(diff(files), "A.RS"), ["src/a.rs"]);
 });
 
 test("position says where a file is among the round's", () => {
@@ -4188,14 +4215,65 @@ test("standsAt says when a decision goes, and nothing for one that waits for non
 test("kindRow offers the tick only under a decision to leave that hasn't gone", () => {
   assert.equal(kindRow(decided("fix")), null);
   assert.equal(kindRow(decided("leave", { sent: "S1" })), null);
-  assert.deepEqual(kindRow(decided("leave")), {
-    on: false,
-    label: "☐ Don't raise this kind again in this run",
-  });
-  assert.deepEqual(kindRow(decided("leave", { kind: "names" })), {
-    on: true,
-    label: "☑ Don't raise this kind again in this run: names",
-  });
+  const mine = { ...decided("leave"), finding: null };
+  assert.equal(kindRow(mine), null, "a thread you started");
+  const shown = (extra) => {
+    const row = kindRow(decided("leave", extra));
+    return [row?.kind, row?.buttons.map(({ label }) => label)];
+  };
+  const label = "Don't raise this kind again in this run";
+  assert.deepEqual(shown({ kind: null }), [null, [`☐ ${label}`]]);
+  assert.deepEqual(shown({ kind: "names" }), ["names", [`☑ ${label}`, "Edit"]]);
+});
+
+test("tickArgs ticks a kind with the finding's own words, and takes the tick off", () => {
+  const where = { space: "sp1", folder: "/work" };
+  const off = decided("leave", { note: "too small", kind: null });
+  const on = decided("leave", { note: "too small", kind: "names" });
+
+  const ticks = tickArgs(where, off);
+  const clears = tickArgs(where, on);
+
+  assert.deepEqual(
+    ticks,
+    decideArgs(where, off, "leave", {
+      note: "too small",
+      kind: summaryOf(off),
+    }),
+  );
+  assert.ok(ticks.some((arg) => arg.includes(summaryOf(off))));
+  assert.deepEqual(
+    clears,
+    decideArgs(where, on, "leave", { note: "too small" }),
+  );
+});
+
+test("wrapped starts a row for what the last has no room for, and loses nothing", () => {
+  const things = [60, 70, 40, 200, 30].map((width) => ({ width }));
+  const widths = (room, gap) =>
+    wrapped(things, room, gap).map((row) => row.map(({ width }) => width));
+
+  assert.deepEqual(widths(138), [[60, 70], [40], [200], [30]]);
+  assert.deepEqual(widths(137), [[60], [70, 40], [200], [30]]);
+  assert.deepEqual(widths(182, 6), [[60, 70, 40], [200], [30]]);
+  assert.deepEqual(widths(1000), [[60, 70, 40, 200, 30]]);
+  assert.deepEqual(wrapped([], 100), []);
+});
+
+test("a decided finding's buttons and a comment's all fit a narrow box", () => {
+  const room = 285;
+  const rows = [
+    wrapped(threadButtons(decided("leave")), room),
+    wrapped(composerButtons({ kind: "comment" }, true), room),
+    wrapped(chipsOf(diff(), decided("leave")), room - 40, 6),
+  ];
+
+  for (const row of rows.flat()) {
+    const wide = row.reduce((sum, { width }) => sum + width, 0);
+    assert.ok(wide + BUTTON_GAP * (row.length - 1) <= room, `${wide}`);
+  }
+  assert.equal(rows[0].length, 2);
+  assert.equal(rows[1].length, 2);
 });
 
 test("rail groups the threads by what each waits for, and leaves out an empty group", () => {
@@ -4275,6 +4353,23 @@ test("filePage puts a file's own threads first, and says when the whole change h
       path: "",
     },
   ]);
+  const rounds = [
+    { n: 1, fixed: 1, no_fix: 1 },
+    { n: 2, fixed: 0, no_fix: 0 },
+    { n: 3, fixed: 0, no_fix: 1 },
+    { n: 4, fixed: 2, no_fix: 0 },
+  ];
+  const later = { ...diff([changed], []), round: 4, rounds };
+  const said = filePage(later, null, view());
+  assert.deepEqual(
+    said.map((item) => item.text),
+    [
+      "Nothing is open on the whole change",
+      "Settled: 2 in round 1 and 1 in round 3",
+      "To see them, choose the round above, or press o",
+    ],
+  );
+  assert.equal(new Set(said.map((item) => item.key)).size, 3);
 });
 
 test("noteKey is the key of the row a page draws for a thread", () => {
@@ -4525,6 +4620,14 @@ test("headline's tooltip gives the files, and who has read the round", () => {
 
   assert.equal(says({}), "1 file");
   assert.equal(says({ files: [] }), "0 files");
+  assert.equal(
+    says({ reading: [], ended: ["security"] }),
+    "1 file · the security reviewer ended before it finished",
+  );
+  assert.equal(
+    says({ ended: ["security", "adversary"] }),
+    "1 file · the security reviewer and the adversarial reviewer ended before they finished",
+  );
   assert.equal(
     says({ read_by: ["security", "spec"], reading: ["standards"] }),
     "1 file · read by security and spec · the standards reviewer hasn't finished",

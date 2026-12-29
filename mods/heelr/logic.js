@@ -56,7 +56,10 @@ export function rows(report) {
   return report.terminals
     .filter((terminal) => terminal.role !== "watch")
     .map((terminal) => {
-      const role = [terminal.reviewer_title ?? terminal.role, terminal.run]
+      const role = [
+        terminal.reviewer_title ?? terminal.role,
+        terminal.run ?? terminal.reviews,
+      ]
         .filter(Boolean)
         .join(" ");
       const message = messageOf(terminal);
@@ -888,6 +891,13 @@ export function resultLine(ran) {
     failed: false,
   };
 }
+
+/**
+ * What a label item's result is about: the space, and the demo it runs. The panel drops the
+ * result once it shows another, because a demo that ended says nothing of the next.
+ * @param {{ space: string, demo?: { at: number } | null }} report
+ */
+export const about = ({ space, demo }) => `${space}|${demo?.at ?? ""}`;
 
 /**
  * The first line of an error that isn't blank, with each cause that heelr lists under

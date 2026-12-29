@@ -21,11 +21,11 @@ pub const USER_SEEN: &str = "user-settings.seen.json";
 /// Compares `place`'s file with `space`'s last-seen copy of it, posts news in the space of
 /// each setting that differs, and makes the copy the file. A space with no copy yet makes
 /// one from the file as it is, and posts nothing, so it reports nothing older than the
-/// space. A space with no folder yet has nothing to compare.
+/// space. A space with no folder yet has nothing to compare, and one that's only viewed isn't.
 /// The copy is locked while it's read and written, so two readers at once post a change
 /// once. Returns the news it posted.
 pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<Vec<News>> {
-    if !space.dir().is_dir() {
+    if space.is_only_viewed() || !space.dir().is_dir() {
         return Ok(Vec::new());
     }
     let path = space.dir().join(match place.level {

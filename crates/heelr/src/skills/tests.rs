@@ -538,6 +538,8 @@ fn drover_folder_is_the_live_drovers_folder() {
         reviewer: None,
         reviewer_title: None,
         run: None,
+        reviews: None,
+        works_on: None,
         progress: None,
         delivery: None,
         own: false,

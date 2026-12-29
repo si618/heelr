@@ -1008,7 +1008,7 @@ export const colourOf = (/** @type {Thread} */ thread) =>
  * what the thread waits for, unless the verdict or the buttons already say it.
  * @param {ReviewDiff} diff
  * @param {Thread} thread
- * @returns {Chip[]}
+ * @returns {(Chip & { width: number })[]}
  */
 export function chipsOf(diff, thread) {
   const { finding, state } = thread;
@@ -1030,7 +1030,7 @@ export function chipsOf(diff, thread) {
     ...(thread.round === diff.round
       ? []
       : [{ text: `round ${thread.round}`, colour: "muted" }]),
-  ];
+  ].map((chip) => ({ ...chip, width: chip.text.length * 6 + 12 }));
 }
 
 /**
@@ -1207,18 +1207,34 @@ export function standsAt(thread) {
 }
 
 /**
- * The tick under a decision to leave a thread as it is, or null for any other thread. With
- * the tick, nothing of the kind you name is raised again in this run.
+ * The tick under a decision to leave a finding as it is: nothing of the kind it names is
+ * raised again in this run. Null for any other thread, and for one you started.
  * @param {Thread} thread
  */
 export function kindRow(thread) {
   const made = waitingDecision(thread);
-  if (made?.action !== "leave") return null;
-  const label = "Don't raise this kind again in this run";
-  return made.kind
-    ? { on: true, label: `☑ ${label}: ${made.kind}` }
-    : { on: false, label: `☐ ${label}` };
+  if (made?.action !== "leave" || !thread.finding) return null;
+  const { kind } = made;
+  const label = `${kind ? "☑" : "☐"} Don't raise this kind again in this run`;
+  const tick = { name: "tick", label, width: Math.ceil(label.length * 5.3) };
+  return {
+    kind,
+    buttons: kind
+      ? [tick, ...sized([{ name: "kind", label: "Edit" }])]
+      : [tick],
+  };
 }
+
+/**
+ * The arguments that tick a finding's kind with the finding's own words, or take the tick off.
+ * @param {Target} target
+ * @param {Thread} thread
+ */
+export const tickArgs = (target, thread) =>
+  decideArgs(target, thread, "leave", {
+    note: ownNote(thread),
+    kind: thread.decision?.kind ? null : summaryOf(thread),
+  });
 
 /**
  * The rail's groups of threads, each with a row for a thread: those you have to decide,
@@ -1477,6 +1493,25 @@ export function receiptCloses({ result }, diff) {
 }
 
 /**
+ * What the page of the whole change says while no thread is on it. A settled thread shows in
+ * its own round, so the page names the rounds that hold some.
+ * @param {ReviewDiff} diff
+ */
+function nothingSaid(diff) {
+  const settled = (diff.rounds ?? [])
+    .map(({ n, fixed, no_fix }) => ({ n, count: fixed + no_fix }))
+    .filter(({ n, count }) => n !== diff.round && count > 0)
+    .map(({ n, count }) => `${count} in round ${n}`);
+  return settled.length === 0
+    ? ["Nothing is said about the whole change yet"]
+    : [
+        "Nothing is open on the whole change",
+        `Settled: ${listed(settled)}`,
+        "To see them, choose the round above, or press o",
+      ];
+}
+
+/**
  * What the header says: heelr's line of where the review stands, and in `tooltip` the round's
  * size, what came after the last round, and who read it too.
  * @param {ReviewDiff} diff
@@ -1490,6 +1525,7 @@ export function headline(diff) {
     sinceRound(diff.after),
     readBy(diff),
     stillReading(diff),
+    endedEarly(diff),
   ];
   return { line, tooltip: tooltip.filter(Boolean).join(" · ") };
 }
@@ -1835,6 +1871,30 @@ const sized = (buttons) =>
   }));
 
 /**
+ * What's drawn beside each other, as the rows it takes in `room` pixels. One wider than
+ * that has a row of its own.
+ * @template {{ width: number }} T
+ * @param {T[]} things
+ * @param {number} room
+ * @param {number} [gap] What's between two of them.
+ * @returns {T[][]}
+ */
+export function wrapped(things, room, gap = BUTTON_GAP) {
+  /** @type {T[][]} */
+  const rows = [];
+  let left = 0;
+  for (const thing of things) {
+    if (rows.length > 0 && thing.width <= left) rows.at(-1)?.push(thing);
+    else {
+      rows.push([thing]);
+      left = room;
+    }
+    left -= thing.width + gap;
+  }
+  return rows;
+}
+
+/**
  * A button's label in three parts, so the letter that presses it can be drawn bolder: what's
  * before it, such as a tick, the letter, and the rest. Null when no letter presses it.
  * @param {string} label
@@ -2051,13 +2111,11 @@ export function filePage(diff, path, view) {
     const said =
       notes.length > 0
         ? notes
-        : [
-            {
-              key: "message",
-              kind: "message",
-              text: "Nothing is said about the whole change yet",
-            },
-          ];
+        : nothingSaid(diff).map((text, n) => ({
+            key: `message${n || ""}`,
+            kind: "message",
+            text,
+          }));
     return said.map((item) => ({ ...item, path: "" }));
   }
   const all = fold(
@@ -2177,12 +2235,13 @@ export function isViewed(stamps, viewed, path) {
  * @param {Record<string, string>} stamps
  * @param {Record<string, string>} viewed
  * @param {string} path
+ * @param {string[]} [listed] The files the list shows, when it's filtered.
  */
-export function nextToView(order, stamps, viewed, path) {
+export function nextToView(order, stamps, viewed, path, listed = order) {
   const at = order.indexOf(path);
   return (
     [...order.slice(at + 1), ...order.slice(0, at)].find(
-      (file) => !isViewed(stamps, viewed, file),
+      (file) => listed.includes(file) && !isViewed(stamps, viewed, file),
     ) ?? null
   );
 }
@@ -2360,11 +2419,14 @@ export function middle(name, most) {
 
 /**
  * The round's files in the order the tree lists them, which is the order Prev and Next
- * go through them, whatever folder is closed.
+ * go through them, whatever folder is closed. With a `filter`, only those it keeps.
  * @param {ReviewDiff} diff
+ * @param {string} [filter]
  */
-export function fileOrder(diff) {
-  return tree(diff).flatMap((row) => (row.kind === "file" ? [row.path] : []));
+export function fileOrder(diff, filter = "") {
+  return tree(diff, { filter }).flatMap((row) =>
+    row.kind === "file" ? [row.path] : [],
+  );
 }
 
 /**
@@ -2381,15 +2443,19 @@ export function shownFile(order, chosen) {
 
 /**
  * The file after `path` in the tree's order, or with `back` the one before it. Null
- * when there's none: at either end, and from the round's page.
+ * when there's none, as at either end. The round's page is before the first file.
  * @param {string[]} order
  * @param {string | null} path
  * @param {boolean} [back]
+ * @param {string[]} [listed] The files the list shows, when it's filtered.
  */
-export function fileAfter(order, path, back = false) {
+export function fileAfter(order, path, back = false, listed = order) {
   const at = path === null ? -1 : order.indexOf(path);
-  if (at < 0) return null;
-  return order[at + (back ? -1 : 1)] ?? null;
+  if (path !== null && at < 0) return null;
+  const on = back
+    ? order.slice(0, Math.max(at, 0)).reverse()
+    : order.slice(at + 1);
+  return on.find((file) => listed.includes(file)) ?? null;
 }
 
 /**
@@ -4259,19 +4325,29 @@ const REVIEWERS = {
  * @param {ReviewDiff} diff
  */
 function stillReading(diff) {
-  const names = (diff.reading ?? []).map(
+  const names = titled(diff.reading);
+  if (names.length === 0) return "";
+  return `${listed(names)} ${names.length === 1 ? "hasn't" : "haven't"} finished`;
+}
+
+/**
+ * The reviewers whose terminal ended before they finished the round, as a clause. Empty for
+ * none.
+ * @param {ReviewDiff} diff
+ */
+function endedEarly(diff) {
+  const names = titled(diff.ended);
+  if (names.length === 0) return "";
+  return `${listed(names)} ended before ${names.length === 1 ? "it" : "they"} finished`;
+}
+
+// What a sentence calls each reviewer. A CLI from before a field was added gives none.
+const titled = (/** @type {string[] | undefined} */ reviewers) =>
+  (reviewers ?? []).map(
     // A reviewer can be named `constructor`, which every object has without owning it.
     (reviewer) =>
       `the ${Object.hasOwn(REVIEWERS, reviewer) ? REVIEWERS[reviewer] : `\`${reviewer}\` reviewer`}`,
   );
-  if (names.length === 0) return "";
-  const last = names.pop();
-  const who =
-    names.length === 0
-      ? last
-      : `${names.join(", ")}${names.length > 1 ? "," : ""} and ${last}`;
-  return `${who} ${names.length === 0 ? "hasn't" : "haven't"} finished`;
-}
 
 /**
  * Names as a list in a sentence: "a", "a and b", or "a, b, and c".

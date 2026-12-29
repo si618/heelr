@@ -12,6 +12,7 @@ use crate::down::reflection::Outlook;
 #[cfg(doc)]
 use crate::error::Error;
 use crate::findings::{Reviewer, role_title};
+use crate::fixes;
 use crate::hc::{
     AgentState, Hc, MODEL_LABEL, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of,
     space_shown,
@@ -20,7 +21,7 @@ use crate::inbox::{self, Item};
 use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
 use crate::review;
-use crate::reviewing::{self, Standing};
+use crate::reviewing::{self, Live, Standing, WorksOn};
 use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
@@ -122,6 +123,10 @@ pub struct Entry {
     pub reviewer_title: Option<String>,
     /// The run a worker is doing.
     pub run: Option<String>,
+    /// The run whose review a reviewer or a verifier works on. Only [`report`] sets it.
+    pub reviews: Option<String>,
+    #[serde(skip)]
+    pub works_on: Option<WorksOn>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
     /// The run's latest news, or `changes-requested` until it's settled. It can be of an earlier
@@ -188,7 +193,7 @@ impl Report {
             if let Some(model) = &entry.model {
                 let _ = write!(line, " on {model}");
             }
-            if let Some(run) = &entry.run {
+            if let Some(run) = entry.run.as_ref().or(entry.reviews.as_ref()) {
                 let _ = write!(line, " {run}");
             }
             if let Some(progress) = &entry.progress {
@@ -224,6 +229,8 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                 role: Role::of(&detail.labels),
                 reviewer,
                 reviewer_title: reviewer.map(Reviewer::title),
+                works_on: WorksOn::of(&detail.labels),
+                reviews: None,
                 run: detail.labels.remove(RUN_LABEL),
                 model: detail.labels.remove(MODEL_LABEL),
                 progress: None,
@@ -374,6 +381,22 @@ fn gather_from(
         .map(Vec::from)
         .unwrap_or_default();
     let reviews = review::all(&folder)?;
+    for entry in &mut terminals {
+        let Some(works_on) = &entry.works_on else {
+            continue;
+        };
+        let mut all = reviews.iter();
+        if let Some((_, rounds)) = all.find(|(worktree, _)| *worktree == works_on.worktree)
+            && let Some(first) = rounds.first()
+        {
+            // A later run can be delivered in the worktree while the agent still reads this one's.
+            let read = rounds.iter().find(|round| Some(round.n) == works_on.round);
+            entry.reviews = match read {
+                Some(round) => fixes::delivery_of(&folder, round)?.map(|made| made.run),
+                None => fixes::last_delivered(&folder, &first.root)?,
+            };
+        }
+    }
     Ok(Gathered {
         paused: pause::read(&folder)?,
         held_down: folder.watcher_down().exists(),
@@ -415,11 +438,12 @@ pub fn report(
     at: u64,
 ) -> anyhow::Result<Report> {
     let gathered = gather(hc, root, space)?;
-    report_of(hc, root, gathered, news_days, at)
+    report_of(hc, root, gathered, None, news_days, at)
 }
 
 /// [`report`], after it starts the space's watcher when the space needs one, as
-/// [`up::revive`] says, and with what that did. `heelr` is the program the watcher runs.
+/// [`up::revive`] says, and with what that did. `heelr` is the program the watcher runs, and
+/// `settings` the engineer's settings file, which can set a review's rounds.
 /// The check and the report share one listing of the space, which is read again only when
 /// the check changed the space.
 ///
@@ -433,6 +457,7 @@ pub fn report_reviving(
     root: &Path,
     space: Option<&str>,
     heelr: &Path,
+    settings: Option<&Path>,
     news_days: u32,
     at: u64,
 ) -> anyhow::Result<Report> {
@@ -444,7 +469,7 @@ pub fn report_reviving(
         seen = seen_in_space(hc, &space)?;
     }
     let gathered = gather_from(hc, root, &space, seen)?;
-    let mut report = report_of(hc, root, gathered, news_days, at)?;
+    let mut report = report_of(hc, root, gathered, settings, news_days, at)?;
     report.watcher = revival.revived;
     Ok(report)
 }
@@ -454,6 +479,7 @@ fn report_of(
     hc: &impl Hc,
     root: &Path,
     gathered: Gathered,
+    settings: Option<&Path>,
     news_days: u32,
     at: u64,
 ) -> anyhow::Result<Report> {
@@ -473,14 +499,20 @@ fn report_of(
         entry.own = hc.own_address() == Some(entry.address.as_str());
     }
 
-    let folder = Space::new(root, &space)?;
+    let folder = Space::new(root, &space)?.only_viewed();
+    let folder = folder.with_settings(settings.map(Path::to_path_buf));
+    let agents = terminals.iter().filter_map(|it| it.works_on.clone());
+    let agents: Live = agents.collect();
     for entry in &mut terminals {
         if entry.role == Some(Role::Worker)
             && let Some(run) = &entry.run
         {
             // A review that can't be read costs the line that says where it stands, and no more.
-            let standing =
+            let mut standing =
                 reviewing::standing_of_run(&folder, run, entry.status.as_ref(), at).unwrap_or(None);
+            if let Some(standing) = &mut standing {
+                standing.see_agents(&agents, at);
+            }
             if standing.as_ref().is_some_and(Standing::is_owed) {
                 let news = &mut entry.review_news;
                 news.take_if(|told| told.news.kind == Kind::Ready);
@@ -528,7 +560,11 @@ mod tests {
     use crate::error::Error;
     use crate::error::error_of;
     use crate::hc::fake::{FakeHc, reporting, terminal};
-    use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
+    use crate::hc::{
+        REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL,
+    };
+    use crate::reviewer::fixture::name_of;
+    use crate::state::write_whole;
 
     /// A state folder with nothing in it. No test writes to it.
     fn root() -> std::path::PathBuf {
@@ -707,6 +743,93 @@ mod tests {
     }
 
     #[test]
+    fn report_names_the_run_of_a_reviewer_and_says_when_the_only_one_ended() {
+        let (state, repo, space) = crate::threads::fixture::delivered();
+        write_whole(
+            &space.reviewer_brief(&name_of(&repo), 1, Reviewer::Security),
+            "",
+        )
+        .unwrap();
+        let reviewer = |worktree: &str| {
+            let labels = [
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "reviewer"),
+                (REVIEWER_LABEL, "security"),
+                (REVIEW_LABEL, worktree),
+            ];
+            terminal("t7", &labels)
+        };
+        let seen = |worktree: &str| {
+            let mut hc = crate::fixes::fixture::with_worker();
+            hc.terminals.push(reviewer(worktree));
+            let report = report(&hc, state.path(), Some("sp1"), 7, 9).unwrap();
+            let entry = |address: &str| report.terminals.iter().find(|it| it.address == address);
+            let line = entry("t3").unwrap().review_line.clone().unwrap();
+            (entry("t7").unwrap().reviews.clone(), line)
+        };
+
+        let (run, reads) = seen(&name_of(&repo));
+        let (other, ended) = seen("other");
+
+        assert_eq!(run.as_deref(), Some("fix-anchors"));
+        assert_eq!(other, None);
+        assert!(reads.contains("is still reading"), "{reads}");
+        assert!(ended.contains("ended before it finished"), "{ended}");
+    }
+
+    #[test]
+    fn report_names_the_run_whose_round_a_reviewer_reads() {
+        let (state, repo, space) = crate::threads::fixture::delivered();
+        crate::fixes::fixture::deliver(&space, "later", repo.path(), 5);
+        let run_of = |round: Option<&str>| {
+            let name = name_of(&repo);
+            let mut labels = vec![
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "reviewer"),
+                (REVIEWER_LABEL, "security"),
+                (REVIEW_LABEL, name.as_str()),
+            ];
+            labels.extend(round.map(|n| (crate::hc::ROUND_LABEL, n)));
+            let hc = FakeHc {
+                terminals: vec![terminal("t7", &labels)],
+                ..FakeHc::default()
+            };
+            let report = report(&hc, state.path(), Some("sp1"), 7, 9).unwrap();
+            report.terminals[0].reviews.clone()
+        };
+
+        assert_eq!(run_of(Some("1")).as_deref(), Some("fix-anchors"));
+        assert_eq!(run_of(None).as_deref(), Some("later"));
+    }
+
+    #[test]
+    fn report_counts_the_rounds_that_the_settings_allow() {
+        let (state, repo, space) = crate::reviewing::fixture::confirmed();
+        let file = state.path().join("settings.json");
+        std::fs::write(&file, r#"{"review": {"rounds": 1}}"#).unwrap();
+        let own = space.with_settings(Some(file.clone()));
+        let hc = crate::fixes::fixture::with_worker();
+        let ended = crate::reviewing::fixture::verifier_of(&repo);
+        reviewing::turn_ended(&hc, &own, "sp1", &ended, None, 5);
+        let copies = ["settings.seen.json", "user-settings.seen.json"].map(|it| own.dir().join(it));
+        copies
+            .iter()
+            .for_each(|copy| std::fs::remove_file(copy).unwrap());
+
+        let gathered = gather(&hc, state.path(), Some("sp1")).unwrap();
+        let report = report_of(&hc, state.path(), gathered, Some(&file), 7, 9).unwrap();
+        let all = all::all(&hc, state.path(), Some(&file), 7, 9).unwrap();
+
+        assert!(!copies.iter().any(|copy| copy.exists()));
+        let shown = crate::review::show(&own, "sp1", repo.path()).unwrap();
+        for terminals in [&report.terminals, &all.spaces[0].terminals] {
+            let worker = terminals.iter().find(|it| it.address == "t3").unwrap();
+            assert_eq!(worker.review_line.as_deref(), Some("1 for you to decide"));
+        }
+        assert_eq!(shown.standing.unwrap().line, "1 for you to decide");
+    }
+
+    #[test]
     fn report_reviving_lists_the_space_once_and_gets_each_terminal_once() {
         let state = tempfile::tempdir().unwrap();
         let hc = FakeHc {
@@ -723,6 +846,7 @@ mod tests {
             state.path(),
             Some("sp1"),
             Path::new("/bin/heelr"),
+            None,
             7,
             9,
         )
@@ -754,6 +878,7 @@ mod tests {
             state.path(),
             Some("sp1"),
             Path::new("/bin/heelr"),
+            None,
             7,
             9,
         )
