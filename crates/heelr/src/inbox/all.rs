@@ -3,14 +3,16 @@
 //! The `heelr` mod's signal reads it to colour the tab bar's button and to list each
 //! space's drover.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
 
 use super::{Item, of_gathered};
-use crate::hc::{AgentState, Hc, Role, SPACE_LABEL, WATCHED_LABEL, is_not_found, space_shown};
+use crate::hc::{
+    AgentState, Detail, Hc, Role, SPACE_LABEL, WATCHED_LABEL, is_not_found, seen_with, space_shown,
+};
 use crate::pause::State;
 use crate::status;
 
@@ -103,10 +105,19 @@ impl All {
     }
 }
 
-/// The ids of the spaces with a live terminal of one of [`ROLES`]. A terminal that ended or
-/// that `hc rm` removed after the listing doesn't count.
-fn spaces_with_heelr(hc: &impl Hc) -> anyhow::Result<BTreeSet<String>> {
-    let mut spaces = BTreeSet::new();
+/// What `hc` says of the terminals of [`ROLES`].
+#[derive(Default)]
+struct Found {
+    /// The ids of the spaces with a live one.
+    spaces: BTreeSet<String>,
+    /// Each one, by address.
+    known: BTreeMap<String, Detail>,
+}
+
+/// The spaces with a live terminal of one of [`ROLES`]. A terminal that ended or that `hc rm`
+/// removed after the listing doesn't count.
+fn spaces_with_heelr(hc: &impl Hc) -> anyhow::Result<Found> {
+    let mut found = Found::default();
     for role in &ROLES {
         for listed in hc.role_terminals(role)? {
             let detail = match hc.terminal(&listed.address) {
@@ -122,11 +133,12 @@ fn spaces_with_heelr(hc: &impl Hc) -> anyhow::Result<BTreeSet<String>> {
                 .get(SPACE_LABEL)
                 .or_else(|| detail.labels.get(WATCHED_LABEL));
             if let Some(space) = space {
-                spaces.insert(space.clone());
+                found.spaces.insert(space.clone());
             }
+            found.known.insert(listed.address, detail);
         }
     }
-    Ok(spaces)
+    Ok(found)
 }
 
 /// Every space on this machine with a live drover, herd, or watcher, at the time `at`. A
@@ -137,9 +149,10 @@ fn spaces_with_heelr(hc: &impl Hc) -> anyhow::Result<BTreeSet<String>> {
 /// Returns the error `hc` reports when it can't list the terminals of a role or describe one. A
 /// space whose state can't be read is listed with why, not returned as an error.
 pub fn all(hc: &impl Hc, root: &Path, at: u64) -> anyhow::Result<All> {
-    let spaces = spaces_with_heelr(hc)?
+    let Found { spaces, known } = spaces_with_heelr(hc)?;
+    let spaces = spaces
         .into_iter()
-        .map(|space| summary(hc, root, &space, at))
+        .map(|space| summary(hc, root, &space, &known, at))
         .collect();
     Ok(All {
         schema: SCHEMA,
@@ -147,8 +160,18 @@ pub fn all(hc: &impl Hc, root: &Path, at: u64) -> anyhow::Result<All> {
     })
 }
 
-fn summary(hc: &impl Hc, root: &Path, space: &str, at: u64) -> Summary {
-    let gathered = match status::gather(hc, root, Some(space)) {
+/// The entry of `space`, whose terminals `known` holds already need no `hc get` of their own.
+fn summary(
+    hc: &impl Hc,
+    root: &Path,
+    space: &str,
+    known: &BTreeMap<String, Detail>,
+    at: u64,
+) -> Summary {
+    let read = seen_with(hc, space, known)
+        .map_err(anyhow::Error::from)
+        .and_then(|seen| status::gather_from(hc, root, space, seen));
+    let gathered = match read {
         Ok(gathered) => gathered,
         Err(error) => {
             return Summary {
@@ -194,7 +217,7 @@ fn summary(hc: &impl Hc, root: &Path, space: &str, at: u64) -> Summary {
 mod tests {
     use super::*;
     use crate::hc::fake::{FakeHc, reported, terminal};
-    use crate::hc::{ROLE_LABEL, RUN_LABEL};
+    use crate::hc::{ROLE_LABEL, RUN_LABEL, WHERE_LABEL};
     use crate::inbox::Why;
 
     /// Space `sp1` with a working drover, a working worker, and its watcher; space `sp2`
@@ -294,6 +317,52 @@ mod tests {
         assert_eq!(sp2.drover, None);
         let whys: Vec<Why> = sp2.inbox.iter().map(|item| item.why).collect();
         assert_eq!(whys, [Why::NoDrover, Why::NeedsYou]);
+    }
+
+    /// [`three_spaces`], with a terminal in `sp1` that Heelr didn't start, which names the space.
+    fn with_a_shell() -> FakeHc {
+        let mut hc = three_spaces();
+        let shell = &[(SPACE_LABEL, "sp1"), (WHERE_LABEL, "anchors / shell")];
+        hc.terminals.push(terminal("t6", shell));
+        hc
+    }
+
+    #[test]
+    fn all_describes_each_terminal_of_its_spaces_once_and_no_other() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = with_a_shell();
+
+        let all = all(&hc, state.path(), 9).unwrap();
+
+        let mut got = hc.got.borrow().clone();
+        got.sort();
+        assert_eq!(got, ["t1", "t2", "t3", "t4", "t6"]);
+        assert_eq!(all.spaces[0].space_name.as_deref(), Some("anchors"));
+    }
+
+    #[test]
+    fn all_lists_a_space_that_cannot_be_read_with_why_beside_the_others() {
+        let state = tempfile::tempdir().unwrap();
+        let mut hc = with_a_shell();
+        hc.removed_after_listing.push("t6".to_string());
+
+        let all = all(&hc, state.path(), 9).unwrap();
+
+        let error = all.spaces[0].error.as_deref().unwrap();
+        assert!(error.contains("no terminal t6"), "{error}");
+        assert_eq!(all.spaces[1].space, "sp2");
+        assert_eq!(all.spaces[1].error, None);
+    }
+
+    #[test]
+    fn all_fails_when_hc_cannot_list_a_role() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = three_spaces();
+        hc.refuse_list.set(true);
+
+        let error = all(&hc, state.path(), 9).unwrap_err();
+
+        assert!(error.to_string().contains("no answer"), "{error}");
     }
 
     #[test]

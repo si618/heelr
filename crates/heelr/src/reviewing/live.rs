@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::agents::{ReviewRole, named};
 use crate::error::Error;
 use crate::findings::Reviewer;
-use crate::hc::{Hc, live_terminals};
+use crate::hc::{Hc, SPACE_LABEL};
 
 /// What one of a review's agents works on, as its terminal's labels say.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +29,7 @@ impl WorksOn {
     }
 }
 
-/// The live agents of a space's reviews.
+/// The live agents of one review, or of all a space's reviews.
 #[derive(Debug, Default)]
 pub struct Live(Vec<WorksOn>);
 
@@ -40,17 +40,21 @@ impl FromIterator<WorksOn> for Live {
 }
 
 impl Live {
-    /// The live agents of the reviews of the space with the id `space`.
+    /// The live agents of the review of `worktree` in the space with the id `space`. It lists the
+    /// review and not the space, because a pane asks every few seconds.
     ///
     /// # Errors
     ///
-    /// Returns the error `hc` reports when it can't list the space's terminals.
-    pub fn in_space(hc: &impl Hc, space: &str) -> Result<Self, Error> {
-        let terminals = live_terminals(hc, space)?;
-        Ok(terminals
-            .iter()
-            .filter_map(|terminal| WorksOn::of(&terminal.labels))
-            .collect())
+    /// Returns the error `hc` reports when it can't list the review's terminals or describe one.
+    pub fn of_review(hc: &impl Hc, space: &str, worktree: &str) -> Result<Self, Error> {
+        let mut agents = Vec::new();
+        for listed in hc.review_terminals(worktree)? {
+            let detail = hc.terminal(&listed.address)?;
+            if !detail.is_finished() && detail.has_label(SPACE_LABEL, space) {
+                agents.extend(WorksOn::of(&detail.labels));
+            }
+        }
+        Ok(Self(agents))
     }
 
     fn has(&self, worktree: &str, n: u32, is: impl Fn(ReviewRole) -> bool) -> bool {
@@ -82,7 +86,9 @@ impl Live {
 mod tests {
     use tempfile::TempDir;
 
-    use super::super::fixture::{agent, next_round, reviewer_done_first, securing, watcher};
+    use super::super::fixture::{
+        agent, next_round, reviewer, reviewer_done_first, securing, watcher,
+    };
     use super::*;
     use crate::findings;
     use crate::finish;
@@ -143,6 +149,78 @@ mod tests {
         assert_ne!(line(&of_round_2, &space, &repo), reads);
         let list = finish::asked(&securing(&repo), &space, "sp1", repo.path(), 9).unwrap();
         assert_eq!(list.warnings[0], "1 reviewer is still reading: `security`");
+    }
+
+    /// [`securing`], among the agents of other runs and of a review in another space.
+    fn in_a_busy_space(repo: &TempDir) -> FakeHc {
+        let mut hc = securing(repo);
+        let mut elsewhere = hc.terminals.last().unwrap().clone();
+        elsewhere.address = "t9".to_string();
+        let space = SPACE_LABEL.to_string();
+        elsewhere.labels.insert(space, "sp2".to_string());
+        hc.terminals.push(elsewhere);
+        for n in 20..30 {
+            let address = format!("t{n}");
+            hc.terminals.push(agent(&address, "worker", None, 0));
+        }
+        hc.terminals.push(reviewer("t30", "security", None, 0));
+        hc
+    }
+
+    #[test]
+    fn a_review_asks_hc_of_its_own_agents_and_not_of_the_spaces_other_runs() {
+        let (_state, repo, space) = reviewer_done_first();
+        let (shown, drawn, finished) = (
+            in_a_busy_space(&repo),
+            in_a_busy_space(&repo),
+            in_a_busy_space(&repo),
+        );
+
+        let line = line(&shown, &space, &repo);
+        let mut diff = crate::diff::of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+        diff.ask(&drawn, 9);
+        finish::asked(&finished, &space, "sp1", repo.path(), 9).unwrap();
+
+        assert_eq!(
+            line,
+            "the security reviewer is still reading · 1 found so far"
+        );
+        for hc in [shown, drawn, finished] {
+            assert_eq!(*hc.got.borrow(), ["t7", "t9"]);
+            assert_eq!(hc.listings.get(), 0);
+        }
+    }
+
+    #[test]
+    fn a_reviewer_of_the_same_worktree_name_in_another_space_does_not_read_this_review() {
+        let (_state, repo, space) = reviewer_done_first();
+        let mut hc = in_a_busy_space(&repo);
+        hc.terminals.retain(|terminal| terminal.address != "t7");
+
+        let line = line(&hc, &space, &repo);
+
+        assert!(line.starts_with("the security reviewer ended"), "{line}");
+    }
+
+    #[test]
+    fn a_reviewer_that_ends_after_the_listing_has_ended_and_one_removed_reads_until_the_next() {
+        let (_state, repo, space) = reviewer_done_first();
+        let mut over = securing(&repo);
+        over.terminals.last_mut().unwrap().state = Some("finished".to_string());
+        let mut removed = securing(&repo);
+        removed.removed_after_listing.push("t7".to_string());
+
+        let of_over = line(&over, &space, &repo);
+        let of_removed = line(&removed, &space, &repo);
+
+        assert!(
+            of_over.starts_with("the security reviewer ended"),
+            "{of_over}"
+        );
+        assert_eq!(
+            of_removed,
+            "the security reviewer is still reading · 1 found so far"
+        );
     }
 
     #[test]

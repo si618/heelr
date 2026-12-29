@@ -51,6 +51,10 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.role_terminals(role))
     }
 
+    fn review_terminals(&self, worktree: &str) -> Result<Vec<Listed>, Error> {
+        self.after(self.hc.review_terminals(worktree))
+    }
+
     fn live_terminals(&self) -> Result<Vec<Listed>, Error> {
         self.after(self.hc.live_terminals())
     }

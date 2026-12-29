@@ -144,7 +144,7 @@ Two dialogs under the tab bar's Heelr button start a space or a demo without fla
 
 ## The signal
 
-The node `heelr-signal` is a copy of the `heelr` mod with `props: { signal: true }` and no height, so it draws nothing. It runs `heelr inbox --all --json` on each machine the app shows a space on, when it starts and every 5 seconds while the window shows, and shares what the button shows as `heelr-signal`: the icon's colour, the label, a row for each space, a line for each machine whose `heelr` couldn't answer, and the machines whose `heelr` did.
+The node `heelr-signal` is a copy of the `heelr` mod with `props: { signal: true }` and no height, so it draws nothing. It runs `heelr inbox --all --json` on each machine the app shows a space on, when it starts and every 5 seconds while the window shows, and shares what the button shows as `heelr-signal`: the icon's colour, the label, a row for each space, a line for each machine whose `heelr` couldn't answer, and the machines whose `heelr` did. Since 2026-12-29, the call runs `hc get` once at most for each terminal, and for none outside the spaces it lists. A terminal elsewhere that `hc` can't describe then fails nothing.
 
 - **It runs with the panel hidden.** The app starts a mod when its node first shows, so after a restart a hidden panel's mod isn't started. A node with no height still runs, so the button's colour is right before you open the panel.
 - **It opens the popup, and each dialog the popup asks for.** `overlay` in the `heelr` mod's `logic.js` says how each of those opens. The review pane opens two dialogs itself, a run's brief and Help at its keys, as `dialog` in its own `logic.js` says. The Down, New Space, and Demo dialogs are modal.

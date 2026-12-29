@@ -235,6 +235,9 @@ impl Hc for ReadsNewsAtKill<'_> {
     fn role_terminals(&self, role: &crate::hc::Role) -> anyhow::Result<Vec<crate::hc::Listed>> {
         self.hc.role_terminals(role)
     }
+    fn review_terminals(&self, worktree: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.review_terminals(worktree)
+    }
     fn live_terminals(&self) -> Result<Vec<crate::hc::Listed>, Error> {
         self.hc.live_terminals()
     }
@@ -551,6 +554,9 @@ impl Hc for Troubled {
     }
     fn role_terminals(&self, role: &crate::hc::Role) -> anyhow::Result<Vec<crate::hc::Listed>> {
         self.hc.role_terminals(role)
+    }
+    fn review_terminals(&self, worktree: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.review_terminals(worktree)
     }
     fn live_terminals(&self) -> Result<Vec<crate::hc::Listed>, Error> {
         self.hc.live_terminals()

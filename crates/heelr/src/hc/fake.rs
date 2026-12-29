@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::{
-    AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
-    Reported, Role, SPACE_LABEL, Sending, Started, Typed, WATCHED_LABEL,
+    AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program,
+    REVIEW_LABEL, RUN_LABEL, Reported, Role, SPACE_LABEL, Sending, Started, Typed, WATCHED_LABEL,
 };
 use crate::error::Error;
 
@@ -307,6 +307,16 @@ impl Hc for FakeHc {
             .into());
         }
         Ok(self.listed(|detail| detail.has_role(role)))
+    }
+
+    fn review_terminals(&self, worktree: &str) -> Result<Vec<Listed>, Error> {
+        if self.refuse_list.get() {
+            return Err(Error::HcFailed {
+                args: vec!["ls".to_string()],
+                stderr: "no answer in 4 seconds".to_string(),
+            });
+        }
+        Ok(self.listed(|detail| detail.has_label(REVIEW_LABEL, worktree)))
     }
 
     fn live_terminals(&self) -> Result<Vec<Listed>, Error> {

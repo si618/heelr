@@ -1,6 +1,7 @@
 //! Every call Heelr makes to herdr-core goes through this module, so a change in `hc`
 //! is a change in one place.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::error::Error;
@@ -82,6 +83,14 @@ pub trait Hc {
     /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
     /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
     fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>>;
+    /// Every live terminal that carries `heelr.review=<worktree>`, in any space. Two spaces can
+    /// each review a worktree of the same name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
+    fn review_terminals(&self, worktree: &str) -> Result<Vec<Listed>, Error>;
     /// Every live terminal, in any space or in none.
     ///
     /// # Errors
@@ -218,11 +227,23 @@ pub struct Seen {
 ///
 /// Returns the error `hc` reports when it can't list the space's terminals or describe one of them.
 pub fn seen_in_space(hc: &impl Hc, space: &str) -> Result<Vec<Seen>, Error> {
+    seen_with(hc, space, &BTreeMap::new())
+}
+
+/// [`seen_in_space`], with no `hc get` for a terminal that `known` holds under its address.
+pub(crate) fn seen_with(
+    hc: &impl Hc,
+    space: &str,
+    known: &BTreeMap<String, Detail>,
+) -> Result<Vec<Seen>, Error> {
     hc.terminals_in_space(space)?
         .into_iter()
         .map(|listed| {
             // `hc ls` leaves the labels out, so each terminal takes one more call.
-            let detail = hc.terminal(&listed.address)?;
+            let detail = match known.get(&listed.address) {
+                Some(detail) => detail.clone(),
+                None => hc.terminal(&listed.address)?,
+            };
             Ok(Seen { listed, detail })
         })
         .collect()
