@@ -974,6 +974,23 @@ test("lines cuts a line of more than 2,000 characters and says how much it left 
   assert.equal(item.text, `${"x".repeat(2000)} … (10 more characters)`);
 });
 
+test("lines keeps an emoji whole where it cuts a long line", () => {
+  const cut = [1998, 1999, 2000].map((before) => {
+    const text = `${"x".repeat(before)}🎉${"y".repeat(10)}`;
+    const diff = {
+      files: [file("a.min.js", [row("added", null, 1, text)])],
+      threads: [],
+    };
+    return lines(diff, "a.min.js")[0].text.slice(1998);
+  });
+
+  assert.deepEqual(cut, [
+    "🎉 … (10 more characters)",
+    "x … (12 more characters)",
+    "xx … (12 more characters)",
+  ]);
+});
+
 test("digits is the width of the file's largest line number, and never under two", () => {
   const short = file("a", [row("context", 7, 7, "x")]);
   const long = file("b", [
@@ -5001,6 +5018,34 @@ test("a row never ends inside a letter of two characters, which the app refuses 
     ["a🎉", "🎉🎉", "🎉"],
     ["a𝒳", "𝒳𝒳", "𝒳"],
   ]);
+});
+
+test("wrap keeps an emoji whole when it isn't told how wide each character is", () => {
+  const rows = [18, 19, 20].map((before) =>
+    wrap(`${"x".repeat(before)}🎉yy`, 20),
+  );
+
+  assert.deepEqual(rows, [
+    [`${"x".repeat(18)}🎉`, "yy"],
+    ["x".repeat(19), "🎉yy"],
+    ["x".repeat(20), "🎉yy"],
+  ]);
+  assert.deepEqual(wrap("🎉🎉", 1, 1), ["🎉", "🎉"]);
+});
+
+test("detailRows keeps an emoji of a comment whole at the end of a row", () => {
+  const [part] = detailRows([{ text: `${"x".repeat(19)}🎉yy` }], 100);
+
+  assert.deepEqual(part.rows, ["x".repeat(19), "🎉yy"]);
+});
+
+test("middle keeps an emoji whole on each side of its cut", () => {
+  const names = ["aaa🎉bbbbbbbb", "aaaaaaa🎉bbb", "aaaa🎉bbbbbbb"];
+
+  assert.deepEqual(
+    names.map((name) => middle(name, 9)),
+    ["aaa…bbbb", "aaaa…bbb", "aaaa…bbbb"],
+  );
 });
 
 test("wrap puts one wide letter in a row too narrow for it, so it always ends", () => {

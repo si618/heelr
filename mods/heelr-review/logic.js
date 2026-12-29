@@ -476,12 +476,18 @@ const widen = (/** @type {string} */ text) => {
   );
 };
 
+// Whether a cut at `at` would halve a letter that JavaScript holds as two characters, such
+// as an emoji. The app refuses half of one, and draws the whole page blank.
+const halves = (/** @type {string} */ text, /** @type {number} */ at) =>
+  at > 0 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(at - 1, at + 1));
+
 // A line wraps in the pane, so one of a minified file would fill it.
 const LONGEST = 2000;
-const clip = (/** @type {string} */ text) =>
-  text.length > LONGEST
-    ? `${text.slice(0, LONGEST)} … (${text.length - LONGEST} more characters)`
-    : text;
+const clip = (/** @type {string} */ text) => {
+  if (text.length <= LONGEST) return text;
+  const cut = halves(text, LONGEST) ? LONGEST - 1 : LONGEST;
+  return `${text.slice(0, cut)} … (${text.length - cut} more characters)`;
+};
 
 /**
  * What the diff pane draws for a file: each row of its diff, and under a row each
@@ -2414,7 +2420,8 @@ export function middle(name, most) {
   if (name.length <= most) return name;
   const tail = Math.floor((most - 1) / 2);
   const head = most - 1 - tail;
-  return `${name.slice(0, head)}…${name.slice(name.length - tail)}`;
+  const end = name.length - tail;
+  return `${name.slice(0, halves(name, head) ? head - 1 : head)}…${name.slice(halves(name, end) ? end + 1 : end)}`;
 }
 
 /**
@@ -3834,15 +3841,20 @@ export function renderedDoc(file) {
 export function wrap(text, columns, least = 20, wide) {
   const width = Math.max(least, Math.floor(columns));
   const rows = [];
+  // A row takes a whole letter at least, so this always ends.
+  const fit = (/** @type {number} */ start) => {
+    const most = wide ? fitting(wide, start, width) : width;
+    return halves(text, start + most) ? most + (most > 1 ? -1 : 1) : most;
+  };
   let rest = text;
-  let fits = wide ? fitting(wide, 0, width) : width;
+  let fits = fit(0);
   while (rest.length > fits) {
     const space = rest.lastIndexOf(" ", fits);
     // A cut in the indentation would leave a row of nothing but spaces.
     const cut = space > 0 && rest.slice(0, space).trim() ? space + 1 : fits;
     rows.push(rest.slice(0, cut));
     rest = rest.slice(cut);
-    if (wide) fits = fitting(wide, text.length - rest.length, width);
+    fits = fit(text.length - rest.length);
   }
   rows.push(rest);
   return rows;
