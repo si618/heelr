@@ -1,6 +1,6 @@
 ---
 name: benchmark-performance
-description: Measure what Heelr costs to leave running, and compare two builds. Counts the programs the calls the app repeats start, times those calls, and measures the watcher's processor time and memory, with fake agents, in an empty space, a busy one, and one with long logs. Use when the engineer asks to benchmark or profile Heelr, asks whether a change made it slower, or says that the panel or the inbox is slow.
+description: Measure what Heelr costs to leave running, and compare two builds. Counts the programs that the app's repeated calls start, times those calls, and measures the watcher's processor time and memory, with fake agents, in an empty space, a busy one, and one with long logs. Use when the engineer asks to benchmark or profile Heelr, asks whether a change made it slower, or says that the panel or the inbox is slow.
 compatibility: Needs just, Node, hc, git, strace, hyperfine from `just install-hyperfine`, and the Rust toolchain, on Linux. It needs no model for the fake agents.
 ---
 
@@ -36,7 +36,7 @@ It took 6 minutes on a fast desktop with both builds from nothing, so run it in 
 - **The spaces:** an empty one, a busy one with five runs under review, and the busy one with 5,000 more records in its progress log.
 - **The counts:** how many `git` and `hc` programs each call starts, and which commands it runs again in the same folder.
 - **The times:** five medians for each build, taken in turn. It calls a build slower only when none of its medians reaches the other's.
-- **The watcher:** the new build's processor time in an idle minute, and its memory. To measure the old one's, run it again with the worktrees swapped.
+- **The watcher:** the new build's processor time in an idle minute after the busy space's calls, and its memory. To measure the old one's, run it again with the worktrees swapped.
 
 Don't edit the script to suit one comparison. When it lacks something you need, measure that by hand, and say so in the report.
 

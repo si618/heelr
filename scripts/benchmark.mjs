@@ -464,7 +464,7 @@ export class Lab {
 
   /**
    * Starts the runs, and returns once every reviewer of each has a terminal. A reviewer can
-   * still be starting: the fake agent reports `idle` before its task arrives as well as after.
+   * still be starting, because the fake agent reports `idle` before its task arrives too.
    */
   async fill() {
     const brief = join(this.root, "brief.md");
@@ -528,6 +528,14 @@ function seconds(count) {
   return sleep(count * 1000, undefined, { signal: interruption.signal });
 }
 
+/**
+ * A path as one word of a command that hyperfine runs, which it splits as a shell does.
+ * @param {string} path
+ */
+export function quoted(path) {
+  return `'${path.replaceAll("'", "'\\''")}'`;
+}
+
 /** Counts and times one call for both builds, in the lab as it stands. */
 async function measure(lab, builds, state, args) {
   const folder =
@@ -558,8 +566,9 @@ async function measure(lab, builds, state, args) {
   }
 
   const times = join(lab.root, "times.json");
-  // hyperfine splits a command as a shell does, so quote the path.
-  const commands = builds.map(({ heelr }) => `'${heelr}' ${args.join(" ")}`);
+  const commands = builds.map(
+    ({ heelr }) => `${quoted(heelr)} ${args.join(" ")}`,
+  );
   await lab.run(
     "hyperfine",
     [
@@ -609,10 +618,11 @@ async function benchmark(before, after) {
     const quiet = await lab.watcher();
     await all("empty");
     await lab.fill();
+    await all("busy");
+    // The reviewers have settled by here, because the busy calls take far longer than a start.
     const busy = await lab.watcher();
     await seconds(IDLE_SECONDS);
     const idle = await lab.watcher();
-    await all("busy");
     lab.lengthenLogs();
     await all("long logs");
     const rate = Number(await lab.run("getconf", ["CLK_TCK"]));

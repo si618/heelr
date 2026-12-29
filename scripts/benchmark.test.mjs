@@ -22,6 +22,7 @@ import {
   Lab,
   labEnvironment,
   pairUp,
+  quoted,
   report,
   run,
   ticksOf,
@@ -339,4 +340,9 @@ test("pairUp gives each build its own counts and medians", () => {
     new: { programs: after, medians: [1, 2, 3] },
     verdict: "faster",
   });
+});
+
+test("quoted keeps a path with a space or an apostrophe one word", () => {
+  assert.equal(quoted("/my work/heelr"), "'/my work/heelr'");
+  assert.equal(quoted("/ada's/b'c/heelr"), "'/ada'\\''s/b'\\''c/heelr'");
 });
