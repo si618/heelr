@@ -329,7 +329,9 @@ fn start_briefs_a_later_round_on_the_change_since_the_last_round_read_in_full() 
 
 /// Opens the next round over the same work, and gives the brief of its `standards` reviewer.
 fn brief_again(space: &Space, repo: &TempDir, at: u64) -> String {
-    let opened = review::again(space, "sp1", repo.path(), at).unwrap();
+    // Git can spell the temporary folder another way, and a round records git's spelling.
+    let root = git::root(repo.path()).unwrap();
+    let opened = review::again(space, "sp1", &root, at).unwrap();
     assert!(opened.is_some());
     let reading = start(&shell(), space, "sp1", repo.path()).unwrap();
     fs::read_to_string(reading.brief).unwrap()
