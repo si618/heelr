@@ -10,7 +10,7 @@ Each signal says what Heelr uses it for, where the code reads it, and what Heelr
   - **Without it:** Heelr can't tell a drover from a worker, or which run a terminal does. Nothing else works.
 - **Discovery by label: the live terminals that carry a label, and the finished ones too (`hc ls --label`, `--all`)**
   - **Used for:** The space's terminals, its drover, a run's worker, and the finished workers `heelr run done` labels.
-  - **Read in:** `hc.rs` `live_terminals` and `find_labelled`, `hc/cli.rs` `terminals_in_space` and `run_terminals`, `run_done.rs` `label_ended`.
+  - **Read in:** `hc.rs` `live_terminals` and `find_labelled`, `hc/cli.rs` `terminals_in_space`, `run_terminals`, and `review_terminals`, `run_done.rs` `label_ended`.
   - **Without it:** Heelr would keep its own list of addresses, which goes out of date. A drover that restarts couldn't re-adopt its herd.
 - **One terminal's record: its labels, status, count of turns, whether it finished, its exit code and reason, its name, and when it started (`hc get`)**
   - **Used for:** `heelr status`, whether a terminal is live, and a turn count no event carries.

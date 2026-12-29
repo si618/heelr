@@ -707,12 +707,12 @@ fn place(files: &mut [File], threads: &[Thread], n: u32) -> Vec<String> {
 }
 
 impl Diff {
-    /// Says what the review's agents do, from what `hc` says of the space at `at`. The diff stays
+    /// Says what the review's agents do, from what `hc` says of them at `at`. The diff stays
     /// as it is when `hc` can't answer.
     pub fn ask(&mut self, hc: &impl Hc, at: u64) {
         self.standing.ask_worker(hc, &self.space, at);
         if (self.standing.awaits_agents() || !self.reading.is_empty())
-            && let Ok(live) = Live::in_space(hc, &self.space)
+            && let Ok(live) = Live::of_review(hc, &self.space, &self.worktree)
         {
             self.standing.see_agents(&live, at);
             // Only the latest round's agents can still be starting, and the finish list is its own.

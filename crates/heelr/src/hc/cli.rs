@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 
 use super::{
     APP_HOME, Core, DRAFT_WAIT_DEFAULT, Detail, Event, Events, Found, Hc, Install, Launch, Line,
-    Listed, Location, Machine, Program, ROLE_LABEL, RUN_LABEL, Role, SILENCE, SPACE_LABEL, Sending,
-    Started, Typed, WATCHED_LABEL, core_config_from_env, core_folder, draft_wait, first_message,
-    is_name_taken, mod_logic_path, parse_core, parse_detail, parse_event, parse_listing,
-    parse_machines, parse_started, parse_templates, parse_typed, parse_version,
+    Listed, Location, Machine, Program, REVIEW_LABEL, ROLE_LABEL, RUN_LABEL, Role, SILENCE,
+    SPACE_LABEL, Sending, Started, Typed, WATCHED_LABEL, core_config_from_env, core_folder,
+    draft_wait, first_message, is_name_taken, mod_logic_path, parse_core, parse_detail,
+    parse_event, parse_listing, parse_machines, parse_started, parse_templates, parse_typed,
+    parse_version,
 };
 use crate::error::Error;
 use crate::process;
@@ -552,6 +553,10 @@ impl Hc for HcCli {
 
     fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>> {
         Ok(self.labelled(ROLE_LABEL, role.as_str())?)
+    }
+
+    fn review_terminals(&self, worktree: &str) -> Result<Vec<Listed>, Error> {
+        self.labelled(REVIEW_LABEL, worktree)
     }
 
     fn live_terminals(&self) -> Result<Vec<Listed>, Error> {

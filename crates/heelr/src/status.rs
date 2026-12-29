@@ -333,7 +333,7 @@ fn review_news<'a>(news: &'a [News], entry: &Entry, started: u64) -> Option<&'a 
 }
 
 /// [`gather`] for the space with the id `space`, whose terminals are `seen`.
-fn gather_from(
+pub(crate) fn gather_from(
     hc: &impl Hc,
     root: &Path,
     space: &str,
