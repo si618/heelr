@@ -160,7 +160,7 @@ pub fn all(hc: &impl Hc, root: &Path, at: u64) -> anyhow::Result<All> {
     })
 }
 
-/// The entry of `space`, whose terminals `known` holds already need no `hc get` of their own.
+/// The entry of `space`. Its terminals come from `known`, and from `hc` when `known` lacks them.
 fn summary(
     hc: &impl Hc,
     root: &Path,

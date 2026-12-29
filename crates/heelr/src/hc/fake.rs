@@ -165,7 +165,8 @@ pub(crate) struct FakeHc {
     pub read_on_interrupt: Option<PathBuf>,
     /// The text of `read_on_interrupt` at each call to `interrupt`, in order.
     pub read_at_interrupt: RefCell<Vec<Option<String>>>,
-    /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
+    /// Whether `terminals_in_space`, `role_terminals`, and `review_terminals` fail, as they do
+    /// when the core answers nothing.
     pub refuse_list: Cell<bool>,
     /// The terminals a listing still names and `terminal` no longer finds, as when `hc rm`
     /// removes one between the two calls.
