@@ -32,8 +32,10 @@ To count them, put a program called `git` first on `PATH` that adds its argument
 CI runs the tests on two Windows machines at once, `just test-half first` on one and `just test-half second` on the other. Built on 2026-12-29, when one machine took over 12 minutes, 499 seconds of it in the library's unit tests.
 
 - **A test is in one half alone.** The first half runs the unit tests whose names contain a module in the `justfile`'s `first_half`, and the second passes the same names to `--skip`. A new or renamed test lands in a half without an edit.
-- **The halves start about as many git processes as each other.** On 2026-12-29 the first half, which is `reviewing`, `review`, `reviewer`, and the watcher's tests of reviews, started 17,149 and the second 15,836. When one half gets much slower, count each module's and change `first_half`.
-- **The second half has the rest:** the integration programs, which hold no test on Windows, the doc tests, and the mods' and the scripts' tests. CI's Rust lint runs beside it, and it alone saves the build cache on `main`.
+- **The unit tests are split by git processes.** On 2026-12-29 the first half, which is `reviewing`, `review`, `reviewer`, and the watcher's tests of reviews, started 17,149 and the second 15,836.
+- **The first half also has the mods' and the scripts' tests, and CI's Rust lint.** It alone saves the build cache on `main`, because the half that saves must also build what the lint reads.
+- **The second half also has the integration programs,** which hold no test on Windows, and the doc tests.
+- **Git processes alone don't balance the halves.** On 2026-12-29, without a build cache, the first half's unit tests took 123 seconds and the second's 240. Compiling the tests took 47 seconds in the first and 75 in the second, on a slower machine. The scripts' tests took 76 seconds and the lint 45. Both ran in the second half then, which took 525 seconds in all, and the first took 213. When one half gets much slower, compare the time of each step before you change `first_half`.
 - **`test (windows-latest)` is a job of its own,** which passes only when both halves passed. The main ruleset requires that name.
 
 ## The fake agent

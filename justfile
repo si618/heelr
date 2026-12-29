@@ -257,14 +257,16 @@ test-half half:
     set -euo pipefail
     # The second half skips the names the first one runs, so each test is in one half alone.
     case "$1" in
-        first) cargo test --workspace --locked --lib --bins -- {{ first_half }} ;;
+        first)
+            cargo test --workspace --locked --lib --bins -- {{ first_half }}
+            just _test-js
+            ;;
         second)
             cargo test --workspace --locked --lib --bins -- {{ prepend("--skip=", first_half) }}
-            # The rest of what test runs.
+            # The rest of the Rust tests that test runs.
             cargo build --workspace --locked
             cargo test --workspace --locked --test "*"
             cargo test --workspace --locked --doc
-            just _test-js
             ;;
         *) echo "test-half: name a half, first or second, and not $1" >&2; exit 1 ;;
     esac

@@ -231,15 +231,15 @@ jobs:
       - *install-node
       - *install-toolchain
 
-      # As in the test job, but only the second half saves the cache on main, because it also
+      # As in the test job, but only the first half saves the cache on main, because it also
       # builds what the lint reads.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: env.RUST_AFFECTED == 'true'
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.half == 'second' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.half == 'first' }}
 
       - name: Lint Rust
-        if: env.RUST_AFFECTED == 'true' && matrix.half == 'second'
+        if: env.RUST_AFFECTED == 'true' && matrix.half == 'first'
         run: just clippy
 
       - name: Run half of the tests
