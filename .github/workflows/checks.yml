@@ -131,54 +131,59 @@ jobs:
         run: just deny
 
   test:
-    # The Rust lint and the tests, on Linux and Windows, because the CLI runs on both.
+    # The Rust lint and the tests, on Linux. test-windows takes each step with an anchor here.
     #
     # A push to main runs them too, so the Rust cache a pull request restores is saved on
     # main. A pull request whose changes can't affect them skips each step, not the job:
-    # a skipped matrix job reports as `test`, never as the `test (ubuntu-latest)` and
-    # `test (windows-latest)` the main ruleset requires, which would then wait forever.
+    # a skipped matrix job reports as `test`, never as the `test (ubuntu-latest)`
+    # the main ruleset requires, which would then wait forever.
     # Fail closed: a failed changes job runs every step, so the required checks still report.
     needs: changes
     if: github.event_name != 'schedule' && !cancelled()
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    env:
+    env: &rust-env
       RUST_AFFECTED: ${{ needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' }}
       # Line tables keep a backtrace's file and line, and link faster than full debug information.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # The tests need no debug information, which keeps the cache small.
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
-      - name: Say why the steps skip
+      - &say-why
+        name: Say why the steps skip
         if: env.RUST_AFFECTED != 'true'
         run: echo "This pull request changes nothing the Rust lint or the tests read."
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUST_AFFECTED == 'true'
         with:
           persist-credentials: false
 
       # Node runs the mods' tests, and one of them reads the Prism that package.json pins.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &setup-node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.RUST_AFFECTED == 'true'
         with:
           node-version-file: .node-version
           cache: npm
 
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - &install-just
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         if: env.RUST_AFFECTED == 'true'
         with:
           tool: just@1.59.0
 
-      - name: Install the Node tools
+      - &install-node
+        name: Install the Node tools
         if: env.RUST_AFFECTED == 'true'
         run: just install-node
 
-      # The integration tests run the CLI against a real hc core. They're Unix only, so the
-      # Windows leg needs no hc.
+      # The integration tests run the CLI against a real hc core. They're Unix only, so
+      # test-windows needs no hc.
       - name: Install hc
         if: env.RUST_AFFECTED == 'true' && runner.os == 'Linux'
         run: |
@@ -187,7 +192,8 @@ jobs:
 
       # rustup no longer installs the toolchain a cargo command asks for, and the cache
       # below keys on the toolchain, so install the one rust-toolchain.toml pins first.
-      - name: Install the pinned toolchain
+      - &install-toolchain
+        name: Install the pinned toolchain
         if: env.RUST_AFFECTED == 'true'
         run: rustup toolchain install
 
@@ -205,6 +211,59 @@ jobs:
       - name: Run the tests
         if: env.RUST_AFFECTED == 'true'
         run: just test
+
+  # What the test job does, on two Windows machines at once, because each git process a test
+  # starts is slow there. `just test-half` puts each test in one half alone.
+  test-windows:
+    needs: changes
+    if: github.event_name != 'schedule' && !cancelled()
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [first, second]
+    runs-on: windows-latest
+    env: *rust-env
+    steps:
+      - *say-why
+      - *checkout
+      - *setup-node
+      - *install-just
+      - *install-node
+      - *install-toolchain
+
+      # As in the test job, but only the second half saves the cache on main, because it also
+      # builds what the lint reads.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.RUST_AFFECTED == 'true'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.half == 'second' }}
+
+      - name: Lint Rust
+        if: env.RUST_AFFECTED == 'true' && matrix.half == 'second'
+        run: just clippy
+
+      - name: Run half of the tests
+        if: env.RUST_AFFECTED == 'true'
+        # PowerShell, the default on Windows, reads "$HALF" as a variable of its own.
+        shell: bash
+        env:
+          HALF: ${{ matrix.half }}
+        run: just test-half "$HALF"
+
+  # The main ruleset requires this job by name. It runs even when a half was cancelled or
+  # skipped, because GitHub counts a skipped required check as passed.
+  test-windows-passed:
+    name: test (windows-latest)
+    needs: test-windows
+    if: always() && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that both halves passed
+        env:
+          RESULT: ${{ needs.test-windows.result }}
+        run: |
+          echo "The two halves: $RESULT"
+          [ "$RESULT" = success ]
 
   # heelr-fake-agent's one `unsafe` block calls the Windows console API, which Miri can't
   # run, so its tests run with cargo-careful on Windows instead.

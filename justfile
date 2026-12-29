@@ -35,6 +35,10 @@ careful_nightly := "nightly-2026-12-14"
 # run against. Move it on with herdr-core's releases.
 hc_version := "0.1.23"
 
+# What picks the first half's tests in `just test-half`: these modules start half the git processes.
+# docs/testing.md, "The two halves on Windows", says how to choose them again.
+first_half := "reviewing:: review:: reviewer::"
+
 # What Prettier formats.
 prettier_files := '"**/*.{md,json,jsonc,yml,yaml,css,js,mjs}"'
 
@@ -246,6 +250,24 @@ test: && _test-js
     # programs of the crate whose tests it runs.
     cargo build --workspace --locked
     cargo test --workspace --locked
+
+# Run the `first` or the `second` half of what test runs, as CI does on two Windows machines at once
+test-half half:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The second half skips the names the first one runs, so each test is in one half alone.
+    case "$1" in
+        first) cargo test --workspace --locked --lib --bins -- {{ first_half }} ;;
+        second)
+            cargo test --workspace --locked --lib --bins -- {{ prepend("--skip=", first_half) }}
+            # The rest of what test runs.
+            cargo build --workspace --locked
+            cargo test --workspace --locked --test "*"
+            cargo test --workspace --locked --doc
+            just _test-js
+            ;;
+        *) echo "test-half: name a half, first or second, and not $1" >&2; exit 1 ;;
+    esac
 
 # Run the tests that need no `hc`: test without the integration tests, for a machine without `hc`
 test-unit: && _test-js

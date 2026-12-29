@@ -27,6 +27,15 @@ Starting git is most of what the library's unit tests cost on Windows, so a chan
 
 To count them, put a program called `git` first on `PATH` that adds its arguments to a file and then runs the real git, and run the library's test program with it.
 
+## The two halves on Windows
+
+CI runs the tests on two Windows machines at once, `just test-half first` on one and `just test-half second` on the other. Built on 2026-12-29, when one machine took over 12 minutes, 499 seconds of it in the library's unit tests.
+
+- **A test is in one half alone.** The first half runs the unit tests whose names contain a module in the `justfile`'s `first_half`, and the second passes the same names to `--skip`. A new or renamed test lands in a half without an edit.
+- **The halves start about as many git processes as each other.** On 2026-12-29 the first half, which is `reviewing`, `review`, `reviewer`, and the watcher's tests of reviews, started 17,149 and the second 15,836. When one half gets much slower, count each module's and change `first_half`.
+- **The second half has the rest:** the integration programs, which hold no test on Windows, the doc tests, and the mods' and the scripts' tests. CI's Rust lint runs beside it, and it alone saves the build cache on `main`.
+- **`test (windows-latest)` is a job of its own,** which passes only when both halves passed. The main ruleset requires that name.
+
 ## The fake agent
 
 The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a coding agent, so it runs the same on every platform. It reads a scenario file and emits the status sequence a real agent would: working, blocked on a question, idle, done. The integration tests use it, so they need no model, network, or token budget, and each run is the same. `heelr demo --fake` uses it too, and so will the UI flow tests once they're built.
