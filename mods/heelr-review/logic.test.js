@@ -5003,6 +5003,29 @@ test("a row never ends inside a letter of two characters, which the app refuses 
   ]);
 });
 
+test("wrap puts one wide letter in a row too narrow for it, so it always ends", () => {
+  const line = "🎉注a ✅";
+
+  const rows = [-5, 1, 2, 3].map((columns) =>
+    wrap(line, columns, 1, columnsOf(line)),
+  );
+
+  assert.deepEqual(rows, [
+    ["🎉", "注", "a ", "✅"],
+    ["🎉", "注", "a ", "✅"],
+    ["🎉", "注", "a ", "✅"],
+    ["🎉", "注", "a ", "✅"],
+  ]);
+});
+
+test("isSplit for auto splits at a page about 1,490 wide for a letter of 8.4", () => {
+  const splits = [1485, 1486].map((width) =>
+    isSplit("auto", "modified", width, 26, 8.4),
+  );
+
+  assert.deepEqual(splits, [false, true]);
+});
+
 test("detailRows cuts a part of code sooner when its letters are wide, and inside its padding", () => {
   const part = (text) => ({ text, code: "added", language: null });
   const width = DETAIL.around + 2 * CODE_PAD + 40 * 8;

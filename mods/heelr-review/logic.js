@@ -3848,7 +3848,8 @@ export function wrap(text, columns, least = 20, wide) {
   return rows;
 }
 
-// How many characters from `start` fit in `width` columns.
+// How many characters from `start` fit in `width` columns, and at least one whole letter, so
+// `wrap` always ends. The second character of a letter takes no columns.
 const fitting = (
   /** @type {number[]} */ wide,
   /** @type {number} */ start,
@@ -3857,7 +3858,7 @@ const fitting = (
   let end = start;
   for (let took = 0; end < wide.length; end++) {
     took += wide[end];
-    if (took > width) break;
+    if (took > width && end > start && wide[end] > 0) break;
   }
   return end - start;
 };
