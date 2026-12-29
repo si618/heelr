@@ -158,7 +158,7 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 
 ## Reviewing the manual
 
-The `review-heelr-skill` skill, in `.agents/skills/review-heelr-skill/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command.
+The `review-manual` skill, in `.agents/skills/review-manual/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command. The skill was named `review-heelr-skill` until 2026-12-28.
 
 ## Testing the demo
 
@@ -167,3 +167,12 @@ The `test-heelr-demo` skill, in `.agents/skills/test-heelr-demo/`, has an agent 
 - **Every agent is fake.** The skill's `sample.mjs start` puts the fake agent in all of Heelr's templates, so a space that isn't a demo starts no model either.
 - **A space of its own shows what the demo can't.** A demo with fake agents reads no setting, and lets its drover act as the engineer. So the script starts another space for a review with no rounds left, a finding no verifier judged, a decision the drover records, and a very large change.
 - **A pull request comes from a stand-in,** which `sample.mjs pr` makes in the folder `REAVR_FAKE` names.
+
+## Measuring performance
+
+`just benchmark <old> <new>` measures what two checkouts' builds of Heelr cost to leave running: the calls the app repeats every 5 seconds, and the watcher. It uses fake agents, in an empty space, a busy one, and one with a long progress log. The `benchmark-performance` skill, in `.agents/skills/benchmark-performance/`, has an agent choose the commits, run the recipe, and find the cause of what it shows. Built on 2026-12-28, because no test covers performance.
+
+- **`scripts/benchmark.mjs` holds the whole measurement,** so each run does the same work in the same order. An agent that followed a written procedure instead wrote scripts of its own, and two of those needn't measure the same thing.
+- **It counts programs before it times anything.** A count is the same on each run, and a time isn't. On `30e385e`, `heelr status` started 5 `hc` and no `git` in an empty space, and 25 of each with five runs under review. It read each run's `.heelr.json` from `git` twice.
+- **It takes five medians for each build, in turn.** When the builds don't differ, all five of one land above all five of the other about once in 125 tries. With three medians, it's once in 10.
+- **It isn't a check in CI.** A shared runner's times vary by more than most changes make.
