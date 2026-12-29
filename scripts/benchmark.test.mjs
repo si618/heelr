@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
-import { countPrograms, report, ticksOf, verdict } from "./benchmark.mjs";
+import {
+  builtProgram,
+  cleanEnvironment,
+  countPrograms,
+  findTools,
+  idleMilliseconds,
+  isOwnCore,
+  labEnvironment,
+  pairUp,
+  report,
+  run,
+  ticksOf,
+  verdict,
+} from "./benchmark.mjs";
 
 /** One traced start of a program, as `strace -f` writes it. */
 function started(pid, path, args, result = "0") {
@@ -98,4 +115,145 @@ test("report gives each build's counts, its middle time, and the verdict", () =>
   );
   assert.match(text, /^- `heelr status --json`: 5 × git diff$/m);
   assert.doesNotMatch(text, /hc ls/);
+});
+
+/** A folder of the test's own, which goes when the test ends. */
+function folderFor(t) {
+  const folder = mkdtempSync(join(tmpdir(), "heelr-bench-test-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  return folder;
+}
+
+test("findTools gives the first of each on PATH that can run", (t) => {
+  const [first, second] = [folderFor(t), folderFor(t)];
+  writeFileSync(join(first, "strace"), "", { mode: 0o644 });
+  writeFileSync(join(second, "strace"), "", { mode: 0o755 });
+
+  const found = findTools([first, second].join(delimiter), { strace: "" });
+
+  assert.deepEqual(found, { strace: join(second, "strace") });
+});
+
+test("findTools names every missing tool and how to install it", (t) => {
+  const tools = { strace: "ask pacman", hyperfine: "run just" };
+
+  assert.throws(() => findTools(folderFor(t), tools), {
+    message:
+      "strace isn't on PATH: ask pacman\nhyperfine isn't on PATH: run just",
+  });
+});
+
+test("cleanEnvironment drops what names the caller's core, repository, or state", () => {
+  const inherited = {
+    HC_SOCKET: "/real.sock",
+    GIT_DIR: "/real/.git",
+    HEELR_HC: "/real/hc",
+    REAVR_STATE: "/real/reavr",
+    HOME: "/home/ada",
+    DIGIT_COUNT: "3",
+  };
+
+  assert.deepEqual(cleanEnvironment(inherited), {
+    HOME: "/home/ada",
+    DIGIT_COUNT: "3",
+  });
+});
+
+test("labEnvironment keeps everything in the lab, whatever the caller has", () => {
+  const inherited = {
+    HC_SOCKET: "/real.sock",
+    HC_SESSION: "real",
+    HEELR_STATE: "/real/heelr",
+    GIT_CONFIG_GLOBAL: "/real/gitconfig",
+    XDG_STATE_HOME: "/real/state",
+    PATH: "/usr/bin",
+  };
+
+  const env = labEnvironment(inherited, "/tmp/lab-1", "/new/release");
+
+  assert.deepEqual(env, {
+    HC_SESSION: "lab-1",
+    XDG_CONFIG_HOME: "/tmp/lab-1/config",
+    XDG_STATE_HOME: "/tmp/lab-1/state",
+    HEELR_STATE: "/tmp/lab-1/heelr",
+    HEELR_CONFIG: "/tmp/lab-1/heelr-config",
+    HERDR_APP_HOME: "/tmp/lab-1/app",
+    GIT_CONFIG_GLOBAL: "/tmp/lab-1/gitconfig",
+    GIT_CONFIG_NOSYSTEM: "1",
+    PATH: `/new/release${delimiter}/usr/bin`,
+  });
+});
+
+test("isOwnCore refuses a core with another session or another state folder", () => {
+  const env = { HC_SESSION: "lab-1", XDG_STATE_HOME: "/tmp/lab-1/state" };
+  const environ = (session, state) =>
+    `HOME=/home/ada\0HC_SESSION=${session}\0XDG_STATE_HOME=${state}\0`;
+
+  assert.equal(isOwnCore(environ("lab-1", "/tmp/lab-1/state"), env), true);
+  assert.equal(isOwnCore(environ("lab-12", "/tmp/lab-1/state"), env), false);
+  assert.equal(isOwnCore(environ("lab-1", "/home/ada/state"), env), false);
+  assert.equal(isOwnCore("HOME=/home/ada\0", env), false);
+});
+
+test("builtProgram gives the heelr that cargo names, not the library or another program", () => {
+  const artifact = (name, executable) =>
+    JSON.stringify({
+      reason: "compiler-artifact",
+      target: { name },
+      executable,
+    });
+  const messages = [
+    artifact("heelr", null),
+    artifact("heelr-fake-agent", "/elsewhere/heelr-fake-agent"),
+    artifact("heelr", "/elsewhere/triple/release/heelr"),
+    JSON.stringify({ reason: "build-finished", success: true }),
+    "",
+  ].join("\n");
+
+  assert.equal(builtProgram(messages), "/elsewhere/triple/release/heelr");
+  assert.throws(() => builtProgram(""), /cargo named no heelr/);
+});
+
+test("run gives what a program printed, and what it complained of when it fails", async () => {
+  const env = process.env;
+
+  assert.equal(await run("sh", ["-c", "echo $0", "one"], { env }), "one\n");
+  await assert.rejects(
+    run("sh", ["-c", "echo no core >&2; exit 3"], { env }),
+    /failed: no core/,
+  );
+});
+
+test("run ends what a program started when it's stopped, and starts nothing after", async (t) => {
+  const started = join(folderFor(t), "started");
+  const stopping = new AbortController();
+  const options = { env: process.env, signal: stopping.signal };
+  const script = 'sleep 8 & touch "$0"; wait';
+
+  const running = run("sh", ["-c", script, started], options);
+  while (!existsSync(started)) await sleep(10);
+  const stoppedAt = Date.now();
+  stopping.abort(new Error("stopped by SIGHUP"));
+
+  await assert.rejects(running, /stopped by SIGHUP/);
+  // The sleep holds the output open, so a run that ends the shell alone waits 8 seconds.
+  assert.ok(Date.now() - stoppedAt < 4000, "the sleep outlived its shell");
+  assert.throws(() => run("true", [], options), /stopped by SIGHUP/);
+});
+
+test("idleMilliseconds turns ticks into milliseconds", () => {
+  assert.equal(idleMilliseconds(100, 103, 100), 30);
+  assert.equal(idleMilliseconds(100, 103, 250), 12);
+});
+
+test("pairUp gives each build its own counts and medians", () => {
+  const [before, after] = [{ git: 25 }, { git: 6 }];
+
+  const paired = pairUp([before, after], [10, 1, 11, 2, 12, 3]);
+
+  assert.deepEqual(paired, {
+    old: { programs: before, medians: [10, 11, 12] },
+    new: { programs: after, medians: [1, 2, 3] },
+    verdict: "faster",
+  });
 });

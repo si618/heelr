@@ -2,11 +2,12 @@
 // running, in a lab of its own with fake agents. docs/testing.md: Measuring performance says
 // what it covers.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
+  accessSync,
   appendFileSync,
+  constants as modes,
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,8 +16,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { cpus, tmpdir } from "node:os";
-import { basename, delimiter, join, resolve } from "node:path";
+import { constants, cpus, tmpdir } from "node:os";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 /** The workload. Changing any of these makes older results incomparable, so raise `SCHEMA` too. */
@@ -53,6 +55,144 @@ const SCENARIO = {
     { run: ["heelr", "run", "deliver", "added one"] },
   ],
 };
+
+/** The programs it runs, and how to install each. */
+const TOOLS = {
+  git: "install it from your system's packages",
+  hc: "run `just install-hc`",
+  cargo: "install Rust with rustup",
+  strace: "install it from your system's packages",
+  hyperfine: "run `just install-hyperfine`",
+};
+
+/** Ends the program that runs, and then the lab, when a signal asks the benchmark to stop. */
+const interruption = new AbortController();
+
+/**
+ * Where `PATH` finds each tool. It throws when one is missing, before any work is done.
+ * @param {string} path
+ * @param {Record<string, string>} tools each tool's name, and how to install it
+ */
+export function findTools(path, tools) {
+  const runs = (file) => {
+    try {
+      accessSync(file, modes.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const found = Object.keys(tools).map((name) => [
+    name,
+    path
+      .split(delimiter)
+      .map((folder) => join(folder, name))
+      .find(runs),
+  ]);
+  const missing = found
+    .filter(([, file]) => !file)
+    .map(([name]) => `${name} isn't on PATH: ${tools[name]}`);
+  if (missing.length > 0) throw new Error(missing.join("\n"));
+  return Object.fromEntries(found);
+}
+
+/**
+ * The caller's environment, without what points `hc`, `git`, Heelr, or Reavr at the caller's
+ * own core, repository, or state. `hc` uses `HC_SOCKET` ahead of `HC_SESSION`.
+ * @param {Record<string, string | undefined>} inherited
+ */
+export function cleanEnvironment(inherited) {
+  return Object.fromEntries(
+    Object.entries(inherited).filter(
+      ([name]) => !/^(HC|GIT|HEELR|REAVR)_/.test(name),
+    ),
+  );
+}
+
+/**
+ * The environment of a lab in `root`, whose terminals find the programs in `programs` first.
+ * @param {Record<string, string | undefined>} inherited
+ * @param {string} root
+ * @param {string} programs
+ */
+export function labEnvironment(inherited, root, programs) {
+  return {
+    ...cleanEnvironment(inherited),
+    HC_SESSION: basename(root),
+    XDG_CONFIG_HOME: join(root, "config"),
+    XDG_STATE_HOME: join(root, "state"),
+    HEELR_STATE: join(root, "heelr"),
+    HEELR_CONFIG: join(root, "heelr-config"),
+    HERDR_APP_HOME: join(root, "app"),
+    GIT_CONFIG_GLOBAL: join(root, "gitconfig"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    PATH: [programs, inherited.PATH].join(delimiter),
+  };
+}
+
+/**
+ * Whether a core with this `/proc/<pid>/environ` is the lab's own.
+ * @param {string} environ
+ * @param {Record<string, string>} env the lab's
+ */
+export function isOwnCore(environ, env) {
+  const its = environ.split("\0");
+  return ["HC_SESSION", "XDG_STATE_HOME"].every((name) =>
+    its.includes(`${name}=${env[name]}`),
+  );
+}
+
+/**
+ * The `heelr` that cargo says it built, wherever a setting of the caller's put it.
+ * @param {string} messages what `cargo build --message-format=json` printed
+ */
+export function builtProgram(messages) {
+  const built = messages
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line))
+    .find(({ target, executable }) => target?.name === "heelr" && executable);
+  if (!built) throw new Error("cargo named no heelr that it built");
+  return built.executable;
+}
+
+/**
+ * Runs a program and gives what it printed. Stopping it stops the programs it started too,
+ * because it leads a process group of its own.
+ * @param {string} program @param {string[]} args
+ * @param {{ cwd?: string, env: object, stderr?: "inherit", signal?: AbortSignal }} options
+ * @returns {Promise<string>}
+ */
+export function run(program, args, { cwd, env, stderr = "pipe", signal }) {
+  signal?.throwIfAborted();
+  return new Promise((done, fail) => {
+    const child = spawn(program, args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: ["ignore", "pipe", stderr],
+    });
+    let printed = "";
+    let complaint = "";
+    child.stdout.setEncoding("utf8").on("data", (text) => (printed += text));
+    child.stderr?.setEncoding("utf8").on("data", (text) => (complaint += text));
+    const stop = () => {
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch {
+        // It has ended already.
+      }
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    child.on("error", fail);
+    child.on("close", (code) => {
+      signal?.removeEventListener("abort", stop);
+      if (signal?.aborted) fail(signal.reason);
+      else if (code === 0) done(printed);
+      else fail(new Error(`${program} ${args.join(" ")} failed: ${complaint}`));
+    });
+  });
+}
 
 /**
  * The `git` and `hc` programs a call started, from what `strace` wrote. A wrapper on `PATH`
@@ -113,6 +253,29 @@ export function ticksOf(stat) {
   return fields.slice(11, 15).reduce((sum, field) => sum + Number(field), 0);
 }
 
+/**
+ * Processor time in milliseconds between two readings of a process's ticks.
+ * @param {number} before @param {number} after
+ * @param {number} rate ticks a second, from `getconf CLK_TCK`
+ */
+export function idleMilliseconds(before, after, rate) {
+  return ((after - before) * 1000) / rate;
+}
+
+/**
+ * Gives each build its own counts and medians. hyperfine timed the builds in turn, the old first.
+ * @template T
+ * @param {T[]} programs the old build's counts, then the new build's
+ * @param {number[]} medians
+ */
+export function pairUp(programs, medians) {
+  const [old, now] = [0, 1].map((build) => ({
+    programs: programs[build],
+    medians: medians.filter((_, place) => place % 2 === build),
+  }));
+  return { old, new: now, verdict: verdict(old.medians, now.medians) };
+}
+
 /** @param {number[]} values */
 function middle(values) {
   return [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
@@ -159,51 +322,44 @@ export function report(results) {
 }
 
 /** @param {string} checkout */
-function built(checkout) {
-  const folder = realpathSync(resolve(checkout));
+async function built(checkout) {
+  const cwd = realpathSync(resolve(checkout));
+  const env = cleanEnvironment(process.env);
+  const { signal } = interruption;
   // Cargo does nothing when the build is up to date, so this ties each binary to its commit.
-  execFileSync(
+  const messages = await run(
     "cargo",
-    ["build", "--release", "--locked", "--workspace", "--quiet"],
-    {
-      cwd: folder,
-      stdio: "inherit",
-    },
+    [
+      ...["build", "--release", "--locked", "--workspace", "--quiet"],
+      ...["--target-dir", join(cwd, "target")],
+      "--message-format=json-render-diagnostics",
+    ],
+    { cwd, env, signal, stderr: "inherit" },
   );
-  const git = (...args) =>
-    execFileSync("git", args, { cwd: folder, encoding: "utf8" }).trim();
-  const changed = git("status", "--porcelain") === "" ? "" : " with changes";
+  const git = async (...args) =>
+    (await run("git", args, { cwd, env, signal })).trim();
+  const changed =
+    (await git("status", "--porcelain")) === "" ? "" : " with changes";
   return {
-    folder,
-    heelr: join(folder, "target", "release", "heelr"),
-    commit: `${git("rev-parse", "--short", "HEAD")}${changed}`,
+    folder: cwd,
+    heelr: builtProgram(messages),
+    commit: `${await git("rev-parse", "--short", "HEAD")}${changed}`,
   };
 }
 
 /** An `hc` core, a repository, and Heelr's state, all apart from the engineer's. */
 class Lab {
-  /** @param {ReturnType<typeof built>} build whose templates and watcher it uses */
+  /** @param {Awaited<ReturnType<typeof built>>} build whose templates and watcher it uses */
   constructor(build) {
     this.root = mkdtempSync(join(tmpdir(), "heelr-bench-"));
     const at = (...parts) => join(this.root, ...parts);
-    this.env = {
-      ...process.env,
-      HC_SESSION: basename(this.root),
-      XDG_CONFIG_HOME: at("config"),
-      XDG_STATE_HOME: at("state"),
-      HEELR_STATE: at("heelr"),
-      HEELR_CONFIG: at("heelr-config"),
-      HERDR_APP_HOME: at("app"),
-      GIT_AUTHOR_NAME: "Ada Example",
-      GIT_AUTHOR_EMAIL: "ada@example.com",
-      GIT_COMMITTER_NAME: "Ada Example",
-      GIT_COMMITTER_EMAIL: "ada@example.com",
-      PATH: [join(build.folder, "target", "release"), process.env.PATH].join(
-        delimiter,
-      ),
-    };
-    for (const name of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HEELR_HC"])
-      delete this.env[name];
+    this.env = labEnvironment(process.env, this.root, dirname(build.heelr));
+    this.started = false;
+    // Replaces the engineer's git settings, which can sign commits.
+    writeFileSync(
+      this.env.GIT_CONFIG_GLOBAL,
+      "[user]\n\tname = Ada Example\n\temail = ada@example.com\n[commit]\n\tgpgSign = false\n",
+    );
 
     // The fake agent stands behind every template, so no command starts a model.
     const templates = at("config", "herdr-core", "templates");
@@ -219,31 +375,40 @@ class Lab {
     mkdirSync(this.repository);
   }
 
-  /** @param {string} program @param {string[]} args @param {string} folder */
-  run(program, args, folder = this.repository) {
-    return execFileSync(program, args, {
-      cwd: folder,
-      env: this.env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
+  /** @param {string} program @param {string[]} args @param {string} cwd */
+  run(program, args, cwd = this.repository) {
+    const { signal } = interruption;
+    return run(program, args, { cwd, env: this.env, signal });
   }
 
-  start() {
+  /** Throws unless the core that `hc` reaches is the lab's. No signal stops the check. */
+  async checkCore() {
+    const status = await run("hc", ["server", "status", "--json"], {
+      env: this.env,
+    });
+    const { pid } = JSON.parse(status);
+    if (!isOwnCore(readFileSync(`/proc/${pid}/environ`, "utf8"), this.env))
+      throw new Error(`hc reaches a core that isn't the lab's, process ${pid}`);
+  }
+
+  async start() {
     writeFileSync(join(this.repository, "a.txt"), "base\n");
-    this.run("git", ["init", "-q", "-b", "main"]);
-    this.run("git", ["add", "a.txt"]);
-    this.run("git", ["commit", "-qm", "base"]);
-    this.run("hc", ["server", "start"]);
+    await this.run("git", ["init", "-q", "-b", "main"]);
+    await this.run("git", ["add", "a.txt"]);
+    await this.run("git", ["commit", "-qm", "base"]);
+    // Starting a core that runs already changes nothing, and `hc server status` would start one
+    // with the login shell's PATH, so the check comes second.
+    this.started = true;
+    await this.run("hc", ["server", "start"]);
+    await this.checkCore();
     const terminal = JSON.parse(
-      this.run("hc", [
+      await this.run("hc", [
         ...["run", "--bg", "--json", "--label", `herdr.space=${SPACE}`],
         ...["--no-parent", "--", "sleep", "86400"],
       ]),
     );
     this.env.HC_TERMINAL_ID = terminal.address;
-    this.run("heelr", ["up", "--space", SPACE]);
+    await this.run("heelr", ["up", "--space", SPACE]);
   }
 
   /** Starts the runs, and returns once every reviewer of each is reading. */
@@ -254,12 +419,12 @@ class Lab {
       `\`\`\`json\n${JSON.stringify(SCENARIO, null, 2)}\n\`\`\`\n`,
     );
     for (let run = 1; run <= RUNS; run += 1)
-      this.run("heelr", [
+      await this.run("heelr", [
         ...["run", "start", `r${run}`, "--worktree", "--brief", brief],
       ]);
     const wanted = RUNS * REVIEWERS_A_RUN;
     for (let tries = 0; tries < 60; tries += 1) {
-      const { terminals } = JSON.parse(this.run("heelr", STATUS));
+      const { terminals } = JSON.parse(await this.run("heelr", STATUS));
       const reading = terminals.filter(({ role }) => role === "reviewer");
       if (reading.length === wanted) return;
       await seconds(5);
@@ -277,12 +442,14 @@ class Lab {
     appendFileSync(log, `${line}\n`.repeat(RECORDS));
   }
 
-  watcher() {
-    const found = this.run("hc", [
+  async watcher() {
+    const found = await this.run("hc", [
       ...["ls", "--json", "--label", `heelr.space=${SPACE}`],
     ]);
     const { address } = JSON.parse(found).terminals[0];
-    const { pid } = JSON.parse(this.run("hc", ["get", address, "--json"]));
+    const { pid } = JSON.parse(
+      await this.run("hc", ["get", address, "--json"]),
+    );
     const status = readFileSync(`/proc/${pid}/status`, "utf8");
     return {
       ticks: ticksOf(readFileSync(`/proc/${pid}/stat`, "utf8")),
@@ -290,35 +457,41 @@ class Lab {
     };
   }
 
-  end() {
-    spawnSync("hc", ["server", "stop"], { env: this.env });
-    rmSync(this.root, { recursive: true, force: true, maxRetries: 5 });
+  /** Stops the core and removes the folder, which a signal doesn't cut short. */
+  async end() {
+    try {
+      if (!this.started) return;
+      await this.checkCore();
+      await run("hc", ["server", "stop"], { env: this.env });
+    } finally {
+      rmSync(this.root, { recursive: true, force: true, maxRetries: 5 });
+    }
   }
 }
 
 /** @param {number} count */
 function seconds(count) {
-  return new Promise((done) => setTimeout(done, count * 1000));
+  return sleep(count * 1000, undefined, { signal: interruption.signal });
 }
 
 /** Counts and times one call for both builds, in the lab as it stands. */
-function measure(lab, builds, state, args) {
+async function measure(lab, builds, state, args) {
   const folder =
     args[0] === "review"
       ? join(lab.root, `${basename(lab.repository)}-r1`)
       : lab.repository;
-  const schemas = builds.map(
-    ({ heelr }) => JSON.parse(lab.run(heelr, args, folder)).schema,
-  );
+  const schemas = [];
+  for (const { heelr } of builds)
+    schemas.push(JSON.parse(await lab.run(heelr, args, folder)).schema);
   if (schemas[0] !== schemas[1])
     throw new Error(
       `the builds print different schemas for heelr ${args.join(" ")}, so one state can't compare them`,
     );
 
   const trace = join(lab.root, "trace");
-  const programs = builds.map(({ heelr }) => {
-    if (state === "long logs") return undefined;
-    lab.run(
+  const programs = [];
+  for (const { heelr } of state === "long logs" ? [] : builds) {
+    await lab.run(
       "strace",
       [
         ...["-f", "-s", "400", "-e", "trace=execve,chdir", "-o", trace],
@@ -326,13 +499,13 @@ function measure(lab, builds, state, args) {
       ],
       folder,
     );
-    return countPrograms(readFileSync(trace, "utf8"));
-  });
+    programs.push(countPrograms(readFileSync(trace, "utf8")));
+  }
 
   const times = join(lab.root, "times.json");
   // hyperfine splits a command as a shell does, so quote the path.
   const commands = builds.map(({ heelr }) => `'${heelr}' ${args.join(" ")}`);
-  lab.run(
+  await lab.run(
     "hyperfine",
     [
       ...["-N", "--warmup", "3", "--runs", String(TIMES)],
@@ -344,56 +517,46 @@ function measure(lab, builds, state, args) {
   const medians = JSON.parse(readFileSync(times, "utf8")).results.map(
     ({ summary }) => summary.time_wall_clock.median,
   );
-  const [old, now] = [0, 1].map((build) => ({
-    programs: programs[build],
-    medians: medians.filter((_, place) => place % 2 === build),
-  }));
   process.stderr.write(`measured heelr ${args.join(" ")} (${state})\n`);
-  return {
-    ...{ state, call: args.join(" "), old, new: now },
-    verdict: verdict(old.medians, now.medians),
-  };
+  return { state, call: args.join(" "), ...pairUp(programs, medians) };
 }
 
-/** What makes this machine's times mislead. */
-function warnings() {
-  return ["git", "hc"].flatMap((name) => {
-    const found = (process.env.PATH ?? "")
-      .split(delimiter)
-      .map((folder) => join(folder, name))
-      .find((path) => existsSync(path));
-    if (!found) throw new Error(`${name} isn't on PATH`);
-    return readFileSync(found).subarray(0, 2).toString() === "#!"
-      ? [`${name} is a script on PATH, so every time holds its cost too`]
-      : [];
-  });
+/**
+ * What makes this machine's times mislead.
+ * @param {Record<string, string>} tools where each is
+ */
+function warnings(tools) {
+  return ["git", "hc"]
+    .filter(
+      (name) => readFileSync(tools[name]).subarray(0, 2).toString() === "#!",
+    )
+    .map(
+      (name) => `${name} is a script on PATH, so every time holds its cost too`,
+    );
 }
 
 /** @param {string} before @param {string} after the two checkouts */
 async function benchmark(before, after) {
-  const found = warnings();
-  const builds = [built(before), built(after)];
+  const found = warnings(findTools(process.env.PATH ?? "", TOOLS));
+  const builds = [await built(before), await built(after)];
   const lab = new Lab(builds[1]);
-  const stop = () => {
-    lab.end();
-    process.exit(130);
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
   try {
-    lab.start();
-    const all = (state) =>
-      CALLS[state].map((args) => measure(lab, builds, state, args));
-    const quiet = lab.watcher();
-    const calls = all("empty");
+    await lab.start();
+    const calls = [];
+    const all = async (state) => {
+      for (const args of CALLS[state])
+        calls.push(await measure(lab, builds, state, args));
+    };
+    const quiet = await lab.watcher();
+    await all("empty");
     await lab.fill();
-    const busy = lab.watcher();
+    const busy = await lab.watcher();
     await seconds(IDLE_SECONDS);
-    const idle = lab.watcher();
-    calls.push(...all("busy"));
+    const idle = await lab.watcher();
+    await all("busy");
     lab.lengthenLogs();
-    calls.push(...all("long logs"));
-    const rate = Number(execFileSync("getconf", ["CLK_TCK"]));
+    await all("long logs");
+    const rate = Number(await lab.run("getconf", ["CLK_TCK"]));
     return {
       schema: SCHEMA,
       commits: { old: builds[0].commit, new: builds[1].commit },
@@ -402,13 +565,13 @@ async function benchmark(before, after) {
       warnings: found,
       calls,
       watcher: {
-        idle_milliseconds: ((idle.ticks - busy.ticks) * 1000) / rate,
+        idle_milliseconds: idleMilliseconds(busy.ticks, idle.ticks, rate),
         empty_kib: quiet.kib,
         busy_kib: idle.kib,
       },
     };
   } finally {
-    lab.end();
+    await lab.end();
   }
 }
 
@@ -420,10 +583,20 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     );
     process.exit(2);
   }
-  const results = await benchmark(before, after);
-  const folder = resolve("target", "benchmark");
-  mkdirSync(folder, { recursive: true });
-  const file = join(folder, "results.json");
-  writeFileSync(file, `${JSON.stringify(results, null, 2)}\n`);
-  console.log(`${report(results)}\nEvery number is in ${file}.`);
+  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"])
+    process.on(name, () => {
+      interruption.abort(new Error(`stopped by ${name}`));
+      process.exitCode = 128 + constants.signals[name];
+    });
+  try {
+    const results = await benchmark(before, after);
+    const folder = resolve("target", "benchmark");
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, "results.json");
+    writeFileSync(file, `${JSON.stringify(results, null, 2)}\n`);
+    console.log(`${report(results)}\nEvery number is in ${file}.`);
+  } catch (error) {
+    process.exitCode ??= 1;
+    console.error(`benchmark: ${(error.cause ?? error).message}`);
+  }
 }
