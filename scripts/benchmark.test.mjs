@@ -135,11 +135,11 @@ test("findTools gives the first of each on PATH that can run", (t) => {
 });
 
 test("findTools names every missing tool and how to install it", (t) => {
-  const tools = { strace: "ask pacman", hyperfine: "run just" };
+  const tools = { strace: "use your packages", hyperfine: "run just" };
 
   assert.throws(() => findTools(folderFor(t), tools), {
     message:
-      "strace isn't on PATH: ask pacman\nhyperfine isn't on PATH: run just",
+      "strace isn't on PATH: use your packages\nhyperfine isn't on PATH: run just",
   });
 });
 

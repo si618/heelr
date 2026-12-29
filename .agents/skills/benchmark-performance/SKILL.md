@@ -31,7 +31,7 @@ End every build and test of your own, because anything that uses the processor c
 just benchmark <old worktree> <new worktree>
 ```
 
-It can take 15 minutes, so run it in the background and start nothing else until it ends. It builds each worktree, and makes an `hc` core, a repository, and Heelr's state of its own, which it removes. No model runs. It prints a table, and writes every number to `target/benchmark/results.json`.
+It took 6 minutes on a fast desktop with both builds from nothing, so run it in the background and start nothing else until it ends. To stop it early, send it SIGTERM or Ctrl+C, never SIGKILL, which leaves its core running. It builds each worktree, and makes an `hc` core, a repository, and Heelr's state of its own, which it removes. No model runs. It prints a table, and writes every number to `target/benchmark/results.json`.
 
 - **The spaces:** an empty one, a busy one with five runs under review, and the busy one with 5,000 more records in its progress log.
 - **The counts:** how many `git` and `hc` programs each call starts, and which commands it runs again in the same folder.
