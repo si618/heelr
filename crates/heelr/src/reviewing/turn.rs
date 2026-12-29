@@ -1071,6 +1071,13 @@ mod tests {
             agents_of(&hc.launched.borrow()),
             ["security", "adversary", "standards"]
         );
+        let change = format!("`git diff {} {}`", rounds[0].base, rounds[1].snapshot);
+        for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
+            let brief = space.reviewer_brief(&name_of(&repo), 2, reviewer);
+            let brief = fs::read_to_string(brief).unwrap();
+            assert!(brief.contains(&change), "{brief}");
+            assert!(brief.contains("\n- work.txt +2 -0\n"), "{brief}");
+        }
         assert!(
             said.line.contains(&format!(
                 "review of {}, round 2: opened to read the same work again, because round 1 found nothing to fix and a review ends after 2 clean rounds in a row",

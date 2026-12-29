@@ -327,6 +327,82 @@ fn start_briefs_a_later_round_on_the_change_since_the_last_round_read_in_full() 
     assert!(brief.contains("\n- more.txt +1 -0\n"), "{brief}");
 }
 
+/// Opens the next round over the same work, and gives the brief of its `standards` reviewer.
+fn brief_again(space: &Space, repo: &TempDir, at: u64) -> String {
+    let opened = review::again(space, "sp1", repo.path(), at).unwrap();
+    assert!(opened.is_some());
+    let reading = start(&shell(), space, "sp1", repo.path()).unwrap();
+    fs::read_to_string(reading.brief).unwrap()
+}
+
+#[test]
+fn start_briefs_each_round_over_the_same_work_on_all_of_it() {
+    let (_state, repo, space) = reviewed();
+    let done = |reviewer, at| findings::done(&space, repo.path(), None, reviewer, None, at);
+    done(Reviewer::Standards, 1).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+    // `standards` read round 1 alone, so only its first brief below could compare with it.
+    done(Reviewer::Security, 3).unwrap();
+
+    let third = brief_again(&space, &repo, 4);
+    done(Reviewer::Standards, 5).unwrap();
+    let fourth = brief_again(&space, &repo, 6);
+
+    for (n, brief) in [(3, third), (4, fourth)] {
+        let round = round_of(&space, &repo, n);
+        let diff = format!("`git diff {} {}`", round.base, round.snapshot);
+        let why = format!(
+            "- **Everything since the base.** Round {} holds the same work, and this round is a \
+             fresh read of all of it.\n",
+            n - 1
+        );
+        assert!(brief.contains(&diff), "{brief}");
+        assert!(brief.contains(&why), "{brief}");
+        assert!(brief.contains("\n- work.txt +2 -0\n"), "{brief}");
+        assert!(brief.contains("\n- more.txt +1 -0\n"), "{brief}");
+        assert!(!brief.contains("Only what changed"), "{brief}");
+    }
+}
+
+#[test]
+fn start_tells_a_round_over_the_same_work_not_to_record_a_settled_finding_again() {
+    let (_state, repo, space) = reviewed();
+    let note = findings::Report {
+        severity: findings::Severity::Note,
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, note, 2).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+
+    let brief = brief_again(&space, &repo, 4);
+
+    let (_, settled) = brief.split_once("## Findings from earlier rounds").unwrap();
+    assert!(settled.contains("\n- F1 note"), "{brief}");
+}
+
+#[test]
+fn start_briefs_a_round_after_a_second_read_on_the_change_since_it() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
+    brief_again(&space, &repo, 2);
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+    let (second, third) = (round_of(&space, &repo, 2), round_of(&space, &repo, 3));
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let diff = format!("`git diff {} {}`", second.snapshot, third.snapshot);
+    assert!(brief.contains(&diff), "{brief}");
+    assert!(
+        brief.contains("Only what changed since round 2."),
+        "{brief}"
+    );
+    assert!(!brief.contains("- work.txt"), "{brief}");
+}
+
 #[test]
 fn start_asks_a_later_round_to_raise_again_what_no_verifier_judged() {
     let (_state, repo, space) = reviewed();

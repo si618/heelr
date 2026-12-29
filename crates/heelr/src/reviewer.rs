@@ -204,8 +204,7 @@ pub(crate) fn read(
         return Err(Error::ReviewerRunning { worktree, address }.into());
     }
     let (_, reviewers) = findings::threads(space, &worktree, round.n)?;
-    let finished = |done: &findings::Done| done.reviewer == reviewer && done.not_reviewed.is_none();
-    if reviewers.iter().any(finished) {
+    if reviewers.iter().any(|done| done.read_in_full(reviewer)) {
         return Err(Error::RoundRead {
             worktree,
             round: round.n,
@@ -215,17 +214,11 @@ pub(crate) fn read(
 
     let runs = runs_on(space, round, Key::ModelsNamed(reviewer))?;
 
-    // A round compares with the latest earlier one this reviewer read in full, so work in a
-    // round it didn't read, or couldn't, is still read.
-    let mut since = None;
-    for earlier in earlier_rounds.iter().rev() {
-        let (_, reviewers) = findings::threads(space, &worktree, earlier.n)?;
-        if reviewers.iter().any(finished) {
-            since = Some(earlier);
-            break;
-        }
-    }
-    let from = since.map_or(round.base.as_str(), |since| since.snapshot.as_str());
+    let reads = reads_from(space, &worktree, round, earlier_rounds, reviewer)?;
+    let from = match reads {
+        Reads::Since(earlier) => earlier.snapshot.as_str(),
+        Reads::Base | Reads::Again(_) => round.base.as_str(),
+    };
     let mut known = Vec::new();
     for earlier in earlier_rounds {
         known.extend(findings::threads(space, &worktree, earlier.n)?.0);
@@ -270,7 +263,7 @@ pub(crate) fn read(
                 .map(|(path, run)| (run.as_str(), path.as_path())),
             worktree: &worktree,
             round,
-            since: since.map(|since| since.n),
+            reads,
             from,
             files: &files,
             has_rules: git::lines(root, &rules, RULES_FILE)?.is_some(),
@@ -477,6 +470,40 @@ pub(crate) fn verifying(
     Ok(verifying.map(|terminal| terminal.address))
 }
 
+/// Which of a review's work a reviewer reads in a round.
+#[derive(Clone, Copy)]
+enum Reads<'a> {
+    /// All of it, because the reviewer read no earlier round in full.
+    Base,
+    /// What changed since this earlier round, the latest the reviewer read in full.
+    Since(&'a Round),
+    /// All of it again, because this round, the one before it, froze the same work.
+    Again(&'a Round),
+}
+
+/// What `reviewer` reads of `round`, which comes after the rounds `earlier`. Work in a round it
+/// didn't read, or couldn't, is still read.
+fn reads_from<'a>(
+    space: &Space,
+    worktree: &str,
+    round: &Round,
+    earlier: &'a [Round],
+    reviewer: Reviewer,
+) -> anyhow::Result<Reads<'a>> {
+    if let Some(last) = earlier.last()
+        && git::changes(&round.root, &last.snapshot, &round.snapshot)?.is_empty()
+    {
+        return Ok(Reads::Again(last));
+    }
+    for earlier in earlier.iter().rev() {
+        let (_, done) = findings::threads(space, worktree, earlier.n)?;
+        if done.iter().any(|done| done.read_in_full(reviewer)) {
+            return Ok(Reads::Since(earlier));
+        }
+    }
+    Ok(Reads::Base)
+}
+
 /// What one reviewer reads of a round.
 struct Slice<'a> {
     reviewer: Reviewer,
@@ -489,10 +516,9 @@ struct Slice<'a> {
     asked: Option<(&'a str, &'a Path)>,
     worktree: &'a str,
     round: &'a Round,
-    /// The latest earlier round a reviewer read in full, if any.
-    since: Option<u32>,
-    /// The commit to compare the round's snapshot with: the snapshot of `since`, or the
-    /// base.
+    /// Which of the review's work the reviewer reads.
+    reads: Reads<'a>,
+    /// The commit to compare the round's snapshot with, as `reads` says.
     from: &'a str,
     files: &'a [Change],
     /// The commit the round's rules come from, [`Round::rules_from`].
@@ -552,20 +578,28 @@ fn brief(slice: &Slice) -> String {
             merged.commit, merged.branch
         );
     }
-    match slice.since {
-        Some(since) => {
+    match slice.reads {
+        Reads::Since(earlier) => {
             let _ = writeln!(
                 text,
-                "- **Only what changed since round {since}.** That round read everything up to \
+                "- **Only what changed since round {}.** That round read everything up to \
                  `{from}`. The review's base is `{}`.",
-                round.base
+                earlier.n, round.base
             );
         }
-        None if round.n > 1 => text.push_str(
+        Reads::Again(earlier) => {
+            let _ = writeln!(
+                text,
+                "- **Everything since the base.** Round {} holds the same work, and this round \
+                 is a fresh read of all of it.",
+                earlier.n
+            );
+        }
+        Reads::Base if round.n > 1 => text.push_str(
             "- **Everything since the base.** No earlier round was read in full, so this \
              round reads the whole change.\n",
         ),
-        None => {}
+        Reads::Base => {}
     }
 
     text.push_str("\n## Files\n\n");
