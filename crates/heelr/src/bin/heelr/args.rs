@@ -1139,6 +1139,117 @@ fn setting_names(typed: &OsStr) -> Vec<CompletionCandidate> {
         .collect()
 }
 
+#[derive(Debug, Subcommand)]
+pub(crate) enum PrCommand {
+    /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
+    ///
+    /// It needs a public repository. It downloads less when this folder or a terminal is in a clone
+    Review {
+        /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
+        url: String,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the pull requests you opened, the latest first
+    List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum PlaybookCommand {
+    /// List each playbook in Heelr's config folder with what it's for
+    List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a playbook as a drover reads it
+    Show {
+        /// The playbook's name, as `heelr playbook list` gives it
+        name: String,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum ReviewerCommand {
+    /// List each reviewer a playbook can name with what it reads for
+    List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print what a reviewer reads for, as its file gives it
+    Show {
+        /// The reviewer's name, as `heelr reviewer list` gives it
+        name: String,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// A `KEY=VALUE` that `heelr up --set` takes: a setting's name, and a value it takes.
+fn setting_pair(text: &str) -> Result<(settings::Key, settings::Value), String> {
+    let (name, value) = text
+        .split_once('=')
+        .ok_or_else(|| format!("`{text}` isn't KEY=VALUE"))?;
+    let key = settings::Key::named(name)?;
+    let value = settings::Value::from(value);
+    key.check(&value)?;
+    Ok((key, value))
+}
+
+/// A name `--reviewer` takes: one Heelr builds in, or one that can be a file's name.
+fn reviewer_name(name: &str) -> Result<String, String> {
+    findings::Reviewer::named(name).map(|_| name.to_string())
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum SettingsCommand {
+    /// List each setting with its value, and say where your settings file is
+    Show {
+        /// Show what a new space in this folder would start with, and where each value is from
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set one of your settings, in `settings.json` in Heelr's config folder, or in a space's own with `--space`, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
+    Set {
+        /// The setting, as `heelr settings show` names it, or `models.reviewers.<name>` for one reviewer's model
+        #[arg(value_parser = settings::Key::named, add = ArgValueCompleter::new(setting_names))]
+        key: settings::Key,
+        /// A whole number from 1 up, `true` or `false` for a setting that's on or off, or a model such as `sonnet`
+        value: settings::Value,
+        /// Set it for this space alone, in its own level, which wins over a repository's `.heelr.json`
+        #[arg(long, value_name = "ID")]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove one of your settings, so the next place that sets it wins, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
+    Unset {
+        /// The setting, as `heelr settings show` names it, or `models.reviewers.<name>` for one reviewer's model
+        #[arg(value_parser = settings::Key::named, add = ArgValueCompleter::new(setting_names))]
+        key: settings::Key,
+        /// Remove it from this space's own level
+        #[arg(long, value_name = "ID")]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
@@ -1403,115 +1514,4 @@ mod tests {
 
         assert_eq!((either, two), ([true; 3], [false; 3]));
     }
-}
-
-#[derive(Debug, Subcommand)]
-pub(crate) enum PrCommand {
-    /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
-    ///
-    /// It needs a public repository. It downloads less when this folder or a terminal is in a clone
-    Review {
-        /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
-        url: String,
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-    /// List the pull requests you opened, the latest first
-    List {
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-pub(crate) enum PlaybookCommand {
-    /// List each playbook in Heelr's config folder with what it's for
-    List {
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-    /// Print a playbook as a drover reads it
-    Show {
-        /// The playbook's name, as `heelr playbook list` gives it
-        name: String,
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-pub(crate) enum ReviewerCommand {
-    /// List each reviewer a playbook can name with what it reads for
-    List {
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-    /// Print what a reviewer reads for, as its file gives it
-    Show {
-        /// The reviewer's name, as `heelr reviewer list` gives it
-        name: String,
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-/// A `KEY=VALUE` that `heelr up --set` takes: a setting's name, and a value it takes.
-fn setting_pair(text: &str) -> Result<(settings::Key, settings::Value), String> {
-    let (name, value) = text
-        .split_once('=')
-        .ok_or_else(|| format!("`{text}` isn't KEY=VALUE"))?;
-    let key = settings::Key::named(name)?;
-    let value = settings::Value::from(value);
-    key.check(&value)?;
-    Ok((key, value))
-}
-
-/// A name `--reviewer` takes: one Heelr builds in, or one that can be a file's name.
-fn reviewer_name(name: &str) -> Result<String, String> {
-    findings::Reviewer::named(name).map(|_| name.to_string())
-}
-
-#[derive(Debug, Subcommand)]
-pub(crate) enum SettingsCommand {
-    /// List each setting with its value, and say where your settings file is
-    Show {
-        /// Show what a new space in this folder would start with, and where each value is from
-        #[arg(long)]
-        folder: Option<PathBuf>,
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-    /// Set one of your settings, in `settings.json` in Heelr's config folder, or in a space's own with `--space`, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
-    Set {
-        /// The setting, as `heelr settings show` names it, or `models.reviewers.<name>` for one reviewer's model
-        #[arg(value_parser = settings::Key::named, add = ArgValueCompleter::new(setting_names))]
-        key: settings::Key,
-        /// A whole number from 1 up, `true` or `false` for a setting that's on or off, or a model such as `sonnet`
-        value: settings::Value,
-        /// Set it for this space alone, in its own level, which wins over a repository's `.heelr.json`
-        #[arg(long, value_name = "ID")]
-        space: Option<String>,
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove one of your settings, so the next place that sets it wins, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
-    Unset {
-        /// The setting, as `heelr settings show` names it, or `models.reviewers.<name>` for one reviewer's model
-        #[arg(value_parser = settings::Key::named, add = ArgValueCompleter::new(setting_names))]
-        key: settings::Key,
-        /// Remove it from this space's own level
-        #[arg(long, value_name = "ID")]
-        space: Option<String>,
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
 }
