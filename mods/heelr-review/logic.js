@@ -3026,6 +3026,68 @@ export const stillWaits = (restore, on) =>
  */
 export const LINE = { bar: 3, edge: 4, gap: 6, right: 24, half: 13 };
 
+// The letters measured at once for a letter's width. The app rounds a text's width up to a
+// whole pixel, so each letter of 200 is at most 0.005 too wide, and never too narrow.
+export const SAMPLE = "M".repeat(200);
+
+/**
+ * How wide a letter of a font is for each pixel of its size, once the app has measured one.
+ * @typedef {{ font: string, each: number }} Letter
+ */
+
+/**
+ * What the width of [`SAMPLE`] says of a font, or null for a text that wasn't laid out.
+ * @param {string} font
+ * @param {number} size
+ * @param {number} width
+ * @returns {Letter | null}
+ */
+export const letterOfSample = (font, size, width) =>
+  width > 0 ? { font, each: width / SAMPLE.length / size } : null;
+
+/**
+ * The width of a letter of code. A font that isn't measured yet has a guess wider than most.
+ * @param {Letter | null} letter The last font measured.
+ * @param {string} font
+ * @param {number} size
+ */
+export const letterWidth = (letter, font, size) =>
+  size * (letter?.font === font ? letter.each : 0.64);
+
+/**
+ * The width to draw each run of a row of code at, so the pixel the app rounds each one up by
+ * doesn't add up along the row. Null leaves a run its own width: its letters might be wider.
+ * @param {{ text: string }[]} runs
+ * @param {number} mono The width of a letter.
+ * @param {number} zoom
+ */
+export function runWidths(runs, mono, zoom) {
+  let letters = 0;
+  const edge = () => Math.round(letters * mono * zoom);
+  return runs.map(({ text }) => {
+    const start = edge();
+    letters += text.length;
+    return /^[ -~]*$/.test(text) ? (edge() - start) / zoom : null;
+  });
+}
+
+// Letters taken to be as wide as an emoji: Chinese, Japanese, and Korean ones, emoji, and
+// any that JavaScript holds as two characters, because the app refuses half of one.
+const WIDE =
+  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{10000}-\u{10ffff}]|\p{Emoji_Presentation}/u;
+
+/**
+ * How many columns each character of a line takes, or undefined when each takes one.
+ * @param {string} text
+ */
+export const columnsOf = (text) =>
+  WIDE.test(text)
+    ? [...text].flatMap((letter) => {
+        const columns = WIDE.test(letter) ? 2.1 : 1;
+        return letter.length === 2 ? [columns, 0] : [columns];
+      })
+    : undefined;
+
 /**
  * Where a line's code starts, from the left edge of its row or of its half.
  * @param {number} numbers How many line numbers are before it: 2 unified, and 1 split.
@@ -3805,6 +3867,9 @@ const fitting = (
 // and one row of a part's text.
 export const DETAIL = { around: 28, pad: 8, gap: 8, label: 18, row: 20 };
 
+// The space at each side of a row of code in a box, inside its fill.
+export const CODE_PAD = 6;
+
 // How wide a character of a part's text is taken to be, in pixels, and one of the code in it.
 const LETTER = 6.5;
 const CODE_LETTER = 7.7;
@@ -4001,9 +4066,10 @@ export function detailRows(parts, width, mono = 7.5) {
       );
       return plain ? { ...part, rows } : { ...part, rows, said };
     }
+    const columns = (room - 2 * CODE_PAD) / mono;
     const lines = part.text.split("\n").map((line) => {
       const text = widen(line);
-      const rows = wrap(text, room / mono);
+      const rows = wrap(text, columns, 20, columnsOf(text));
       return {
         rows,
         inked: runRows(tokens(text, part.language ?? null), rows),
