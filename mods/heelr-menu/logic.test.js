@@ -3,6 +3,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  PULLS_KEY,
+  PULL_ASK_KEY,
+  linkKey,
+  pullSays,
   CHECKING_FLOOR_MS,
   COMMANDS_SCHEMA,
   DOCTOR_SCHEMA,
@@ -2076,4 +2080,45 @@ test("stationShown keeps what the signal shared, with a capital on each error", 
     ],
     errors: ["Couldn't ask heelr on wsl: no core"],
   });
+});
+
+test("a pull request's keys are names the heelr mod reads, and its dialog is modal there", () => {
+  assert.equal(PULL_ASK_KEY, heelr.PULL_ASK_KEY);
+  assert.equal(PULLS_KEY, heelr.PULLS_KEY);
+  assert.equal(isModal("pull"), true);
+  assert.equal(heelr.overlay("pull").modal, true);
+});
+
+test("linkKey is one key for each way to write a pull request's link", () => {
+  const same = [
+    "https://github.com/contoso/site/pull/1",
+    " github.com/Contoso/Site/pull/1/files?w=1#top ",
+  ].map(linkKey);
+
+  assert.deepEqual(same, ["contoso/site#1", "contoso/site#1"]);
+  assert.notEqual(linkKey("https://github.com/contoso/site/pull/12"), same[0]);
+  assert.equal(linkKey(" example.com "), "example.com");
+});
+
+test("pullSays tells a link that's being read from one that failed, or wasn't asked for", () => {
+  const states = { a: null, b: "not found" };
+
+  assert.equal(pullSays(states, "a").busy, true);
+  assert.equal(pullSays(states, "a").said.length, 1);
+  assert.deepEqual(pullSays(states, "b"), {
+    busy: false,
+    error: "not found",
+    said: [],
+  });
+  for (const none of [pullSays(states, null), pullSays(null, "a")])
+    assert.deepEqual(none, { busy: false, error: null, said: [] });
+});
+
+test("keySections shows a pull request's keys in place of the review pane's", () => {
+  const sections = keySections([["e / r", "Edit or remove the marked note"]]);
+
+  const [review, debug] = sections;
+  assert.equal(review.mod, "heelr-review");
+  assert.deepEqual(review.keys, [["e / r", "Edit or remove the marked note"]]);
+  assert.deepEqual(debug, keySections()[1]);
 });

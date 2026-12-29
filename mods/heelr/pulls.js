@@ -90,8 +90,14 @@ async function show(cx, pull, focus) {
 export function openPull(view, { link, key }, cx) {
   const states = () => /** @type {any} */ (shared(PULLS_KEY)) ?? {};
   if (states()[key] === null) return;
-  const say = (/** @type {string | null | undefined} */ state) =>
-    setShared(PULLS_KEY, { ...states(), [key]: state });
+  // The app keeps an undefined value as null, so a link that's done with leaves the list.
+  const say = (/** @type {string | null | undefined} */ state) => {
+    const { [key]: _was, ...others } = states();
+    setShared(
+      PULLS_KEY,
+      state === undefined ? others : { ...others, [key]: state },
+    );
+  };
   say(null);
   cx.spawn(async (cx) => {
     const started = Date.now();

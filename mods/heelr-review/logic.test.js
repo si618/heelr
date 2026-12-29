@@ -3,6 +3,12 @@ import { test } from "node:test";
 
 import { KEY_OPACITY as MENU_KEY_OPACITY } from "../heelr-menu/logic.js";
 import {
+  markdownMode,
+  outcomeOf,
+  pathShown,
+  pullKeys,
+  saysFor,
+  unhidden,
   bodyParts,
   candidates,
   changeArgs,
@@ -3399,12 +3405,12 @@ test("commentArgs names the round, the place, and what the comment asks for", ()
 
   assert.deepEqual(fix, [
     ...on("comment"),
-    ...["--round", "2", "--file", "a.rs", "--line", "2", "--end-line", "4"],
+    ...["--round", "2", "--file=a.rs", "--line", "2", "--end-line", "4"],
     ...["--old", "--body=- name it"],
   ]);
   assert.deepEqual(leave, [
     ...on("comment"),
-    ...["--round", "2", "--file", "a.rs", "--leave", "--body=fine"],
+    ...["--round", "2", "--file=a.rs", "--leave", "--body=fine"],
   ]);
   assert.deepEqual(ask, [...on("ask"), "--round", "2", "--body=why?"]);
 });
@@ -3705,7 +3711,7 @@ test("composerArgs sends each kind of text with the command it's for", () => {
   const sends = (mode, name, body, over = {}) =>
     composerArgs(where, mode, name, body, { round: 2, place, thread, ...over });
   const inF1 = (kind) => ({ kind, id: "F1" });
-  const place2 = ["--round", "2", "--file", "src/a.rs"];
+  const place2 = ["--round", "2", "--file=src/a.rs"];
 
   assert.deepEqual(sends({ kind: "comment" }, "save", "x"), [
     ...on("comment"),
@@ -6350,4 +6356,206 @@ test("followsText leaves the page alone when the pane's width changed", () => {
 
   assert.equal(followsText(typed, 640, 620), false);
   assert.equal(followsText(typed, 620, 640), false);
+});
+
+const pull = {
+  repository: "contoso/site",
+  number: 1,
+  url: "https://github.com/contoso/site/pull/1",
+  title: "Correct the header",
+  author: "ada",
+  base: "main",
+  head: "fix",
+  fork: false,
+};
+// What heelr gives of a pull request with one note of yours.
+const note = (extra = {}) =>
+  comment("C1", { state: "only you see it", ...extra }, { action: null });
+const pulled = (files = [changed], extra = {}) => ({
+  ...diff(files, [note()]),
+  space: "reavr",
+  pull,
+  standing: { line: "nothing for you to decide", status: null },
+  finish: finishList({
+    groups: [{ to: "you", title: "Your notes", items: [] }],
+    button: null,
+    outcome: "Nothing is posted yet",
+  }),
+  ...extra,
+});
+// Turns the text after it around, and draws nothing itself.
+const RLO = "\u202e";
+
+test("target takes a folder without a space as a pull request's, whatever is shown", () => {
+  const where = target({ folder: "/pr" }, [space("sp1", { active: true })]);
+
+  assert.deepEqual(where, { space: null, machine: null, folder: "/pr" });
+});
+
+test("a pull request's commands name its folder and no space", () => {
+  const where = { space: null, folder: "/pr" };
+
+  const read = diffArgs(where, 2);
+  const gone = changeArgs(where, "C1", null);
+
+  const named = ["--json", "--folder", "/pr"];
+  assert.deepEqual(read, ["review", "diff", ...named, "--round", "2"]);
+  assert.deepEqual(gone, ["review", "comment", ...named, "--remove", "C1"]);
+});
+
+test("unhidden marks what hides or turns text, as for_terminal does in the CLI", () => {
+  const hidden =
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b\u180f\u200b\u200f\u2028\u2029\u202e\u2060\u206f\u3164\ufe00\ufe0f\ufeff\uffa0\ufff0\ufff9\ufffb\u{1bca0}\u{1bca3}\u{1d173}\u{1d17a}\u{e0000}\u{e0fff}\u200c\u200d\u001b\u0000\r\u007f\u009b";
+
+  for (const one of hidden)
+    assert.equal(
+      unhidden(`a${one}é`),
+      "a\ufffdé",
+      one.codePointAt(0)?.toString(16),
+    );
+  assert.equal(unhidden("\tlet a = 'é';\r"), "\tlet a = 'é';");
+});
+
+test("unhidden leaves an emoji whole, and marks what draws one anywhere else", () => {
+  const emoji =
+    "\u26a0\ufe0f \u2764\ufe0f\u200d\u{1f525} \u{1f469}\u200d\u2695\ufe0f";
+
+  assert.equal(unhidden(emoji), emoji);
+  assert.equal(unhidden("a\ufe0fb"), "a\ufffdb");
+  assert.equal(unhidden("\u26a0\u200db"), "\u26a0\ufffdb");
+  assert.equal(unhidden("a\u200d\u26a0"), "a\ufffd\u26a0");
+});
+
+test("parseDiff marks what hides in a pull request's lines, and keeps its paths", () => {
+  const path = `src/safe${RLO}txt.sj`;
+  const files = [file(path, [row("added", null, 1, `a ${RLO}b`)])];
+
+  const read = parseDiff(JSON.stringify(pulled(files)));
+  const run = parseDiff(JSON.stringify(diff(files)));
+
+  assert.equal(read.diff.files[0].rows[0].text, "a \ufffdb");
+  assert.equal(read.diff.files[0].path, path);
+  assert.equal(run.diff.files[0].rows[0].text, `a ${RLO}b`);
+});
+
+test("a pull request's file is drawn without what hides in its name, and asked for by it", () => {
+  const path = `a${RLO}/b${RLO}.md`;
+  const place = `${path}:2`;
+  const item = { id: "C1", what: "", claim: "x", place, buttons: [] };
+  const shown = pulled([file(path, [])]);
+  shown.finish.groups[0].items = [item];
+
+  const [folder, listed] = tree(shown);
+  const [group] = finishRows(shown, shown.finish);
+  const { parts, folds } = boxOf(
+    note({ file: path, comment: { asked: false, code: `x${RLO}` } }),
+    pull,
+  );
+
+  assert.deepEqual([folder.name, listed.name], ["a\ufffd", "b\ufffd.md"]);
+  assert.equal(listed.path, path);
+  assert.equal(group.items[0].place, "a\ufffd/b\ufffd.md:2");
+  assert.ok(JSON.stringify([parts, folds]).includes("b\ufffd.md:2"));
+  assert.ok(!JSON.stringify([parts, folds]).includes(RLO));
+  assert.equal(pathShown(null, path), path);
+  assert.equal(
+    composerLabel({ kind: "comment" }, `Comment on ${path}:2`, pull),
+    "Note on a\ufffd/b\ufffd.md:2",
+  );
+});
+
+test("headline gives a pull request's details, and says when it comes from a fork", () => {
+  const own = headline(pulled());
+  const fork = headline(pulled([changed], { pull: { ...pull, fork: true } }));
+
+  assert.equal(own.line, "contoso/site#1 · by ada · fix → main");
+  assert.equal(fork.line, `${own.line} · from a fork`);
+  assert.ok(own.tooltip.startsWith("Correct the header"));
+});
+
+test("a pull request's composer adds or saves a note, and offers nothing for a worker", () => {
+  const labels = (mode, of) =>
+    composerButtons(mode, false, of).map(({ label }) => label);
+
+  const added = labels({ kind: "comment" }, pull);
+  const saved = labels({ kind: "edit", id: "C1" }, pull);
+  const line = composerLine({ kind: "comment" }, "", "", false, pull);
+
+  assert.deepEqual(added, ["Add note", "Cancel"]);
+  assert.deepEqual(saved, ["Save note", "Cancel"]);
+  assert.ok(!line.includes("chooses"), line);
+  assert.equal(labels({ kind: "comment" }, null)[0], "Fix it");
+});
+
+test("a pull request's words say its notes are yours, and a run's stay as they are", () => {
+  const list = pulled().finish;
+
+  const [group] = rail(pulled());
+  const [empty] = finishRows(pulled(), list);
+
+  assert.equal(group.title, "Your notes");
+  assert.equal(empty.empty, "You've written no notes");
+  assert.equal(standsAt(note(), pull), "Only you see it");
+  assert.equal(
+    outcomeOf(list, pull),
+    "Nothing is posted yet. Your notes stay here, where only you see them",
+  );
+  assert.equal(outcomeOf(list, null), "Nothing is posted yet");
+  assert.equal(saysFor(null).onFile, "Comment on file");
+  assert.equal(saysFor(pull).onFile, "Note on file");
+});
+
+test("finishing a pull request never takes the accent, because it does nothing yet", () => {
+  const empty = pulled([changed], { threads: [] });
+
+  assert.equal(finishControl(empty).next, false);
+  assert.equal(finishControl({ ...empty, pull: null }).next, true);
+});
+
+test("the keys that decide do nothing in a pull request, and the rest work", () => {
+  const does = (key) => keyAction(key, {}, false, pull);
+
+  assert.deepEqual(["f", "l", "a", "u", "m"].map(does), Array(5).fill(null));
+  for (const key of ["e", "r", "n", "p", "j", "v", "s"])
+    assert.equal(does(key), keyAction(key, {}), key);
+});
+
+test("a pull request's help lists its keys, and no word of a worker", () => {
+  const keys = pullKeys();
+  const names = keys.map(([name]) => name);
+
+  assert.deepEqual(helpOverlay(null, pull).props.keys, keys);
+  assert.equal("keys" in helpOverlay(null).props, false);
+  for (const gone of ["f / l", "a", "e / u", "m"])
+    assert.ok(!names.includes(gone), gone);
+  assert.ok(names.includes("e / r") && names.includes("j / k"));
+  assert.doesNotMatch(
+    JSON.stringify(keys),
+    /worker|finding|comment|thread|decision|send/i,
+  );
+});
+
+test("roundRows counts a pull request's notes, and none as open", () => {
+  const [one] = roundRows([summary(1, { comments: 1, open: 1 })], pull);
+  const [two] = roundRows([summary(1, { comments: 2, open: 2 })], pull);
+
+  assert.match(JSON.stringify(one), /1 note"/);
+  assert.match(JSON.stringify(two), /2 notes"/);
+  assert.equal(one.open, "");
+});
+
+test("markdownMode shows a pull request's document as its source alone", () => {
+  assert.equal(markdownMode("rendered", pull), "source");
+  assert.equal(markdownMode("rendered", null), "rendered");
+});
+
+test("notReviewed says how to open a pull request again once its folder is gone", () => {
+  const gone = "Error: no space given: pass --space, or run this in a terminal";
+
+  assert.match(
+    notReviewed(gone, true) ?? "",
+    /Open it again from Review a pull/,
+  );
+  assert.equal(notReviewed("Error: disk full", true), null);
+  assert.equal(notReviewed(gone), null);
 });

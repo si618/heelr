@@ -738,7 +738,8 @@ export function pullOutcome(ran, took) {
       error:
         "The download took over 10 minutes. Run `heelr pr review <link>` in a terminal, then open the link here again.",
     };
-  if (ran.ok === false) return { ok: false, error: errorLine(ran.error) };
+  if (ran.ok === false)
+    return { ok: false, error: errorLine(ran.error).replace(/^Error: /, "") };
   try {
     const pull = JSON.parse(ran.stdout);
     if (pull?.schema === 1) return { ok: true, pull };

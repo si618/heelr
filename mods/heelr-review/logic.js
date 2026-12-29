@@ -120,15 +120,12 @@ const PULL_SAYS = {
 /** @param {Pull} pull */
 export const saysFor = (pull) => (pull ? PULL_SAYS : RUN_SAYS);
 
-// What draws an emoji, then what `is_unseen` in the CLI's `text.rs` lists, with the control
-// characters but a tab.
+// What draws an emoji, and what `is_unseen` in the CLI's `text.rs` lists: Unicode's ignorable
+// characters and separators, with the control characters but a tab.
 const EMOJI =
-  /[\u2190-\u21ff\u2300-\u23ff\u25a0-\u27bf\u2900-\u297f\u2b00-\u2bff\u{1f000}-\u{1faff}]/u
-    .source;
+  "[\\u2190-\\u21ff\\u2300-\\u23ff\\u25a0-\\u27bf\\u2900-\\u297f\\u2b00-\\u2bff\\u{1f000}-\\u{1faff}]";
 const UNSEEN = new RegExp(
-  `((?<=${EMOJI})\\ufe0f|(?<=${EMOJI}\\ufe0f?)\\u200d(?=${EMOJI}))|` +
-    /(?!\t)\p{Cc}|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u
-      .source,
+  `((?<=${EMOJI})\\ufe0f|(?<=${EMOJI}\\ufe0f?)\\u200d(?=${EMOJI}))|(?!\\t)\\p{Cc}|\\p{DI}|[\\u2028\\u2029\\ufff9-\\ufffb]`,
   "gu",
 );
 
@@ -627,7 +624,7 @@ const flag = (/** @type {string} */ name, /** @type {string} */ text) =>
  */
 export function commentArgs(target, round, place, body, action) {
   const rest = ["--round", String(round)];
-  if (place.file) rest.push("--file", place.file);
+  if (place.file) rest.push(`--file=${place.file}`);
   if (place.file && place.line !== null) {
     rest.push("--line", String(place.line));
     if (lastLine(place.line, place.end) > place.line)
@@ -1847,10 +1844,14 @@ export function ranOut(error) {
  * @param {boolean} [isPull] Whether the pane was opened for a pull request.
  */
 export function notReviewed(error, isPull = false) {
+  // Without the pull request's folder, heelr takes the call for a run's.
+  if (isPull)
+    return error.includes("no space given")
+      ? "This pull request's review is gone from this computer. Open it again from Review a pull request in the Heelr menu."
+      : null;
   const name = /^\s*(?:\d+: )?(\S+) has no review round yet$/m.exec(error)?.[1];
-  if (name === undefined) return null;
-  return isPull
-    ? "This pull request has no review here yet. Open it again from Review a pull request in the Heelr menu."
+  return name === undefined
+    ? null
     : `${name} hasn't been reviewed yet. A review starts when its worker delivers.`;
 }
 
