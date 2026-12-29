@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +10,6 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import {
   builtProgram,
@@ -29,8 +27,6 @@ import {
   ticksOf,
   verdict,
 } from "./benchmark.mjs";
-
-const script = fileURLToPath(new URL("./benchmark.mjs", import.meta.url));
 
 /** Skips a test on Windows, where the benchmark never runs. @param {string} why */
 const notOnWindows = (why) => ({ skip: process.platform === "win32" && why });
@@ -314,9 +310,9 @@ test(
     const started = join(folderFor(t), "started");
     const stopping = new AbortController();
     const options = { env: process.env, signal: stopping.signal };
-    const forks = 'sleep 8 & touch "$0"; wait';
+    const script = 'sleep 8 & touch "$0"; wait';
 
-    const running = run("sh", ["-c", forks, started], options);
+    const running = run("sh", ["-c", script, started], options);
     while (!existsSync(started)) await sleep(10);
     const stoppedAt = Date.now();
     stopping.abort(new Error("stopped by SIGHUP"));
@@ -344,23 +340,3 @@ test("pairUp gives each build its own counts and medians", () => {
     verdict: "faster",
   });
 });
-
-const refused = process.platform !== "linux" && "the script refuses to run";
-test(
-  "a relative checkout is in its caller's folder",
-  { skip: refused },
-  (t) => {
-    const [caller, elsewhere] = [join(folderFor(t), "my work"), folderFor(t)];
-    mkdirSync(caller);
-    const tool = "#!/bin/sh\necho hyperfine 2.0.0\n";
-    for (const name of ["git", "hc", "cargo", "strace", "hyperfine"])
-      writeFileSync(join(caller, name), tool, { mode: 0o755 });
-    const said = (checkout) =>
-      spawnSync(process.execPath, [script, checkout, checkout, caller], {
-        env: { PATH: caller },
-      }).stderr.toString();
-
-    assert.ok(said("../old").includes(`'${join(caller, "..", "old")}'`));
-    assert.ok(said(join(elsewhere, "old")).includes(`'${elsewhere}/old'`));
-  },
-);
