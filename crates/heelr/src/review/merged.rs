@@ -163,9 +163,14 @@ impl Round {
 
     /// The files the run itself changed, from [`Round::compared_with`].
     pub(crate) fn own_changes(&self) -> anyhow::Result<Vec<Change>> {
-        let mut own = git::changes(&self.root, self.compared_with(), &self.snapshot)?;
-        own.retain(|change| !self.leaves_out(change));
-        Ok(own)
+        let changes = git::changes(&self.root, self.compared_with(), &self.snapshot)?;
+        Ok(self.own_among(changes))
+    }
+
+    /// [`Round::own_changes`], among the `changes` git gave from [`Round::compared_with`].
+    pub(super) fn own_among(&self, mut changes: Vec<Change>) -> Vec<Change> {
+        changes.retain(|change| !self.leaves_out(change));
+        changes
     }
 
     /// Whether `change`, one from [`Round::compared_with`], is a base branch's and not the
@@ -178,6 +183,15 @@ impl Round {
     /// file the run had changed by either round stays, so its counts can hold merged lines.
     pub(crate) fn changed_since(&self, before: &Self) -> anyhow::Result<Vec<Change>> {
         let changes = git::changes(&self.root, &before.snapshot, &self.snapshot)?;
+        self.changed_since_among(before, changes)
+    }
+
+    /// [`Round::changed_since`], among the `changes` git gave from the snapshot of `before`.
+    pub(super) fn changed_since_among(
+        &self,
+        before: &Self,
+        changes: Vec<Change>,
+    ) -> anyhow::Result<Vec<Change>> {
         let commits = |round: &Self| -> Vec<String> {
             let merges = round.merges.iter();
             merges.map(|merged| merged.commit.clone()).collect()

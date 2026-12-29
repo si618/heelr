@@ -23,9 +23,8 @@ pub(crate) fn runs_on(space: &Space, round: &Round, key: Key) -> anyhow::Result<
 /// [`Round::rules_from`] gives, as its text and the name an error gives it.
 pub(crate) fn of_round(space: &Space, round: &Round) -> anyhow::Result<Option<(String, PathBuf)>> {
     let folder = fixes::last_folder(space, &round.root)?;
-    let prefix = folder
-        .and_then(|folder| git::locate(&folder).ok())
-        .map_or_else(String::new, |(_, prefix)| prefix);
+    // A delivery's folder is in the round's worktree, or it wouldn't be one of its deliveries.
+    let prefix = folder.map_or_else(String::new, |it| git::prefix_in(&round.root, &it));
     checks::nearest_in(&round.root, &prefix, &round.rules_from(space)?)
 }
 
