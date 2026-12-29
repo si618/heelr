@@ -97,7 +97,7 @@ Use `lab-1`, and take a shot after each command.
 
 ## 6. Look and keys
 
-- [ ] Open each dialog: Space Station, New Space, Run Demo, Doctor, Help, Heelr Settings, Heelr Debug, and `run -- herdr-app do mod.open --name heelr-clean`. `Heelr Down` is in the menu that a click on the space's name in the panel opens. Nothing is cut off, and `Esc` closes each.
+- [ ] Open each dialog: Space Station, New Space, Review a pull request, Run Demo, Doctor, Help, Heelr Settings, Heelr Debug, and `run -- herdr-app do mod.open --name heelr-clean`. `Heelr Down` is in the menu that a click on the space's name in the panel opens. Nothing is cut off, and `Esc` closes each.
 - [ ] A button's bolder letter presses it. `o` in Help adds `https://heelr.dev` to what `links` prints.
 - [ ] Doctor's warnings are only the sample's: `heelr` isn't in `~/.local/bin`, it has no stamp, and the templates are fake. `draft_wait` might be the fourth.
 - [ ] After `look light`, the review, the panel, and each dialog can be read. Then `look dark`.
@@ -110,9 +110,9 @@ Use `lab-1`, and take a shot after each command.
 - [ ] **Several spaces:** with the demo and two labs, the popup and Space Station list each space, what waits first. A click on one shows it.
 - [ ] **A very large change:** `lab $F lab-2 --files 400 --lines 250`, then open its review. It draws within 3 seconds, `wheel` and `j` don't lag, and the filter narrows the list.
 - [ ] **New Space:** make `$F/work/fresh`, type its path in `Folder`, and press `Ctrl+Enter`. The space shows with a drover, and the dialog closes by itself.
-- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. In the folder it prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
+- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
 
-**Can't be tested here:** a pull request in the app, because no view opens one yet, and its review on GitHub. The words of a real agent, and how long one takes, need a model.
+**Can't be tested here:** a pull request's review on GitHub. The words of a real agent, and how long one takes, need a model.
 
 ## Report
 

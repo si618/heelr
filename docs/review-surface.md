@@ -1,6 +1,6 @@
 # The review pane
 
-The `heelr-review` mod, which draws a round for the engineer to read, decide, and finish. [Review](review.md) has the commands it runs.
+The `heelr-review` mod, which draws a round for the engineer to read, decide, and finish. [Review](review.md) has the commands it runs. This file describes a run's review. From 2026-12-29 the pane also draws a pull request's, and [Pull requests: What the pane shows](pull-requests.md#what-the-pane-shows) has what differs.
 
 ## The review surface as built
 
