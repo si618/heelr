@@ -91,8 +91,8 @@ pub(crate) fn nearest(from: &Path) -> Result<Option<(String, PathBuf)>, Error> {
 /// A `.heelr.json`'s text, with the name an error gives it. `None` where there's no such file.
 type Nearest = Option<(String, PathBuf)>;
 
-/// What [`nearest_in`] read, by the commit's full id and the prefix. A commit's content never
-/// changes, so an answer holds for every repository and for as long as the watcher runs.
+/// What [`nearest_in`] read, by the commit's full id and the prefix. An answer holds for every
+/// repository and for as long as the watcher runs, because the reads pass over `git replace`.
 static READ: Mutex<BTreeMap<(String, String), Nearest>> = Mutex::new(BTreeMap::new());
 
 /// The text of the `.heelr.json` nearest the folder at `prefix` in the commit `commit`, with
@@ -475,6 +475,24 @@ mod tests {
 
         assert!(first[0].is_none() && first[1].is_some(), "{first:?}");
         assert_eq!(second, first);
+    }
+
+    #[test]
+    fn nearest_in_gives_what_a_fresh_read_does_once_git_replaces_the_commit() {
+        let repo = made();
+        let commit = commit_file(repo.path(), ".heelr.json", "as made");
+        let other = commit_file(repo.path(), ".heelr.json", "in its place");
+
+        let before = nearest_in(repo.path(), "", &commit).unwrap();
+        let [made, theirs] = [&commit, &other].map(|commit| format!("{commit}:.heelr.json"));
+        run(repo.path(), &["replace", &made, &theirs]);
+        run(repo.path(), &["replace", &commit, &other]);
+        let after = nearest_in(repo.path(), "", &commit).unwrap();
+        let fresh = read_nearest_in(repo.path(), "", &commit).unwrap();
+
+        assert_eq!(before.as_ref().unwrap().0, "as made");
+        assert_eq!(after, before);
+        assert_eq!(fresh, Some(after));
     }
 
     #[test]

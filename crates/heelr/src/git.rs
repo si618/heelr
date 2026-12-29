@@ -527,8 +527,11 @@ pub fn lines(root: &Path, commit: &str, path: &str) -> anyhow::Result<Option<Vec
     Ok(printed.map(|text| text.lines().map(String::from).collect()))
 }
 
-/// Those of `paths` that `commit` holds a file at, each with the id of its content. `None` when
-/// git can't read the commit, which might be fetched later.
+/// Has git read an object as it was made, whatever `git replace` put in its place since.
+const NO_REPLACE: &str = "--no-replace-objects";
+
+/// Those of `paths` that `commit` holds a file at, each with the id of its content, whatever
+/// `git replace` names. `None` when git can't read the commit, which might be fetched later.
 ///
 /// # Errors
 ///
@@ -538,7 +541,13 @@ pub(crate) fn files_at(
     commit: &str,
     paths: &[String],
 ) -> anyhow::Result<Option<BTreeMap<String, String>>> {
-    let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", "--full-tree"];
+    let mut args = vec![
+        NO_REPLACE,
+        "--literal-pathspecs",
+        "ls-tree",
+        "-z",
+        "--full-tree",
+    ];
     args.extend([commit, "--"]);
     args.extend(paths.iter().map(String::as_str));
     let Some(printed) = try_git(root, &args)? else {
@@ -554,13 +563,13 @@ pub(crate) fn files_at(
 }
 
 /// The text of the file whose content has the id `id`, as [`files_at`] gives it. `None` when the
-/// repository doesn't hold it.
+/// repository doesn't hold it. A replacement is passed over here too.
 ///
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
 pub(crate) fn text_of(root: &Path, id: &str) -> anyhow::Result<Option<String>> {
-    try_git(root, &["cat-file", "blob", id])
+    try_git(root, &[NO_REPLACE, "cat-file", "blob", id])
 }
 
 /// How many commits `to` holds that `from` doesn't, in the repository at `root`. Both
