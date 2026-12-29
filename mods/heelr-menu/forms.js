@@ -1,7 +1,7 @@
-// The New Space and Demo dialogs. main.js opens them as it does the others. Each function
+// The New Space, Review a pull request, and Demo dialogs. main.js opens them as it does the others. Each function
 // takes that view, whose state they keep. Every decision is in logic.js; this file asks
 // the CLI and builds elements.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import {
   Input,
   InputState,
@@ -17,6 +17,7 @@ import {
   pickFolder,
   props,
   run,
+  setShared,
   shared,
   spaces,
 } from "herdr";
@@ -31,7 +32,10 @@ import {
   KEY_OPACITY,
   MOST_TASKS,
   NOT_BUILT,
+  PULL_ASK_KEY,
+  PULL_ICON,
   PULL_REQUEST,
+  PULLS_KEY,
   BOX_GAP,
   answerOf,
   capitalised,
@@ -55,6 +59,7 @@ import {
   SIGNAL_KEY,
   formKey,
   formLayout,
+  linkKey,
   listKey,
   lateSpace,
   madeSpace,
@@ -67,6 +72,7 @@ import {
   parseNewSettings,
   parsePlaybooks,
   playbookChoices,
+  pullSays,
   columnWidth,
   playbookWidth,
   ABOUT_LINES,
@@ -1594,6 +1600,69 @@ function demoRows(view, t, size, live) {
     ),
     debugRow(view, t, layout),
   ];
+}
+
+/** @param {Menu} view */
+export function openPull(view) {
+  const placeholder = "https://github.com/contoso/site/pull/1";
+  const link = InputState.new({ placeholder });
+  view.link = link;
+  // Another link is another question, so what's said of the last one goes.
+  link.on("change", (_event, cx) => {
+    view.pull = null;
+    setShared(PULL_ASK_KEY, null);
+    cx.notify();
+  });
+  link.on("submit", (_event, cx) => view.submit?.(cx));
+  link.focus();
+}
+
+/** @param {Menu} view @param {Theme} t @param {ReturnType<typeof import("./logic.js").dialogSize>} size */
+export function pullPage(view, t, size) {
+  const input = /** @type {InputState} */ (view.link);
+  const link = input.value().trim();
+  const { busy, error, said } = pullSays(shared(PULLS_KEY), view.pull);
+  view.error = error;
+  view.said = said;
+  // The signal does the work, because this dialog can close before it ends.
+  const start = (/** @type {Context} */ cx) => {
+    const { overlay } = props();
+    view.pull = linkKey(link);
+    setShared(PULL_ASK_KEY, { link, key: view.pull, overlay, at: Date.now() });
+    cx.notify();
+  };
+  const act = busy || link === "" ? null : start;
+  view.submit = act;
+  return {
+    title: "Review a pull request",
+    line: busy ? "Getting it from GitHub" : "It opens in a tab of its own",
+    buttons: [
+      ...(busy ? [view.spinner(t)] : []),
+      keyed(t, "pull-close", "Close", "Esc", false, () => close()),
+      keyed(t, "pull-open", "Open", "Enter", true, act, "Paste a link first"),
+    ],
+    content: [
+      card(t, [
+        rowIn(t, { ...formLayout(size), stacked: true })(
+          "pull-link",
+          "Link",
+          ["A public pull request on GitHub"],
+          [
+            boxed(t)
+              .child(
+                svg(PULL_ICON)
+                  .size(LOOK.item.icon)
+                  .flex_none()
+                  .text_color(t.muted),
+              )
+              .child(
+                Input.new(input).flex_1().min_w(0).text_color(t.foreground),
+              ),
+          ],
+        ),
+      ]),
+    ],
+  };
 }
 
 /** @param {Menu} view @param {{ key: string, modifiers: any }} event @param {Context} cx */

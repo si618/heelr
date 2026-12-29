@@ -151,9 +151,49 @@ export const HELP_SECTIONS = [
 export const helpSection = (id) =>
   HELP_SECTIONS.find((one) => one.id === id) ?? HELP_SECTIONS[0];
 
-/** The groups of the help dialog's `Keys`: each mod that handles a key. */
-export function keySections() {
-  return MOD_KEYS.filter((section) => section.keys.length > 0);
+/**
+ * The groups of the help dialog's `Keys`: each mod that handles a key.
+ * @param {[string, string][]} [pull] The review pane's keys, when a pull request's pane asks.
+ */
+export function keySections(pull) {
+  return MOD_KEYS.filter((section) => section.keys.length > 0).map((section) =>
+    pull && section.mod === "heelr-review"
+      ? { ...section, keys: pull }
+      : section,
+  );
+}
+
+/** What this dialog last asked for, and each link's state. The `heelr` mod names the same keys. */
+export const PULL_ASK_KEY = "heelr-pull";
+export const PULLS_KEY = "heelr-pulls";
+
+/**
+ * What tells one pull request's link from another's, however each is typed.
+ * @param {string} link
+ */
+export function linkKey(link) {
+  const at = /github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/i.exec(link);
+  return at ? `${at[1]}#${at[2]}`.toLowerCase() : link.trim();
+}
+
+/**
+ * What the dialog says of the link it asked for: that heelr reads it, or why it failed.
+ * @param {any} states What `PULLS_KEY` holds.
+ * @param {string | null} key
+ * @returns {{ busy: boolean, error: string | null, said: string[] }}
+ */
+export function pullSays(states, key) {
+  const state = key === null ? undefined : states?.[key];
+  const busy = state === null;
+  return {
+    busy,
+    error: state ?? null,
+    said: busy
+      ? [
+          "The first one from a repository downloads all of it, which can take minutes. You can close this: a notification says when it's ready.",
+        ]
+      : [],
+  };
 }
 
 // What a line can start with that's typed in lower case.
@@ -586,7 +626,7 @@ export const WIDEST = LOOK.nav.wide + 2 * LOOK.page.x + ROW_WIDTH + BORDER;
  * @param {string} view
  */
 export const isModal = (view) =>
-  view === "space" || view === "demo" || view === "down";
+  ["space", "pull", "demo", "down"].includes(view);
 
 /** The width of New Space's and Demo's column of controls. */
 export const CONTROLS = 440;
@@ -1092,7 +1132,7 @@ const FAKE_READS_NONE =
 const SPACE_ICON = "mods/workspace-chrome/folder.svg";
 // The mark the tab bar draws for Heelr.
 const DEMO_ICON = "mods/heelr/heelr.svg";
-const PULL_ICON = "mods/heelr-menu/git-pull-request-arrow.svg";
+export const PULL_ICON = "mods/heelr-menu/git-pull-request-arrow.svg";
 
 /**
  * A dialog's sections. `mark` is the triangle beside one, red for what's wrong and the

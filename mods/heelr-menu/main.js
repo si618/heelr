@@ -1,6 +1,6 @@
 // The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for Space
-// Station, New Space, Demo, Doctor, Help, Down, and a run's brief. station.js draws the first, and forms.js the
-// next two. The `heelr` mod opens each but the brief, which `heelr-review` opens as it does Help, with
+// Station, New Space, Review a pull request, Demo, Doctor, Help, Down, and a run's brief. station.js draws the first, and forms.js the
+// next three. The `heelr` mod opens each but the brief, which `heelr-review` opens as it does Help, with
 // `props: { view }`. Every decision is in logic.js; this file asks the CLI and
 // builds elements.
 import { View, div, svg } from "gpui-kit";
@@ -22,6 +22,7 @@ import {
   MENU_OPEN_KEY,
   MENU_ROW,
   OPEN_KEY,
+  PULL_ASK_KEY,
   SIGNAL_KEY,
   STATION_OPEN_KEY,
   CHECKING_FLOOR_MS,
@@ -59,6 +60,8 @@ import {
   foot,
   onKey,
   openDemo,
+  openPull,
+  pullPage,
   openSpace,
   spacePage,
 } from "./forms.js";
@@ -113,7 +116,7 @@ export default class HeelrMenu extends View {
    * @param {Context} cx
    */
   init(_props, cx) {
-    /** @type {"menu" | "station" | "space" | "demo" | "doctor" | "help" | "down" | "brief"} */
+    /** @type {"menu" | "station" | "space" | "pull" | "demo" | "doctor" | "help" | "down" | "brief"} */
     this.view = props()?.view ?? "menu";
     /** @type {any} */
     this.result = null;
@@ -210,6 +213,11 @@ export default class HeelrMenu extends View {
       );
     if (this.view === "space") openSpace(this, cx);
     if (this.view === "demo") openDemo(this, cx);
+    /** The link's box, and the key of the link it asked for. @type {InputState | null} */
+    this.link = null;
+    /** @type {string | null} */
+    this.pull = null;
+    if (this.view === "pull") openPull(this);
     // The buttons on screen that a letter presses, from the last render.
     /** @type {{ label: string, act: ((cx: Context) => void) | null }[]} */
     this.lettered = [];
@@ -217,8 +225,8 @@ export default class HeelrMenu extends View {
     this.pressed = null;
     if (this.view !== "menu") {
       this.handle = cx.focus_handle();
-      // New Space puts the keyboard in a field.
-      if (this.view !== "space") this.handle.focus();
+      // New Space and Review a pull request put the keyboard in a field.
+      if (this.view !== "space" && this.view !== "pull") this.handle.focus();
     }
   }
 
@@ -226,6 +234,8 @@ export default class HeelrMenu extends View {
   async close() {
     // The signal asks about every space only while the dialog is open.
     if (this.view === "station") setShared(STATION_OPEN_KEY, null);
+    // The signal says how it went with a notification from here on.
+    if (this.view === "pull") setShared(PULL_ASK_KEY, null);
     if (this.view !== "menu") return;
     // The signal reads both to know the popup is gone.
     setShared(MENU_OPEN_KEY, null);
@@ -313,12 +323,14 @@ export default class HeelrMenu extends View {
             ? spacePage(this, t, size)
             : this.view === "demo"
               ? demoPage(this, t, size)
-              : this.view === "station"
-                ? stationPage(this, t, size.compact)
-                : this.view === "brief"
-                  ? this.brief(t)
-                  : this.down(t, cx);
-    const form = this.view === "space" || this.view === "demo";
+              : this.view === "pull"
+                ? pullPage(this, t, size)
+                : this.view === "station"
+                  ? stationPage(this, t, size.compact)
+                  : this.view === "brief"
+                    ? this.brief(t)
+                    : this.down(t, cx);
+    const form = ["space", "pull", "demo"].includes(this.view);
     // New Space, Demo's form, and Help have sections.
     const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
       "nav" in page ? page.nav : null
@@ -359,8 +371,8 @@ export default class HeelrMenu extends View {
         this.pressed = null;
       })
       .on_key_down((event, cx) => this.key(event, cx));
-    // New Space and Demo are as tall as what's in them, up to the other dialogs' height, and
-    // keep the others' top edge.
+    // A form is as tall as what's in it, up to the other dialogs' height, and keeps the
+    // others' top edge.
     const box = form
       ? panel.max_h(size.height).children(foot(this, t))
       : panel.h(size.height);
@@ -384,7 +396,7 @@ export default class HeelrMenu extends View {
 
   /**
    * The popup: one row for each space, which shows it with its drover focused, a line for
-   * each machine whose heelr couldn't answer, then a divider, `Space Station`, `New Space`, `Run Demo`, `Doctor`, and `Help`.
+   * each machine whose heelr couldn't answer, then a divider, `Space Station`, `New Space`, `Review a pull request`, `Run Demo`, `Doctor`, and `Help`.
    * @param {Theme} t
    */
   menu(t) {
@@ -506,6 +518,14 @@ export default class HeelrMenu extends View {
             div().child("New Space"),
             open("space"),
             "Start a space with a drover",
+          ),
+        )
+        .child(
+          item(
+            "menu-pull",
+            div().child("Review a pull request"),
+            open("pull"),
+            "Read a pull request from GitHub in the review pane",
           ),
         )
         .child(
@@ -770,7 +790,7 @@ export default class HeelrMenu extends View {
         );
     const rows =
       section.id === "keys"
-        ? keySections().map((group, index) =>
+        ? keySections(props()?.keys).map((group, index) =>
             v_flex()
               .w_full()
               .gap(6)

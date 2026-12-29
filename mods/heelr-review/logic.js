@@ -27,8 +27,9 @@ import Prism from "./prism.js";
  */
 
 /**
- * What a command takes to name the review: its space, and a folder in its worktree.
- * @typedef {{ space: string, folder: string | null }} Target
+ * What a command takes to name the review: its space, and a folder in its worktree. A
+ * pull request has no space.
+ * @typedef {{ space: string | null, folder: string | null }} Target
  */
 
 /**
@@ -88,6 +89,64 @@ import Prism from "./prism.js";
  * @typedef {{ filter?: string, closed?: Record<string, boolean>, viewed?: Record<string, string>, stamps?: Record<string, string> }} TreeLook
  */
 
+/** @typedef {import("../types/heelr").PullRequest | null | undefined} Pull Null for a run. */
+
+/** What the pane says where a run and a pull request, whose notes only you see, differ. */
+const RUN_SAYS = {
+  add: "Fix it",
+  save: "Save comment",
+  sending: "Sending",
+  keep: "Send what you're writing first, or cancel it",
+  choose: "Choose a thread first: n goes to the next one",
+  onFile: "Comment on file",
+  onChange: "Comment on the whole change",
+  mine: "In your review",
+  stands: "Sent when you finish the review",
+  count: "comment",
+};
+const PULL_SAYS = {
+  add: "Add note",
+  save: "Save note",
+  sending: "Saving",
+  keep: "Save what you're writing first, or cancel it",
+  choose: "Choose a note first: n goes to the next one",
+  onFile: "Note on file",
+  onChange: "Note on the whole change",
+  mine: "Your notes",
+  stands: "Only you see it",
+  count: "note",
+};
+
+/** @param {Pull} pull */
+export const saysFor = (pull) => (pull ? PULL_SAYS : RUN_SAYS);
+
+// What draws an emoji, then what `is_unseen` in the CLI's `text.rs` lists, with the control
+// characters but a tab.
+const EMOJI =
+  /[\u2190-\u21ff\u2300-\u23ff\u25a0-\u27bf\u2900-\u297f\u2b00-\u2bff\u{1f000}-\u{1faff}]/u
+    .source;
+const UNSEEN = new RegExp(
+  `((?<=${EMOJI})\\ufe0f|(?<=${EMOJI}\\ufe0f?)\\u200d(?=${EMOJI}))|` +
+    /(?!\t)\p{Cc}|[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u
+      .source,
+  "gu",
+);
+
+/**
+ * A stranger's line with a `�` for each character that hides or turns the text around it,
+ * as `heelr review diff` prints it in a terminal.
+ * @param {string} text
+ */
+export const unhidden = (text) =>
+  text.replace(/\r$/, "").replace(UNSEEN, (_, draws) => draws ?? "\ufffd");
+
+/**
+ * Text that holds a file's path, as the pane draws it. A command takes the path itself.
+ * @param {Pull} pull
+ * @param {string} text
+ */
+export const pathShown = (pull, text) => (pull ? unhidden(text) : text);
+
 /** The version of `heelr review diff --json` this mod reads. */
 export const SCHEMA = 1;
 
@@ -112,17 +171,22 @@ export function parseDiff(stdout) {
   if (!Array.isArray(diff.files) || !Array.isArray(diff.threads)) {
     return { ok: false, error: "the diff has no list of files or of findings" };
   }
+  // Its lines are drawn and never sent back, so they're made safe to read once, here.
+  if (diff.pull)
+    for (const row of diff.files.flatMap((/** @type {DiffFile} */ f) => f.rows))
+      row.text = unhidden(row.text);
   return { ok: true, diff };
 }
 
 /**
- * The review to show: the space, the machine it lives on, and a folder in the worktree.
- * The props name them when the panel opened this mod for a run. Without props it's the
- * shown space and the folder its terminals start in. `null` when no space fits.
+ * The review the props name, where a folder alone is a pull request's. Without props it's the
+ * shown space's, in the folder its terminals start in, and `null` when no space fits.
  * @param {{ folder?: string, space?: string } | null | undefined} props
  * @param {{ id: string, active: boolean, folder: string, machine: string | null }[]} spaces
  */
 export function target(props, spaces) {
+  if (props?.folder && !props.space)
+    return { space: null, machine: null, folder: props.folder };
   const space = props?.space
     ? spaces.find((s) => s.id === props.space)
     : spaces.find((s) => s.active);
@@ -140,14 +204,13 @@ export function target(props, spaces) {
  * `expand` names each file to print every line of, for the gaps the engineer opened.
  * `rows` names each file to print the rows of whatever the diff weighs: heelr leaves the
  * largest files' rows out of a large diff, and marks each `held`.
- * @param {{ space: string, folder: string | null }} target
+ * @param {Target} target
  * @param {number | null} round
  * @param {string[]} [expand]
  * @param {string[]} [rows]
  */
 export function diffArgs(target, round, expand = [], rows = []) {
-  const args = ["review", "diff", "--json", "--space", target.space];
-  if (target.folder) args.push("--folder", target.folder);
+  const args = reviewArgs(target, "diff");
   if (round !== null) args.push("--round", String(round));
   // One argument each, so a path that starts with a dash isn't read as a flag.
   for (const path of expand) args.push(`--expand=${path}`);
@@ -512,7 +575,7 @@ export function lines(diff, path, refused = null) {
           : file.binary
             ? "A binary file, so it has no lines to show"
             : file.old_path
-              ? `Renamed from ${file.old_path}, with no line changed`
+              ? `Renamed from ${pathShown(diff.pull, file.old_path)}, with no line changed`
               : "No line changed";
     return [{ key: "message", kind: /** @type {const} */ ("message"), text }];
   }
@@ -540,7 +603,8 @@ export function lines(diff, path, refused = null) {
  * @param {string[]} rest
  */
 function reviewArgs(target, command, ...rest) {
-  const args = ["review", command, "--json", "--space", target.space];
+  const args = ["review", command, "--json"];
+  if (target.space) args.push("--space", target.space);
   if (target.folder) args.push("--folder", target.folder);
   return [...args, ...rest];
 }
@@ -839,11 +903,12 @@ export function composerArgs(
  * change. The first has `go`, for the button the text is most often for.
  * @param {Mode} mode
  * @param {boolean} suggest
+ * @param {Pull} [pull]
  */
-export function composerButtons(mode, suggest) {
+export function composerButtons(mode, suggest, pull) {
   const firsts = {
-    comment: "Fix it",
-    edit: "Save comment",
+    comment: saysFor(pull).add,
+    edit: saysFor(pull).save,
     ask: "Ask",
     note: "Save note",
     kind: "Save",
@@ -854,7 +919,7 @@ export function composerButtons(mode, suggest) {
       label: firsts[mode.kind],
       go: true,
     },
-    ...(mode.kind === "comment"
+    ...(mode.kind === "comment" && !pull
       ? [
           { name: "leave", label: "Leave it", go: false },
           { name: "ask", label: "Ask", go: false },
@@ -871,8 +936,15 @@ export function composerButtons(mode, suggest) {
  * What the composer says it's for. A comment names its place, as [`placeLabel`] does.
  * @param {Mode} mode
  * @param {string} place
+ * @param {Pull} [pull]
+ * @returns {string}
  */
-export function composerLabel(mode, place) {
+export function composerLabel(mode, place, pull) {
+  if (pull)
+    return pathShown(pull, composerLabel(mode, place)).replace(
+      /^Comment/,
+      "Note",
+    );
   if (mode.kind === "comment") return place;
   if (mode.kind === "edit")
     return place.replace(/^Comment on/, `Edit ${mode.id} on`);
@@ -934,9 +1006,9 @@ const chosen = (/** @type {Thread} */ thread) =>
 const NAMES = { fix: "Fix it", leave: "Leave it" };
 
 // What's chosen in a thread and hasn't gone, and that the drover recorded it. "" for none.
-const choiceOf = (/** @type {Thread} */ thread) => {
+const choiceOf = (/** @type {Thread} */ thread, /** @type {Pull} */ pull) => {
   const action = chosen(thread);
-  if (!action) return "";
+  if (!action || pull) return "";
   const by = waitingDecision(thread)?.relayed ? " · drover" : "";
   return `${NAMES[action]}${by}`;
 };
@@ -1020,7 +1092,7 @@ export function chipsOf(diff, thread) {
   const { finding, state } = thread;
   const verdict = finding ? VERDICTS[finding.verdict] : null;
   const says =
-    choiceOf(thread) ||
+    choiceOf(thread, diff.pull) ||
     (state === verdict || state === "to decide" ? null : state);
   return [
     ...(finding
@@ -1075,9 +1147,10 @@ const SPEAKERS = {
  * are closed until you open each: the evidence, the verifiers' reasons, and what was said
  * before.
  * @param {Thread} thread
+ * @param {Pull} [pull]
  * @returns {{ parts: DetailPart[], folds: { name: string, label: string, parts: DetailPart[] }[] }}
  */
-export function boxOf(thread) {
+export function boxOf(thread, pull) {
   const { finding, comment, suggests, said } = thread;
   const language = languageOf(thread.file);
   const mine = waitingDecision(thread);
@@ -1111,7 +1184,8 @@ export function boxOf(thread) {
   const unsettled = votes.filter(
     (vote) => finding?.verdict === "cant-tell" && vote.label === "Can't tell",
   );
-  const code = finding?.finding.code ?? comment?.code;
+  const held = finding?.finding.code ?? comment?.code;
+  const code = pull ? held?.split("\n").map(unhidden).join("\n") : held;
   const evidence = saying([
     { label: "Fails when", text: finding?.finding.failure_scenario },
     { label: "Evidence", text: finding?.finding.evidence },
@@ -1141,7 +1215,7 @@ export function boxOf(thread) {
       ...bodyParts(thread.claim).map((part, at) => ({
         label:
           at === 0
-            ? `${thread.from === "you" ? "You" : `The ${thread.from}`} · ${placeOf(thread)}`
+            ? `${thread.from === "you" ? "You" : `The ${thread.from}`} · ${pathShown(pull, placeOf(thread))}`
             : part.suggests
               ? "You suggest"
               : "And say",
@@ -1204,12 +1278,13 @@ export function threadButtons(thread, removing = false) {
  * What a thread's box says beside its buttons: when what was chosen goes, and that the drover
  * recorded it. The chips say where any other thread stands.
  * @param {Thread} thread
+ * @param {Pull} [pull]
  */
-export function standsAt(thread) {
+export function standsAt(thread, pull) {
   if (thread.group !== "sending") return "";
   return waitingDecision(thread)?.relayed
     ? "Recorded by the drover · sent when you finish the review"
-    : "Sent when you finish the review";
+    : saysFor(pull).stands;
 }
 
 /**
@@ -1252,12 +1327,12 @@ export function rail(diff) {
   const groups = /** @type {const} */ ([
     ["decide", "To decide"],
     ["marked", "Marked fixed by the worker"],
-    ["sending", "In your review"],
+    ["sending", saysFor(diff.pull).mine],
     ["waiting", "Waiting for an answer"],
     ["settled", "Settled"],
   ]);
   const right = (/** @type {Thread} */ thread) => {
-    const waits = choiceOf(thread);
+    const waits = choiceOf(thread, diff.pull);
     if (waits) return waits;
     if (thread.group === "waiting") return thread.asking ? "asked" : "to fix";
     return thread.unopened ? "new answer" : "";
@@ -1345,17 +1420,18 @@ export function finishLabel(list) {
 }
 
 /**
- * What the header has for finishing the review: the status that stands in the button's place, or
- * the button's label. `next` says finishing is all that's left, so the button takes the accent.
+ * The header's status, or else its button's label. `next` gives the button the accent when
+ * finishing is all that's left, and never for a pull request, whose button does nothing yet.
  * @param {ReviewDiff} diff
  */
 export function finishControl(diff) {
-  const { finish, standing, threads } = diff;
+  const { finish, pull, standing, threads } = diff;
   return {
     // An older heelr gives no standing.
     status: standing?.status ?? null,
     label: finishLabel(finish),
     next:
+      !pull &&
       threads.every((thread) => thread.group !== "decide") &&
       !finish.button?.owed,
   };
@@ -1373,7 +1449,9 @@ export function finishRows(diff, list) {
     empty:
       group.to === "author"
         ? "No fix, and nothing to leave as it is"
-        : "Nothing is left out",
+        : diff.pull
+          ? "You've written no notes"
+          : "Nothing is left out",
     items: group.items.map((item) => {
       const thread = threadOf(diff, item.id);
       const buttons = !thread
@@ -1392,10 +1470,19 @@ export function finishRows(diff, list) {
             ];
       const by = item.relayed ? "The drover quotes you" : "You add";
       const adds = item.note === null ? null : `${by}: ${item.note}`;
-      return { ...item, claim: unmarked(item.claim), adds, buttons };
+      const place = pathShown(diff.pull, item.place);
+      return { ...item, claim: unmarked(item.claim), place, adds, buttons };
     }),
   }));
 }
+
+/**
+ * What the finish list says finishing leads to.
+ * @param {FinishList} list
+ * @param {Pull} pull
+ */
+export const outcomeOf = ({ outcome }, pull) =>
+  pull ? `${outcome}. Your notes stay here, where only you see them` : outcome;
 
 /**
  * What the pane says after a command that worked, or null when the page shows it: a
@@ -1518,14 +1605,23 @@ function nothingSaid(diff) {
 }
 
 /**
- * What the header says: heelr's line of where the review stands, and in `tooltip` the round's
- * size, what came after the last round, and who read it too.
+ * What the header says: heelr's line of where the review stands, or a pull request's details.
+ * `tooltip` adds the round's size, what came after the last round, and who read it.
  * @param {ReviewDiff} diff
  */
 export function headline(diff) {
   const files = diff.files.length;
-  const line = diff.standing?.line ?? "";
+  const { pull } = diff;
+  const line = pull
+    ? [
+        `${pull.repository}#${pull.number}`,
+        `by ${pull.author}`,
+        `${pull.head} → ${pull.base}`,
+        ...(pull.fork ? ["from a fork"] : []),
+      ].join(" · ")
+    : (diff.standing?.line ?? "");
   const tooltip = [
+    ...(pull ? [pull.title] : []),
     line,
     `${files} file${files === 1 ? "" : "s"}`,
     sinceRound(diff.after),
@@ -1543,9 +1639,11 @@ export function headline(diff) {
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
+ * @param {Pull} [pull] A pull request has no worker to decide for, and no document.
  * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
-export function keyAction(key, held, again = false) {
+export function keyAction(key, held, again = false, pull = null) {
+  if (pull && ["f", "l", "a", "u", "m"].includes(key)) return null;
   if (again && !["n", "p", "j", "k"].includes(key)) return null;
   if (held.control || held.alt || held.platform) return null;
   if (key === "n") return held.shift ? "note-back" : "note";
@@ -1601,6 +1699,29 @@ export const KEYS = [
   ["Esc", "Close the composer or an open list, or leave the filter"],
 ];
 
+// What the pane's help says otherwise for a pull request, and null for what it hasn't got.
+/** @type {Record<string, string | null>} */
+const PULL_KEYS = {
+  Drag: "Write a note on the lines you drag over, on one side",
+  "Click, click": "Write a note on a line, then stretch the range to another",
+  "Click a mark": "Go to the change or the note it stands for",
+  "n / p": "The next note, in whichever file, and the one before",
+  "Shift+n": "The note before, as p is",
+  "f / l": null,
+  a: null,
+  "e / u": null,
+  "e / r": "Edit or remove the marked note",
+  m: null,
+  "Ctrl+Enter": "Add or save the note you're writing",
+};
+
+/** The mouse and the keys that do something in a pull request's pane. */
+export const pullKeys = () =>
+  [...MOUSE, ...KEYS].flatMap(([keys, does]) => {
+    const says = keys in PULL_KEYS ? PULL_KEYS[keys] : does;
+    return says === null ? [] : [[keys, says]];
+  });
+
 /** @typedef {import("../types/heelr").RoundSummary} RoundSummary */
 
 /**
@@ -1641,8 +1762,9 @@ const plural = (/** @type {number} */ count, /** @type {string} */ name) =>
  * The rows of the list of rounds, newest first. A text is empty when heelr has no number for
  * it, as for the size of a round opened before heelr recorded one.
  * @param {RoundSummary[]} rounds
+ * @param {Pull} [pull]
  */
-export const roundRows = (rounds) =>
+export const roundRows = (rounds, pull) =>
   rounds
     .map((round) => {
       const { n, files, grew } = round;
@@ -1664,7 +1786,10 @@ export const roundRows = (rounds) =>
             [round.should, "should"],
             [round.consider, "consider"],
             [round.note, round.note === 1 ? "note" : "notes"],
-            [round.comments, round.comments === 1 ? "comment" : "comments"],
+            [
+              round.comments,
+              `${saysFor(pull).count}${round.comments === 1 ? "" : "s"}`,
+            ],
           ]),
         ]
           .filter(Boolean)
@@ -1674,7 +1799,8 @@ export const roundRows = (rounds) =>
           [round.marked, "marked fixed"],
           [round.no_fix, "no fix"],
         ]),
-        open: counts([[round.open, "open"]]),
+        // A note waits for nobody.
+        open: pull ? "" : counts([[round.open, "open"]]),
       };
     })
     .reverse();
@@ -1718,11 +1844,13 @@ export function ranOut(error) {
  * What the pane says of a worktree with no review round yet, or null for any other error.
  * heelr names the worktree in the error that `heelr review diff` prints for one.
  * @param {string} error
+ * @param {boolean} [isPull] Whether the pane was opened for a pull request.
  */
-export function notReviewed(error) {
+export function notReviewed(error, isPull = false) {
   const name = /^\s*(?:\d+: )?(\S+) has no review round yet$/m.exec(error)?.[1];
-  return name === undefined
-    ? null
+  if (name === undefined) return null;
+  return isPull
+    ? "This pull request has no review here yet. Open it again from Review a pull request in the Heelr menu."
     : `${name} hasn't been reviewed yet. A review starts when its worker delivers.`;
 }
 
@@ -2338,7 +2466,7 @@ export function tree(diff, look = {}) {
         key: `folder|${sub.path}`,
         kind: "folder",
         path: sub.path,
-        name: sub.name,
+        name: pathShown(diff.pull, sub.name),
         depth,
         open,
       });
@@ -2347,6 +2475,7 @@ export function tree(diff, look = {}) {
     for (const file of folder.files)
       rows.push({
         ...file,
+        name: pathShown(diff.pull, file.name),
         key: `file|${file.path}`,
         kind: "file",
         depth,
@@ -3628,6 +3757,14 @@ export function markdownControl(mode) {
 }
 
 /**
+ * How a Markdown file is shown. A pull request's is always its source, because the app opens
+ * a document's links and loads its images from the web.
+ * @param {string} chosen
+ * @param {Pull} pull
+ */
+export const markdownMode = (chosen, pull) => (pull ? "source" : chosen);
+
+/**
  * Whether the page shows a file as a formatted document: a Markdown file that isn't
  * binary, while the engineer hasn't chosen its source.
  * @param {DiffFile | undefined} file
@@ -4670,13 +4807,14 @@ export function staleSuggestion(body, suggested, place) {
  * @param {string} label What [`composerLabel`] gives.
  * @param {Place | null} place
  * @param {boolean} [stale] Whether the text suggests a change to other lines.
+ * @param {Pull} [pull]
  */
-export function composerLine(mode, label, place, stale = false) {
-  const [first] = composerButtons(mode, false);
+export function composerLine(mode, label, place, stale = false, pull = null) {
+  const [first] = composerButtons(mode, false, pull);
   const does =
     mode.kind === "ask"
       ? "asks"
-      : mode.kind === "comment"
+      : mode.kind === "comment" && !pull
         ? `chooses ${first.label}`
         : "saves";
   const onLines = mode.kind === "comment" && onLine(place);
@@ -4709,15 +4847,20 @@ const dialog = (props) => ({
 
 /**
  * The dialog that shows a run's brief, which it reads where the space lives.
- * @param {{ space: string, machine: string | null }} where
+ * @param {{ space: string | null, machine: string | null }} where
  * @param {RunBrief} brief
  */
 export const briefOverlay = ({ space, machine }, brief) =>
   dialog({ view: "brief", space, machine, ...brief });
 
-/** Heelr Help, at its keys. @param {{ machine: string | null } | null} where */
-export const helpOverlay = (where) =>
-  dialog({ view: "help", section: "keys", machine: where?.machine ?? null });
+/** Heelr Help, at its keys. @param {{ machine: string | null } | null} where @param {Pull} [pull] */
+export const helpOverlay = (where, pull) =>
+  dialog({
+    view: "help",
+    section: "keys",
+    machine: where?.machine ?? null,
+    ...(pull ? { keys: pullKeys() } : {}),
+  });
 
 // How wide the changes' part of the strip is, with a pixel of space at its right.
 const CHANGES = 8;
