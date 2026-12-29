@@ -97,6 +97,18 @@ export function findTools(path, tools) {
 }
 
 /**
+ * Throws when `hyperfine --version` names a release before 2, whose results have no `summary`.
+ * @param {string} printed
+ */
+export function checkHyperfine(printed) {
+  const major = /^hyperfine (\d+)\./.exec(printed)?.[1];
+  if (Number(major) >= 2) return;
+  throw new Error(
+    `it needs hyperfine 2 or later, and found ${printed.trim()}: ${TOOLS.hyperfine}`,
+  );
+}
+
+/**
  * The caller's environment, without what points `hc`, `git`, Heelr, or Reavr at the caller's
  * own core, repository, or state. `hc` uses `HC_SOCKET` ahead of `HC_SESSION`.
  * @param {Record<string, string | undefined>} inherited
@@ -195,15 +207,40 @@ export function run(program, args, { cwd, env, stderr = "pipe", signal }) {
 }
 
 /**
- * The `git` and `hc` programs a call started, from what `strace` wrote. A wrapper on `PATH`
- * starts `git` by its full path and Heelr by its name, so the wrapper's own are left out.
+ * The lines `strace -f` wrote, with each call that another process interrupted joined up.
+ * @param {string} trace
+ */
+function wholeCalls(trace) {
+  const begun = new Map();
+  return trace.split("\n").flatMap((line) => {
+    const cut = /^((\d+) .*?) *<unfinished \.\.\.>$/.exec(line);
+    if (cut) {
+      begun.set(cut[2], cut[1]);
+      return [];
+    }
+    const rest = /^(\d+) +<\.\.\. \w+ resumed>(.*)$/.exec(line);
+    return [rest ? `${begun.get(rest[1])}${rest[2]}` : line];
+  });
+}
+
+/**
+ * The `git` and `hc` programs a call started, from what `strace` wrote. It leaves out a `git`
+ * that another `git` started, and the same for `hc`, so a wrapper on `PATH` counts once.
  * @param {string} trace
  */
 export function countPrograms(trace) {
+  const calls = wholeCalls(trace);
+  // A child can run its program before its parent's call returns, so find every parent first.
+  const parents = new Map();
+  for (const line of calls) {
+    const made = /^(\d+) +(?:clone3?|v?fork)\(.*\) += (\d+)$/.exec(line);
+    if (made) parents.set(made[2], made[1]);
+  }
   const folders = new Map();
   const seen = new Map();
   const counts = { git: 0, hc: 0 };
-  for (const line of trace.split("\n")) {
+  const within = { git: new Set(), hc: new Set() };
+  for (const line of calls) {
     const moved = /^(\d+) +chdir\("([^"]*)"\) += 0/.exec(line);
     if (moved) folders.set(moved[1], moved[2]);
     const ran = /^(\d+) +execve\("[^"]*", \["([^"]*)"(.*)\], .*\) += 0/.exec(
@@ -212,7 +249,11 @@ export function countPrograms(trace) {
     if (!ran) continue;
     const [, pid, program, args] = ran;
     const name = basename(program);
-    if (name !== "hc" && program !== "git") continue;
+    if (name !== "hc" && name !== "git") continue;
+    let above = pid;
+    while (above && !within[name].has(above)) above = parents.get(above);
+    if (above) continue;
+    within[name].add(pid);
     counts[name] += 1;
     const command = `${name}${args.replaceAll(/, "([^"]*)"/g, " $1")}`;
     const key = JSON.stringify([command, folders.get(pid) ?? ""]);
@@ -307,10 +348,14 @@ export function report(results) {
       `| ${state} | \`heelr ${call}\` | ${count("git")} | ${count("hc")} | ${time(old)} | ${time(now)} | ${said} |`,
     );
   }
-  lines.push("", "Commands the new build ran again in the same folder:", "");
+  lines.push(
+    "",
+    "Commands the new build ran again in the same folder, in the busy space:",
+    "",
+  );
   const again = calls.flatMap(({ state, call, new: now }) =>
     Object.entries(now.programs?.repeated ?? {})
-      .filter(([command]) => state === "busy" && command.startsWith("git"))
+      .filter(() => state === "busy")
       .map(([command, times]) => `- \`heelr ${call}\`: ${times} × ${command}`),
   );
   lines.push(...(again.length > 0 ? again : ["- None"]));
@@ -348,31 +393,14 @@ async function built(checkout) {
 }
 
 /** An `hc` core, a repository, and Heelr's state, all apart from the engineer's. */
-class Lab {
+export class Lab {
   /** @param {Awaited<ReturnType<typeof built>>} build whose templates and watcher it uses */
   constructor(build) {
     this.root = mkdtempSync(join(tmpdir(), "heelr-bench-"));
-    const at = (...parts) => join(this.root, ...parts);
     this.env = labEnvironment(process.env, this.root, dirname(build.heelr));
     this.started = false;
-    // Replaces the engineer's git settings, which can sign commits.
-    writeFileSync(
-      this.env.GIT_CONFIG_GLOBAL,
-      "[user]\n\tname = Ada Example\n\temail = ada@example.com\n[commit]\n\tgpgSign = false\n",
-    );
-
-    // The fake agent stands behind every template, so no command starts a model.
-    const templates = at("config", "herdr-core", "templates");
-    mkdirSync(templates, { recursive: true });
-    const shipped = join(build.folder, "templates");
-    for (const name of readdirSync(shipped))
-      cpSync(join(shipped, "heelr-fake-worker.md"), join(templates, name));
-    for (const name of ["playbooks", "reviewers"])
-      cpSync(join(build.folder, name), at("heelr-config", name), {
-        recursive: true,
-      });
-    this.repository = at("repository");
-    mkdirSync(this.repository);
+    this.build = build;
+    this.repository = join(this.root, "repository");
   }
 
   /** @param {string} program @param {string[]} args @param {string} cwd */
@@ -391,7 +419,30 @@ class Lab {
       throw new Error(`hc reaches a core that isn't the lab's, process ${pid}`);
   }
 
+  /** Fills the folder. It throws when the build's checkout lacks one of the folders it copies. */
+  fillFolder() {
+    const at = (...parts) => join(this.root, ...parts);
+    // Replaces the engineer's git settings, which can sign commits.
+    writeFileSync(
+      this.env.GIT_CONFIG_GLOBAL,
+      "[user]\n\tname = Ada Example\n\temail = ada@example.com\n[commit]\n\tgpgSign = false\n",
+    );
+
+    // The fake agent stands behind every template, so no command starts a model.
+    const templates = at("config", "herdr-core", "templates");
+    mkdirSync(templates, { recursive: true });
+    const shipped = join(this.build.folder, "templates");
+    for (const name of readdirSync(shipped))
+      cpSync(join(shipped, "heelr-fake-worker.md"), join(templates, name));
+    for (const name of ["playbooks", "reviewers"])
+      cpSync(join(this.build.folder, name), at("heelr-config", name), {
+        recursive: true,
+      });
+    mkdirSync(this.repository);
+  }
+
   async start() {
+    this.fillFolder();
     writeFileSync(join(this.repository, "a.txt"), "base\n");
     await this.run("git", ["init", "-q", "-b", "main"]);
     await this.run("git", ["add", "a.txt"]);
@@ -494,7 +545,8 @@ async function measure(lab, builds, state, args) {
     await lab.run(
       "strace",
       [
-        ...["-f", "-s", "400", "-e", "trace=execve,chdir", "-o", trace],
+        ...["-f", "-s", "400", "-o", trace],
+        ...["-e", "trace=execve,chdir,clone,?clone3,?fork,?vfork"],
         ...[heelr, ...args],
       ],
       folder,
@@ -538,6 +590,10 @@ function warnings(tools) {
 /** @param {string} before @param {string} after the two checkouts */
 async function benchmark(before, after) {
   const found = warnings(findTools(process.env.PATH ?? "", TOOLS));
+  const { signal } = interruption;
+  checkHyperfine(
+    await run("hyperfine", ["--version"], { env: process.env, signal }),
+  );
   const builds = [await built(before), await built(after)];
   const lab = new Lab(builds[1]);
   try {

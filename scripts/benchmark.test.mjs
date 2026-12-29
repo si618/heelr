@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -7,11 +13,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   builtProgram,
+  checkHyperfine,
   cleanEnvironment,
   countPrograms,
   findTools,
   idleMilliseconds,
   isOwnCore,
+  Lab,
   labEnvironment,
   pairUp,
   report,
@@ -48,13 +56,50 @@ test("countPrograms leaves out a start that failed", () => {
   assert.equal(countPrograms(trace).git, 1);
 });
 
-test("countPrograms leaves out the git that a wrapper starts", () => {
+test("countPrograms counts a program that a wrapper runs in its place once", () => {
   const trace = [
-    started(2, "/opt/wrapper/git", ["git", "diff"]),
-    started(3, "/usr/bin/git", ["/usr/bin/git", "diff"]),
+    started(2, "/opt/wrapper/hc", ["/opt/wrapper/hc", "ls"]),
+    started(2, "/usr/bin/hc", ["/usr/bin/hc", "ls"]),
+    started(3, "/opt/wrapper/hc", ["/opt/wrapper/hc", "get"]),
+    started(3, "/usr/bin/hc", ["/usr/bin/hc", "get"]),
   ].join("\n");
 
-  assert.equal(countPrograms(trace).git, 1);
+  assert.equal(countPrograms(trace).hc, 2);
+});
+
+test("countPrograms counts a program that a wrapper's child runs once", () => {
+  const trace = [
+    started(1, "/opt/wrapper/git", ["git", "diff"]),
+    "1 vfork( <unfinished ...>",
+    "2 clone3({flags=CLONE_THREAD} => {parent_tid=[3]}, 88) = 3",
+    "3 clone(child_stack=NULL, flags=SIGCHLD) = 4",
+    "4 fork() = 5",
+    started(5, "/usr/bin/git", ["git", "diff"]),
+    "1 <... vfork resumed>) = 2",
+    started(6, "/usr/bin/git", ["git", "diff"]),
+  ].join("\n");
+
+  assert.equal(countPrograms(trace).git, 2);
+});
+
+test("countPrograms counts programs whose starts interrupt each other", () => {
+  const cut = (pid, command) =>
+    `${pid} execve("/usr/bin/git", ["git", "${command}"], 0x7ffd /* 9 vars */ <unfinished ...>`;
+  const trace = [
+    '2 chdir("/work/r1" <unfinished ...>',
+    '3 chdir("/work/r1") = 0',
+    "2 <... chdir resumed>) = 0",
+    cut(2, "diff"),
+    cut(3, "diff"),
+    cut(4, "log"),
+    "3 <... execve resumed>)           = 0",
+    "4 <... execve resumed>)           = -1 ENOENT (No such file or directory)",
+    "2 <... execve resumed>)           = 0",
+  ].join("\n");
+
+  const counted = countPrograms(trace);
+
+  assert.deepEqual(counted, { git: 2, hc: 0, repeated: { "git diff": 1 } });
 });
 
 test("countPrograms calls a command repeated only in the same folder", () => {
@@ -114,7 +159,7 @@ test("report gives each build's counts, its middle time, and the verdict", () =>
     /^\| busy \| `heelr status --json` \| 25 to 25 \| 25 to 48 \| 11\.0 \(10\.0 to 12\.0\) \| 21\.0 \(20\.0 to 22\.0\) \| slower \|$/m,
   );
   assert.match(text, /^- `heelr status --json`: 5 × git diff$/m);
-  assert.doesNotMatch(text, /hc ls/);
+  assert.match(text, /^- `heelr status --json`: 1 × hc ls$/m);
 });
 
 /** A folder of the test's own, which goes when the test ends. */
@@ -141,6 +186,29 @@ test("findTools names every missing tool and how to install it", (t) => {
     message:
       "strace isn't on PATH: use your packages\nhyperfine isn't on PATH: run just",
   });
+});
+
+test("checkHyperfine refuses a release whose results have no summary", () => {
+  checkHyperfine("hyperfine 2.0.0\n");
+  checkHyperfine("hyperfine 10.1.0\n");
+
+  assert.throws(() => checkHyperfine("hyperfine 1.20.0\n"), {
+    message:
+      "it needs hyperfine 2 or later, and found hyperfine 1.20.0: run `just install-hyperfine`",
+  });
+  assert.throws(() => checkHyperfine("something else"), /found something else/);
+});
+
+test("Lab leaves no folder when the build's checkout lacks one it copies", async (t) => {
+  const folder = folderFor(t);
+  mkdirSync(join(folder, "templates"));
+
+  const lab = new Lab({ folder, heelr: join(folder, "heelr"), commit: "" });
+
+  assert.ok(existsSync(lab.root));
+  await assert.rejects(lab.start(), /ENOENT.*playbooks/);
+  await lab.end();
+  assert.ok(!existsSync(lab.root));
 });
 
 test("cleanEnvironment drops what names the caller's core, repository, or state", () => {
