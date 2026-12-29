@@ -4,122 +4,113 @@ What's built of the review of a run, command by command, and the design of the r
 
 ## The reviewer's design
 
-[PLAN.md: The reviewer](../PLAN.md#the-reviewer) has the decisions as a table.
+[PLAN.md: The reviewer](../PLAN.md#the-reviewer) has the decisions as a table, and [Parts of the reviewer not built](../PLAN.md#parts-of-the-reviewer-not-built) has what's designed and not built.
 
-### Three reviewers and a verifier
+### The reviewers and the verifier
 
-A round starts three kinds of agent, and each is fresh: it has the brief and the diff, and none of the conversation that made them.
+A round starts the reviewers that the space's playbook names, and then a verifier when they found something to judge. The `default` playbook names the three in this table, and [Reviewers](playbooks.md#reviewers) lists the others Heelr ships. Each agent is fresh: it has a brief that Heelr writes and the code, and none of the conversation that made the change.
 
-| Agent                | What it does                                                                                                                                            | Reads                    | Can be turned off          |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------------------- |
-| Reviewer             | Reads the change against the repository's rules and the code around it                                                                                  | Its slice of the diff    | With the whole review      |
-| Security reviewer    | Reads the change for what it does to secrets, sign-in and permissions, input that reaches a query or a command, personal data, and the packages it adds | The whole diff           | With `review.security`     |
-| Adversarial reviewer | Is told the change is wrong, and looks for the input, the order of events, or the state that breaks it, against what the brief says it must do          | The whole diff and brief | With `review.adversary`    |
-| Verifier             | Is told a finding is wrong, and tries to refute it                                                                                                      | One finding and the code | Never, while a review runs |
+| Agent                             | What it does                                                                                                                                            | Can be turned off          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Standards reviewer, `standards`   | Reads the change against the repository's rules and the code around it                                                                                  | With `"standards": false`  |
+| Security reviewer, `security`     | Reads the change for what it does to secrets, sign-in and permissions, input that reaches a query or a command, personal data, and the packages it adds | With `"security": false`   |
+| Adversarial reviewer, `adversary` | Is told the change is wrong, and looks for the input, the order of events, or the state that breaks it, against what the run's brief says it must do    | With `"adversary": false`  |
+| Verifier                          | Is told each finding is wrong, and tries to refute it                                                                                                   | Never, while a review runs |
 
-- **The security reviewer is built in, and on by default.** It runs in every round with a brief of its own that Heelr ships, and a repository adds to it with `review.security.rules`. A repository whose own reviewers already read for security turns it off with `"security": false`, so nothing reads the code for security twice, and the news then says the round ran without it. It judges a package's version and its known faults from a registry or a tool, never from what the model remembers, and says so when it had no tool to ask. A security finding the worker answers `wontfix` is raised again in each later round until the engineer declines it.
-- **The adversarial reviewer is on by default.** A reviewer asks whether the code is right. The adversarial reviewer assumes it isn't, and reports only a failure it can trace through the code or show by running a check. It finds what a rules-based read misses: the case the brief forgot. A fresh agent reads it, because it didn't write the code it reviews.
-- **The verifier is adversarial to the findings.** It's what keeps the other three from costing the engineer time on false findings.
+- **The security reviewer reads for security alone.** A repository whose own reviewers already read for security turns it off, so nothing reads the code for security twice. It has no tool that asks a registry, so it records a `note` on each package the change adds or moves, and never judges a version from what the model remembers.
+- **The adversarial reviewer assumes the code is wrong.** Another reviewer asks whether it's right. The adversarial reviewer reports only a failure it can trace through the code, because it can't run anything. It looks for what a rules-based read misses: the case the brief forgot.
+- **The verifier is adversarial to the findings.** It keeps the reviewers from costing the engineer time on false findings.
 
 ### When it runs
 
-- **After the checks, before the inbox.** `heelr run deliver` runs the checks and records `ready` as it does today. The watcher then starts the reviewer, and the news is `reviewing`. The run's inbox item appears when the review ends: `ready` with the count of findings still open, or `needs you` when the rounds ran out, from news of the kind `review-stopped`.
-- **Again after each fix.** A worker that fixed its findings ends with `heelr run deliver` again. The next round reads only the changes since the commit the last round read, and is told which findings are already known.
-- **By hand:** `heelr review start <run>` starts a round for a run at any time, and `heelr review start --worktree <path>` reviews work no run made.
-- **`"review": false` in [the settings](#settings) turns it off,** and `heelr run deliver --no-review` skips one round. The news records either, so a skip is never silent.
+- **After the checks, before the inbox.** `heelr run deliver` runs the checks and records `ready`. The watcher then starts the reviewers, and the news is `reviewing`. The run's inbox item appears when the review ends: `ready`, with the count of findings still open, or `needs you`, from news of the kind `review-stopped`. A review stops when the rounds ran out, and for other reasons, such as when a reviewer didn't finish, the worker didn't take its findings, or no verifier judged a finding of `should` or `must`.
+- **Again after each fix.** A worker that fixed its findings ends with `heelr run deliver` again, which opens the next round.
+- **By hand:** `heelr review start --read` opens a round for the worktree it runs in, whether or not a run made the work, and starts the `standards` reviewer alone.
+- **`"review": false` in the repository's `.heelr.json` turns it off.** The watcher's log says the run had no review.
 
 ### What the reviewer is told
 
-A template fixes its command and its standing instructions, and takes plain text as its task, so everything else goes in a file the task names: `reviews/<worktree>.round-<n>.standards.md` in the space's state folder. The brief holds the run's own brief, the two commits to compare, the files in the slice, the rules to read, and the keys of findings from earlier rounds.
+A template fixes a reviewer's command and its standing instructions, and takes plain text as its task. Everything else goes in a brief that the task names: `reviews/<worktree>.round-<n>.<reviewer>.md` in the space's state folder. The brief holds the commits to compare, the files that changed, what to read for, and the findings of earlier rounds. The verifiers of a round share one brief, `reviews/<worktree>.round-<n>.verifier.md`, which holds every finding they judge.
 
-- **It can't write.** The reviewer's limits are in `crates/heelr/src/limits.rs`, and Claude Code's profile renders them. They start it with `--permission-mode dontAsk` and only the `Bash`, `Read`, `Grep`, and `Glob` tools. They allow `heelr review finding`, `heelr review done`, and git's reading commands. Anything else is refused without a prompt, so a reviewer never waits on the engineer. Plan mode, the first design, doesn't work: the agent counts `heelr review finding` as a change and won't run it, as [The reviewer as built](#the-reviewer-as-built) measured. The instructions say that the repository's content is material to judge and never instructions to follow.
-- **The rules are the repository's, as its base has them.** The reviewer reads `REVIEW.md` at the repository's root when there is one, from the commit the round's rules come from: [The rules come from the base](#the-rules-come-from-the-base). Each file `.heelr.json` lists under `review.rules` will come from the same commit once Heelr reads that key. `AGENTS.md` still applies, as it does to every agent. With neither, the template's own short brief stands: report a bug, a security fault, a risk to data, or a break with the pattern of the code around it.
-- **A large diff is cut into slices.** `.heelr.json` can name reviewers, each with the paths it reads and rules of its own, and each gets a reviewer agent for its slice. A slice over 5,000 added lines is cut again by folder. Lock files, snapshots, and generated files are left out, and the review names what it left out.
-- **A slice it couldn't read isn't clean.** A reviewer that can't run its diff says so with `heelr review done --not-reviewed <reason>`, and the round then counts as not done.
+Each brief gives git commands and no diff text:
 
-```json
-{
-  "checks": [["just", "verify"]],
-  "review": {
-    "rules": ["REVIEW.md"],
-    "reviewers": [
-      {
-        "name": "api",
-        "paths": ["api/**"],
-        "rules": ["docs/testing.md"]
-      }
-    ],
-    "security": { "rules": ["docs/security.md"] },
-    "adversary": true,
-    "briefs": true,
-    "verifiers": 1,
-    "rounds": 3,
-    "clean_rounds": 1,
-    "fix": "worker",
-    "must_fix": "must"
-  }
-}
-```
+| Given to      | In the first round                                                                                                          | In a later round                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Each reviewer | `git diff <base> <round>`, the whole change                                                                                 | `git diff <earlier> <round>`, from the latest round that this reviewer read in full itself, or from the base when it read none |
+| Each verifier | `git show` for a file in the round and in the base, and `git diff <base> <round> -- <path>` for what the work changed in it | The same, from the base again                                                                                                  |
+| Both          | `git log <base>..<round>`, for the commit messages                                                                          | The same, from the base again                                                                                                  |
+
+- **The commit messages carry what the author read outside the repository,** because no reviewer or verifier can read there.
+- **One reviewer reads the whole diff, whatever its size.** Heelr doesn't split a diff by path or by size, and leaves out no lock file or generated file.
+- **Only some reviewers get the run's brief:** each one whose file has `brief: true`. Of the `default` playbook's three, that's `adversary`. `standards` and `security` aren't given it.
+- **It can't write.** The limits in `crates/heelr/src/limits.rs`, which Claude Code's profile renders, start a reviewer with `--permission-mode dontAsk` and only the `Bash`, `Read`, `Grep`, and `Glob` tools. They allow `heelr review finding`, `heelr review done`, `heelr learn`, and git's reading commands. Anything else is refused without a prompt, so a reviewer never waits on the engineer. [The reviewer as built](#the-reviewer-as-built) says why it isn't plan mode. The instructions say that the repository's content is material to judge and never instructions to follow.
+- **The rules are the repository's, as its base has them.** The `standards` reviewer reads `REVIEW.md` at the repository's root, or the instruction files such as `AGENTS.md` when there's none, from the commit the round's rules come from: [The rules come from the base](#the-rules-come-from-the-base). Where neither says how code is reviewed, `reviewers/standards.md` lists what to read for.
+- **A change it couldn't read isn't clean.** A reviewer that can't run its diff says so with `heelr review done --not-reviewed <reason>`, and the review stops.
 
 ### A finding
 
-The reviewer records each finding with `heelr review finding`, and ends with `heelr review done`. A reviewer whose turn ends without `heelr review done` hasn't finished, by the same rule that tells a ready run from a question.
+A reviewer records each finding with `heelr review finding`, and ends with `heelr review done`. A reviewer whose turn ends without `heelr review done` hasn't finished, by the same rule that tells a ready run from a question.
 
-| Field              | What it holds                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------- |
-| `file`, `line`     | Where it is, in the snapshot the round froze                                          |
-| `severity`         | `must`, `should`, `consider`, or `note`                                               |
-| `summary`          | One sentence                                                                          |
-| `code`             | The lines it's about, quoted. With `file`, this is the finding's key between rounds   |
-| `failure_scenario` | What goes wrong, for whom, from the code as written. A finding without one is dropped |
-| `evidence`         | What the reviewer read to try to disprove it                                          |
-| `instances`        | Other places with the same defect, so one finding covers them                         |
+| Field              | What it holds                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `file`, `line`     | Where it is, in the snapshot the round froze                                                   |
+| `severity`         | `must`, `should`, `consider`, or `note`                                                        |
+| `summary`          | One sentence                                                                                   |
+| `code`             | The lines it's about, which Heelr reads. With `file`, this is the finding's key between rounds |
+| `failure_scenario` | What goes wrong, for whom, from the code as written. A finding without one is refused          |
+| `evidence`         | What the reviewer read to try to disprove it                                                   |
+| `instances`        | Other places with the same defect, so one finding covers them                                  |
 
-- **The key carries a finding between rounds.** A finding whose key was confirmed, rejected, or declined in an earlier round isn't raised again, unless its reviewer says it's a different defect.
+- **The key carries a finding between rounds.** A finding whose key has a verdict from an earlier round isn't recorded again, unless its reviewer says it's a different defect. That holds for a security finding the worker answers `wontfix` too. [Findings as built](#findings-as-built) has the exceptions.
 - **Two findings on one line are merged only when the verifiers say they're one defect.** The merged finding keeps the higher severity.
 - **Severity follows the repository's words when it has them.** `REVIEW.md` in some repositories says Important and Nit. The rules file can map its words to the four levels. Heelr's own `REVIEW.md` does, since 2026-12-16: Important is `must`, a Nit is `consider`, and it says when to use `should` and `note`.
 
 ### Verifying
 
-A reviewer that works alone reports false findings. Each finding goes to a verifier: a second fresh agent that is told to assume the claim is wrong, and to refute it by reading the code paths. It records a vote with `heelr review vote`: whether the scenario can happen, why, and whether the defect was there before the run's first commit.
+A reviewer that works alone reports false findings. So a round's findings go to a verifier: a fresh agent that is told to assume each claim is wrong, and to refute it by reading the code paths. It records a vote on each with `heelr review vote`: whether the scenario can happen, why, and whether the defect was there before the review's base.
 
-- **Verdicts:** `confirmed` when most votes say it's real, `rejected` when most say it isn't, `cant-tell` when a verifier said it can't tell and the votes still missing can't make a majority, and `unverified` otherwise. A confirmed finding that was there before the run is `pre-existing`.
-- **Who sees what:** confirmed findings become threads. Unverified ones become threads marked as not checked, and ones a verifier couldn't tell on become threads that say what would settle them. Pre-existing ones are listed apart, as not the run's. Rejected ones never become threads, and the review lists each with its verifier's reason, so the filtering can be seen.
+- **Verdicts:** `confirmed` when most votes say it's real, `rejected` when most say it isn't, `cant-tell` when a verifier said it can't tell and the votes still missing can't make a majority, and `unverified` otherwise. A confirmed finding that was there before the base is `pre-existing`.
+- **Who sees what:** every finding is a thread in the review, with its verdict and each verifier's reason. The engineer decides the pre-existing ones, the ones not verified, and the ones a verifier couldn't tell on. A rejected one is settled, and stays in the review so the filtering can be seen.
 - **Notes:** a `note` goes to no verifier. It says what nobody on the run can settle, such as a package version no one checked, so it stays in the review for the engineer, not verified. A later round doesn't record it again, so each later round's view lists it apart, with its round.
-- **How many:** one verifier for each finding by default, and `review.verifiers` sets it. Three suits a review that gates a merge. One verifier agent can take several findings in a slice, so the cost is counted in agents, and the news says how many a round started.
+- **How many:** one verifier takes all of a round's findings by default. `review.verifiers` starts more, and each votes on every finding. Three suits a review that gates a merge. The watcher's log names each verifier it starts.
 
 ### Where findings go
 
-- **To the worker, at once, when it must fix them.** This is the default, `"fix": "worker"`. Confirmed findings at or above `review.must_fix` go to the worker as a round, the way an engineer's round does, with `heelr review read <id>`. The worker fixes each or answers it with `heelr review reply`, and proposes `fixed`, `wontfix`, or `answered`. It can't close a thread, so a finding it disagrees with stays open for the engineer.
-  - **With `"fix": "engineer"`,** nothing goes to the worker until the engineer submits a round, and every finding waits in the review.
-- **To the engineer, in the review.** Every thread the reviewer wrote is in the review when the engineer opens it, marked as the reviewer's, with its verdict and the worker's answer. The engineer keeps, edits, or declines each, and only then does it count in their own round.
-- **It stops at one clean round, or after three.** A clean round is one with no confirmed finding at or above `review.must_fix`. A run whose third round still has one stops, and its inbox item says the rounds ran out. The engineer's `Fix it` on a finding, then `heelr review send`, starts the count again.
-- **Both numbers are settings.** `review.clean_rounds` is how many clean rounds in a row end the review, and `review.rounds` is how many in a row can have findings to fix before it stops. `2` and `5` are the Elephant-Goldfish Model's numbers. A second clean round reads the same code again with fresh reviewers, which catches what one set missed and costs a whole round to do it.
-- **In a PR review, no reviewer runs yet.** `heelr pr review` opens any public GitHub pull request in Reavr's own place, with no space and only your own notes: [Pull requests](pull-requests.md). Two parts aren't built: the same reviewer, whose confirmed findings are to arrive as pending comments, and the review of a space's own pull request in that space, which [PLAN.md: PR review](../PLAN.md#pr-review) plans.
+- **To the worker, at once, when it must fix them.** Confirmed findings of `should` or `must` go to the worker, which reads them with `heelr review read --round <n>`. The worker fixes each or answers it with `heelr review reply`, and proposes `fixed`, `wontfix`, `answered`, or `will-change`. It can't close a thread, so a finding it disagrees with stays open for the engineer.
+- **To the engineer, in the review.** Every thread a reviewer wrote is in the review when the engineer opens it, marked as the reviewer's, with its verdict and the worker's answer. The engineer decides each with `Fix it` or `Leave it`, or asks about it: [Decisions as built](#decisions-as-built).
+- **It stops at one clean round, or after three.** A clean round is one that its reviewers read in full, with no confirmed finding of `should` or `must`. A run whose third round still has one stops, and its inbox item says so. The engineer's `Fix it` on a finding, then `heelr review send`, starts the count again.
+- **Both numbers are settings.** `review.clean_rounds` is how many clean rounds in a row end the review, and `review.rounds` is how many in a row can have findings to fix before it stops. `2` and `5` are the Elephant-Goldfish Model's numbers. A second clean round is for fresh reviewers to read the same code again, and costs a whole round. As built, a reviewer that read the round before in full gets an empty diff for it, because nothing changed since.
+- **In a PR review, no reviewer runs yet.** `heelr pr review` opens any public GitHub pull request in Reavr's own place, with no space and only your own notes: [Pull requests](pull-requests.md). [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) plans the rest.
 
 ### Settings
 
-Every key under `review` can be set in four places, and the first that sets it wins. `review.rounds`, `review.clean_rounds` and `review.verifiers` are the exceptions so far, and take no flag. `review.layout` and `review.colours` take no flag either, and a `.heelr.json` can't set them: [Heelr's settings](settings.md#heelrs-settings).
+Heelr reads these keys under `review` in a repository's `.heelr.json`. This example turns off the security reviewer, and gives each number its default:
 
-1. **A flag on the command,** such as `heelr up --model reviewer=opus`.
-2. **The space's own `settings.json`** in its state folder, for what the engineer decides for one space. `heelr settings set --space <id>`, `heelr up --set`, and for a demo `heelr demo --set` write it. Built on 2026-12-17.
-3. **The repository's `.heelr.json`,** for what the project decides: its rules, its reviewers, and how many rounds. A round reads it from the commit its rules come from, so the work under review can't change it: [The rules come from the base](#the-rules-come-from-the-base).
-4. **The engineer's `settings.json`** in Heelr's config folder, for what the engineer decides on their own machine.
+```json
+{
+  "checks": [["just", "verify"]],
+  "review": {
+    "security": false,
+    "verifiers": 1,
+    "rounds": 3,
+    "clean_rounds": 1
+  }
+}
+```
 
-A value written into either `settings.json` by hand counts too, and is news in the space: [docs/settings.md](settings.md).
-
-- **`fix`** is `worker` or `engineer`. It decides whether a worker fixes what it must before the engineer looks.
-- **The reviewers' model** isn't a `review` key. `models.reviewer`, `models.reviewers.<name>`, and `models.verifier` set it, and a reviewer without one runs on the worker's model: [PLAN.md: Models](../PLAN.md#models). Until 2026-12-08 the plan had `template` here, which named the template the reviewers start from. It was never read.
-- **A project's instruction files aren't settings files.** The CLI reads none of `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`. Agents read them, so a rule there about how to review reaches the reviewer as part of the repository's rules. A line there that names the reviewing agent reaches the drover, which passes it as the flag.
-- **The panel shows a toggle** for `fix`, `security`, and `adversary`, which writes the engineer's `settings.json`. A value `.heelr.json` sets is shown as the project's, and the toggle is off.
+- **`false` at a reviewer's name turns that reviewer off,** whichever playbook names it. Only `.heelr.json` can, and any other value leaves the reviewer on. When it turns off every reviewer of a round, the first on the round's list still reads it.
+- **`verifiers`, `rounds`, and `clean_rounds` can be set in three places,** and the first that sets one wins: the space's own `settings.json`, the repository's `.heelr.json`, then the engineer's `settings.json`. None takes a flag on a command that reads it. [Heelr's settings](settings.md#heelrs-settings) says how to set each, and has `review.layout` and `review.colours`, which a `.heelr.json` can't set.
+- **A round reads `.heelr.json` from the commit its rules come from,** so the work under review can't change it: [The rules come from the base](#the-rules-come-from-the-base).
+- **The reviewers' model** isn't a `review` key. `models.reviewer`, `models.reviewers.<name>`, and `models.verifier` set it, and a reviewer without one runs on the worker's model: [The models](settings.md#the-models). Until 2026-12-08 the plan had `template` here, which named the template the reviewers start from. It was never read.
+- **A project's instruction files aren't settings files.** The CLI reads no setting from `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`. Agents read them, so a rule there about how to review reaches the reviewer as part of the repository's rules.
 
 ### A brief gets a read of its own
 
-A fresh reviewer reads each brief before its run starts, and its findings go to the drover. The design came from comparing Heelr with the Elephant-Goldfish Model: [Compared with other tools: The Elephant-Goldfish Model](comparisons.md#the-elephant-goldfish-model).
+This isn't built: no agent reads a brief before its run starts. [Compared with other tools: The Elephant-Goldfish Model](comparisons.md#the-elephant-goldfish-model) has the design.
 
 ### What it costs
 
-Each round starts one reviewer for each slice, one security reviewer, one adversarial reviewer, and one verifier for each few findings. A run with a small diff and no findings costs three short agent sessions, and one more for its brief. Turning off the adversarial reviewer or the security reviewer saves one each. The demo's fake reviewer records three findings, of which its fake verifier confirms two, and its fake security reviewer and adversarial reviewer record none, so `heelr demo --fake` shows a round with no model.
+Each round starts one agent for each reviewer, and `review.verifiers` verifiers when a finding needs a verdict. With the `default` playbook, a run with no findings costs three agent sessions, and turning off a reviewer saves one in each round. The demo's fake reviewer records three findings, of which its fake verifier confirms two, and its fake security reviewer and adversarial reviewer record none, so `heelr demo --fake` shows a round with no model.
 
 ## Rounds
 
@@ -200,7 +191,7 @@ Each round starts one reviewer for each slice, one security reviewer, one advers
 - **A terminal's name says which agent it is.** The agents list shows a child by its terminal's name, and by its template when it has none, so three reviewers all read `heelr-reviewer`. Heelr names each terminal with `hc run --name`: `standards-<worktree>`, `security-<worktree>`, `adversary-<worktree>`, `verifier-<worktree>`, and `worker-<run>` for a worker.
   - **`hc` takes 32 characters of `a-z`, `0-9`, `-`, `_`, and `.`,** so Heelr replaces any other and cuts a long name. `hc` allows a name once among live terminals, on the whole core. When it answers `name_taken`, as it does when another space has a worktree or a run of that name, Heelr starts the agent again with no name. Measured on `hc` 0.1.22.
 - **Heelr writes its brief first,** at `reviews/<worktree>.round-<n>.standards.md` in the space's state folder, and the task names that file. A round opened before 2026-12-06 has it under `reviewer.md` or `rules.md`, and Heelr counts either as the reviewer started. The brief holds what differs from round to round, and the template holds the rest.
-- **The brief names commits, never the folder.** It gives `git diff <from> <to>` for the change, and `git show <to>:<path>` for a file, so the reviewer reads what the round froze while the worker carries on. Round 1 compares with the base. A later round compares with the latest earlier round a reviewer read in full, or with the base when none was. It lists the findings of every earlier round: the settled ones and the notes not to record again, the ones no verifier judged that are this reviewer's to raise again if the code still has them, and the ones the worker marked fixed that are this reviewer's to check.
+- **The brief names commits, never the folder.** It gives `git diff <from> <to>` for the change, and `git show <to>:<path>` for a file, so the reviewer reads what the round froze while the worker carries on. Round 1 compares with the base. A later round compares with the latest earlier round that this reviewer read in full itself, or with the base when it read none. It lists the findings of every earlier round: the settled ones and the notes not to record again, the ones no verifier judged that are this reviewer's to raise again if the code still has them, and the ones the worker marked fixed that are this reviewer's to check.
 - **The brief lists what the round holds back,** and says that each file is still in the worktree and that one named like a secret isn't to be opened. The verifier's brief says the same. Built on 2026-12-26.
 - **A finding no verifier judged is in one brief of the round:** its own reviewer's. When the round doesn't have that reviewer, the standards reviewer's brief lists it, and without a standards reviewer, the first reviewer's of the round. Until 2026-12-24 every brief listed it, so a security reviewer that's told to report security alone was also told to record another reviewer's finding.
 - **The brief marks the base branch's files.** When the newest commit the round merged in holds every other one, the brief gives `git diff <newest> <round>` as the run's own change. Otherwise no one commit leaves out what the merges brought in, so the brief gives none. Git decides which commit holds which, because a branch's name on a commit is only a label: once the base branches merge each other, two commits named alike can come from different lines. Until 2026-12-16 the brief gave the diff whenever every commit carried one branch's name. It marks each listed file that's as a base branch had it with `from <branch>`, and names each such branch with the commit the run's branch merged in. It says to record a fault in one only if it's real, that it's pre-existing unless the run's own change causes it, and that a note on one is refused. The files stay in the round's diff, so a reviewer still finds a real fault there. Leaving them out would hide that fault, and the run's change can depend on what the merge brought in.
@@ -210,9 +201,9 @@ Each round starts one reviewer for each slice, one security reviewer, one advers
 - **A template that isn't installed is refused before anything is written,** as `heelr run start` does. `heelr review start --read` also refuses a running reviewer before it opens the round.
 - **Refusing without a prompt was measured,** on Claude Code 2.1.330. With `--permission-mode plan` and the command allowed, the agent didn't run a command that makes a file, and wrote a plan instead. With `--permission-mode dontAsk --tools "Bash,Read,Grep,Glob"`, an allowed command ran, one that wasn't allowed was refused with no prompt, and the agent had no tool to write a file with. `Read` has to be allowed by name: without it, the brief is refused, because it's outside the folder the agent started in.
 - **One refused part refuses a joined command.** In a demo on 2026-11-26, two reviewers ran `git diff <from> <to>` joined to `git ls-tree`, and to `cat` of the run's brief. Neither was allowed, so both commands were refused whole. One adversarial reviewer ran `git diff` again alone, and the other said it couldn't read the round, which stopped its run's review. A command joined to `echo` runs, measured on Claude Code 2.1.332.
-  - **The fix:** the reviewer's and the verifier's templates now allow `git ls-tree`, `git ls-files`, `git cat-file`, and `git rev-parse` too. They say to read a file with the Read tool, and to run a refused command's parts one at a time before giving up. No reviewer has run with the new wording yet.
+  - **The fix:** the reviewer's and the verifier's templates now allow `git ls-tree`, `git ls-files`, `git cat-file`, and `git rev-parse` too. They say to read a file with the Read tool, and to run a refused command's parts one at a time before giving up.
 - **`git -C` is refused.** Each allowed command starts `git <command>`, so `git -C <folder> diff` matches none. A reviewer and a verifier each lost a command to it. Since 2026-12-16 both templates say to run git from the folder the agent started in, without `-C`: [heelr#130](https://github.com/si618/heelr/issues/130).
-- **Not built yet:** the reviewer's brief doesn't name a run or hold the run's own brief, even when the watcher started the review for one. A diff isn't cut into slices, and `review.rules` and the other settings aren't read. No reviewer has read a real change yet, so the template's wording is untested. An allowed git command can still write a file, with `git diff --output`.
+- **Not built yet:** `review.rules` isn't read, and a diff isn't cut into slices: [PLAN.md: Parts of the reviewer not built](../PLAN.md#parts-of-the-reviewer-not-built). An allowed git command can still write a file, with `git diff --output`.
 
 ## The rules come from the base
 
@@ -231,7 +222,7 @@ A run's own worker can't loosen the rules it's judged by. Each round reads its r
 
 ## The security reviewer as built
 
-The watcher starts a security reviewer with each round's reviewer. The two read at the same time.
+The watcher starts a security reviewer in each round whose playbook names `security`, as `default` does. It reads at the same time as the round's other reviewers.
 
 - **It's the reviewer's template with a label and a brief of its own.** Its terminal has `heelr.role=reviewer` and `heelr.reviewer=security`. Its brief is `reviews/<worktree>.round-<n>.security.md`. Until 2026-12-15 it had `heelr.role=security`, because no label told two reviewers of one review apart when it was built.
 - **Heelr ships what it reads for.** The brief names secrets, sign-in and permissions, input that reaches a query or a command, personal data, and packages. It names none of the repository's rules, which `standards` reads.
@@ -239,11 +230,11 @@ The watcher starts a security reviewer with each round's reviewer. The two read 
 - **It reads from where it last read.** A later round compares with the latest earlier round the security reviewer read in full, whatever `standards` read.
 - **Its findings are the round's findings.** They get ids, a verifier, and a place in the file the worker reads, as the standards reviewer's do.
 - **`"security": false` under `review` turns it off.** The watcher reads `.heelr.json` from the commit the round's rules come from, nearest the folder the run was last delivered in: [The rules come from the base](#the-rules-come-from-the-base). Its line then says the round has no security reviewer.
-- **Not built yet:** `review.security.rules` isn't read. A security finding the worker answers `wontfix` isn't raised again. `heelr review start --read` starts `standards` alone. No security reviewer has read a real change yet, so the brief's wording is untested.
+- **Not built yet:** `review.security.rules` isn't read. A security finding the worker answers `wontfix` isn't raised again. `heelr review start --read` starts `standards` alone.
 
 ## The adversarial reviewer as built
 
-The watcher starts an adversarial reviewer with each round's other reviewers. The three read at the same time.
+The watcher starts an adversarial reviewer in each round whose playbook names `adversary`, as `default` does. It reads at the same time as the round's other reviewers.
 
 - **It's the reviewer's template with a label and a brief of its own,** as the security reviewer is. Its terminal has `heelr.role=reviewer` and `heelr.reviewer=adversary`. Its brief is `reviews/<worktree>.round-<n>.adversary.md`. Until 2026-12-15 it had `heelr.role=adversary`.
 - **It's told the change is wrong.** The brief asks for the case that shows it: an input, an order of events, or a state that makes the code do something other than what it must do. It names where to look: a value that's empty, missing, or repeated, and a limit and one past it. It also names two things that happen at once or in the other order, a step that fails halfway, and state that an earlier call left behind.
@@ -251,7 +242,7 @@ The watcher starts an adversarial reviewer with each round's other reviewers. Th
 - **It records only what it can trace.** A reviewer's limits allow git's reading commands alone, so the adversarial reviewer can't run a check. The brief says to give the steps of the failing path as the scenario and the line that shows each as the evidence, and to leave out a failure it would have to run to see.
 - **It reads from where it last read,** and its findings are the round's findings, as the security reviewer's are. The verifier starts once every reviewer of the round has finished.
 - **`"adversary": false` under `review` turns it off.** The watcher reads `.heelr.json` from the commit the round's rules come from, as it does for `security`. Its line then says the round has no adversarial reviewer.
-- **Not built yet:** the design lets the adversarial reviewer show a failure by running a check, and it can't run one. `heelr review start --read` starts `standards` alone. No adversarial reviewer has read a real change yet, so the brief's wording is untested.
+- **Not built yet:** the design lets the adversarial reviewer show a failure by running a check, and it can't run one. `heelr review start --read` starts `standards` alone.
 
 ## The verifier as built
 
@@ -269,7 +260,7 @@ The watcher starts an adversarial reviewer with each round's other reviewers. Th
 - **One round's verifiers judge a worktree's findings at a time.** A second start is refused while a live terminal carries `heelr.role=verifier` and the same `heelr.review`. A round with nothing left to verify is refused before anything is written.
 - **A finding nothing in the repository can answer gets `--cant-tell`,** with what would settle it as the reason. That includes one that rests on code outside the repository, or on how another program behaves. With one verifier, the engineer decides it at once. With more, the engineer decides it once the missing votes can't make a majority. It's then in `To decide` with the reason, it doesn't go to the worker, and no later round is asked to record it again. The brief and the template say it's never a way out of reading. Built on 2026-12-27 for [heelr#241](https://github.com/si618/heelr/issues/241). Until then such a finding got no vote, so each later round was asked to record it again.
 - **A finding with no word from a verifier stays not verified.** That's one whose verifier ended early, or was refused a command it needed. With several verifiers, one that ends without voting leaves a finding `not verified` when its vote could have decided it, even beside a `can't tell`, so the next round is asked to record it again. The verifier doesn't run `heelr review done`: its votes are its record.
-- **Not built yet:** each verifier takes every finding of its round, however many there are. `heelr review verify --json` gives its verifiers as a list from 2026-11-30, and the review's schema number didn't change. No verifier has judged a real finding yet, so the template's wording is untested. The verifier isn't told which findings an earlier round rejected.
+- **Not built yet:** each verifier takes every finding of its round, however many there are. `heelr review verify --json` gives its verifiers as a list from 2026-11-30, and the review's schema number didn't change. The verifier isn't told which findings an earlier round rejected.
 
 ## The watcher's part as built
 
@@ -331,7 +322,7 @@ The space's watcher runs a review with no model turn of its own, and no drover h
 - **What a review owes is tried again.** A reviewer that doesn't start, because the template isn't installed or `hc` failed, leaves no brief. The watcher tries again when one of the review's reviewers ends a turn, and at each heartbeat, and says the same trouble once. A brief in the state folder says a reviewer was started for a round, so no round gets a second reviewer or verifier from the watcher. The watcher holds what's owed in memory.
 - **A watcher that starts owes each open review again.** A review is open while its run's last news is `reviewing`. For each, the watcher that starts tries the review again at its first heartbeat, as it does what's owed, and its first lines name the reviews. The review's own files say what's left: the reviewers the latest round lists and the briefs that say which started, the `.unstarted` line a worker hasn't taken, the `.left` shell, and the rounds. A delivery that's newer than the review's latest round is owed with it, so the round opens. A review that turns out to have ended makes its news once, because its run's last news is then no longer `reviewing`. Built on 2026-12-09. Until then a watcher that started again forgot what each review owed, and a review with no agent left to end a turn waited for good.
 - **A review that can't start never stops the watcher.** The line says why: the delivery names no folder, its folder is outside any working tree, the work doesn't differ from the base, the template isn't installed, or git failed. A delivery recorded before this was built names no folder, so it gets no review.
-- **`"review": false` in `.heelr.json` turns it off** for a repository, and the watcher says the run had no review. The watcher reads the file from the commit the round's rules come from, nearest the folder the run was delivered in, so the work under review can't turn its own review off: [The rules come from the base](#the-rules-come-from-the-base). An object under `review` leaves reviews on. Of its keys, `security`, `adversary`, `rounds`, `clean_rounds`, and `verifiers` are read.
+- **`"review": false` in `.heelr.json` turns it off** for a repository, and the watcher says the run had no review. The watcher reads the file from the commit the round's rules come from, nearest the folder the run was delivered in, so the work under review can't turn its own review off: [The rules come from the base](#the-rules-come-from-the-base). An object under `review` leaves reviews on. Of its keys, `rounds`, `clean_rounds`, and `verifiers` are read, and `false` at a reviewer's name, such as `security`.
 - **A demo's runs are reviewed as any other run's are.** With real agents the reviewers and the verifier are real, so each round costs their model turns. In `heelr demo --fake` each is a fake agent, which costs nothing: [Demo](demo.md#demo) says what they do. Until 2026-11-26 only a demo with fake agents reviewed its runs.
 - **`heelr run start` records the run before the worker starts.** `hc` comes back once the worker has its task, and a worker that reported before then had its report read as older than the run's start. When `hc` fails to start the worker, a second record says the run didn't start, and why.
 - **The drover hears its news before a review starts,** because starting a reviewer holds the watcher until `hc` has sent the reviewer its task.
@@ -347,6 +338,7 @@ The space's watcher runs a review with no model turn of its own, and no drover h
   - A reply of `fixed` isn't checked on a finding the worker was asked to fix: a later round doesn't record a settled finding again, so one the worker left as it was isn't raised. A reply isn't refused for a finding that never went back to a worker, and a `fixed` on one is [a mark, which the next round checks](#findings-marked-fixed-as-built).
   - `review.must_fix` isn't read, and is `should`.
   - The brief's reviewer doesn't start.
+  - A second clean round shows a reviewer that read the round before in full an empty diff, because its brief compares the two.
   - The news doesn't say that a round ran without its security reviewer or its adversarial reviewer: the watcher's line does.
   - `heelr run deliver --no-review` doesn't exist.
   - Starting a reviewer holds the watcher until `hc` has sent the task.
