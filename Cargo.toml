@@ -8,7 +8,7 @@ resolver = "3"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/si618/heelr"
-rust-version = "1.100"
+rust-version = "1.101"
 publish = false
 
 # Each dependency's version, declared once with no features. A member asks for the features
