@@ -58,7 +58,7 @@ Lead with the answer: which build is slower, at what, and by how much, or that y
 - any call that takes over a second in the busy space, even when the old build took as long, because the app asks every 5 seconds and ends a `heelr status` at 10
 - what you measured by hand, if anything
 
-Then remove the worktrees you made.
+Leave the worktrees you made, and end the report with their paths. Remove them only when the engineer asks.
 
 ## Limits
 
