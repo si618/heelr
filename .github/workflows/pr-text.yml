@@ -48,6 +48,7 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           tool: just@1.59.0
+          fallback: none
 
       # The patterns alone, since CI reads no deny list. The recipe reads the title and
       # description from the event file GitHub writes, so neither is in the step's

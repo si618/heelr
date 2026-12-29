@@ -39,9 +39,12 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # Without a fallback, a version the action holds no checksum for fails the step. The
+      # default installs it with cargo-binstall, without that check.
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.59.0
+          fallback: none
 
       - name: List what the changes affect
         id: changes
@@ -84,6 +87,7 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.59.0,cargo-audit@0.23.0,cargo-deny@0.22.3
+          fallback: none
 
       # rustup no longer installs the toolchain a cargo command asks for, so install the one
       # rust-toolchain.toml pins before the format check runs cargo.
@@ -176,6 +180,7 @@ jobs:
         if: env.RUST_AFFECTED == 'true'
         with:
           tool: just@1.59.0
+          fallback: none
 
       - &install-node
         name: Install the Node tools
@@ -279,6 +284,7 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.59.0,cargo-careful@0.4.10
+          fallback: none
 
       - name: Run the fake agent's tests with cargo-careful
         run: just careful
