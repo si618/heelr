@@ -4,10 +4,11 @@ use super::*;
 use crate::hc::DEMO_SPACE;
 
 #[test]
-fn up_refuses_a_space_that_runs_a_demo() {
+fn up_refuses_a_space_that_runs_a_demo_with_no_live_drover() {
     let root = tempfile::tempdir().unwrap();
     start_in(&hc(), root.path(), options()).unwrap();
-    let hc = hc_in_a_demo();
+    let mut hc = hc_in_a_demo();
+    hc.terminals.retain(|it| it.address != "t6");
 
     let result = up::up(&hc, root.path(), None, Path::new("/bin/heelr"), false);
 

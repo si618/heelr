@@ -21,6 +21,9 @@ pub struct Unsent {
     pub since: u64,
     /// How many threads it's in.
     pub count: usize,
+    /// How many findings that a verifier couldn't tell on are still to decide, when what waits
+    /// decides another of them.
+    pub left_unsettled: Option<usize>,
 }
 
 impl Unsent {
@@ -56,10 +59,10 @@ pub(crate) fn in_space(
         if !root.is_dir() {
             continue;
         }
-        let waits: Vec<u64> = reviewing::threads_of(space, worktree, rounds)?
-            .iter()
-            .filter_map(waits_since)
-            .collect();
+        let threads = reviewing::threads_of(space, worktree, rounds)?;
+        let waits: Vec<u64> = threads.iter().filter_map(waits_since).collect();
+        let decides_one = threads.iter().any(Thread::settles_when_sent);
+        let left = threads.iter().filter(|it| it.is_unsettled()).count();
         let Some(since) = waits.iter().min().copied() else {
             continue;
         };
@@ -71,6 +74,7 @@ pub(crate) fn in_space(
             folder: root,
             since,
             count: waits.len(),
+            left_unsettled: decides_one.then_some(left),
         });
     }
     Ok(unsent)

@@ -18,6 +18,8 @@ fn entry(address: &str, role: Option<&str>) -> Entry {
         reviewer: None,
         reviewer_title: None,
         run: None,
+        reviews: None,
+        works_on: None,
         progress: None,
         delivery: None,
         own: false,

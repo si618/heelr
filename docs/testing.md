@@ -16,6 +16,28 @@ Most behaviour is in the CLI, so most tests are Rust. Each layer below catches w
 
 A unit test that reads a folder Heelr ships, such as `playbooks/` or `reviewers/`, finds the checkout from the `CARGO_MANIFEST_DIR` that cargo sets when it runs the test. It doesn't use the folder the compiler fixed at build time. `just verify-windows` builds the tests in WSL, where that folder is a Linux path a Windows process can't open. The recipe sets the variable to the crate's folder as Windows sees it. Until 2026-12-08 three tests read the build-time folder, and on Windows they found only the playbook and reviewers Heelr builds in.
 
+## How many git processes the tests start
+
+Starting git is most of what the library's unit tests cost on Windows, so a change that starts it more often makes CI's Windows job slower. On 2026-12-28 the tests started 50,083 git processes, and the four changes below brought that to 31,941:
+
+- **A test's repository is a copy.** `git::fixture::repository` has git make one for the test process, and writes its files to a new folder for each test. The first commit has the same id in every copy. `bare_clone` does the same, and has git add its worktree.
+- **`.heelr.json` in a commit is read once for each process.** `checks::nearest_in` keeps the answer by the commit's full id and the folder, because a commit's content never changes and the read passes over `git replace`. It asks again for a name such as `HEAD`, and for a commit git couldn't read.
+- **A folder's place in its worktree comes from the disk,** once Heelr knows which worktree holds the folder. The worktree's top is never kept, because a worktree can be made or removed while the watcher runs.
+- **A round's first comparison is used again,** where opening the round asked git for the same one.
+
+To count them, put a program called `git` first on `PATH` that adds its arguments to a file and then runs the real git, and run the library's test program with it.
+
+## The two halves on Windows
+
+CI runs the tests on two Windows machines at once, `just test-half first` on one and `just test-half second` on the other. The split was built on 2026-12-29, when one machine took over 12 minutes, 499 seconds of it in the library's unit tests.
+
+- **A test is in one half alone.** The first half runs the unit tests whose names contain a module in the `justfile`'s `first_half`, and the second passes the same names to `--skip`. A new or renamed test lands in a half without an edit.
+- **The unit tests are split by git processes.** On 2026-12-29 the first half, which is `reviewing`, `review`, `reviewer`, and the watcher's tests of reviews, started 17,149 and the second 15,836.
+- **The first half also has the mods' and the scripts' tests, and CI's Rust lint.** It alone saves the build cache on `main`, because the half that saves must also build what the lint reads.
+- **The second half also has the integration programs,** which hold no test on Windows, and the doc tests.
+- **Git processes alone don't balance the halves.** On 2026-12-29, without a build cache, the first half's unit tests took 123 seconds and the second's 240. Compiling the tests took 47 seconds in the first and 75 in the second, on a slower machine. The scripts' tests took 76 seconds and the lint 45. Both ran in the second half then, which took 525 seconds in all, and the first took 213. With both moved to the first half, the first took 346 seconds and the second 300, still without a build cache. When one half gets much slower, compare the time of each step before you change `first_half`.
+- **`test (windows-latest)` is a job of its own,** which passes only when both halves passed. The main ruleset requires that name.
+
 ## The fake agent
 
 The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a coding agent, so it runs the same on every platform. It reads a scenario file and emits the status sequence a real agent would: working, blocked on a question, idle, done. The integration tests use it, so they need no model, network, or token budget, and each run is the same. `heelr demo --fake` uses it too, and so will the UI flow tests once they're built.
@@ -119,12 +141,19 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 ```
 
 - **What's its own:** the X display, the app home, the `hc` session, Heelr's state and settings, and the `hc` templates, which are this branch's. `heelr` is `target/debug/heelr`, and `claude` is a stub that starts nothing.
+- **Its git is its own,** from 2026-12-29. `env` drops the variables that name a repository, such as `GIT_DIR`, which a git hook sets. `GIT_CONFIG_GLOBAL` names a `gitconfig` in the folder that replaces your own settings: it commits as Ada Example and signs nothing. It isn't `GIT_CONFIG_COUNT`, because Heelr drops that before it runs git.
+- **`heelr pr` there never reaches GitHub,** from 2026-12-29. `env` sets `REAVR_FAKE` to `github` in the folder, so the window, its terminals, and your own shell read a pull request from there with no sign-in. Until a pull request is put there, `heelr pr review` fails with `can't ask GitHub for the pull request` and `No such file or directory`, though it asked nobody.
 - **What it refuses:** a folder that holds something it didn't make, one that you don't own or that others can write to, your own app home, a window that's already running, a process it can't tell is its own, a path too long for the app's socket, and one with an apostrophe or another character that breaks the sample's commands. It makes a new folder with mode 700 before anything else, and gives nobody else access to the files it writes there.
 - **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
 - **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
 - **Source `env` again after each start,** because the display's number can change.
-- **To send keys,** use XTEST on the `DISPLAY` that `env` sets. XTEST's Shift and Ctrl are dropped there, so set them with `XkbLockModifiers`, and clear them after the key.
-- **To click,** use XTEST too, and add the window's place on the display to each position in a shot. Weston doesn't put the window at 0,0, and `XTranslateCoordinates` on the window named `Herdr` gives its place. The app's log line that it found no mouse pointer doesn't stop a click.
+- **To send clicks and keys,** run `node .agents/skills/test-heelr-demo/scripts/window.mjs <folder> <action>`. It needs Node alone, and its places are the pixels of a shot. It sends nothing once the sample has ended, because the next sample can get the same display number. Built on 2026-12-28.
+  - **Modifiers:** XTEST's Shift and Ctrl are dropped there, so the script sets them with XKB's lock request, and clears them after the key, also when a signal ends the script.
+  - **Places:** Weston doesn't put the window at 0,0, and won't move it. The script adds the window's place to each position, and refuses one that's off the display. `herdr-app do window.maximize` brings the whole window onto it.
+  - **Focus:** the hidden window is never active, so the app sends no focus event, and a letter typed in a box runs as the pane's key. The script sends a `FocusIn` event first, and each key with `SendEvent`.
+- **A key sent to a terminal's tab stays there as a draft,** and `hc` holds each send to that agent for up to a minute. Take a shot before you type.
+- **A link opens nothing on your desktop,** from 2026-12-28. `xdg-open` is a stub that adds the address to `opened` in the folder. A file picker, as `Browse…` in New Space opens, isn't stubbed and would open on your desktop, and neither is showing a file in its folder.
+- **`appearance` in `app/settings.json`** is `light` or `dark`, and the app reads a change at once. `app.theme` sets the theme of one of the two alone.
 - **Try each key both before any click and after one.** A click moves the focus, so a test that clicks first misses a view that starts with none, and one that never clicks misses a view that loses it.
 
 ## Reviewing the manual
@@ -139,3 +168,11 @@ The `review-manual` skill, in `.agents/skills/review-manual/`, has an agent run 
 - **It counts programs before it times anything.** A count is the same on each run, and a time isn't. On `30e385e`, `heelr status` started 5 `hc` and no `git` in an empty space, and 25 of each with five runs under review. It read each run's `.heelr.json` from `git` twice.
 - **It takes five medians for each build, in turn.** When the builds don't differ, all five of one land above all five of the other about once in 125 tries. With three medians, it's once in 10.
 - **It isn't a check in CI.** A shared runner's times vary by more than most changes make.
+
+## Testing the demo
+
+The `test-heelr-demo` skill, in `.agents/skills/test-heelr-demo/`, has an agent use the fake demo in a sample window as the engineer would, with clicks and keys, and report what's wrong. It has a checklist for each scenario and the scripts they need, which use only Node and what [A sample window](#a-sample-window) needs. Written on 2026-12-28, after such a test found faults that no other test covers.
+
+- **Every agent is fake.** The skill's `sample.mjs start` puts the fake agent in all of Heelr's templates, so a space that isn't a demo starts no model either.
+- **A space of its own shows what the demo can't.** A demo with fake agents reads no setting, and lets its drover act as the engineer. So the script starts another space for a review with no rounds left, a finding no verifier judged, a decision the drover records, and a very large change.
+- **A pull request comes from a stand-in,** which `sample.mjs pr` makes in the folder `REAVR_FAKE` names.

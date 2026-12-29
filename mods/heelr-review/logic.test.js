@@ -16,7 +16,9 @@ import {
   errorRows,
   diffArgs,
   digits,
+  CODE_PAD,
   codeStart,
+  columnsOf,
   fullColumns,
   drawnSince,
   extendPlace,
@@ -113,6 +115,8 @@ import {
   openAbove,
   renderedDoc,
   runRows,
+  runWidths,
+  SAMPLE,
   ranOut,
   reveal,
   rowAtOffset,
@@ -143,6 +147,8 @@ import {
   followsText,
   typedHeight,
   receipt,
+  letterOfSample,
+  letterWidth,
   lineFits,
   receiptCloses,
   receiptLine,
@@ -181,6 +187,8 @@ import {
   standsAt,
   summaryOf,
   threadButtons,
+  tickArgs,
+  wrapped,
   waitingDecision,
 } from "./logic.js";
 import { readFileSync as readSource } from "node:fs";
@@ -964,6 +972,23 @@ test("lines cuts a line of more than 2,000 characters and says how much it left 
   const [item] = lines(diff, "a.min.js");
 
   assert.equal(item.text, `${"x".repeat(2000)} … (10 more characters)`);
+});
+
+test("lines keeps an emoji whole where it cuts a long line", () => {
+  const cut = [1998, 1999, 2000].map((before) => {
+    const text = `${"x".repeat(before)}🎉${"y".repeat(10)}`;
+    const diff = {
+      files: [file("a.min.js", [row("added", null, 1, text)])],
+      threads: [],
+    };
+    return lines(diff, "a.min.js")[0].text.slice(1998);
+  });
+
+  assert.deepEqual(cut, [
+    "🎉 … (10 more characters)",
+    "x … (12 more characters)",
+    "xx … (12 more characters)",
+  ]);
 });
 
 test("digits is the width of the file's largest line number, and never under two", () => {
@@ -2019,7 +2044,32 @@ test("fileAfter is the next file or the one before, and null at either end", () 
   assert.equal(fileAfter(order, "c", true), "b");
   assert.equal(fileAfter(order, "a", true), null);
   assert.equal(fileAfter(order, "gone"), null);
-  assert.equal(fileAfter(order, null), null);
+  assert.equal(fileAfter(order, null), "a");
+  assert.equal(fileAfter(order, null, true), null);
+  assert.equal(fileAfter([], null), null);
+});
+
+test("fileAfter and nextToView keep to the files a filtered list shows", () => {
+  const order = ["a.rs", "b.md", "c.rs", "d.md", "e.rs"];
+  const listed = ["b.md", "d.md"];
+  const stamps = { "a.rs": "1", "b.md": "2", "c.rs": "3", "d.md": "4" };
+
+  assert.equal(fileAfter(order, null, false, listed), "b.md");
+  assert.equal(fileAfter(order, "b.md", false, listed), "d.md");
+  assert.equal(fileAfter(order, "d.md", false, listed), null);
+  assert.equal(fileAfter(order, "c.rs", true, listed), "b.md");
+  assert.equal(nextToView(order, stamps, {}, "b.md", listed), "d.md");
+  assert.equal(
+    nextToView(order, stamps, { "d.md": "4" }, "b.md", listed),
+    null,
+  );
+});
+
+test("fileOrder holds the files whose path has the filter's text", () => {
+  const files = ["src/a.rs", "docs/b.md"].map((path) => ({ ...changed, path }));
+
+  assert.deepEqual(fileOrder(diff(files)), ["docs/b.md", "src/a.rs"]);
+  assert.deepEqual(fileOrder(diff(files), "A.RS"), ["src/a.rs"]);
 });
 
 test("position says where a file is among the round's", () => {
@@ -4188,14 +4238,65 @@ test("standsAt says when a decision goes, and nothing for one that waits for non
 test("kindRow offers the tick only under a decision to leave that hasn't gone", () => {
   assert.equal(kindRow(decided("fix")), null);
   assert.equal(kindRow(decided("leave", { sent: "S1" })), null);
-  assert.deepEqual(kindRow(decided("leave")), {
-    on: false,
-    label: "☐ Don't raise this kind again in this run",
-  });
-  assert.deepEqual(kindRow(decided("leave", { kind: "names" })), {
-    on: true,
-    label: "☑ Don't raise this kind again in this run: names",
-  });
+  const mine = { ...decided("leave"), finding: null };
+  assert.equal(kindRow(mine), null, "a thread you started");
+  const shown = (extra) => {
+    const row = kindRow(decided("leave", extra));
+    return [row?.kind, row?.buttons.map(({ label }) => label)];
+  };
+  const label = "Don't raise this kind again in this run";
+  assert.deepEqual(shown({ kind: null }), [null, [`☐ ${label}`]]);
+  assert.deepEqual(shown({ kind: "names" }), ["names", [`☑ ${label}`, "Edit"]]);
+});
+
+test("tickArgs ticks a kind with the finding's own words, and takes the tick off", () => {
+  const where = { space: "sp1", folder: "/work" };
+  const off = decided("leave", { note: "too small", kind: null });
+  const on = decided("leave", { note: "too small", kind: "names" });
+
+  const ticks = tickArgs(where, off);
+  const clears = tickArgs(where, on);
+
+  assert.deepEqual(
+    ticks,
+    decideArgs(where, off, "leave", {
+      note: "too small",
+      kind: summaryOf(off),
+    }),
+  );
+  assert.ok(ticks.some((arg) => arg.includes(summaryOf(off))));
+  assert.deepEqual(
+    clears,
+    decideArgs(where, on, "leave", { note: "too small" }),
+  );
+});
+
+test("wrapped starts a row for what the last has no room for, and loses nothing", () => {
+  const things = [60, 70, 40, 200, 30].map((width) => ({ width }));
+  const widths = (room, gap) =>
+    wrapped(things, room, gap).map((row) => row.map(({ width }) => width));
+
+  assert.deepEqual(widths(138), [[60, 70], [40], [200], [30]]);
+  assert.deepEqual(widths(137), [[60], [70, 40], [200], [30]]);
+  assert.deepEqual(widths(182, 6), [[60, 70, 40], [200], [30]]);
+  assert.deepEqual(widths(1000), [[60, 70, 40, 200, 30]]);
+  assert.deepEqual(wrapped([], 100), []);
+});
+
+test("a decided finding's buttons and a comment's all fit a narrow box", () => {
+  const room = 285;
+  const rows = [
+    wrapped(threadButtons(decided("leave")), room),
+    wrapped(composerButtons({ kind: "comment" }, true), room),
+    wrapped(chipsOf(diff(), decided("leave")), room - 40, 6),
+  ];
+
+  for (const row of rows.flat()) {
+    const wide = row.reduce((sum, { width }) => sum + width, 0);
+    assert.ok(wide + BUTTON_GAP * (row.length - 1) <= room, `${wide}`);
+  }
+  assert.equal(rows[0].length, 2);
+  assert.equal(rows[1].length, 2);
 });
 
 test("rail groups the threads by what each waits for, and leaves out an empty group", () => {
@@ -4275,6 +4376,23 @@ test("filePage puts a file's own threads first, and says when the whole change h
       path: "",
     },
   ]);
+  const rounds = [
+    { n: 1, fixed: 1, no_fix: 1 },
+    { n: 2, fixed: 0, no_fix: 0 },
+    { n: 3, fixed: 0, no_fix: 1 },
+    { n: 4, fixed: 2, no_fix: 0 },
+  ];
+  const later = { ...diff([changed], []), round: 4, rounds };
+  const said = filePage(later, null, view());
+  assert.deepEqual(
+    said.map((item) => item.text),
+    [
+      "Nothing is open on the whole change",
+      "Settled: 2 in round 1 and 1 in round 3",
+      "To see them, choose the round above, or press o",
+    ],
+  );
+  assert.equal(new Set(said.map((item) => item.key)).size, 3);
 });
 
 test("noteKey is the key of the row a page draws for a thread", () => {
@@ -4525,6 +4643,14 @@ test("headline's tooltip gives the files, and who has read the round", () => {
 
   assert.equal(says({}), "1 file");
   assert.equal(says({ files: [] }), "0 files");
+  assert.equal(
+    says({ reading: [], ended: ["security"] }),
+    "1 file · the security reviewer ended before it finished",
+  );
+  assert.equal(
+    says({ ended: ["security", "adversary"] }),
+    "1 file · the security reviewer and the adversarial reviewer ended before they finished",
+  );
   assert.equal(
     says({ read_by: ["security", "spec"], reading: ["standards"] }),
     "1 file · read by security and spec · the standards reviewer hasn't finished",
@@ -4814,6 +4940,154 @@ test("fullColumns takes both gutters, the sign, and the scrollbar from the page"
   const columns = fullColumns(842, 30, 9);
 
   assert.equal(columns, 80);
+});
+
+test("letterWidth is the measured one at any size, and a wider guess for another font", () => {
+  const letter = letterOfSample("Mono", 14, SAMPLE.length * 8.4);
+
+  const widths = [
+    letterWidth(letter, "Mono", 14),
+    letterWidth(letter, "Mono", 20),
+    letterWidth(letter, "Other", 20),
+    letterWidth(null, "Mono", 20),
+  ].map((width) => Number(width.toFixed(6)));
+
+  assert.deepEqual(widths, [8.4, 12, 12.8, 12.8]);
+});
+
+test("letterOfSample gives nothing for a sample that wasn't laid out", () => {
+  const letter = letterOfSample("Mono", 14, 0);
+
+  assert.equal(letter, null);
+});
+
+test("a measured letter fits more code in a row, and a width rounded up fits no more", () => {
+  // The app rounds the sample's 1,681.6 pixels up to 1,682.
+  const letter = letterOfSample("Mono", 14, 1682);
+  const mono = letterWidth(letter, "Mono", 14);
+
+  const columns = [mono, letterWidth(null, "Mono", 14)].map((width) =>
+    Math.floor(fullColumns(1418, 34, width)),
+  );
+
+  assert.deepEqual(columns, [153, 143]);
+  assert.ok(mono >= 8.408);
+});
+
+test("runWidths keeps each run where its letters start, however many are before it", () => {
+  const runs = Array.from({ length: 50 }, () => ({ text: "abc" }));
+
+  const widths = runWidths(runs, 8.4, 1);
+
+  // The letters take 1,260 pixels, and 50 runs each rounded up from 25.2 would take 1,300.
+  assert.deepEqual(widths.slice(0, 5), [25, 25, 26, 25, 25]);
+  assert.equal(
+    widths.reduce((all, width) => all + width, 0),
+    1260,
+  );
+});
+
+test("runWidths rounds to the window's pixels, which the zoom makes smaller", () => {
+  const widths = runWidths([{ text: "abc" }, { text: "de" }], 8.4, 1.25);
+
+  // The runs end at 31.5 and 52.5 of the window's pixels.
+  assert.deepEqual(widths, [32 / 1.25, 21 / 1.25]);
+});
+
+test("runWidths leaves a run its own width when a letter might be wider", () => {
+  const runs = ["ab", "注文", "cd"].map((text) => ({ text }));
+
+  const widths = runWidths(runs, 10, 1);
+
+  assert.deepEqual(widths, [20, null, 20]);
+});
+
+test("columnsOf counts over two for a wide letter, and nothing for a line without one", () => {
+  const columns = ["a注✅b", "a🎉b", "a → é ─ b"].map(columnsOf);
+
+  assert.deepEqual(columns, [[1, 2.1, 2.1, 1], [1, 2.1, 0, 1], undefined]);
+});
+
+test("a row never ends inside a letter of two characters, which the app refuses to draw", () => {
+  const rows = ["🎉", "𝒳"].map((letter) => {
+    const line = `a${letter.repeat(4)}`;
+    return wrap(line, 5, 1, columnsOf(line));
+  });
+
+  assert.deepEqual(rows, [
+    ["a🎉", "🎉🎉", "🎉"],
+    ["a𝒳", "𝒳𝒳", "𝒳"],
+  ]);
+});
+
+test("wrap keeps an emoji whole when it isn't told how wide each character is", () => {
+  const rows = [18, 19, 20].map((before) =>
+    wrap(`${"x".repeat(before)}🎉yy`, 20),
+  );
+
+  assert.deepEqual(rows, [
+    [`${"x".repeat(18)}🎉`, "yy"],
+    ["x".repeat(19), "🎉yy"],
+    ["x".repeat(20), "🎉yy"],
+  ]);
+  assert.deepEqual(wrap("🎉🎉", 1, 1), ["🎉", "🎉"]);
+});
+
+test("detailRows keeps an emoji of a comment whole at the end of a row", () => {
+  const [part] = detailRows([{ text: `${"x".repeat(19)}🎉yy` }], 100);
+
+  assert.deepEqual(part.rows, ["x".repeat(19), "🎉yy"]);
+});
+
+test("middle keeps an emoji whole on each side of its cut", () => {
+  const names = ["aaa🎉bbbbbbbb", "aaaaaaa🎉bbb", "aaaa🎉bbbbbbb"];
+
+  assert.deepEqual(
+    names.map((name) => middle(name, 9)),
+    ["aaa…bbbb", "aaaa…bbb", "aaaa…bbbb"],
+  );
+});
+
+test("wrap puts one wide letter in a row too narrow for it, so it always ends", () => {
+  const line = "🎉注a ✅";
+
+  const rows = [-5, 1, 2, 3].map((columns) =>
+    wrap(line, columns, 1, columnsOf(line)),
+  );
+
+  assert.deepEqual(rows, [
+    ["🎉", "注", "a ", "✅"],
+    ["🎉", "注", "a ", "✅"],
+    ["🎉", "注", "a ", "✅"],
+    ["🎉", "注", "a ", "✅"],
+  ]);
+});
+
+test("isSplit for auto splits at a page about 1,490 wide for a letter of 8.4", () => {
+  const splits = [1485, 1486].map((width) =>
+    isSplit("auto", "modified", width, 26, 8.4),
+  );
+
+  assert.deepEqual(splits, [false, true]);
+});
+
+test("detailRows cuts a part of code sooner when its letters are wide, and inside its padding", () => {
+  const part = (text) => ({ text, code: "added", language: null });
+  const width = DETAIL.around + 2 * CODE_PAD + 40 * 8;
+
+  const rows = detailRows(
+    [part("a".repeat(41)), part("注".repeat(40))],
+    width,
+    8,
+  );
+
+  assert.deepEqual(
+    rows.map((part) => part.rows.map((row) => row.length)),
+    [
+      [40, 1],
+      [19, 19, 2],
+    ],
+  );
 });
 
 test("codeStart adds up what a row draws before its code", () => {

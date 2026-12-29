@@ -8,6 +8,7 @@ use super::*;
 use crate::comments::{self, Said};
 use crate::decisions::Action;
 use crate::findings::Severity;
+use crate::findings::fixture::cant_tell;
 use crate::fixes::fixture::with_worker;
 use crate::git;
 use crate::reviewer::fixture::reviewed;
@@ -41,6 +42,7 @@ fn in_space_counts_what_waits_and_gives_when_the_first_was_said() {
         folder: git::root(repo.path()).unwrap(),
         since: 4,
         count: 2,
+        left_unsettled: None,
     };
     assert_eq!(expected.to_note(), "2 decisions to send");
     assert_eq!(unsent, [expected]);
@@ -80,12 +82,30 @@ fn in_space_leaves_out_a_review_with_no_run_and_one_whose_worktree_is_gone() {
 }
 
 #[test]
+fn in_space_counts_what_a_verifier_could_not_tell_once_a_decision_settles_one() {
+    let (_state, repo, space) = found(Severity::Must);
+    cant_tell(&space, repo.path(), "F1", "nothing says", 6);
+    comment_at(&space, &repo, 7);
+    let left = || {
+        let reviews = crate::review::all(&space).unwrap();
+        in_space(&space, &reviews).unwrap()[0].left_unsettled
+    };
+
+    let undecided = left();
+    decide(&space, &repo, "F1", Action::Leave);
+
+    assert_eq!(undecided, None);
+    assert_eq!(left(), Some(0));
+}
+
+#[test]
 fn to_note_says_one_decision_as_one() {
     let unsent = Unsent {
         run: String::new(),
         folder: PathBuf::new(),
         since: 1,
         count: 1,
+        left_unsettled: None,
     };
 
     assert_eq!(unsent.to_note(), "1 decision to send");

@@ -38,8 +38,8 @@ pub fn reply(
         None => None,
     };
     let fixed = proposes == Proposal::Fixed;
+    let (worktree, rounds) = findings::review_of(space, folder)?;
     let handed = if fixed {
-        let (worktree, rounds) = findings::review_of(space, folder)?;
         reviewing::handed_back(space, &worktree, &rounds)?
     } else {
         BTreeSet::new()
@@ -58,7 +58,7 @@ pub fn reply(
         commit,
         unasked: false,
     };
-    findings::record_reply(space, folder, reply, is_unasked)
+    findings::record_reply(space, worktree, reply, is_unasked)
 }
 
 /// The findings in `entries` that the worker marked fixed with nobody asking, by id.
@@ -89,7 +89,8 @@ mod tests {
     #[test]
     fn record_reply_asks_who_was_asked_while_no_other_command_can_write() {
         let (_state, repo, space) = found(Severity::Must);
-        let log = space.threads(&crate::reviewer::fixture::name_of(&repo));
+        let worktree = crate::reviewer::fixture::name_of(&repo);
+        let log = space.threads(&worktree);
         let reply = Reply {
             on: "F1".to_string(),
             at: 7,
@@ -100,7 +101,7 @@ mod tests {
         };
         let mut is_locked = false;
 
-        let replied = findings::record_reply(&space, repo.path(), reply, |_| {
+        let replied = findings::record_reply(&space, worktree, reply, |_| {
             is_locked = crate::state::try_lock_file(log.path()).unwrap().is_none();
             true
         });

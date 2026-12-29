@@ -2,11 +2,13 @@
 //! run counts as ready, so the engineer never reviews work that fails the repository's own
 //! checks.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use serde::Deserialize;
 
@@ -86,30 +88,57 @@ pub(crate) fn nearest(from: &Path) -> Result<Option<(String, PathBuf)>, Error> {
     Ok(None)
 }
 
+/// A `.heelr.json`'s text, with the name an error gives it. `None` where there's no such file.
+type Nearest = Option<(String, PathBuf)>;
+
+/// What [`nearest_in`] read, by the commit's full id and the prefix. An answer holds for every
+/// repository and for as long as the watcher runs, because the reads pass over `git replace`.
+static READ: Mutex<BTreeMap<(String, String), Nearest>> = Mutex::new(BTreeMap::new());
+
 /// The text of the `.heelr.json` nearest the folder at `prefix` in the commit `commit`, with
 /// the name an error gives it.
-pub(crate) fn nearest_in(
-    root: &Path,
-    prefix: &str,
-    commit: &str,
-) -> anyhow::Result<Option<(String, PathBuf)>> {
-    let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
-    for depth in (0..=folders.len()).rev() {
-        #[expect(
-            clippy::indexing_slicing,
-            reason = "`depth` is at most `folders.len()`"
-        )]
-        let mut path = folders[..depth].join("/");
-        if !path.is_empty() {
-            path.push('/');
-        }
-        path.push_str(FILE);
-        if let Some(lines) = git::lines(root, commit, &path)? {
-            let shown = PathBuf::from(format!("{commit}:{path}"));
-            return Ok(Some((lines.join("\n"), shown)));
-        }
+pub(crate) fn nearest_in(root: &Path, prefix: &str, commit: &str) -> anyhow::Result<Nearest> {
+    let key = (commit.to_string(), prefix.to_string());
+    let read = || {
+        READ.lock()
+            .expect("no thread should panic while it holds what was read")
+    };
+    if let Some(read) = read().get(&key) {
+        return Ok(read.clone());
     }
-    Ok(None)
+    let Some(found) = read_nearest_in(root, prefix, commit)? else {
+        return Ok(None);
+    };
+    // A name such as `HEAD` can move to another commit.
+    if git::is_full_id(commit) {
+        read().insert(key, found.clone());
+    }
+    Ok(found)
+}
+
+/// What [`nearest_in`] gives, from git. `None` when git can't read the commit or the file, which
+/// says nothing of what the commit holds.
+fn read_nearest_in(root: &Path, prefix: &str, commit: &str) -> anyhow::Result<Option<Nearest>> {
+    let mut folder = String::new();
+    let mut paths = vec![FILE.to_string()];
+    for part in prefix.split('/').filter(|part| !part.is_empty()) {
+        folder.push_str(part);
+        folder.push('/');
+        paths.push(format!("{folder}{FILE}"));
+    }
+    let Some(files) = git::files_at(root, commit, &paths)? else {
+        return Ok(None);
+    };
+    let nearest = paths.iter().rev();
+    let Some((path, id)) = nearest.filter_map(|path| files.get_key_value(path)).next() else {
+        return Ok(Some(None));
+    };
+    let text = git::text_of(root, id)?;
+    Ok(text.map(|text| {
+        let lines: Vec<&str> = text.lines().collect();
+        let shown = PathBuf::from(format!("{commit}:{path}"));
+        Some((lines.join("\n"), shown))
+    }))
 }
 
 /// The `.heelr.json` nearest `folder` in the commit at `HEAD`, which a run's new worktree
@@ -256,6 +285,7 @@ mod tests {
 
     use super::*;
     use crate::error::error_of;
+    use crate::git::fixture::{commit_file, repository as made, run};
 
     #[test]
     fn in_folder_runs_in_the_folder_without_the_variables_that_name_a_repository() {
@@ -412,6 +442,86 @@ mod tests {
         let found = find(folder.path()).unwrap();
 
         assert_eq!(found, Some(checks(folder.path(), &[])));
+    }
+
+    #[test]
+    fn nearest_in_reads_the_file_nearest_the_folder_in_the_commit() {
+        let repo = made();
+        fs::create_dir_all(repo.path().join("a/b/c")).unwrap();
+        commit_file(repo.path(), ".heelr.json", "top");
+        let commit = commit_file(repo.path(), "a/b/.heelr.json", "one\r\ntwo\n");
+        fs::write(repo.path().join("a/b/c/.heelr.json"), "on disk alone").unwrap();
+
+        let of = |prefix| nearest_in(repo.path(), prefix, &commit).unwrap();
+
+        let named = |path: &str| PathBuf::from(format!("{commit}:{path}"));
+        let nested = Some(("one\ntwo".to_string(), named("a/b/.heelr.json")));
+        let top = Some(("top".to_string(), named(".heelr.json")));
+        assert_eq!([of("a/b/c/"), of("a/b/")], [nested.clone(), nested]);
+        assert_eq!([of("a/"), of("")], [top.clone(), top]);
+    }
+
+    #[test]
+    fn nearest_in_reads_a_commit_once() {
+        let repo = made();
+        let none = commit_file(repo.path(), "read-once.txt", "none");
+        let some = commit_file(repo.path(), ".heelr.json", "read once");
+        let read = || [&none, &some].map(|commit| nearest_in(repo.path(), "", commit).unwrap());
+
+        let first = read();
+        // Git can't answer from here on.
+        fs::remove_dir_all(repo.path().join(".git")).unwrap();
+        let second = read();
+
+        assert!(first[0].is_none() && first[1].is_some(), "{first:?}");
+        assert_eq!(second, first);
+    }
+
+    #[test]
+    fn nearest_in_gives_what_a_fresh_read_does_once_git_replaces_the_commit() {
+        let repo = made();
+        let commit = commit_file(repo.path(), ".heelr.json", "as made");
+        let other = commit_file(repo.path(), ".heelr.json", "in its place");
+
+        let before = nearest_in(repo.path(), "", &commit).unwrap();
+        let [made, theirs] = [&commit, &other].map(|commit| format!("{commit}:.heelr.json"));
+        run(repo.path(), &["replace", &made, &theirs]);
+        run(repo.path(), &["replace", &commit, &other]);
+        let after = nearest_in(repo.path(), "", &commit).unwrap();
+        let fresh = read_nearest_in(repo.path(), "", &commit).unwrap();
+
+        assert_eq!(before.as_ref().unwrap().0, "as made");
+        assert_eq!(after, before);
+        assert_eq!(fresh, Some(after));
+    }
+
+    #[test]
+    fn nearest_in_reads_a_name_again_once_it_moves() {
+        let repo = made();
+
+        let before = nearest_in(repo.path(), "", "HEAD").unwrap();
+        commit_file(repo.path(), ".heelr.json", "moved");
+        let after = nearest_in(repo.path(), "", "HEAD").unwrap();
+
+        assert_eq!(before, None);
+        assert_eq!(after.map(|(text, _)| text).as_deref(), Some("moved"));
+    }
+
+    #[test]
+    fn nearest_in_asks_again_for_a_commit_the_repository_did_not_hold() {
+        let (repo, other) = (made(), made());
+        let commit = commit_file(other.path(), ".heelr.json", "fetched later");
+
+        let before = nearest_in(repo.path(), "", &commit).unwrap();
+        let from = other.path().to_str().unwrap();
+        run(repo.path(), &["fetch", "--quiet", from, "main"]);
+        let after = nearest_in(repo.path(), "", &commit).unwrap();
+
+        assert_eq!(before, None);
+        assert_eq!(
+            after.map(|(text, _)| text).as_deref(),
+            Some("fetched later")
+        );
     }
 
     #[test]

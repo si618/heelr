@@ -1,9 +1,14 @@
 //! Where a review stands: what's done, what's left, and whose turn it is. The pane, the panel,
 //! and `heelr review show` each print what this gives, so they say the same.
 
+use std::fs;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
 use serde::Serialize;
 
 use super::debt::{self, Debt};
+use super::live::Live;
 use super::unstarted::GRACE_MS;
 use crate::findings::{self, Entry, Reviewer, joined};
 use crate::finish::{self, Destination, List};
@@ -37,6 +42,7 @@ pub struct Standing {
 /// What the line is worked out from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Facts {
+    worktree: String,
     round: u32,
     /// How many threads the worker fixed since the round.
     fixed: usize,
@@ -44,16 +50,68 @@ struct Facts {
     to_send: usize,
     /// How many findings the worker marked fixed with nobody asking.
     marked: usize,
-    undecided: usize,
-    /// How many of the undecided wait because a verifier couldn't tell.
-    unsettled: usize,
+    /// How many of those no verifier judged, which stop the review.
+    marked_unverified: usize,
+    undecided: Undecided,
+    /// The latest round's own findings to decide. Nobody is asked for one until the round is judged.
+    found: Undecided,
+    /// Whether findings of the round still have no verdict.
+    lacks_verdicts: bool,
+    /// Whether a verifier has them to judge.
+    is_judging: bool,
+    /// When the latest agent that the round waits for was started, or the last reviewer finished.
+    moved_at: Option<u64>,
     /// How many of the engineer's questions have no answer.
     asked: usize,
     reading: Vec<Reviewer>,
+    /// The reviewers whose terminal ended before they finished the round.
+    ended: Vec<Reviewer>,
     is_approved: bool,
     owed: Option<Owed>,
     /// Whether the worker delivered work since the round, which the next round reads.
     is_delivered: bool,
+}
+
+/// How many findings and answers wait for the engineer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Undecided {
+    count: usize,
+    /// How many wait because a verifier couldn't tell.
+    unsettled: usize,
+    /// How many wait because no verifier judged them. The marked ones are counted apart.
+    unverified: usize,
+}
+
+impl Undecided {
+    fn among<'a>(threads: impl Iterator<Item = &'a Thread> + Clone) -> Self {
+        // One that no verifier judged stops the review while the engineer's question waits too.
+        let is_unverified = |it: &Thread| it.group != Group::Marked && it.lacks_verdict();
+        let count = |is: &dyn Fn(&Thread) -> bool| threads.clone().filter(|it| is(it)).count();
+        Self {
+            count: count(&|it| it.group == Group::Decide || is_unverified(it)),
+            unsettled: count(&Thread::is_unsettled),
+            unverified: count(&is_unverified),
+        }
+    }
+
+    /// Why they wait, to go after how many do. It's empty when there's no more to say.
+    fn why(&self, is_approved: bool) -> String {
+        let mut reasons = Vec::new();
+        if self.unsettled > 0 {
+            let which = of_them(self.unsettled, self.count);
+            reasons.push(format!("{which}because a verifier couldn't tell"));
+        }
+        // An approval takes them as they are.
+        if self.unverified > 0 && !is_approved {
+            let which = of_them(self.unverified, self.count);
+            let it = if self.unverified == 1 { "it" } else { "them" };
+            reasons.push(format!("{which}because no verifier judged {it}"));
+        }
+        if reasons.is_empty() {
+            return String::new();
+        }
+        format!(", {}", reasons.join(" and "))
+    }
 }
 
 /// What the worker of a run still has to do.
@@ -179,14 +237,21 @@ impl Owed {
 impl Facts {
     fn to_line(&self) -> String {
         let mut parts = Vec::new();
+        if self.is_approved {
+            parts.push(format!("you approved round {}", self.round));
+        }
         if self.fixed > 0 {
             parts.push(format!("{} fixed since round {}", self.fixed, self.round));
         }
         if self.marked > 0 {
-            parts.push(format!("{} marked fixed by the worker", self.marked));
-        }
-        if self.is_approved {
-            parts.push(format!("you approved round {}", self.round));
+            let mut part = format!("{} marked fixed by the worker", self.marked);
+            let unverified = self.marked_unverified;
+            if unverified > 0 && !self.is_approved && !self.is_under_way() {
+                let which = of_them(unverified, self.marked);
+                let it = if unverified == 1 { "it" } else { "them" };
+                part += &format!(", {which}for you to decide because no verifier judged {it}");
+            }
+            parts.push(part);
         }
         if let Some(owed) = &self.owed {
             parts.push(owed.to_line());
@@ -198,6 +263,17 @@ impl Facts {
             [one] => parts.push(format!("the {} is still reading", one.title())),
             many => parts.push(format!("{} reviewers are still reading", many.len())),
         }
+        if let Some(ended) = self.ended_line() {
+            parts.push(ended);
+        }
+        let found = self.not_judged();
+        if found.count > 0 {
+            parts.push(if self.reading.is_empty() {
+                format!("{} found, being verified", found.count)
+            } else {
+                format!("{} found so far", found.count)
+            });
+        }
         match self.asked {
             0 => {}
             1 => parts.push("your question has no answer yet".to_string()),
@@ -206,20 +282,51 @@ impl Facts {
         if self.to_send > 0 {
             parts.push(format!("{} for you to send", self.to_send));
         }
-        let why = match self.unsettled {
-            0 => String::new(),
-            unsettled => format!(
-                ", {}because a verifier couldn't tell",
-                of_them(unsettled, self.undecided)
-            ),
+        let undecided = Undecided {
+            count: self.undecided.count - found.count,
+            unsettled: self.undecided.unsettled - found.unsettled,
+            unverified: self.undecided.unverified - found.unverified,
         };
-        match self.undecided {
+        let why = undecided.why(self.is_approved);
+        match undecided.count {
             0 if self.is_approved || self.to_send > 0 => {}
+            0 if found.count > 0 || self.marked_unverified > 0 => {}
             0 => parts.push("nothing for you to decide".to_string()),
             undecided if self.is_approved => parts.push(format!("{undecided} not decided{why}")),
             undecided => parts.push(format!("{undecided} for you to decide{why}")),
         }
         parts.join(" · ")
+    }
+
+    /// Whether a reviewer still reads the round, or a verifier judges it.
+    const fn is_under_way(&self) -> bool {
+        self.is_judging || !self.reading.is_empty()
+    }
+
+    /// The latest round's findings that aren't the engineer's to decide yet, because a reviewer
+    /// still reads the round or a verifier judges it.
+    fn not_judged(&self) -> Undecided {
+        if self.is_under_way() && !self.is_approved {
+            self.found
+        } else {
+            Undecided::default()
+        }
+    }
+
+    /// Who ended before they finished the round, with how the review goes on while nothing else
+    /// says so.
+    fn ended_line(&self) -> Option<String> {
+        let who = finish::ended_early(&self.ended)?;
+        let is_moving = self.is_approved
+            || self.is_delivered
+            || self.owed.is_some()
+            || self.to_send > 0
+            || !self.reading.is_empty();
+        Some(if is_moving {
+            who
+        } else {
+            format!("{who}: send a fix or approve to go on")
+        })
     }
 
     fn to_status(&self) -> Option<String> {
@@ -257,9 +364,51 @@ impl Standing {
         self.facts.owed.is_some()
     }
 
-    /// Says what the worker does when it owes a change, from what `hc` says of the space with the
-    /// id `space` at `at`. The standing stays as it is when `hc` can't answer.
+    /// Says what `hc` knows of the worker and the review's agents in the space with the id
+    /// `space` at `at`. The standing stays as it is when `hc` can't answer.
     pub fn ask(&mut self, hc: &impl Hc, space: &str, at: u64) {
+        self.ask_worker(hc, space, at);
+        if self.awaits_agents()
+            && let Ok(live) = Live::in_space(hc, space)
+        {
+            self.see_agents(&live, at);
+        }
+    }
+
+    /// Whether the line rests on an agent of the review that might have ended.
+    pub(crate) const fn awaits_agents(&self) -> bool {
+        !self.facts.reading.is_empty() || self.facts.lacks_verdicts
+    }
+
+    /// Whether it's about round `n`, which is the latest.
+    pub(crate) const fn is_of(&self, n: u32) -> bool {
+        self.facts.round == n
+    }
+
+    /// Whether the round's next agent might have no terminal yet at `at`. Heelr writes an agent's
+    /// brief first, and starts a verifier a moment after the last reviewer finishes.
+    pub(crate) fn is_between_agents(&self, at: u64) -> bool {
+        // A brief can be dated after `at`, because a command reads the time before it reads the round.
+        let moved = self.facts.moved_at;
+        moved.is_some_and(|moved| at.abs_diff(moved) < GRACE_MS)
+    }
+
+    /// Says which of the round's agents have ended by `at`, from the `live` ones.
+    pub(crate) fn see_agents(&mut self, live: &Live, at: u64) {
+        let is_between = self.is_between_agents(at);
+        let mut facts = std::mem::take(&mut self.facts);
+        let (worktree, n) = (&facts.worktree, facts.round);
+        if is_between {
+            facts.is_judging = facts.lacks_verdicts;
+        } else {
+            (facts.reading, facts.ended) = live.split(worktree, n, &facts.reading);
+            facts.is_judging &= live.verifies(worktree, n);
+        }
+        *self = Self::new(facts);
+    }
+
+    /// The part of [`Standing::ask`] about the worker.
+    pub(crate) fn ask_worker(&mut self, hc: &impl Hc, space: &str, at: u64) {
         let Some(owed) = &self.facts.owed else {
             return;
         };
@@ -279,7 +428,7 @@ impl Standing {
         self.see(status.as_ref(), at);
     }
 
-    /// [`Standing::ask`], for a caller that has the worker's `status`.
+    /// [`Standing::ask_worker`], for a caller that has the worker's `status`.
     pub(crate) fn see(&mut self, status: Option<&AgentState>, at: u64) {
         let Some(owed) = &mut self.facts.owed else {
             return;
@@ -322,6 +471,13 @@ pub(crate) fn owed_by(
     Ok(standing.facts.owed)
 }
 
+/// When the file at `path` was written. None when it isn't there, or its time can't be read.
+fn written_at(path: &Path) -> Option<u64> {
+    let written = fs::metadata(path).and_then(|file| file.modified()).ok()?;
+    let since = written.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
 /// Where the review of `worktree` stands, whose `reading` still read its latest round. It also marks
 /// the button of `list`, its finish list, when an approval now would leave a change unmade.
 ///
@@ -349,8 +505,22 @@ pub(crate) fn standing(
         button.owed = debt.as_ref().and_then(|(_, debt)| refusal(debt, threads));
     }
     let owed = debt.and_then(|(run, debt)| Owed::of(run, &debt, threads));
+    let (judged, done) = findings::threads(space, worktree, last.n)?;
+    let lacks_verdicts = judged.iter().any(findings::Judged::awaits_verdict);
+    let verifier = space.verifier_brief(worktree, last.n);
+    let moved_at = if reading.is_empty() {
+        let finished = done.iter().map(|done| done.at);
+        finished.chain(written_at(&verifier)).max()
+    } else {
+        let briefs = reading
+            .iter()
+            .map(|it| space.reviewer_brief(worktree, last.n, *it));
+        briefs.filter_map(|brief| written_at(&brief)).max()
+    };
+    let of_round = |it: &&Thread| it.round == last.n && it.finding.is_some();
     let count = |is: fn(&Thread) -> bool| threads.iter().filter(|thread| is(thread)).count();
     Ok(Standing::new(Facts {
+        worktree: worktree.to_string(),
         round: last.n,
         fixed: after::fixed_since(last, threads)
             .filter(|thread| thread.group != Group::Marked)
@@ -362,10 +532,15 @@ pub(crate) fn standing(
             .map(|group| group.items.len())
             .sum(),
         marked: count(|it| it.group == Group::Marked),
-        undecided: count(|it| it.group == Group::Decide),
-        unsettled: count(Thread::is_unsettled),
+        marked_unverified: count(|it| it.group == Group::Marked && it.lacks_verdict()),
+        undecided: Undecided::among(threads.iter()),
+        found: Undecided::among(threads.iter().filter(of_round)),
+        lacks_verdicts,
+        is_judging: lacks_verdicts && verifier.exists(),
+        moved_at,
         asked: count(|it| it.asking),
         reading,
+        ended: Vec::new(),
         is_approved,
         is_delivered: owed.is_none() && has_unread_delivery(space, last)?,
         owed,
@@ -724,7 +899,7 @@ mod tests {
         assert_eq!(
             stands(&space, &repo),
             says(
-                "the security reviewer is still reading · 1 for you to decide",
+                "the security reviewer is still reading · 1 found so far",
                 None
             )
         );
@@ -852,6 +1027,64 @@ mod tests {
     }
 
     #[test]
+    fn the_line_says_which_marks_no_verifier_judged_unless_the_round_is_under_way_or_approved() {
+        let facts = Facts {
+            round: 2,
+            marked: 3,
+            marked_unverified: 2,
+            ..Facts::default()
+        };
+        let reading = Facts {
+            reading: vec![Reviewer::Security],
+            ..facts.clone()
+        };
+        let approved = Facts {
+            is_approved: true,
+            ..facts.clone()
+        };
+
+        assert_eq!(
+            facts.to_line(),
+            "3 marked fixed by the worker, 2 of them for you to decide because no verifier judged them"
+        );
+        assert_eq!(
+            reading.to_line(),
+            "3 marked fixed by the worker · the security reviewer is still reading"
+        );
+        assert_eq!(
+            approved.to_line(),
+            "you approved round 2 · 3 marked fixed by the worker"
+        );
+    }
+
+    #[test]
+    fn the_line_says_why_each_finding_waits_until_the_engineer_approves() {
+        let waits = |unsettled, is_approved| {
+            let undecided = Undecided {
+                count: 4,
+                unsettled,
+                unverified: 2,
+            };
+            let facts = Facts {
+                undecided,
+                is_approved,
+                ..Facts::default()
+            };
+            facts.to_line()
+        };
+
+        assert_eq!(
+            waits(1, false),
+            "4 for you to decide, 1 of them because a verifier couldn't tell and 2 of them because no verifier judged them"
+        );
+        assert_eq!(
+            waits(0, false),
+            "4 for you to decide, 2 of them because no verifier judged them"
+        );
+        assert_eq!(waits(0, true), "you approved round 0 · 4 not decided");
+    }
+
+    #[test]
     fn the_line_counts_the_threads_when_there_are_many_and_the_readers_and_questions() {
         let ids = |n: u32| (1..=n).map(|n| format!("F{n}")).collect::<Vec<_>>();
         let facts = |facts: Facts| facts.to_line();
@@ -862,7 +1095,11 @@ mod tests {
             facts(Facts {
                 reading: vec![Reviewer::Security, Reviewer::Standards],
                 asked: 1,
-                undecided: 2,
+                undecided: Undecided {
+                    count: 2,
+                    unsettled: 0,
+                    unverified: 0,
+                },
                 ..Facts::default()
             }),
             "2 reviewers are still reading · your question has no answer yet · 2 for you to decide"
@@ -871,11 +1108,16 @@ mod tests {
             facts(Facts {
                 round: 4,
                 asked: 2,
-                undecided: 1,
+                undecided: Undecided {
+                    count: 1,
+                    unsettled: 0,
+                    unverified: 0,
+                },
                 is_approved: true,
+                marked: 1,
                 ..Facts::default()
             }),
-            "you approved round 4 · 2 of your questions have no answer yet · 1 not decided"
+            "you approved round 4 · 1 marked fixed by the worker · 2 of your questions have no answer yet · 1 not decided"
         );
     }
 }

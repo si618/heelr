@@ -844,6 +844,29 @@ fn ids(threads: &[&Judged]) -> String {
     ids.join(", ")
 }
 
+/// How the news says what the engineer decides because no verifier could.
+const DECIDES: &str = "for the engineer to decide because a verifier couldn't tell";
+
+/// The news `detail` of a review that ended, once the engineer has decided some of what a verifier
+/// couldn't tell on, and `left` of those are still to decide.
+pub(crate) fn decided_since(detail: &str, left: usize) -> String {
+    let parts = detail.split_once(DECIDES);
+    let Some((before, counted, after)) = parts.and_then(|(before, after)| {
+        let (before, counted) = before.rsplit_once(", ")?;
+        Some((before, counted, after))
+    }) else {
+        return detail.to_string();
+    };
+    match left {
+        0 => format!("{before}{after}"),
+        // A review that stopped names them after why it did, and not as part of a count.
+        left if counted.starts_with("and ") => {
+            format!("{before}, and {} {DECIDES}{after}", findings(left))
+        }
+        left => format!("{before}, {left} of them {DECIDES}{after}"),
+    }
+}
+
 /// How the review of `worktree` ended, from its latest round. `None` while it goes on: no
 /// reviewer finished the round, or its worker has the round's findings to fix. Its caller
 /// has checked that no reviewer runs. `None` too when no run was delivered in the worktree,
@@ -904,11 +927,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         open => format!(", {} still open", findings(open)),
     };
     if unsettled > 0 {
-        let _ = write!(
-            still_open,
-            ", {}for the engineer to decide because a verifier couldn't tell",
-            of_them(unsettled, open)
-        );
+        let _ = write!(still_open, ", {}{DECIDES}", of_them(unsettled, open));
     }
     if marked > 0 {
         let marked = findings(marked);
@@ -956,14 +975,23 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
             ),
         ),
     };
-    // A review that stops says what else waits for the engineer. One that's ready counted it.
+    // What no verifier judged might be real, so the run isn't ready until the engineer decides it.
+    let without = all.iter().filter(|it| it.lacks_verdict());
+    let without: Vec<String> = without.map(|it| it.id.clone()).collect();
+    let counted = close == Close::Ready;
+    let (close, detail) = match without.as_slice() {
+        [] => (close, detail),
+        ids => (
+            Close::Stopped,
+            format!("{detail}, and no verifier judged {}", findings::joined(ids)),
+        ),
+    };
+    // A review that stops says what else waits for the engineer. One with
+    // nothing left to fix counted it.
     let detail = match unsettled {
         0 => detail,
-        _ if close == Close::Ready => detail,
-        unsettled => format!(
-            "{detail}, and a verifier couldn't tell on {} for the engineer to decide",
-            findings(unsettled)
-        ),
+        _ if counted => detail,
+        unsettled => format!("{detail}, and {} {DECIDES}", findings(unsettled)),
     };
     Ok(fixes::last_delivered(space, &round.root)?.map(|run| Closed { run, close, detail }))
 }
@@ -1115,6 +1143,40 @@ mod tests {
     use crate::reviewer::fixture::{a_finding, name_of, reviewed};
     use crate::state::write_whole;
     use crate::submit;
+
+    #[test]
+    fn decided_since_keeps_the_count_of_what_a_verifier_left_to_the_engineer_current() {
+        let of = |who: &str| format!("round 2 found nothing to fix, 3 findings still open{who}");
+        let marked = ", 1 finding marked fixed by its worker";
+        let news = of(&format!(", 2 of them {DECIDES}{marked}"));
+
+        assert_eq!(decided_since(&news, 0), of(marked));
+        assert_eq!(
+            decided_since(&news, 1),
+            of(&format!(", 1 of them {DECIDES}{marked}"))
+        );
+        assert_eq!(decided_since(&of(marked), 0), of(marked));
+    }
+
+    #[test]
+    fn decided_since_keeps_why_a_review_stopped_once_nothing_is_left_to_decide() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        let other = Report {
+            file: "more.txt".into(),
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, other, 9).unwrap();
+        findings::fixture::cant_tell(&space, repo.path(), "F3", "run it", 9);
+        let rounds = rounds_of(&space, &repo);
+        let news = close(&space, &name_of(&repo), &rounds).unwrap().unwrap();
+
+        let why = "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more";
+        let of = |findings: &str| format!("{why}, and {findings} {DECIDES}");
+        assert_eq!(news.detail, of("1 finding"));
+        assert_eq!(decided_since(&news.detail, 1), news.detail);
+        assert_eq!(decided_since(&of("2 findings"), 1), of("1 finding"));
+        assert_eq!(decided_since(&news.detail, 0), why);
+    }
 
     #[test]
     fn read_clean_is_false_while_a_reviewer_reads_and_true_once_each_has_finished() {
@@ -1831,7 +1893,7 @@ mod tests {
             ended.closed,
             closed(
                 Close::Stopped,
-                "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more, and a verifier couldn't tell on 1 finding for the engineer to decide"
+                "round 3 still has 1 finding to fix, and a review stops after 3 rounds: `Fix it` gives up to 3 more, and 1 finding for the engineer to decide because a verifier couldn't tell"
             )
         );
     }

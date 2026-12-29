@@ -2,7 +2,7 @@
 //! without touching the index, the branch, or `HEAD`, so a worker can keep committing
 //! while its work is read. [`worktree`] makes a run's worktree.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -167,6 +167,26 @@ pub(crate) fn is_top_of(top: &Path, folder: &Path) -> bool {
     }
 }
 
+/// Where `folder` sits in the working tree at `top`, as [`locate`] gives it, for a caller that
+/// knows from [`is_top_of`] that it's in there. Git is asked only when the disk can't say.
+pub(crate) fn prefix_in(top: &Path, folder: &Path) -> String {
+    prefix_on_disk(top, folder)
+        .unwrap_or_else(|| locate(folder).map_or_else(|_| String::new(), |(_, prefix)| prefix))
+}
+
+/// [`prefix_in`] from the paths alone. Both are resolved, because Windows can spell one folder
+/// two ways.
+fn prefix_on_disk(top: &Path, folder: &Path) -> Option<String> {
+    let (top, folder) = (top.canonicalize().ok()?, folder.canonicalize().ok()?);
+    let within = folder.strip_prefix(top).ok()?;
+    let parts = within.components();
+    Some(
+        parts
+            .map(|part| format!("{}/", part.as_os_str().to_string_lossy()))
+            .collect(),
+    )
+}
+
 /// Whether `folder` is in a repository but outside any of its working trees, as the top
 /// folder of a bare clone with its worktrees beside it is. Git says so itself, and exits 0.
 fn outside_work_tree(folder: &Path) -> anyhow::Result<bool> {
@@ -228,6 +248,12 @@ pub fn commit(root: &Path, revision: &str) -> anyhow::Result<Option<String>> {
     Ok(printed
         .map(|sha| sha.trim().to_string())
         .filter(|sha| !sha.is_empty()))
+}
+
+/// Whether `revision` is a commit's whole id, which names the same commit for good.
+pub(crate) fn is_full_id(revision: &str) -> bool {
+    // SHA-1 has 40 digits, and SHA-256 has 64.
+    matches!(revision.len(), 40 | 64) && revision.bytes().all(|it| it.is_ascii_hexdigit())
 }
 
 /// The branch that `origin/HEAD` names in the repository `folder` is in. `None` when it names
@@ -298,6 +324,7 @@ pub fn branch_point(root: &Path, head: Option<&str>) -> anyhow::Result<String> {
         .map(|name| name.trim().to_string())
         .filter(|name| !name.is_empty() && name != "HEAD");
     let mut args = vec!["rev-list".to_string(), "--first-parent".to_string()];
+    args.push("--parents".to_string());
     args.extend(["HEAD".to_string(), "--not".to_string()]);
     // An `--exclude` applies to the next option alone, so the branch itself, and a remote's
     // copy of it, don't count as other branches.
@@ -312,10 +339,10 @@ pub fn branch_point(root: &Path, head: Option<&str>) -> anyhow::Result<String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
     let own = try_git(root, &args)?.unwrap_or_default();
-    let Some(oldest) = own.lines().last() else {
-        return Ok(head.to_string());
-    };
-    Ok(commit(root, &format!("{oldest}^"))?.unwrap_or_else(|| head.to_string()))
+    // Each line is a commit, then its parents. The first commit of all has none.
+    let oldest = own.lines().last();
+    let parent = oldest.and_then(|line| line.split_whitespace().nth(1));
+    Ok(parent.unwrap_or(head).to_string())
 }
 
 /// What a freeze of a working tree gives.
@@ -396,18 +423,22 @@ pub(crate) fn quick_tree(root: &Path, parent: &Path, included: &[String]) -> any
     let folder = PrivateFolder::new_in(parent)?;
     let index = folder.path().join("index");
     // A file takes any path. `GIT_ALTERNATE_OBJECT_DIRECTORIES` would split one at a `:`.
-    let objects = git(root, &["rev-parse", "--git-path", "objects"], None)?;
+    let args = ["rev-parse", "--git-path", "objects", "--git-path", "index"];
+    let printed = git(root, &args, None)?;
+    // Git prints a line for each, in the order they're asked for.
+    let mut lines = printed.lines().map(|path| root.join(path));
+    let (objects, own) = (lines.next().unwrap_or_default(), lines.next());
     std::fs::create_dir(folder.path().join("info"))?;
-    let objects = root.join(objects.trim_end()).display().to_string();
-    std::fs::write(folder.path().join("info/alternates"), objects + "\n")?;
+    let objects = format!("{}\n", objects.display());
+    std::fs::write(folder.path().join("info/alternates"), objects)?;
+    let head = head(root)?;
     // Before the first commit nothing takes a staged secret out of the copy, so there's none.
-    if head(root)?.is_some() {
-        let own = git(root, &["rev-parse", "--git-path", "index"], None)?;
-        // With no copy, `tree` reads every file and gives the same.
-        let _ = copy_with_time(&root.join(own.trim_end()), &index);
+    if let (Some(_), Some(own)) = (&head, own) {
+        // With no copy, git reads every file and gives the same tree.
+        let _ = copy_with_time(&own, &index);
     }
     Ok(Live {
-        id: tree(root, &index, included)?.id,
+        id: write_tree(root, head.as_deref(), &index, included)?.id,
         index,
         _folder: folder,
     })
@@ -443,7 +474,9 @@ fn write_tree(
     // This takes edits and deletions of the files `head` holds, and no new file.
     git(root, &["add", "--update"], Some(index))?;
     let found = held_back::find(root, index, included)?;
-    add_found(root, index, &found)?;
+    if !found.new.is_empty() {
+        add_found(root, index, &found)?;
+    }
     Ok(Frozen {
         id: git(root, &["write-tree"], Some(index))?.trim().to_string(),
         held_back: found.held_back,
@@ -492,6 +525,50 @@ pub fn lines(root: &Path, commit: &str, path: &str) -> anyhow::Result<Option<Vec
     // anything but a file.
     let printed = try_git(root, &["cat-file", "blob", &format!("{commit}:{path}")])?;
     Ok(printed.map(|text| text.lines().map(String::from).collect()))
+}
+
+/// Has git read an object as it was made, whatever `git replace` put in its place since.
+const NO_REPLACE: &str = "--no-replace-objects";
+
+/// Those of `paths` that `commit` holds a file at, each with the id of its content, whatever
+/// `git replace` names. `None` when git can't read the commit, which might be fetched later.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
+pub(crate) fn files_at(
+    root: &Path,
+    commit: &str,
+    paths: &[String],
+) -> anyhow::Result<Option<BTreeMap<String, String>>> {
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut files = BTreeMap::new();
+    // No paths give no run, where git would list the whole tree.
+    for paths in batches(&paths, PATHS_MOST) {
+        let mut args = vec![NO_REPLACE, "--literal-pathspecs", "ls-tree", "-z"];
+        args.extend(["--full-tree", commit, "--"]);
+        args.extend(paths);
+        let Some(printed) = try_git(root, &args)? else {
+            return Ok(None);
+        };
+        // Each is `mode SP type SP id TAB path NUL`, and a file's type is `blob`.
+        files.extend(printed.split_terminator('\0').filter_map(|entry| {
+            let (about, path) = entry.split_once('\t')?;
+            let id = about.split_once(" blob ")?.1;
+            Some((path.to_string(), id.to_string()))
+        }));
+    }
+    Ok(Some(files))
+}
+
+/// The text of the file whose content has the id `id`, as [`files_at`] gives it. `None` when the
+/// repository doesn't hold it. A replacement is passed over here too.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
+pub(crate) fn text_of(root: &Path, id: &str) -> anyhow::Result<Option<String>> {
+    try_git(root, &[NO_REPLACE, "cat-file", "blob", id])
 }
 
 /// How many commits `to` holds that `from` doesn't, in the repository at `root`. Both
@@ -908,6 +985,93 @@ mod tests {
         );
         assert_eq!(prefix, "deep/er/");
         assert_eq!(at_top, "");
+    }
+
+    #[test]
+    fn prefix_in_gives_what_locate_does_however_the_folder_is_spelt() {
+        let repo = repository();
+        let inside = repo.path().join("crates").join("deep one");
+        fs::create_dir_all(&inside).unwrap();
+        // On Windows, git and the disk can spell these three ways: short, long, and `\\?\`.
+        let top = root(repo.path()).unwrap();
+        let resolved = inside.canonicalize().unwrap();
+
+        for folder in [repo.path(), &inside, &resolved] {
+            let by_git = locate(folder).unwrap().1;
+
+            assert_eq!(prefix_on_disk(&top, folder), Some(by_git), "{folder:?}");
+        }
+        assert_eq!(prefix_in(&top, &inside), "crates/deep one/");
+    }
+
+    #[test]
+    fn prefix_in_asks_git_when_the_paths_do_not_say() {
+        let repo = repository();
+        let inside = repo.path().join("crates");
+        fs::create_dir_all(&inside).unwrap();
+        let elsewhere = TempDir::new().unwrap();
+
+        let within = prefix_in(elsewhere.path(), &inside);
+        let gone = prefix_in(repo.path(), &repo.path().join("gone"));
+
+        assert_eq!((within.as_str(), gone.as_str()), ("crates/", ""));
+    }
+
+    #[test]
+    fn files_at_names_the_files_of_a_commit_and_none_of_its_folders() {
+        let repo = repository();
+        fs::create_dir_all(repo.path().join("deep/folder")).unwrap();
+        fs::write(repo.path().join("deep/folder/file.txt"), "inner\n").unwrap();
+        run(repo.path(), &["add", "."]);
+        let commit = commit_file(repo.path(), "deep/kept.txt", "one\r\ntwo");
+        let paths = ["deep/kept.txt", "deep/folder", "kept.txt", "gone.txt", "*"];
+        let paths = paths.map(String::from);
+
+        let files = files_at(&repo.path().join("deep"), &commit, &paths).unwrap();
+        let unknown = files_at(repo.path(), &"1".repeat(40), &paths).unwrap();
+
+        let files = files.unwrap();
+        assert_eq!(
+            files.keys().collect::<Vec<_>>(),
+            ["deep/kept.txt", "kept.txt"]
+        );
+        let text = text_of(repo.path(), &files["deep/kept.txt"]).unwrap();
+        assert_eq!(text.as_deref(), Some("one\r\ntwo"));
+        assert_eq!(unknown, None);
+    }
+
+    #[test]
+    fn files_at_joins_the_answers_for_more_paths_than_one_command_takes() {
+        let repo = repository();
+        let commit = commit_file(repo.path(), "last.txt", "last");
+        let missing = (0..200).map(|at| format!("{at:0>200}"));
+        let mut paths = vec!["kept.txt".to_string()];
+        paths.extend(missing);
+        paths.push("last.txt".to_string());
+
+        let files = files_at(repo.path(), &commit, &paths).unwrap().unwrap();
+        let unknown = files_at(repo.path(), &"1".repeat(40), &paths).unwrap();
+
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["kept.txt", "last.txt"]);
+        assert_eq!(unknown, None);
+    }
+
+    #[test]
+    fn files_at_gives_no_file_for_no_paths() {
+        let repo = repository();
+
+        let files = files_at(repo.path(), "HEAD", &[]).unwrap();
+
+        assert_eq!(files, Some(BTreeMap::new()));
+    }
+
+    #[test]
+    fn is_full_id_takes_a_whole_id_and_no_name_that_can_move() {
+        let ids = ["a1".repeat(20), "0f".repeat(32)];
+        let names = ["HEAD".to_string(), "a1b2c3d".to_string(), "x".repeat(40)];
+
+        assert!(ids.iter().all(|id| is_full_id(id)));
+        assert!(!names.iter().any(|name| is_full_id(name)));
     }
 
     #[test]
@@ -1455,6 +1619,18 @@ mod tests {
 
         assert_eq!(point, started);
         assert_ne!(head(repo.path()).unwrap().unwrap(), started);
+    }
+
+    #[test]
+    fn branch_point_is_head_for_a_branch_whose_oldest_commit_has_no_parent() {
+        let repo = repository();
+        run(repo.path(), &["checkout", "--quiet", "--orphan", "alone"]);
+        commit_file(repo.path(), "one.txt", "one");
+        let head = commit_file(repo.path(), "two.txt", "two");
+
+        let point = branch_point(repo.path(), Some(&head)).unwrap();
+
+        assert_eq!(point, head);
     }
 
     #[test]

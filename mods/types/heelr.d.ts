@@ -91,6 +91,10 @@ reviewer_title: string | null,
  */
 run: string | null, 
 /**
+ * The run whose review a reviewer or a verifier works on. Only [`report`] sets it.
+ */
+reviews: string | null, 
+/**
  * What the worker last reported about its run with `heelr run status`.
  */
 progress: Progress | null, 
@@ -1026,10 +1030,14 @@ snapshot: string, files: Array<DiffFile>,
 threads: Array<Thread>, 
 /**
  * The reviewers Heelr started for the round that haven't said they're done, so the
- * round's findings aren't all in yet. A reviewer that ended before it finished stays
- * here, because it never read the whole round.
+ * round's findings aren't all in yet.
  */
 reading: Array<Reviewer>, 
+/**
+ * The reviewers of the round whose terminal ended before they finished it, so nobody reads it
+ * for them. `Diff::ask` moves them here from `reading`.
+ */
+ended: Array<Reviewer>, 
 /**
  * The reviewers that read the round and said they're done, in the order the round
  * started them.
