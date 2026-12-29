@@ -490,6 +490,11 @@ pub fn start_with(
         unchanged.outcome = Outcome::Unchanged;
         return Ok(unchanged);
     }
+    // A first round reads what changed as it opens, and a later one once it's open.
+    let (first, later) = match last {
+        None => (Some(changed), None),
+        Some(last) => (None, Some((last, changed))),
+    };
     let (round, files) = open(
         space,
         space_id,
@@ -500,10 +505,10 @@ pub fn start_with(
         (base, base_from),
         (frozen, head),
         included,
-        last.is_none().then(|| changed.clone()),
+        first,
     )?;
-    let since_last = last
-        .map(|last| round.changed_since_among(last, changed))
+    let since_last = later
+        .map(|(last, changed)| round.changed_since_among(last, changed))
         .transpose()?;
     Ok(report(Outcome::Opened, Some(round), files, since_last))
 }
