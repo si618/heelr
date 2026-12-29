@@ -141,5 +141,5 @@ The `review-heelr-skill` skill, in `.agents/skills/review-heelr-skill/`, has an 
 The `test-heelr-demo` skill, in `.agents/skills/test-heelr-demo/`, has an agent use the fake demo in a sample window as the engineer would, with clicks and keys, and report what's wrong. It has a checklist for each scenario and the scripts they need, which use only Node and what [A sample window](#a-sample-window) needs. Written on 2026-12-28, after such a test found faults that no other test covers.
 
 - **Every agent is fake.** The skill's `sample.mjs start` puts the fake agent in all of Heelr's templates, so a space that isn't a demo starts no model either.
-- **A space of its own shows what the demo can't.** A demo with fake agents reads no setting, and lets its drover act as the engineer. So the script starts another space for a review with no rounds left, a decision the drover records, and a very large change.
+- **A space of its own shows what the demo can't.** A demo with fake agents reads no setting, and lets its drover act as the engineer. So the script starts another space for a review with no rounds left, a finding no verifier judged, a decision the drover records, and a very large change.
 - **A pull request comes from a stand-in,** the `fake` provider that `REAVR_FAKE` names.

@@ -17,8 +17,9 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
   run [--drover <space>] [--in <run>] -- <command>...
                              run a command in the sample, as a space's drover, or in the
                              folder of a demo's run or of a lab
-  lab <space> [--finds] [--rounds <n>] [--files <n>] [--lines <n>]
-                             start a space with one run, and play its review
+  lab <space> [--finds] [--unverified] [--rounds <n>] [--files <n>] [--lines <n>]
+                             start a space with one run, and play its review: a finding to
+                             fix in each round, and one in round 1 that no verifier judges
   pr [--files <n>]           open a pull request of a stand-in for GitHub
   look light|dark            change the app's colours
   links                      print each link the app opened
@@ -124,14 +125,15 @@ class Sample {
   /** Whether the watcher still has news to make of a review the engineer sent or approved. */
   untold(space) {
     const inbox = this.log(space, /^inbox\.jsonl$/);
-    const told = inbox.filter((it) => it.kind === "told");
     // The watcher records that it told a verdict just before it writes the news.
-    if (told.some((it) => Date.now() - it.at < 2000)) return true;
-    const same = (one, other) =>
-      one.worktree === other.worktree && one.submission === other.submission;
-    return inbox.some(
-      (it) => it.kind === "decided" && !told.some((by) => same(it, by)),
-    );
+    const untold = new Set();
+    for (const { kind, worktree, submission, at } of inbox) {
+      const id = `${worktree} ${submission}`;
+      // A failed send gives its id back, so only a told line after the decided one counts.
+      if (kind === "decided") untold.add(id);
+      if (kind === "told" && Date.now() - at >= 2000) untold.delete(id);
+    }
+    return untold.size > 0;
   }
 
   /** The latest news of each run of a space, once each of `runs` waits or is over. */
@@ -346,21 +348,20 @@ const commands = {
     const ready = scenario(`${space}-drover`, [{ say: "Ready." }]);
     sample.run("hc", ["send", drover.address, `Play ${ready}`]);
     const finds = rest.includes("--finds");
+    const unverified = rest.includes("--unverified");
+    const review = (...args) => ({ run: ["heelr", "review", ...args] });
+    // The one that no verifier judges comes after round 1's other, and takes the next id.
+    const id = (round) => `F${unverified && round > 1 ? round + 1 : round}`;
+    const found = (file, claim) => {
+      const at = ["--file", `src/part-1/${file}.ts`, "--line", "1"];
+      const why = ["--summary", claim, "--scenario", "A caller gets it."];
+      return review("finding", ...at, "--severity", "must", ...why);
+    };
     const deliver = { run: ["heelr", "run", "deliver", "made the change"] };
     const fixes = Array.from({ length: finds ? rounds : 0 }, (_, at) => [
       "wait_for_message",
       { append: { path: "README.md", text: `fix ${at + 1}\n` } },
-      {
-        run: [
-          "heelr",
-          "review",
-          "reply",
-          `F${at + 1}`,
-          "--fixed",
-          "--note",
-          "fixed it",
-        ],
-      },
+      review("reply", id(at + 1), "--fixed", "--note", "fixed it"),
       deliver,
     ]);
     const brief = scenario(space, [
@@ -371,55 +372,27 @@ const commands = {
     const start = ["run", "start", "work", "--brief", brief, "--space", space];
     sample.run("heelr", start, { cwd: work });
     const played = new Set();
+    let round = 0;
     const [news] = await sample.until("the review", 55, () => {
       for (const it of sample.terminals(space, "reviewer", "verifier")) {
         if (played.has(it.address) || it.status !== "idle") continue;
-        const round = [...played].filter((told) => told.startsWith("F")).length;
         played.add(it.address);
         const steps = [];
         if (it.role === "verifier") {
-          steps.push({
-            run: [
-              "heelr",
-              "review",
-              "vote",
-              `F${round}`,
-              "--real",
-              "--reason",
-              "it fails",
-            ],
-          });
+          steps.push({ say: "I judge what I can." });
+          if (finds)
+            steps.push(review("vote", id(round), "--real", "--reason", "true"));
         } else {
-          if (finds && it.reviewer === "standards") {
-            played.add(`F${round + 1}`);
-            const says = [
-              "--severity",
-              "must",
-              "--summary",
-              "The value is wrong.",
-              "--scenario",
-              "A caller gets it.",
-            ];
-            steps.push({
-              run: [
-                "heelr",
-                "review",
-                "finding",
-                "--file",
-                "src/part-1/file-1.ts",
-                "--line",
-                "1",
-                ...says,
-              ],
-            });
+          if (it.reviewer === "standards") {
+            round += 1;
+            if (finds) steps.push(found("file-1", "The value is wrong."));
+            if (unverified && round === 1)
+              steps.push(found("file-2", "The name is wrong."));
           }
-          steps.push({ run: ["heelr", "review", "done"] });
+          steps.push(review("done"));
         }
-        sample.run("hc", [
-          "send",
-          it.address,
-          `Play ${scenario(`${space}-${it.address}`, steps)}`,
-        ]);
+        const plays = scenario(`${space}-${it.address}`, steps);
+        sample.run("hc", ["send", it.address, `Play ${plays}`]);
       }
       return sample.settled(space, ["work"]);
     });

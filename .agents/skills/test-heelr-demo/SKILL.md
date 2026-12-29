@@ -54,6 +54,7 @@ Run `demo` and `wait`, then click `review` on `alpha`.
 
 - [ ] The header says what waits, and `F2` is under `To decide`. `F3` is under `Marked fixed by the worker`.
 - [ ] `n` marks `F2`. `f` decides it, and `Finish review` counts 1. The mark stays, because no other thread is left to decide. `u` takes it back.
+- [ ] `l` leaves `F2` instead. A click on `Don't raise this kind again in this run` ticks it, and the finding's words show under it, with `Edit` beside the tick. Another click takes the tick off.
 - [ ] `f` again, then `Edit note`, type a note, and `Ctrl+Enter`: the note is in the thread.
 - [ ] `a` on `F3`, type a question, `Ctrl+Enter`: the thread waits, then shows the fake agent's apology.
 - [ ] Drag over three lines of `alpha.txt`, type, and `Ctrl+Enter`: a comment stands under the last line, and in the list.
@@ -78,15 +79,19 @@ node $S/sample.mjs run $F --drover lab-1 --in lab-1 -- heelr review decide F1 --
 Run `demo`. Before the first round starts, about 20 seconds later, put a file named `.env` and one over 1 MiB in `$F/state/heelr/demo/alpha`. When `run -- heelr status --space heelr-demo-fake` lists `alpha`'s adversarial reviewer, end it with `run -- hc kill <its address>`. Then `wait`.
 
 - [ ] `alpha` says `needs you`, that the reviewer ended before it finished, and names both files and why each is held back.
-- [ ] The review's header and foot agree with the panel, and `beta` still gets to `ready`.
+- [ ] After 30 seconds, the review's header says that the reviewer ended before it finished, and to send a fix or approve. The foot names the files, and `beta` still gets to `ready`.
+- [ ] **No verifier judged it:** `lab $F lab-3 --unverified` ends as `review-stopped`, and never `ready`. The panel says `no verifier judged F1`. After 30 seconds, the header says `1 for you to decide, because no verifier judged it`.
+- [ ] **The same with no rounds left:** a lab with `--finds --unverified --rounds 1`. The header says `2 for you to decide, 1 of them because no verifier judged it`. After `Leave it` on `F1`, the run still says `needs you`, and `Finish review` warns that `F2` is not verified yet.
+- [ ] **Settled in an earlier round:** a lab with `--finds --unverified --rounds 2`. Leave `F2` and approve. `The whole change` then says `Settled: 2 in round 1`.
 - [ ] **No rounds left:** a new lab with `--finds --rounds 1` ends as `review-stopped`. The panel, the review, and `heelr status` agree on what's yours to decide. `Fix it` and `Ctrl+Enter` in the finish list start another round, whose reviewers then wait, because no script plays them.
 
 ## 5. Interruptions
 
-Use `lab-1`, because a demo refuses `heelr up`. Take a shot after each command.
+Use `lab-1`, and take a shot after each command.
 
 - [ ] `heelr pause --space lab-1`: the panel says `paused` and what to run. `heelr resume --space lab-1` takes it away.
 - [ ] `heelr down --space lab-1 --no-reflect`, then `heelr up --space lab-1`: the drover and the worker keep their terminals, and the review keeps its decisions.
+- [ ] In the demo, `heelr down --space heelr-demo-fake --no-reflect`, then `heelr up --space heelr-demo-fake`: the watcher starts again, and the drover stays the same.
 - [ ] In the demo, `run -- hc kill` the terminal whose role is `watch`, as `heelr status` lists it: another replaces it within 20 seconds, and no news is lost or told twice.
 - [ ] `release` lets the drover go on. It then reads the news it missed.
 
@@ -96,7 +101,8 @@ Use `lab-1`, because a demo refuses `heelr up`. Take a shot after each command.
 - [ ] A button's bolder letter presses it. `o` in Help adds `https://heelr.dev` to what `links` prints.
 - [ ] Doctor's warnings are only the sample's: `heelr` isn't in `~/.local/bin`, it has no stamp, and the templates are fake. `draft_wait` might be the fourth.
 - [ ] After `look light`, the review, the panel, and each dialog can be read. Then `look dark`.
-- [ ] At `size 900 700`, after `run -- herdr-app do window.maximize`, the panel, the review, and two dialogs still fit. Maximise again after.
+- [ ] At `size 900 700`, after `run -- herdr-app do window.maximize`, the panel, the review, and two dialogs still fit. The buttons in the review's header and in a thread go to the next row, and each can be clicked. Maximise again after.
+- [ ] From `The whole change`, `j` shows the first file, then the next, and `k` goes back. With text in `Filter the files`, both go only to the files it keeps.
 - [ ] Do checklist 2 on `beta` with keys alone once its review is open, except the click on `Finish review`, which no key opens yet. No key does something other than Help says.
 
 ## 7. Larger work
