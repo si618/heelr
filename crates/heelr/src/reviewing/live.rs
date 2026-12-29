@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::agents::{ReviewRole, named};
 use crate::error::Error;
 use crate::findings::Reviewer;
-use crate::hc::{Hc, SPACE_LABEL};
+use crate::hc::{Hc, SPACE_LABEL, is_not_found};
 
 /// What one of a review's agents works on, as its terminal's labels say.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,8 +40,8 @@ impl FromIterator<WorksOn> for Live {
 }
 
 impl Live {
-    /// The live agents of the review of `worktree` in the space with the id `space`. It lists the
-    /// review and not the space, because a pane asks every few seconds.
+    /// The live agents of the review of `worktree` in the space with the id `space`, from a listing
+    /// of the review alone. A terminal that `hc rm` removed after the listing isn't live.
     ///
     /// # Errors
     ///
@@ -49,7 +49,10 @@ impl Live {
     pub fn of_review(hc: &impl Hc, space: &str, worktree: &str) -> Result<Self, Error> {
         let mut agents = Vec::new();
         for listed in hc.review_terminals(worktree)? {
-            let detail = hc.terminal(&listed.address)?;
+            let detail = match hc.terminal(&listed.address) {
+                Err(error) if is_not_found(&error) => continue,
+                read => read?,
+            };
             if !detail.is_finished() && detail.has_label(SPACE_LABEL, space) {
                 agents.extend(WorksOn::of(&detail.labels));
             }
@@ -203,22 +206,43 @@ mod tests {
     }
 
     #[test]
-    fn a_reviewer_that_ends_after_the_listing_has_ended_and_one_removed_reads_until_the_next() {
+    fn a_reviewer_that_ends_or_is_removed_after_the_listing_has_ended() {
         let (_state, repo, space) = reviewer_done_first();
         let mut over = securing(&repo);
         over.terminals.last_mut().unwrap().state = Some("finished".to_string());
         let mut removed = securing(&repo);
         removed.removed_after_listing.push("t7".to_string());
 
-        let of_over = line(&over, &space, &repo);
-        let of_removed = line(&removed, &space, &repo);
+        for hc in [over, removed] {
+            let line = line(&hc, &space, &repo);
 
-        assert!(
-            of_over.starts_with("the security reviewer ended"),
-            "{of_over}"
-        );
+            assert!(line.starts_with("the security reviewer ended"), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_terminal_removed_in_another_space_does_not_hide_that_a_reviewer_ended() {
+        let (_state, repo, space) = reviewer_done_first();
+        let mut hc = in_a_busy_space(&repo);
+        hc.terminals.retain(|terminal| terminal.address != "t7");
+        hc.removed_after_listing.push("t9".to_string());
+
+        let line = line(&hc, &space, &repo);
+
+        assert_eq!(*hc.got.borrow(), ["t9"]);
+        assert!(line.starts_with("the security reviewer ended"), "{line}");
+    }
+
+    #[test]
+    fn a_reviewer_reads_on_when_hc_cannot_describe_its_terminal() {
+        let (_state, repo, space) = reviewer_done_first();
+        let hc = securing(&repo);
+        hc.refuse_get.set(true);
+
+        let line = line(&hc, &space, &repo);
+
         assert_eq!(
-            of_removed,
+            line,
             "the security reviewer is still reading · 1 found so far"
         );
     }
