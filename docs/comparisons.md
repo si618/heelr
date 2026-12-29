@@ -381,14 +381,14 @@ Power Tools and Heelr are both mods for the Herdr app, and both put a diff of an
 
 [The Elephant-Goldfish Model](https://egm.dev/) names what this design depends on. An elephant is the assistant that holds the whole conversation. A goldfish is a fresh reader that has only the written document, and so reports what the document leaves out. The model reviews a plan before it's built, has the person decide what changes, and repeats until two rounds find nothing serious, or five rounds pass.
 
-| The model                                        | Heelr                                                                                                                                                               |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The elephant drafts with the whole conversation  | The drover plans the route and writes each brief                                                                                                                    |
-| The written plan is all a reviewer reads         | The brief is all a worker and a reviewer are given. Both are goldfish                                                                                               |
-| Fresh reviewers report what's missing or unclear | Heelr's reviewers are fresh, and report defects in the code. A fresh reviewer of each brief is designed and not built                                               |
-| The person checks the findings and decides       | The engineer holds the gate. With `"fix": "worker"` a worker fixes what it must first, which the model leaves to the person. `"fix": "engineer"` is the model's way |
-| Stops after two clean rounds, or five            | Stops at one clean round, or after three. `review.clean_rounds` and `review.rounds` set both, so `2` and `5` give the model's rule                                  |
-| A drift report compares documents with the code  | Heelr has none. Branch health compares a branch with its upstream                                                                                                   |
+| The model                                        | Heelr                                                                                                                                                                                                 |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The elephant drafts with the whole conversation  | The drover plans the route and writes each brief                                                                                                                                                      |
+| The written plan is all a reviewer reads         | The brief is all a worker and a reviewer are given. Both are goldfish                                                                                                                                 |
+| Fresh reviewers report what's missing or unclear | Heelr's reviewers are fresh, and report defects in the code. A fresh reviewer of each brief is designed and not built                                                                                 |
+| The person checks the findings and decides       | The engineer holds the gate. A worker first fixes the confirmed findings of `should` or `must`, which the model leaves to the person. `"fix": "engineer"`, designed and not built, is the model's way |
+| Stops after two clean rounds, or five            | Stops at one clean round, or after three. `review.clean_rounds` and `review.rounds` set both, so `2` and `5` give the model's rule                                                                    |
+| A drift report compares documents with the code  | Heelr has none. Branch health compares a branch with its upstream                                                                                                                                     |
 
 The model shows one gap. A brief that a fresh reviewer can't follow is a brief a fresh worker can't follow, and Heelr finds that out only after the worker has built the wrong thing. So the design gives a brief a read of its own, and none of it is built:
 
