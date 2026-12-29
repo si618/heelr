@@ -35,6 +35,10 @@ careful_nightly := "nightly-2026-12-14"
 # run against. Move it on with herdr-core's releases.
 hc_version := "0.1.23"
 
+# What picks the first half's tests in `just test-half`: these modules start half the git processes.
+# docs/testing.md, "The two halves on Windows", says how to choose them again.
+first_half := "reviewing:: review:: reviewer::"
+
 # What Prettier formats.
 prettier_files := '"**/*.{md,json,jsonc,yml,yaml,css,js,mjs}"'
 
@@ -246,6 +250,26 @@ test: && _test-js
     # programs of the crate whose tests it runs.
     cargo build --workspace --locked
     cargo test --workspace --locked
+
+# Run the `first` or the `second` half of what test runs, as CI does on two Windows machines at once
+test-half half:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The second half skips the names the first one runs, so each test is in one half alone.
+    case "$1" in
+        first)
+            cargo test --workspace --locked --lib --bins -- {{ first_half }}
+            just _test-js
+            ;;
+        second)
+            cargo test --workspace --locked --lib --bins -- {{ prepend("--skip=", first_half) }}
+            # The rest of the Rust tests that test runs.
+            cargo build --workspace --locked
+            cargo test --workspace --locked --test "*"
+            cargo test --workspace --locked --doc
+            ;;
+        *) echo "test-half: name a half, first or second, and not $1" >&2; exit 1 ;;
+    esac
 
 # Run the tests that need no `hc`: test without the integration tests, for a machine without `hc`
 test-unit: && _test-js
@@ -481,6 +505,9 @@ check-mods app="":
 sample-window folder action="start":
     #!/usr/bin/env bash
     set -euo pipefail
+    # Any of these, as a git hook sets, would point the sample's git at the caller's repository.
+    git_variables="$(git rev-parse --local-env-vars | tr '\n' ' ')"
+    unset $git_variables
     fail() { echo "sample-window: $1" >&2; exit 1; }
     [ "$(uname -s)" = Linux ] || fail "it runs on Linux only, because it needs Weston's headless display"
     [ -n "$1" ] || fail "name a folder"
@@ -561,7 +588,11 @@ sample-window folder action="start":
     mkdir -p "$folder"/{app,bin,config,state}
     echo "$session" > "$mark"
     printf '#!/bin/sh\necho "claude is a stub in a sample window" >&2\nexit 1\n' > "$folder/bin/claude"
-    chmod +x "$folder/bin/claude"
+    # Replaces your own git settings, which can sign commits with a key the sample doesn't have.
+    printf '[user]\n\tname = Ada Example\n\temail = ada@example.com\n[commit]\n\tgpgSign = false\n[tag]\n\tgpgSign = false\n' > "$folder/gitconfig"
+    # The app opens a link with xdg-open, which would show it on your desktop.
+    printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> %q\n' "$folder/opened" > "$folder/bin/xdg-open"
+    chmod +x "$folder/bin/claude" "$folder/bin/xdg-open"
     # install-templates puts hc's folder first on a terminal's PATH, so hc sits beside the stub.
     ln -sf "$(command -v hc)" "$folder/bin/hc"
     [ -e "$folder/app/settings.json" ] || echo '{ "telemetry": false, "sounds": { "enabled": false } }' > "$folder/app/settings.json"
@@ -569,11 +600,15 @@ sample-window folder action="start":
     # Your own shell's start files put ~/.local/bin first on PATH, so a terminal gets /bin/sh.
     # herdr-core drops HEELR_STATE and HEELR_CONFIG, so both are where the XDG folders put them.
     {
+        echo "unset $git_variables"
         echo "unset HC_TERMINAL_ID HC_SCOPE HC_TERMINAL_SOCKET HC_SOCKET HEELR_HC REAVR_STATE WAYLAND_DISPLAY DISPLAY"
         printf 'export %s=%q\n' HC_SESSION "$session" HERDR_APP_HOME "$folder/app" \
             XDG_CONFIG_HOME "$folder/config" XDG_STATE_HOME "$folder/state" \
             HEELR_CONFIG "$folder/config/heelr" HEELR_STATE "$folder/state/heelr" \
+            GIT_CONFIG_GLOBAL "$folder/gitconfig" \
             POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD true SHELL /bin/sh ENV "$folder/shell"
+        # `heelr pr` then reads a pull request from this folder, and never from GitHub.
+        printf 'export REAVR_FAKE=%q\n' "$folder/github"
         printf 'export PATH=%q:%q:"$PATH"\n' "$(pwd)/target/debug" "$folder/bin"
     } > "$folder/env"
     just install-mods "$folder/app"

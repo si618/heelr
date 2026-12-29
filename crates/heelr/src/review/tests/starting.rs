@@ -177,6 +177,7 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
             Some(head.clone()),
         ),
         Vec::new(),
+        None,
     );
 
     assert_matches!(error_of(&second), Some(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree);
