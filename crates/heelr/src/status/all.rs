@@ -56,7 +56,13 @@ impl All {
 ///
 /// Returns the error `hc` reports when it can't list the terminals or describe one, and an
 /// I/O error when the state folder's spaces can't be listed.
-pub fn all(hc: &impl Hc, root: &Path, news_days: u32, at: u64) -> anyhow::Result<All> {
+pub fn all(
+    hc: &impl Hc,
+    root: &Path,
+    settings: Option<&Path>,
+    news_days: u32,
+    at: u64,
+) -> anyhow::Result<All> {
     let mut found = by_space(seen_everywhere(hc)?);
     for space in with_state(root)? {
         found.entry(space).or_default();
@@ -67,7 +73,7 @@ pub fn all(hc: &impl Hc, root: &Path, news_days: u32, at: u64) -> anyhow::Result
             let live = seen.iter().any(is_of_a_herd);
             let name = seen.iter().find_map(|seen| seen.detail.space_name());
             let read = gather_from(hc, root, &space, seen)
-                .and_then(|gathered| report_of(hc, root, gathered, news_days, at));
+                .and_then(|gathered| report_of(hc, root, gathered, settings, news_days, at));
             match read {
                 Ok(report) => (live || !report.inbox.is_empty()).then_some(report),
                 Err(error) => live.then(|| unread(space, name, &error)),
@@ -207,7 +213,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let hc = three_spaces();
 
-        let all = all(&hc, state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), None, 7, 9).unwrap();
 
         assert_eq!(ids(&all), ["sp1", "sp2"]);
         assert_eq!(hc.listings.get(), 1);
@@ -220,7 +226,7 @@ mod tests {
         let hc = three_spaces();
         fail_a_run(state.path(), "sp1");
 
-        let all = all(&hc, state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), None, 7, 9).unwrap();
 
         let alone = |space| super::super::report(&hc, state.path(), Some(space), 7, 9).unwrap();
         assert_eq!(all.spaces, [alone("sp1"), alone("sp2")]);
@@ -232,7 +238,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let hc = three_spaces();
 
-        let all = all(&hc, state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), None, 7, 9).unwrap();
 
         assert!(hc.programs.borrow().is_empty());
         assert_eq!(all.spaces[0].watcher, None);
@@ -246,7 +252,7 @@ mod tests {
         let quiet = Space::new(state.path(), "quiet").unwrap().news();
         quiet.append(&news("over", Kind::Done, 5)).unwrap();
 
-        let all = all(&FakeHc::default(), state.path(), 7, 9).unwrap();
+        let all = all(&FakeHc::default(), state.path(), None, 7, 9).unwrap();
 
         assert_eq!(ids(&all), ["closed"]);
         assert_eq!(all.spaces[0].inbox[0].why, Why::Failed);
@@ -263,7 +269,7 @@ mod tests {
             ..FakeHc::default()
         };
 
-        let all = all(&hc, state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), None, 7, 9).unwrap();
 
         assert!(all.spaces.is_empty(), "{all:?}");
     }
@@ -282,7 +288,7 @@ mod tests {
         // The pointer sends this to the demo's state.
         fail_a_run(state.path(), "sp1");
 
-        let all = all(&FakeHc::default(), state.path(), 7, 9).unwrap();
+        let all = all(&FakeHc::default(), state.path(), None, 7, 9).unwrap();
 
         assert_eq!(ids(&all), Vec::<&str>::new());
     }
@@ -294,7 +300,7 @@ mod tests {
         let labels = [(WATCHED_LABEL, "sp2"), (ROLE_LABEL, "watch")];
         hc.terminals.push(terminal("t5", &labels));
 
-        let all = all(&hc, state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), None, 7, 9).unwrap();
 
         assert_eq!(ids(&all), ["sp1", "sp2"]);
         assert_eq!(all.spaces[1].state, State::Up, "a watcher keeps it up");
@@ -309,7 +315,7 @@ mod tests {
             ..three_spaces()
         };
 
-        let all = all(&hc, state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), None, 7, 9).unwrap();
 
         assert_eq!(ids(&all), ["sp1"]);
     }
@@ -324,7 +330,7 @@ mod tests {
         let shown = ("where".to_string(), "Docs / 1".to_string());
         hc.terminals[0].labels.extend([shown]);
 
-        let all = all(&hc, state.path(), 7, 9).unwrap();
+        let all = all(&hc, state.path(), None, 7, 9).unwrap();
 
         assert_eq!(ids(&all), ["sp1", "sp2"]);
         assert_eq!(all.spaces[0].space_name.as_deref(), Some("Docs"));
@@ -339,7 +345,7 @@ mod tests {
         let log = Space::new(state.path(), "closed").unwrap().news();
         fs::create_dir_all(log.path()).unwrap();
 
-        let all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+        let all = all(&three_spaces(), state.path(), None, 7, 9).unwrap();
 
         assert_eq!(ids(&all), ["sp1", "sp2"]);
     }
@@ -356,7 +362,7 @@ mod tests {
             log.append(&news(run, kind, 5)).unwrap();
         }
 
-        let all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+        let all = all(&three_spaces(), state.path(), None, 7, 9).unwrap();
 
         let told = all.spaces[0].terminals[1].review_news.as_ref();
         assert_eq!(told.map(|told| told.label), Some("in review"));
@@ -370,7 +376,7 @@ mod tests {
             for kind in kinds {
                 log.append(&news("fix-anchors", *kind, 5)).unwrap();
             }
-            let mut all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+            let mut all = all(&three_spaces(), state.path(), None, 7, 9).unwrap();
             let told = all.spaces[0].terminals.remove(1).review_news;
             told.map(|told| told.news.kind)
         };
@@ -410,7 +416,7 @@ mod tests {
         for progress in reported {
             space.progress().append(progress).unwrap();
         }
-        let mut all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+        let mut all = all(&three_spaces(), state.path(), None, 7, 9).unwrap();
         let told = all.spaces[0].terminals.remove(1).review_news;
         told.map(|told| told.news.kind)
     }
@@ -464,7 +470,7 @@ mod tests {
     #[test]
     fn to_text_separates_the_spaces_and_says_what_waits_and_what_failed() {
         let state = tempfile::tempdir().unwrap();
-        let mut all = all(&three_spaces(), state.path(), 7, 9).unwrap();
+        let mut all = all(&three_spaces(), state.path(), None, 7, 9).unwrap();
         all.spaces.push(unread(
             "sp9".to_string(),
             Some("Docs".to_string()),
@@ -486,7 +492,7 @@ mod tests {
     fn to_text_says_when_there_is_no_space() {
         let state = tempfile::tempdir().unwrap();
 
-        let all = all(&FakeHc::default(), state.path(), 7, 9).unwrap();
+        let all = all(&FakeHc::default(), state.path(), None, 7, 9).unwrap();
 
         assert_eq!(
             all.to_text(),

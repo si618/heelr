@@ -70,7 +70,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the security reviewer of round 1 ended before it finished"
+                "the security reviewer of round 1 ended before it finished, and no verifier judged F1"
             )
         );
     }

@@ -246,6 +246,8 @@ mod tests {
     use super::super::fixture::*;
     use super::super::{Close, Closed, ReviewRole, of_run, retry};
     use super::*;
+    use crate::decisions::Action;
+    use crate::findings::fixture::reply_as_asked;
     use crate::findings::{Proposal, Report, Reviewer};
     use crate::git;
     use crate::git::fixture::repository;
@@ -254,6 +256,7 @@ mod tests {
     use crate::review;
     use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
     use crate::state::write_whole;
+    use crate::threads::fixture::{decide, log};
     use std::collections::BTreeSet;
 
     #[test]
@@ -1160,16 +1163,20 @@ mod tests {
         assert_eq!(rounds_of(&space, &repo).len(), 1);
     }
 
+    /// A finding on `line` that a run is ready with, whatever a verifier says of it.
+    fn minor(line: u32) -> Report {
+        Report {
+            severity: findings::Severity::Consider,
+            ..on_line(line)
+        }
+    }
+
     #[test]
     fn turn_ended_counts_the_findings_that_stand_when_none_is_to_fix() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
-        let minor = Report {
-            severity: findings::Severity::Consider,
-            ..on_line(1)
-        };
-        findings::record(&space, repo.path(), None, minor, 2).unwrap();
-        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::record(&space, repo.path(), None, minor(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, minor(2), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
@@ -1220,7 +1227,7 @@ mod tests {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
         findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
-        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::record(&space, repo.path(), None, minor(2), 2).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::fixture::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
@@ -1444,6 +1451,198 @@ mod tests {
 
         assert_eq!(included, [None, Some(Close::Ready)]);
         assert_eq!(held, [None, Some(Close::Ready)]);
+    }
+
+    /// How the review of a round that nobody verified ends, once an included file's round found
+    /// nothing. Round 1 found F1, of `severity`, and the engineer made `decision` on it.
+    fn ends_unverified(severity: findings::Severity, decision: Option<Action>) -> Option<Closed> {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let found = Report {
+            severity,
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, found, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        if let Some(action) = decision {
+            decide(&space, &repo, "F1", action);
+        }
+        include_and_find_nothing(&space, &repo, 5);
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6).closed
+    }
+
+    #[test]
+    fn turn_ended_stops_for_what_an_earlier_round_found_and_nobody_verified() {
+        use findings::Severity::{Consider, Must, Should};
+
+        let stopped = closed(
+            Close::Stopped,
+            "round 2 found nothing to fix, 1 finding still open, and no verifier judged F1",
+        );
+        assert_eq!(ends_unverified(Must, None), stopped);
+        assert_eq!(ends_unverified(Should, None), stopped);
+        let close = |ended: Option<Closed>| ended.map(|it| it.close);
+        assert_eq!(close(ends_unverified(Consider, None)), Some(Close::Ready));
+        let left = ends_unverified(Must, Some(Action::Leave));
+        assert_eq!(close(left), Some(Close::Ready));
+    }
+
+    #[test]
+    fn turn_ended_stops_for_what_nobody_verified_and_the_engineer_only_asked_about() {
+        let asked = r#"{"record":"follow-up","on":"F1","at":4,"body":"Is it real?","asked":true}"#;
+        let ends = |handled: &dyn Fn(&Space, &TempDir)| {
+            let (_state, repo, space) = reviewed();
+            deliver(&space, Some(repo.path()));
+            findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+            findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+            log(&space, &repo, &[asked]);
+            handled(&space, &repo);
+            include_and_find_nothing(&space, &repo, 9);
+            let ended = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 10);
+            let shown = review::show(&space, "sp1", repo.path()).unwrap();
+            (ended.closed, shown.standing.unwrap().line)
+        };
+        let answers = |space: &Space, repo: &TempDir| {
+            let says = Proposal::Answered;
+            reply_as_asked(space, repo.path(), "F1", says, "it is", 5).unwrap();
+        };
+
+        let stopped = closed(
+            Close::Stopped,
+            "round 2 found nothing to fix, 1 finding still open, and no verifier judged F1",
+        );
+        let decides = "1 for you to decide, because no verifier judged it";
+        let waits = format!("your question has no answer yet · {decides}");
+        assert_eq!(ends(&|_, _| ()), (stopped.clone(), waits.clone()));
+        assert_eq!(ends(&answers), (stopped, decides.to_string()));
+        let leaves = |space: &Space, repo: &TempDir| {
+            let told = r#"{"record":"decision","on":"F1","at":8,"action":"leave","relayed":{"round":1,"passed_on":true}}"#;
+            log(space, repo, &[told]);
+        };
+        let asks_again = |space: &Space, repo: &TempDir| {
+            leaves(space, repo);
+            log(space, repo, &[&asked.replace("\"at\":4", "\"at\":9")]);
+        };
+        let (left, line) = ends(&leaves);
+        assert_eq!(left.unwrap().close, Close::Ready);
+        assert_eq!(
+            line,
+            "your question has no answer yet · nothing for you to decide"
+        );
+        let (asked_again, line) = ends(&asks_again);
+        assert_eq!(asked_again.unwrap().close, Close::Stopped);
+        assert_eq!(line, waits);
+    }
+
+    /// How the review ends, and its line, when the worker marks F1 fixed with nobody asking. F1 is of
+    /// `severity`, nobody verified it, and `decides` runs after the mark.
+    fn ends_marked(
+        severity: findings::Severity,
+        decides: impl Fn(&Space, &TempDir),
+    ) -> (Closed, String) {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let found = Report {
+            severity,
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, found, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        let fixed = Proposal::Fixed;
+        crate::replies::reply(&space, repo.path(), "F1", fixed, "covered", None, 5).unwrap();
+        decides(&space, &repo);
+        include_and_find_nothing(&space, &repo, 9);
+        let ended = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 10);
+        let shown = review::show(&space, "sp1", repo.path()).unwrap();
+        (ended.closed.unwrap(), shown.standing.unwrap().line)
+    }
+
+    #[test]
+    fn turn_ended_stops_for_what_nobody_verified_and_the_worker_only_marked_fixed() {
+        use findings::Severity::{Consider, Must, Should};
+
+        for severity in [Must, Should] {
+            let (closed, line) = ends_marked(severity, |_, _| ());
+
+            assert_eq!(closed.close, Close::Stopped);
+            assert_eq!(
+                closed.detail,
+                "round 2 found nothing to fix, 1 finding marked fixed by its worker, and no verifier judged F1"
+            );
+            assert_eq!(
+                line,
+                "1 marked fixed by the worker, for you to decide because no verifier judged it"
+            );
+        }
+        let (closed, line) = ends_marked(Consider, |_, _| ());
+        assert_eq!(closed.close, Close::Ready);
+        assert_eq!(
+            line,
+            "1 marked fixed by the worker · nothing for you to decide"
+        );
+    }
+
+    #[test]
+    fn turn_ended_is_ready_once_the_engineer_decides_what_the_worker_marked_fixed() {
+        let must = findings::Severity::Must;
+        let left = r#"{"record":"decision","on":"F1","at":8,"action":"leave","relayed":{"round":1,"passed_on":true}}"#;
+
+        let (waits, _) = ends_marked(must, |space, repo| {
+            decide(space, repo, "F1", Action::Leave);
+        });
+        let (sent, line) = ends_marked(must, |space, repo| log(space, repo, &[left]));
+
+        assert_eq!(waits.close, Close::Ready);
+        assert_eq!(sent.close, Close::Ready);
+        assert_eq!(line, "nothing for you to decide");
+    }
+
+    #[test]
+    fn turn_ended_counts_once_what_a_verifier_could_not_tell_beside_what_nobody_verified() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        findings::fixture::cant_tell(&space, repo.path(), "F2", "run it", 4);
+        include_and_find_nothing(&space, &repo, 5);
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "round 2 found nothing to fix, 2 findings still open, 1 of them for the engineer to decide because a verifier couldn't tell, and no verifier judged F1"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_says_what_the_worker_declined_beside_what_nobody_verified() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        next_round(&space, &repo, 4);
+        findings::record(&space, repo.path(), None, on_line(2), 5).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 2), "brief").unwrap();
+        findings::fixture::vote(&space, repo.path(), "F2", true, "traced it", false, 6).unwrap();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        let declines = Proposal::Wontfix;
+        reply_as_asked(&space, repo.path(), "F2", declines, "it's read", 10).unwrap();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "round 2 has nothing left for its worker to fix, 2 findings still open, and no verifier judged F1"
+            )
+        );
     }
 
     #[test]

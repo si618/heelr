@@ -36,7 +36,7 @@ heelr state      # what the state folder holds, for finding why something went w
 
 `(this terminal)` is you. A status is the one `hc` reports: `working`, `blocked`, `idle`, `done`, or `error`, and `-` for none. `error` means a turn failed.
 
-In the inbox, `ready` means that the review ended with nothing to fix, or that the delivery gets no review. `not reviewed` is a delivery whose review waits for `heelr up`. A run under review isn't listed.
+In the inbox, `ready` means that the review ended with nothing to fix and no `should` or `must` left unverified and undecided, or that the delivery gets no review. `not reviewed` is a delivery whose review waits for `heelr up`. A run under review isn't listed.
 
 ## Start and stop a space's drover
 
@@ -88,7 +88,7 @@ The drover does this, or an agent the engineer asks to start a worker.
 4. Wait for the worker with `hc wait <address>`. It returns when the turn ends, when the worker is blocked, or after 180 seconds with `reason: timeout`: then wait again. A drover doesn't: the watcher types it a line that says to run `heelr news read`.
 5. Read `heelr inbox`. A worker that ended its turn without delivering has a question or stopped early, or its run only reads and its report is ready. After a delivery, its review can take several rounds and no command waits for it, so check the inbox again later.
 
-A run is ready when its worker ran `heelr run deliver`, the checks in `.heelr.json` passed, and its review left the worker nothing to fix.
+A run is ready when its worker ran `heelr run deliver`, the checks in `.heelr.json` passed, and its review left the worker nothing to fix. No `should` or `must` can be left without a verdict or a decision either.
 
 Only a drover's terminal can end a run, with `heelr run done <name>`, once the engineer says its work was accepted, merged, or dropped. It refuses uncommitted changes. When the engineer asks, `--worktree` also removes the run's own worktree and branch, and refuses while the branch has commits no remote holds. In a space with no drover, tell the engineer: the run stays in the inbox until they have you run `heelr up` and the new drover ends it.
 
@@ -105,7 +105,7 @@ heelr review read    # the findings the latest round handed back to the worker
 heelr review finish  # what finishing the review would send, and what it leaves out
 ```
 
-`heelr review finish` warns of each reviewer that still reads, of each finding that isn't verified or decided, or that a verifier couldn't tell on, and of each thread the drover left with `--passed-on`, until the engineer decides it in the review. `approve` still works, so show the engineer the warnings first. It refuses while the worker has a change to make or to deliver: tell the engineer what it names, and add `--anyway` only when they still want it approved. A finding confirmed after an approval puts the run back in the inbox as `needs you`. When the engineer tells you what they decided:
+`heelr review finish` warns of each reviewer that still reads or that ended before it finished. It warns of each finding that isn't verified or decided, or that a verifier couldn't tell on. It also warns of each thread the drover left with `--passed-on`, until the engineer decides it in the review. `approve` still works, so show the engineer the warnings first. It refuses while the worker has a change to make or to deliver: tell the engineer what it names, and add `--anyway` only when they still want it approved. A finding confirmed after an approval puts the run back in the inbox as `needs you`. When the engineer tells you what they decided:
 
 1. Record each decision: `heelr review decide <id> --fix` or `--leave`, with `--note '<their words>'`. Leave out `--passed-on`, which is the drover's.
 2. Record each change they ask for that no finding covers: `heelr review comment --body '<their words>' --file <path> --line <n>`.

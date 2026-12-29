@@ -204,6 +204,8 @@ pub struct Space {
     reads_settings: bool,
     /// The engineer's settings file, which a demo keeps for [`Self::settings_file`].
     user_settings: Option<PathBuf>,
+    /// Whether reading the settings leaves the space's last-seen copies of them alone.
+    only_views: bool,
 }
 
 impl Space {
@@ -236,6 +238,7 @@ impl Space {
             stopped: None,
             reads_settings: false,
             user_settings: None,
+            only_views: false,
         }
     }
 
@@ -248,6 +251,7 @@ impl Space {
             stopped: None,
             reads_settings: false,
             user_settings: None,
+            only_views: false,
         }
     }
 
@@ -266,6 +270,7 @@ impl Space {
             stopped: Some(stopped),
             reads_settings: false,
             user_settings: None,
+            only_views: false,
         }))
     }
 
@@ -307,6 +312,7 @@ impl Space {
             stopped: None,
             reads_settings: false,
             user_settings: None,
+            only_views: false,
         })
     }
 
@@ -318,6 +324,18 @@ impl Space {
         self.reads_settings = self.demo.is_none();
         self.user_settings = file;
         self
+    }
+
+    /// The space, for a command that only shows it: a setting that changed is no news, and nothing
+    /// is written.
+    #[must_use]
+    pub(crate) fn only_viewed(mut self) -> Self {
+        self.only_views = true;
+        self
+    }
+
+    pub(crate) fn is_only_viewed(&self) -> bool {
+        self.only_views
     }
 
     /// Whether the space reads both settings levels.

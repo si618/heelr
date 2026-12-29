@@ -67,7 +67,10 @@ fn show_and_an_unchanged_round_list_the_findings_and_a_reviewer_that_could_not_r
     assert_eq!(unchanged.threads, shown.threads);
     assert_eq!(unchanged.reviewers, shown.reviewers);
     let text = shown.to_text();
-    assert_eq!(text.lines().nth(1), Some("1 for you to decide"));
+    assert_eq!(
+        text.lines().nth(1),
+        Some("1 for you to decide, because no verifier judged it")
+    );
     let tail: Vec<&str> = text.lines().skip(4).collect();
     assert_eq!(
         tail,
