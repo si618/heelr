@@ -369,7 +369,7 @@ impl Standing {
     pub fn ask(&mut self, hc: &impl Hc, space: &str, at: u64) {
         self.ask_worker(hc, space, at);
         if self.awaits_agents()
-            && let Ok(live) = Live::in_space(hc, space)
+            && let Ok(live) = Live::of_review(hc, space, &self.facts.worktree)
         {
             self.see_agents(&live, at);
         }

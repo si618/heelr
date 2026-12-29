@@ -381,7 +381,7 @@ pub fn asked(
     let (mut list, standing) = read(space, &worktree, &rounds)?;
     if !list.reading.is_empty()
         && !standing.is_between_agents(at)
-        && let Ok(live) = Live::in_space(hc, space_id)
+        && let Ok(live) = Live::of_review(hc, space_id, &worktree)
     {
         list.see_agents(&live, &worktree);
     }

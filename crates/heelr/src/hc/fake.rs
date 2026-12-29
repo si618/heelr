@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::{
-    AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
-    Reported, Role, SPACE_LABEL, Sending, Started, Typed, WATCHED_LABEL,
+    AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program,
+    REVIEW_LABEL, RUN_LABEL, Reported, Role, SPACE_LABEL, Sending, Started, Typed, WATCHED_LABEL,
 };
 use crate::error::Error;
 
@@ -165,7 +165,8 @@ pub(crate) struct FakeHc {
     pub read_on_interrupt: Option<PathBuf>,
     /// The text of `read_on_interrupt` at each call to `interrupt`, in order.
     pub read_at_interrupt: RefCell<Vec<Option<String>>>,
-    /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
+    /// Whether `terminals_in_space`, `role_terminals`, and `review_terminals` fail, as they do
+    /// when the core answers nothing.
     pub refuse_list: Cell<bool>,
     /// The terminals a listing still names and `terminal` no longer finds, as when `hc rm`
     /// removes one between the two calls.
@@ -307,6 +308,16 @@ impl Hc for FakeHc {
             .into());
         }
         Ok(self.listed(|detail| detail.has_role(role)))
+    }
+
+    fn review_terminals(&self, worktree: &str) -> Result<Vec<Listed>, Error> {
+        if self.refuse_list.get() {
+            return Err(Error::HcFailed {
+                args: vec!["ls".to_string()],
+                stderr: "no answer in 4 seconds".to_string(),
+            });
+        }
+        Ok(self.listed(|detail| detail.has_label(REVIEW_LABEL, worktree)))
     }
 
     fn live_terminals(&self) -> Result<Vec<Listed>, Error> {

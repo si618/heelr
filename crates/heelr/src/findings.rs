@@ -318,6 +318,13 @@ pub struct Done {
     pub not_reviewed: Option<String>,
 }
 
+impl Done {
+    /// Whether it's the word of `reviewer`, and says the reviewer read the round in full.
+    pub(crate) fn read_in_full(&self, reviewer: Reviewer) -> bool {
+        self.reviewer == reviewer && self.not_reviewed.is_none()
+    }
+}
+
 /// The reviewers that read a round, from each one's word that it's done: each once. They
 /// come in the order of `started`, the order the round started them in, so the same round
 /// reads the same whichever finished first. One that only ever said it couldn't read the

@@ -919,6 +919,10 @@ mod tests {
             self.hc.role_terminals(role)
         }
 
+        fn review_terminals(&self, worktree: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+            self.hc.review_terminals(worktree)
+        }
+
         fn live_terminals(&self) -> Result<Vec<crate::hc::Listed>, Error> {
             self.hc.live_terminals()
         }
