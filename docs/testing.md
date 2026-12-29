@@ -158,7 +158,7 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 
 ## Reviewing the manual
 
-The `review-heelr-skill` skill, in `.agents/skills/review-heelr-skill/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command.
+The `review-manual` skill, in `.agents/skills/review-manual/`, has an agent run each claim of the manual `heelr --skill` prints. It uses a build, a core of its own, and fake agents. An agent that has only the manual then answers situations from it. Written on 2026-12-23, after a review found 9 claims that didn't hold, most of them about what happens once a command has run. No test covers those: `skill_names_every_command` checks only that the manual names each command. The skill was named `review-heelr-skill` until 2026-12-28.
 
 ## Testing the demo
 
@@ -167,3 +167,18 @@ The `test-heelr-demo` skill, in `.agents/skills/test-heelr-demo/`, has an agent 
 - **Every agent is fake.** The skill's `sample.mjs start` puts the fake agent in all of Heelr's templates, so a space that isn't a demo starts no model either.
 - **A space of its own shows what the demo can't.** A demo with fake agents reads no setting, and lets its drover act as the engineer. So the script starts another space for a review with no rounds left, a finding no verifier judged, a decision the drover records, and a very large change.
 - **A pull request comes from a stand-in,** which `sample.mjs pr` makes in the folder `REAVR_FAKE` names.
+
+## Measuring performance
+
+`just benchmark <old> <new>` measures what two checkouts' builds of Heelr cost to leave running: the calls the app repeats every 5 seconds, and the watcher. It uses fake agents, in an empty space, a busy one, and one with a long progress log. The `benchmark-performance` skill, in `.agents/skills/benchmark-performance/`, has an agent choose the commits, run the recipe, and find the cause of what it shows. A relative path to a checkout starts at the folder you're in. Built on 2026-12-28, because no test covers performance.
+
+- **`scripts/benchmark.mjs` holds the whole measurement,** so each run does the same work in the same order. An agent that followed a written procedure instead wrote scripts of its own, and two of those needn't measure the same thing.
+- **It counts programs before it times anything.** A count is the same on each run, and a time isn't. On 2026-12-29, at `4e5893e`, `heelr status` started 5 `hc` and no `git` in an empty space, and 25 `hc` and 6 `git` with five runs under review. It read each run's `.heelr.json` once. At `30e385e`, which is several commits older, it started 25 `git` with five runs.
+- **It counts what Heelr starts, once each,** from 2026-12-29. A wrapper on `PATH` and the program the wrapper runs count as one, and programs that start at the same moment all count. The report lists each repeated `git` and `hc` command. In the busy space at `4e5893e`, `heelr inbox --all` ran `hc get` twice for each of 22 terminals.
+- **It needs hyperfine 2 or later,** and checks before it builds, because the results of 1.20 have no `summary` to read.
+- **It reaches nothing of yours,** from 2026-12-29. It drops each `HC_`, `GIT_`, `HEELR_`, and `REAVR_` variable you have set, and uses a core, git settings, and state of its own. It checks that the core `hc` reaches is its own before it uses or stops it. Until then, `HC_SOCKET` made it stop your core, and `GIT_DIR` made it commit to your repository.
+- **Ctrl+C, SIGTERM, and SIGHUP leave nothing behind,** from 2026-12-29. Each ends the program that runs, then the core and the folder. SIGKILL can't be handled, so it leaves the core running and its `heelr-bench-` folder in your temporary folder.
+- **It times the program that cargo says it built.** A `CARGO_TARGET_DIR`, a `CARGO_BUILD_TARGET`, or a cargo config can't make it time an older one.
+- **It took 5 minutes 44 seconds** on 2026-12-29, on an i9-13900KF, with both builds from nothing, and 3 minutes 42 seconds with both built already.
+- **It takes five medians for each build, in turn.** When the builds don't differ, all five of one land above all five of the other about once in 125 tries. With three medians, it's once in 10.
+- **It isn't a check in CI.** A shared runner's times vary by more than most changes make.
