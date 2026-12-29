@@ -2122,3 +2122,12 @@ test("keySections shows a pull request's keys in place of the review pane's", ()
   assert.deepEqual(review.keys, [["e / r", "Edit or remove the marked note"]]);
   assert.deepEqual(debug, keySections()[1]);
 });
+
+test("Help says a letter presses no button in Review a pull request, where it's typed", () => {
+  const [, does] = KEYS.find(([name]) => name.startsWith("A button")) ?? [];
+
+  assert.match(
+    does ?? "",
+    /but New Space, Review a pull request, and Demo's form/,
+  );
+});

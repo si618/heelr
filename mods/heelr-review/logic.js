@@ -144,6 +144,17 @@ export const unhidden = (text) =>
  */
 export const pathShown = (pull, text) => (pull ? unhidden(text) : text);
 
+/**
+ * Text of several lines, as the pane draws it, such as a note that suggests a stranger's code.
+ * @param {Pull} pull
+ * @param {string} text
+ */
+export const linesShown = (pull, text) =>
+  text
+    .split("\n")
+    .map((line) => pathShown(pull, line))
+    .join("\n");
+
 /** The version of `heelr review diff --json` this mod reads. */
 export const SCHEMA = 1;
 
@@ -168,10 +179,10 @@ export function parseDiff(stdout) {
   if (!Array.isArray(diff.files) || !Array.isArray(diff.threads)) {
     return { ok: false, error: "the diff has no list of files or of findings" };
   }
-  // Its lines are drawn and never sent back, so they're made safe to read once, here.
+  // Each line is drawn from `text`, and a suggestion takes what the file has from `raw`.
   if (diff.pull)
     for (const row of diff.files.flatMap((/** @type {DiffFile} */ f) => f.rows))
-      row.text = unhidden(row.text);
+      Object.assign(row, { raw: row.text, text: unhidden(row.text) });
   return { ok: true, diff };
 }
 
@@ -1181,14 +1192,18 @@ export function boxOf(thread, pull) {
   const unsettled = votes.filter(
     (vote) => finding?.verdict === "cant-tell" && vote.label === "Can't tell",
   );
-  const held = finding?.finding.code ?? comment?.code;
-  const code = pull ? held?.split("\n").map(unhidden).join("\n") : held;
+  const code = finding?.finding.code ?? comment?.code;
   const evidence = saying([
     { label: "Fails when", text: finding?.finding.failure_scenario },
     { label: "Evidence", text: finding?.finding.evidence },
     { label: "Also at", text: finding?.finding.instances?.join(", ") },
     { label: "Stands for", text: finding?.merged?.join(", ") },
-    { label: "The code it's on", text: code, code: "context", language },
+    {
+      label: "The code it's on",
+      text: code && linesShown(pull, code),
+      code: "context",
+      language,
+    },
   ]);
   const folds = [
     {
@@ -1209,7 +1224,7 @@ export function boxOf(thread, pull) {
   ];
   return {
     parts: saying([
-      ...bodyParts(thread.claim).map((part, at) => ({
+      ...bodyParts(linesShown(pull, thread.claim)).map((part, at) => ({
         label:
           at === 0
             ? `${thread.from === "you" ? "You" : `The ${thread.from}`} · ${pathShown(pull, placeOf(thread))}`
@@ -1345,7 +1360,7 @@ export function rail(diff) {
           id: thread.id,
           path: homeOf(diff, thread),
           colour: colourOf(thread),
-          summary: summaryOf(thread),
+          summary: pathShown(diff.pull, summaryOf(thread)),
           right: right(thread),
         })),
     }))
@@ -1468,7 +1483,13 @@ export function finishRows(diff, list) {
       const by = item.relayed ? "The drover quotes you" : "You add";
       const adds = item.note === null ? null : `${by}: ${item.note}`;
       const place = pathShown(diff.pull, item.place);
-      return { ...item, claim: unmarked(item.claim), place, adds, buttons };
+      return {
+        ...item,
+        claim: linesShown(diff.pull, unmarked(item.claim)),
+        place,
+        adds,
+        buttons,
+      };
     }),
   }));
 }
@@ -2658,7 +2679,7 @@ export function suggestion(diff, place) {
     .filter(
       (row) => row.new !== null && row.new >= place.line && row.new <= last,
     )
-    .map((row) => row.text);
+    .map((row) => /** @type {{ raw?: string }} */ (row).raw ?? row.text);
   if (texts.length !== last - place.line + 1) return null;
   const code = texts.join("\n");
   // A fence is longer than any run of backticks in what it holds.

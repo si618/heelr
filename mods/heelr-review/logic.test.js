@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { KEY_OPACITY as MENU_KEY_OPACITY } from "../heelr-menu/logic.js";
 import {
+  linesShown,
   markdownMode,
   outcomeOf,
   pathShown,
@@ -6558,4 +6559,31 @@ test("notReviewed says how to open a pull request again once its folder is gone"
   );
   assert.equal(notReviewed("Error: disk full", true), null);
   assert.equal(notReviewed(gone), null);
+});
+
+test("a suggestion on a pull request's line keeps what the file has, and is drawn safely", () => {
+  const code = `let a = "${RLO}\u200c";`;
+  const read = parseDiff(
+    JSON.stringify(pulled([file("a.rs", [row("added", null, 1, code)])])),
+  ).diff;
+
+  const block = suggestion(read, { file: "a.rs", line: 1, end: 1, old: false });
+  const mine = note({ file: "a.rs", claim: block });
+  read.threads = [mine];
+  const item = { id: "C1", what: "", claim: block, place: "a.rs:1" };
+  const list = { groups: [{ to: "you", title: "Your notes", items: [item] }] };
+  const drawn = JSON.stringify([
+    boxOf(mine, pull),
+    rail(read),
+    finishRows(read, list)[0].items[0].claim,
+  ]);
+
+  assert.equal(block, `\`\`\`suggestion\n${code}\n\`\`\``);
+  assert.equal(drawn.includes(RLO) || drawn.includes("\u200c"), false);
+  assert.equal(drawn.split("\ufffd\ufffd").length, 4);
+});
+
+test("linesShown keeps a text's lines, and a run's text as it is", () => {
+  assert.equal(linesShown(pull, `a\n${RLO}b`), "a\n\ufffdb");
+  assert.equal(linesShown(null, `a\n${RLO}b`), `a\n${RLO}b`);
 });

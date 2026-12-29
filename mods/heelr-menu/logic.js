@@ -38,11 +38,11 @@ export const MENU_ROW = 30;
 export const KEYS = [
   [
     "A button's bolder letter",
-    "Press that button, in any dialog but New Space and Demo's form",
+    "Press that button, in any dialog but New Space, Review a pull request, and Demo's form",
   ],
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
   ["Up / Down", "Move in an open list"],
-  ["Enter", "Pick from an open list"],
+  ["Enter", "Pick from an open list, or open the pull request you linked"],
   ["Esc", "Close an open list, or the dialog"],
 ];
 
@@ -118,11 +118,11 @@ export const MOD_KEYS = [
     keys: [
       [
         "A button's bolder letter",
-        "Press that button, in any dialog but New Space and Demo's form",
+        "Press that button, in any dialog but New Space, Review a pull request, and Demo's form",
       ],
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
       ["Up / Down", "Move in an open list"],
-      ["Enter", "Pick from an open list"],
+      ["Enter", "Pick from an open list, or open the pull request you linked"],
       ["Esc", "Close an open list, or the dialog"],
     ],
   },

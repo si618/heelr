@@ -55,7 +55,7 @@ The [review pane](review-surface.md) is the one a run has, with the same three l
 ### Strangers' text in the pane
 
 - **The title, the author, and the branches are drawn as plain text,** so a link or HTML in one is only its characters.
-- **A character that hides or reverses text shows as `�`,** in a line, a file's name, and the code a note is on. `unhidden` in `logic.js` goes by the CLI's list. A command still gets the file's real name, joined to its option, so a name that starts with a dash isn't read as one.
+- **A character that hides or reverses text shows as `�`,** in a line, a file's name, and the code a note is on. `unhidden` in `logic.js` goes by the CLI's list. `Suggest a change` takes the line as the file has it, so the note keeps the real character, and only the box you type in has no `�` for it. A command still gets the file's real name, joined to its option, so a name that starts with a dash isn't read as one.
 - **A Markdown file shows as its source alone.** The app's document view opens a link in the browser unless a mod handles the click, and whether it loads an image from the web isn't known. Read in herdr-app at `51704c8`, on 2026-12-29.
 
 ## Where it's kept

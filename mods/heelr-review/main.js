@@ -2852,7 +2852,9 @@ export default class HeelrReview extends View {
               .when(last && thread.group === "waiting", (el) =>
                 el.child(spinner(t)),
               )
-              .when(shut && last, (el) => el.child(line(summaryOf(thread)))),
+              .when(shut && last, (el) =>
+                el.child(line(pathShown(diff.pull, summaryOf(thread)))),
+              ),
           ),
         click: (/** @type {Context} */ cx) => {
           this.shut[id] = !shut;
