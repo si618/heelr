@@ -67,14 +67,14 @@
       "datasourceTemplate": "github-releases"
     },
     {
-      "description": "cargo-audit, cargo-deny, and cargo-careful, which install-action installs in CI and the justfile's install-rust-tools recipe installs locally.",
+      "description": "cargo-audit, cargo-deny, and cargo-careful, which install-action installs in CI and the justfile's install-rust-tools recipe installs locally, and hyperfine, which its install-hyperfine recipe installs.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/workflows/[^/]+\\.ya?ml$/",
         "/^justfile$/"
       ],
       "matchStrings": [
-        "\\b(?<depName>cargo-audit|cargo-deny|cargo-careful)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "\\b(?<depName>cargo-audit|cargo-deny|cargo-careful|hyperfine)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "datasourceTemplate": "crate"
     },

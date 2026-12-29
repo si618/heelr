@@ -31,6 +31,7 @@ dockercfg
 dogfooding
 dontAsk
 envrc
+execve
 expiries
 extrahead
 fabrikam
@@ -46,6 +47,7 @@ fsmonitor
 gamescope
 Gebert
 Geist
+getconf
 gitdir
 Gitea
 gpgsign
@@ -167,6 +169,7 @@ userns
 USERPROFILE
 vars
 venv
+vfork
 wordmark
 workitems
 worktrees
