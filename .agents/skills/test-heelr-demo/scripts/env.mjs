@@ -43,18 +43,15 @@ export function sampleEnv(folder) {
   );
   if (env.HC_SESSION !== readFileSync(mark, "utf8").trim())
     stopWith(`${folder}/env doesn't name its own session`);
-  if (
-    !env.HEELR_STATE?.startsWith(root) ||
-    !env.HERDR_APP_HOME?.startsWith(root)
-  )
-    stopWith(`${folder}/env names state outside ${folder}`);
+  // Without REAVR_FAKE, `heelr pr` would ask GitHub with the engineer's sign-in.
+  for (const name of ["HEELR_STATE", "HERDR_APP_HOME", "REAVR_FAKE"])
+    if (!env[name]?.startsWith(root))
+      stopWith(`${folder}/env names no ${name} in ${folder}`);
   // What the sample commits is nobody's work, so it carries nobody's name.
   for (const who of ["AUTHOR", "COMMITTER"]) {
     env[`GIT_${who}_NAME`] = "Ada Example";
     env[`GIT_${who}_EMAIL`] = "ada@example.com";
   }
-  // `heelr pr` then reads the stand-in that `sample.mjs pr` makes, and never GitHub.
-  env.REAVR_FAKE = join(root, "github");
   return { root, env };
 }
 

@@ -17,6 +17,7 @@ const KEYSYMS = {
   Tab: 0xff09,
   Enter: 0xff0d,
   Escape: 0xff1b,
+  Esc: 0xff1b,
   Home: 0xff50,
   Left: 0xff51,
   Up: 0xff52,
@@ -218,21 +219,21 @@ export class Display {
   }
 
   /**
-   * Presses one key: a character, or a name in `KEYSYMS`, after any of `ctrl+`, `shift+`,
-   * and `alt+`.
+   * Presses one key: a character, or a name in `KEYSYMS`, after any of `Ctrl+`, `Shift+`,
+   * and `Alt+` in any case. `Page Down` can have its space, as Help writes it.
    * @param {string} name
    */
   async key(name) {
     this.check();
     const parts = name.length > 1 ? name.split(/\+(?=.)/) : [name];
-    const last = parts.pop();
+    const last = parts.pop().replace(/(?<=.) /g, "");
     const keysym =
       KEYSYMS[last] ?? (last.length === 1 ? last.codePointAt(0) : 0);
     this.codes ??= await this.#keymap();
     const key = this.codes.get(keysym);
     if (!key) throw new Error(`no key for ${last}`);
     let state = key.shift;
-    for (const part of parts) {
+    for (const part of parts.map((it) => it.toLowerCase())) {
       if (!MODIFIERS[part]) throw new Error(`no modifier ${part}`);
       state |= MODIFIERS[part];
     }

@@ -120,6 +120,7 @@ just sample-window /tmp/sample stop  # end the window, its core, and its termina
 
 - **What's its own:** the X display, the app home, the `hc` session, Heelr's state and settings, and the `hc` templates, which are this branch's. `heelr` is `target/debug/heelr`, and `claude` is a stub that starts nothing.
 - **Its git is its own,** from 2026-12-29. `env` drops the variables that name a repository, such as `GIT_DIR`, which a git hook sets. `GIT_CONFIG_GLOBAL` names a `gitconfig` in the folder that replaces your own settings: it commits as Ada Example and signs nothing. It isn't `GIT_CONFIG_COUNT`, because Heelr drops that before it runs git.
+- **`heelr pr` there never reaches GitHub,** from 2026-12-29. `env` sets `REAVR_FAKE` to `github` in the folder, so the window, its terminals, and your own shell read a pull request from there with no sign-in. Until a pull request is put there, `heelr pr review` fails with `can't ask GitHub for the pull request` and `No such file or directory`, though it asked nobody.
 - **What it refuses:** a folder that holds something it didn't make, one that you don't own or that others can write to, your own app home, a window that's already running, a process it can't tell is its own, a path too long for the app's socket, and one with an apostrophe or another character that breaks the sample's commands. It makes a new folder with mode 700 before anything else, and gives nobody else access to the files it writes there.
 - **A terminal runs `/bin/sh`,** because your own shell's start files can put `~/.local/bin`, with the installed `heelr` and the real `claude`, first on `PATH`.
 - **An agent's terminal still has your desktop's `DISPLAY`,** because herdr-core gives each program the desktop's, read at `cd34039`. A program that opens a window there opens it on your desktop. A shell that a new tab starts has the sample's.
@@ -143,4 +144,4 @@ The `test-heelr-demo` skill, in `.agents/skills/test-heelr-demo/`, has an agent 
 
 - **Every agent is fake.** The skill's `sample.mjs start` puts the fake agent in all of Heelr's templates, so a space that isn't a demo starts no model either.
 - **A space of its own shows what the demo can't.** A demo with fake agents reads no setting, and lets its drover act as the engineer. So the script starts another space for a review with no rounds left, a finding no verifier judged, a decision the drover records, and a very large change.
-- **A pull request comes from a stand-in,** the `fake` provider that `REAVR_FAKE` names.
+- **A pull request comes from a stand-in,** which `sample.mjs pr` makes in the folder `REAVR_FAKE` names.

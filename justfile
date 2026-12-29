@@ -581,7 +581,10 @@ sample-window folder action="start":
         printf 'export %s=%q\n' HC_SESSION "$session" HERDR_APP_HOME "$folder/app" \
             XDG_CONFIG_HOME "$folder/config" XDG_STATE_HOME "$folder/state" \
             HEELR_CONFIG "$folder/config/heelr" HEELR_STATE "$folder/state/heelr" \
-            GIT_CONFIG_GLOBAL "$folder/gitconfig" POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD true SHELL /bin/sh ENV "$folder/shell"
+            GIT_CONFIG_GLOBAL "$folder/gitconfig" \
+            POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD true SHELL /bin/sh ENV "$folder/shell"
+        # `heelr pr` then reads a pull request from this folder, and never from GitHub.
+        printf 'export REAVR_FAKE=%q\n' "$folder/github"
         printf 'export PATH=%q:%q:"$PATH"\n' "$(pwd)/target/debug" "$folder/bin"
     } > "$folder/env"
     just install-mods "$folder/app"

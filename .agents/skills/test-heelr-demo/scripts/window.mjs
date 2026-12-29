@@ -11,8 +11,8 @@ const USAGE = `node window.mjs <folder> <action>, where the action is one of:
   drag <x> <y> <x> <y>       press at the first place and let go at the second
   wheel <x> <y> <steps>      scroll down, or up with a number under 0
   type <text>                type a line of text
-  key <name>...              press keys: a character, Enter, Escape, Tab, Up, PageDown,
-                             ctrl+Enter, shift+n
+  key <name>...              press keys: a character, Enter, Esc, Tab, Up, PageDown,
+                             Ctrl+Enter, Shift+n
   size <width> <height>      resize the window`;
 
 const LEFT = 1;
