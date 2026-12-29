@@ -2,3 +2,6 @@
 reviews:
   # The author writes the pull request description, so CodeRabbit leaves it alone.
   high_level_summary: false
+  auto_review:
+    # The trial allows few reviews, so each pull request gets one, not one for each push.
+    auto_incremental_review: false

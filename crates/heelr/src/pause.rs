@@ -653,6 +653,11 @@ mod tests {
     }
 
     #[test]
+    fn the_fake_agent_knows_the_line_that_resumes_a_space() {
+        assert!(RESUME_LINE.starts_with(heelr_fake_agent::RESUMED));
+    }
+
+    #[test]
     fn resume_tells_each_agent_that_was_working_and_removes_the_pause() {
         let state = tempfile::tempdir().unwrap();
         pause(&hc(), state.path(), Some("sp1"), 7).unwrap();

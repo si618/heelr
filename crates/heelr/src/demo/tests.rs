@@ -9,9 +9,9 @@ use super::*;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{
-    DROVER_TEMPLATE, Detail, FAKE_DROVER_TEMPLATE, FAKE_REFLECTOR_TEMPLATE, FAKE_REVIEWER_TEMPLATE,
-    FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE, FirstMessage, REVIEWER_TEMPLATE, Reported,
-    SPACE_LABEL, VERIFIER_TEMPLATE, WORKER_TEMPLATE,
+    DEMO_SPACE, DROVER_TEMPLATE, Detail, FAKE_DROVER_TEMPLATE, FAKE_REFLECTOR_TEMPLATE,
+    FAKE_REVIEWER_TEMPLATE, FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE, FirstMessage,
+    REVIEWER_TEMPLATE, Reported, SPACE_LABEL, VERIFIER_TEMPLATE, WORKER_TEMPLATE,
 };
 use crate::hc::{ROLE_LABEL, WATCHED_LABEL};
 use crate::run;
@@ -30,6 +30,42 @@ fn reported(state: &str) -> Option<Reported> {
         msg: None,
         kind: None,
     })
+}
+
+#[test]
+fn heelr_up_starts_a_demos_watcher_again_beside_its_drover_and_starts_no_drover() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let state = Space::new(root.path(), DEMO_SPACE).unwrap();
+    crate::up::hold(&state, 9).unwrap();
+    let mut downed = hc_in_a_demo();
+    downed.terminals.retain(|it| !it.has_role(&Role::Watch));
+
+    let started = up::up(&downed, root.path(), None, Path::new("/bin/heelr"), false).unwrap();
+
+    assert!(started.watcher_started && !started.started);
+    assert!(!state.watcher_down().exists());
+    let programs = downed.programs.borrow();
+    let demo = (DEMO_LABEL.to_string(), "60000".to_string());
+    assert!(programs[0].labels.contains(&demo), "{:?}", programs[0]);
+    assert_eq!(downed.launched.borrow().len(), 0);
+}
+
+#[test]
+fn heelr_up_for_a_demos_watcher_starts_nothing_once_the_demo_has_ended() {
+    let root = tempfile::tempdir().unwrap();
+    let hc = hc();
+    let extras = crate::up::Extras {
+        watcher_only: true,
+        ..Default::default()
+    };
+
+    let heelr = Path::new("/bin/heelr");
+    let result = crate::up::up_with(&hc, root.path(), "sp1", heelr, false, &extras);
+
+    assert_matches!(error_of(&result), Some(Error::NoDemo));
+    assert_eq!(hc.programs.borrow().len(), 0);
+    assert_eq!(hc.launched.borrow().len(), 0);
 }
 
 #[test]

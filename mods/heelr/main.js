@@ -28,6 +28,7 @@ import {
   window,
 } from "herdr";
 import {
+  about,
   ANCHOR_KEY,
   HOVER_KEY,
   MENU_HOVER_KEY,
@@ -159,6 +160,8 @@ export default class Heelr extends View {
     this.busy = null;
     /** @type {ReturnType<typeof resultLine> | null} */
     this.said = null;
+    // The space and the demo that's about, as `about` names them.
+    this.saidOf = "";
     // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
     // new copy of the panel doesn't close a review tab the engineer opened again.
     /** @type {Set<string>} */
@@ -207,6 +210,7 @@ export default class Heelr extends View {
           : { ok: false, error: ran.error };
       this.report = parsed.ok === true ? parsed.report : null;
       this.error = parsed.ok === false ? parsed.error : null;
+      if (this.report && about(this.report) !== this.saidOf) this.said = null;
       this.elapsed = Date.now() - started;
       // The panel closes the review tab of a run that's done.
       if (this.report) {
@@ -450,6 +454,7 @@ export default class Heelr extends View {
     }
     this.busy = item.label;
     this.said = null;
+    this.saidOf = about(report);
     cx.spawn(async (cx) => {
       const args = [...item.args, "--space", report.space];
       const ran = await this.heelr(space, args, timeoutOf(args));
