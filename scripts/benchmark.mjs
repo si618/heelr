@@ -462,7 +462,10 @@ export class Lab {
     await this.run("heelr", ["up", "--space", SPACE]);
   }
 
-  /** Starts the runs, and returns once every reviewer of each is reading. */
+  /**
+   * Starts the runs, and returns once every reviewer of each has a terminal. A reviewer can
+   * still be starting: the fake agent reports `idle` before its task arrives as well as after.
+   */
   async fill() {
     const brief = join(this.root, "brief.md");
     writeFileSync(
@@ -476,8 +479,8 @@ export class Lab {
     const wanted = RUNS * REVIEWERS_A_RUN;
     for (let tries = 0; tries < 60; tries += 1) {
       const { terminals } = JSON.parse(await this.run("heelr", STATUS));
-      const reading = terminals.filter(({ role }) => role === "reviewer");
-      if (reading.length === wanted) return;
+      const started = terminals.filter(({ role }) => role === "reviewer");
+      if (started.length === wanted) return;
       await seconds(5);
     }
     throw new Error(`${wanted} reviewers didn't start in 5 minutes`);
@@ -632,7 +635,8 @@ async function benchmark(before, after) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [before, after] = process.argv.slice(2);
+  // The recipe runs in the repository's root, so it names the folder its caller is in.
+  const [before, after, caller = "."] = process.argv.slice(2);
   if (!before || !after || process.platform !== "linux") {
     console.error(
       "benchmark: run `just benchmark <old checkout> <new checkout>`, on Linux",
@@ -645,7 +649,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       process.exitCode = 128 + constants.signals[name];
     });
   try {
-    const results = await benchmark(before, after);
+    const results = await benchmark(
+      resolve(caller, before),
+      resolve(caller, after),
+    );
     const folder = resolve("target", "benchmark");
     mkdirSync(folder, { recursive: true });
     const file = join(folder, "results.json");

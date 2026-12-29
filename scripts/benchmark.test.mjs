@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -10,6 +11,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import {
   builtProgram,
@@ -27,6 +29,11 @@ import {
   ticksOf,
   verdict,
 } from "./benchmark.mjs";
+
+const script = fileURLToPath(new URL("./benchmark.mjs", import.meta.url));
+
+/** Skips a test on Windows, where the benchmark never runs. @param {string} why */
+const notOnWindows = (why) => ({ skip: process.platform === "win32" && why });
 
 /** One traced start of a program, as `strace -f` writes it. */
 function started(pid, path, args, result = "0") {
@@ -169,15 +176,19 @@ function folderFor(t) {
   return folder;
 }
 
-test("findTools gives the first of each on PATH that can run", (t) => {
-  const [first, second] = [folderFor(t), folderFor(t)];
-  writeFileSync(join(first, "strace"), "", { mode: 0o644 });
-  writeFileSync(join(second, "strace"), "", { mode: 0o755 });
+test(
+  "findTools gives the first of each on PATH that can run",
+  notOnWindows("it has no mode bits"),
+  (t) => {
+    const [first, second] = [folderFor(t), folderFor(t)];
+    writeFileSync(join(first, "strace"), "", { mode: 0o644 });
+    writeFileSync(join(second, "strace"), "", { mode: 0o755 });
 
-  const found = findTools([first, second].join(delimiter), { strace: "" });
+    const found = findTools([first, second].join(delimiter), { strace: "" });
 
-  assert.deepEqual(found, { strace: join(second, "strace") });
-});
+    assert.deepEqual(found, { strace: join(second, "strace") });
+  },
+);
 
 test("findTools names every missing tool and how to install it", (t) => {
   const tools = { strace: "use your packages", hyperfine: "run just" };
@@ -227,30 +238,34 @@ test("cleanEnvironment drops what names the caller's core, repository, or state"
   });
 });
 
-test("labEnvironment keeps everything in the lab, whatever the caller has", () => {
-  const inherited = {
-    HC_SOCKET: "/real.sock",
-    HC_SESSION: "real",
-    HEELR_STATE: "/real/heelr",
-    GIT_CONFIG_GLOBAL: "/real/gitconfig",
-    XDG_STATE_HOME: "/real/state",
-    PATH: "/usr/bin",
-  };
+test(
+  "labEnvironment keeps everything in the lab, whatever the caller has",
+  notOnWindows("the paths are Linux's"),
+  () => {
+    const inherited = {
+      HC_SOCKET: "/real.sock",
+      HC_SESSION: "real",
+      HEELR_STATE: "/real/heelr",
+      GIT_CONFIG_GLOBAL: "/real/gitconfig",
+      XDG_STATE_HOME: "/real/state",
+      PATH: "/usr/bin",
+    };
 
-  const env = labEnvironment(inherited, "/tmp/lab-1", "/new/release");
+    const env = labEnvironment(inherited, "/tmp/lab-1", "/new/release");
 
-  assert.deepEqual(env, {
-    HC_SESSION: "lab-1",
-    XDG_CONFIG_HOME: "/tmp/lab-1/config",
-    XDG_STATE_HOME: "/tmp/lab-1/state",
-    HEELR_STATE: "/tmp/lab-1/heelr",
-    HEELR_CONFIG: "/tmp/lab-1/heelr-config",
-    HERDR_APP_HOME: "/tmp/lab-1/app",
-    GIT_CONFIG_GLOBAL: "/tmp/lab-1/gitconfig",
-    GIT_CONFIG_NOSYSTEM: "1",
-    PATH: `/new/release${delimiter}/usr/bin`,
-  });
-});
+    assert.deepEqual(env, {
+      HC_SESSION: "lab-1",
+      XDG_CONFIG_HOME: "/tmp/lab-1/config",
+      XDG_STATE_HOME: "/tmp/lab-1/state",
+      HEELR_STATE: "/tmp/lab-1/heelr",
+      HEELR_CONFIG: "/tmp/lab-1/heelr-config",
+      HERDR_APP_HOME: "/tmp/lab-1/app",
+      GIT_CONFIG_GLOBAL: "/tmp/lab-1/gitconfig",
+      GIT_CONFIG_NOSYSTEM: "1",
+      PATH: `/new/release${delimiter}/usr/bin`,
+    });
+  },
+);
 
 test("isOwnCore refuses a core with another session or another state folder", () => {
   const env = { HC_SESSION: "lab-1", XDG_STATE_HOME: "/tmp/lab-1/state" };
@@ -292,22 +307,26 @@ test("run gives what a program printed, and what it complained of when it fails"
   );
 });
 
-test("run ends what a program started when it's stopped, and starts nothing after", async (t) => {
-  const started = join(folderFor(t), "started");
-  const stopping = new AbortController();
-  const options = { env: process.env, signal: stopping.signal };
-  const script = 'sleep 8 & touch "$0"; wait';
+test(
+  "run ends what a program started when it's stopped, and starts nothing after",
+  notOnWindows("it has no process groups"),
+  async (t) => {
+    const started = join(folderFor(t), "started");
+    const stopping = new AbortController();
+    const options = { env: process.env, signal: stopping.signal };
+    const forks = 'sleep 8 & touch "$0"; wait';
 
-  const running = run("sh", ["-c", script, started], options);
-  while (!existsSync(started)) await sleep(10);
-  const stoppedAt = Date.now();
-  stopping.abort(new Error("stopped by SIGHUP"));
+    const running = run("sh", ["-c", forks, started], options);
+    while (!existsSync(started)) await sleep(10);
+    const stoppedAt = Date.now();
+    stopping.abort(new Error("stopped by SIGHUP"));
 
-  await assert.rejects(running, /stopped by SIGHUP/);
-  // The sleep holds the output open, so a run that ends the shell alone waits 8 seconds.
-  assert.ok(Date.now() - stoppedAt < 4000, "the sleep outlived its shell");
-  assert.throws(() => run("true", [], options), /stopped by SIGHUP/);
-});
+    await assert.rejects(running, /stopped by SIGHUP/);
+    // The sleep holds the output open, so a run that ends the shell alone waits 8 seconds.
+    assert.ok(Date.now() - stoppedAt < 4000, "the sleep outlived its shell");
+    assert.throws(() => run("true", [], options), /stopped by SIGHUP/);
+  },
+);
 
 test("idleMilliseconds turns ticks into milliseconds", () => {
   assert.equal(idleMilliseconds(100, 103, 100), 30);
@@ -325,3 +344,23 @@ test("pairUp gives each build its own counts and medians", () => {
     verdict: "faster",
   });
 });
+
+const refused = process.platform !== "linux" && "the script refuses to run";
+test(
+  "a relative checkout is in its caller's folder",
+  { skip: refused },
+  (t) => {
+    const [caller, elsewhere] = [join(folderFor(t), "my work"), folderFor(t)];
+    mkdirSync(caller);
+    const tool = "#!/bin/sh\necho hyperfine 2.0.0\n";
+    for (const name of ["git", "hc", "cargo", "strace", "hyperfine"])
+      writeFileSync(join(caller, name), tool, { mode: 0o755 });
+    const said = (checkout) =>
+      spawnSync(process.execPath, [script, checkout, checkout, caller], {
+        env: { PATH: caller },
+      }).stderr.toString();
+
+    assert.ok(said("../old").includes(`'${join(caller, "..", "old")}'`));
+    assert.ok(said(join(elsewhere, "old")).includes(`'${elsewhere}/old'`));
+  },
+);

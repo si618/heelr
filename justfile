@@ -233,7 +233,7 @@ install-hyperfine:
 
 # Measure what two checkouts' builds of Heelr cost to leave running, on Linux, with fake agents and a lab of its own. It takes several minutes, so leave the machine alone while it runs.
 benchmark old new:
-    node scripts/benchmark.mjs "$1" "$2"
+    node scripts/benchmark.mjs "$1" "$2" {{ quote(invocation_directory()) }}
 
 # Write mods/types/heelr.d.ts again from the CLI's Rust types, after a change to what the CLI prints
 types:
