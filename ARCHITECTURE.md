@@ -1,6 +1,6 @@
 # Architecture
 
-This file maps Heelr's code: where each part lives, and what must hold between the parts. For the design, its phases, and the decisions, see [PLAN.md](PLAN.md). For what each part does as built, see the files under [docs/](docs/).
+This file maps Heelr's code: where each part lives, and what must hold between the parts. For the design and the decisions, see [PLAN.md](PLAN.md). For what each part does as built, see the files under [docs/](docs/).
 
 ## Bird's-eye view
 
@@ -47,7 +47,7 @@ Start at `crates/heelr/src/lib.rs`, which declares every module. Each module's `
 - **`templates/`:** The `hc` templates for the drover, the worker, the reviewer, the verifier, and the reflector, and a `heelr-fake-` copy of each for `heelr demo --fake`.
 - **`playbooks/` and `reviewers/`:** The playbooks and reviewers Heelr ships. `just install-playbooks` copies them to the config folder.
 - **`website/`:** The heelr.dev site: the Zensical configuration, the pages under `website/pages/`, and `wrangler.jsonc` for Cloudflare.
-- **`scripts/`:** `leaks.mjs` is the leak check, `install-hooks.mjs` installs the git hooks that run it, `comment-length.mjs` is the comment check, and `benchmark.mjs` is what `just benchmark` runs.
+- **`scripts/`:** `leaks.mjs` is the leak check, `install-hooks.mjs` installs the git hooks that run it, `comment-length.mjs` is the comment check, `roadmap.mjs` checks `roadmap.yaml` and the item a pull request names, and `benchmark.mjs` is what `just benchmark` runs.
 - **`.agents/skills/`:** The agent skills. `test-heelr-demo` alone has scripts, which drive a sample window: `sample.mjs` starts, fills, and ends one, `window.mjs` sends it clicks and keys through the X11 client in `x11.mjs`, and `env.mjs` gives both the sample's environment, and refuses a folder that isn't yours alone.
 - **`docs/`:** One file for each area as built, with its dated history. [PLAN.md: What's built](PLAN.md#whats-built) lists them.
 - **`assets/`:** The architecture, review, and playbook diagrams, and `render-diagrams.mjs`, which `just diagrams` runs.
