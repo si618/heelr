@@ -749,7 +749,7 @@ export function pullOutcome(ran, took) {
   return { ok: false, error: "This mod can't read what heelr printed" };
 }
 
-/** @typedef {{ id: string, name: string, machine: string | null, tabs: { id: string }[] }} TabbedSpace */
+/** @typedef {{ id: string, name: string, machine: string | null, tabs: { id: string, name: string }[] }} TabbedSpace */
 
 /**
  * The space that holds reviews, and the tab `folder`'s has there. It's found by the id heelr
@@ -784,15 +784,24 @@ export function madeReavr(before, open) {
  * What opens a pull request's review as a tab. A folder without a space is a pull request's.
  * @param {string} space
  * @param {OpenedPull} pull
- * @param {boolean} focus
  */
-export const pullTab = (space, { folder, repository, number }, focus) => ({
+export const pullTab = (space, { folder, repository, number }) => ({
   space,
   mod: "heelr-review",
   name: `🔍 ${repository}#${number}`,
   props: { folder },
-  focus,
+  focus: false,
 });
+
+/**
+ * The id of the tab the app just made, or undefined while there's none. You can open one of
+ * your own meanwhile, so it's found by its name too.
+ * @param {string[]} before The ids there were before.
+ * @param {TabbedSpace["tabs"]} tabs
+ * @param {string} name
+ */
+export const madeTab = (before, tabs, name) =>
+  tabs.find((one) => !before.includes(one.id) && one.name === name)?.id;
 
 /**
  * Whether the shown space only holds reviews, so it isn't a Heelr space that's down.

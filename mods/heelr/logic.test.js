@@ -6,6 +6,7 @@ import {
   holdsPulls,
   madeReavr,
   pullOutcome,
+  madeTab,
   pullTab,
   reavrAt,
   about,
@@ -2663,13 +2664,22 @@ test("madeReavr is the one new space here with the name and a tab", () => {
 });
 
 test("pullTab names the pull request and gives the pane a folder alone", () => {
-  assert.deepEqual(pullTab("sp1", opened, false), {
+  assert.deepEqual(pullTab("sp1", opened), {
     space: "sp1",
     mod: "heelr-review",
     name: "🔍 contoso/site#1",
     props: { folder: "/pr/1" },
     focus: false,
   });
+});
+
+test("madeTab is the new tab of that name, and no other that opened meanwhile", () => {
+  const old = { id: "t1", name: "🔍 contoso/site#1" };
+  const yours = { id: "t2", name: "2" };
+  const made = { id: "t3", name: "🔍 contoso/site#1" };
+
+  assert.equal(madeTab(["t1"], [old, yours, made], made.name), "t3");
+  assert.equal(madeTab(["t1"], [old, yours], made.name), undefined);
 });
 
 test("holdsPulls is true of the recorded space alone, while it has no drover", () => {

@@ -2103,6 +2103,15 @@ test("pullAsk is one key and no more than the link, for each way to write it", (
     });
 });
 
+test("pullAsk is one key for a number with zeros before it, which heelr takes too", () => {
+  const keyOf = (number) =>
+    pullAsk(`https://github.com/contoso/site/pull/${number}`)?.key;
+
+  assert.equal(keyOf("01"), "contoso/site#1");
+  assert.equal(keyOf("1"), keyOf("01"));
+  assert.equal(keyOf("100"), "contoso/site#100");
+});
+
 test("pullAsk is null for what holds no pull request's link, which the dialog then says", () => {
   for (const typed of [
     "",

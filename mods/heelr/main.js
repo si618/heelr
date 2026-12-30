@@ -439,6 +439,8 @@ export default class Heelr extends View {
       this.pullAsked = pull.at;
       openPull(this, pull, cx);
     }
+    // Its dialog closed, so the link goes once it's taken.
+    if (pull?.overlay === null) setShared(PULL_ASK_KEY, null);
     if (
       shared(STATION_OPEN_KEY) &&
       !this.askingStation &&

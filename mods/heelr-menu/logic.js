@@ -169,7 +169,7 @@ export const PULLS_KEY = "heelr-pulls";
 
 // Every link that `heelr` takes, and some that it refuses. `\s` leaves out `\x85`, which it trims.
 const PULL_LINK =
-  /^[\s\x85]*(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+))(?:[/?#]|[\s\x85]*$)/;
+  /^[\s\x85]*(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/0*(\d+))(?:[/?#]|[\s\x85]*$)/;
 
 /**
  * The pull request's link in what's typed, without what follows its number, and a key that's

@@ -15,6 +15,7 @@ import {
   PULL_MS,
   REAVR_KEY,
   madeReavr,
+  madeTab,
   pullOutcome,
   pullTab,
   reavrAt,
@@ -39,18 +40,14 @@ async function until(cx, find) {
 }
 
 /**
- * Shows a review's tab, or opens one, and gives its id. The first makes the `Reavr` space,
+ * Finds a review's tab, or opens one, and gives its id. The first makes the `Reavr` space,
  * and closes the terminal the app starts in it.
  * @param {Pick<Context, "sleep">} cx
  * @param {OpenedPull} pull
- * @param {boolean} focus
  */
-async function show(cx, pull, focus) {
+async function tabFor(cx, pull) {
   const at = reavrAt(shared(REAVR_KEY), spaces(), pull.folder);
-  if (at.tab) {
-    if (focus) run("tab.select", { id: at.tab });
-    return at.tab;
-  }
+  if (at.tab) return at.tab;
   let space = at.space;
   let starter = null;
   if (!space) {
@@ -65,11 +62,9 @@ async function show(cx, pull, focus) {
   }
   const tabs = () => spaces().find((one) => one.id === space)?.tabs ?? [];
   const had = tabs().map((one) => one.id);
-  run("tab.new", pullTab(space, pull, focus));
-  const tab = await until(
-    cx,
-    () => tabs().find((one) => !had.includes(one.id))?.id,
-  );
+  const opens = pullTab(space, pull);
+  run("tab.new", opens);
+  const tab = await until(cx, () => madeTab(had, tabs(), opens.name));
   if (!tab) return null;
   const record = /** @type {any} */ (shared(REAVR_KEY));
   setShared(REAVR_KEY, {
@@ -112,11 +107,13 @@ export function openPull(view, { link, key }, cx) {
     if (read.ok === true) {
       const { pull } = read;
       // One at a time, so two first reviews don't make two spaces.
-      const opened = view.opening.then(() => show(cx, pull, dialog() !== null));
+      const opened = view.opening.then(() => tabFor(cx, pull));
       view.opening = opened.catch(() => null);
       const tab = await opened.catch(() => null);
-      if (tab && dialog() !== null) closeOverlay(dialog());
-      else if (tab)
+      if (tab && dialog() !== null) {
+        run("tab.select", { id: tab });
+        closeOverlay(dialog());
+      } else if (tab)
         notify({
           title: `${pull.repository}#${pull.number} is ready to review`,
           level: "success",

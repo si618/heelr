@@ -6414,7 +6414,7 @@ test("unhidden marks what hides or turns text, as for_terminal does in the CLI",
       "a\ufffdé",
       one.codePointAt(0)?.toString(16),
     );
-  assert.equal(unhidden("\tlet a = 'é';\r"), "\tlet a = 'é';");
+  assert.equal(unhidden("\tlet a = 'é';"), "\tlet a = 'é';");
 });
 
 test("unhidden leaves an emoji whole, and marks what draws one anywhere else", () => {
@@ -6583,6 +6583,16 @@ test("a suggestion on a pull request's line keeps what the file has, and is draw
   assert.equal(block, `\`\`\`suggestion\n${code}\n\`\`\``);
   assert.equal(drawn.includes(RLO) || drawn.includes("\u200c"), false);
   assert.equal(drawn.split("\ufffd\ufffd").length, 4);
+});
+
+test("a \\r at the end is dropped from a pull request's line, and shown in a file's name", () => {
+  const files = [file("safe.rs\r", [row("added", null, 1, "a\r")])];
+  const read = parseDiff(JSON.stringify(pulled(files))).diff;
+
+  assert.equal(read.files[0].rows[0].text, "a");
+  assert.equal(linesShown(pull, "a\r\nb\r"), "a\nb");
+  assert.equal(tree(read)[0].name, "safe.rs\ufffd");
+  assert.equal(pathShown(pull, "safe.rs\r"), "safe.rs\ufffd");
 });
 
 test("linesShown keeps a text's lines, and a run's text as it is", () => {

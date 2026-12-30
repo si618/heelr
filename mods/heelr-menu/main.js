@@ -234,8 +234,10 @@ export default class HeelrMenu extends View {
   async close() {
     // The signal asks about every space only while the dialog is open.
     if (this.view === "station") setShared(STATION_OPEN_KEY, null);
-    // The signal says how it went with a notification from here on.
-    if (this.view === "pull") setShared(PULL_ASK_KEY, null);
+    // The signal takes a link it hasn't yet, clears it, and says how it went in a notification.
+    const ask = /** @type {any} */ (shared(PULL_ASK_KEY));
+    if (this.view === "pull" && ask)
+      setShared(PULL_ASK_KEY, { ...ask, overlay: null });
     if (this.view !== "menu") return;
     // The signal reads both to know the popup is gone.
     setShared(MENU_OPEN_KEY, null);

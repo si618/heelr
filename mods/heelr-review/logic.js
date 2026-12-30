@@ -132,12 +132,15 @@ const UNSEEN = new RegExp(
 );
 
 /**
- * A stranger's line with a `�` for each character that hides or turns the text around it,
+ * A stranger's text with a `�` for each character that hides or turns the text around it,
  * as `heelr review diff` prints it in a terminal.
  * @param {string} text
  */
 export const unhidden = (text) =>
-  text.replace(/\r$/, "").replace(UNSEEN, (_, draws) => draws ?? "\ufffd");
+  text.replace(UNSEEN, (_, draws) => draws ?? "\ufffd");
+
+/** {@link unhidden} for a line, without the `\r` that Windows ends one with. @param {string} line */
+const lineShown = (line) => unhidden(line.replace(/\r$/, ""));
 
 /**
  * Text that holds a file's path, as the pane draws it. A command takes the path itself.
@@ -152,10 +155,7 @@ export const pathShown = (pull, text) => (pull ? unhidden(text) : text);
  * @param {string} text
  */
 export const linesShown = (pull, text) =>
-  text
-    .split("\n")
-    .map((line) => pathShown(pull, line))
-    .join("\n");
+  pull ? text.split("\n").map(lineShown).join("\n") : text;
 
 /** The version of `heelr review diff --json` this mod reads. */
 export const SCHEMA = 1;
@@ -184,7 +184,7 @@ export function parseDiff(stdout) {
   // Each line is drawn from `text`, and a suggestion takes what the file has from `raw`.
   if (diff.pull)
     for (const row of diff.files.flatMap((/** @type {DiffFile} */ f) => f.rows))
-      Object.assign(row, { raw: row.text, text: unhidden(row.text) });
+      Object.assign(row, { raw: row.text, text: lineShown(row.text) });
   return { ok: true, diff };
 }
 
