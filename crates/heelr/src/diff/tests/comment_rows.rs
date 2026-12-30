@@ -240,7 +240,7 @@ fn to_text_prints_each_comment_at_its_place() {
         text,
         format!(
             "round 1 of the review of {}\n\
-             \x20 C1 at the whole change: split this change\n    sent when you finish the review\n\
+             \x20 C1 at the round: split this change\n    sent when you finish the review\n\
              work.txt +2 -0\n\
              \x20 C2 at work.txt: why a text file\n    sent when you finish the review\n\
              @@ -0,0 +1,2 @@\n\

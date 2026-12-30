@@ -729,7 +729,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Say what you want changed on a round: on a line, on a file, or on the whole change. It
+    /// Say what you want changed on a round: on a line, on a file, or on the overview. It
     /// goes when you finish the review. With `--edit` or `--remove`, change one that hasn't
     /// gone. Only the engineer runs this: it refuses an agent's terminal
     Comment {
@@ -750,7 +750,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long, value_name = "TEXT", requires = "leave")]
         kind: Option<String>,
         /// The file, as a path from the top of the worktree. Without one, the comment is on
-        /// the whole change
+        /// the overview
         #[arg(long)]
         file: Option<String>,
         /// The first line it's about, in the file as the round froze it. Without one, the
@@ -779,7 +779,7 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Ask the run's worker a question now, while you read a round: in a thread, on a line, on
-    /// a file, or on the whole change. The answer changes no code. Only the engineer runs
+    /// a file, or on the overview. The answer changes no code. Only the engineer runs
     /// this: it refuses an agent's terminal
     Ask {
         /// The thread to ask in, such as C1 or F1
@@ -790,11 +790,11 @@ pub(crate) enum ReviewCommand {
         #[arg(long, value_name = "AT", requires = "on")]
         answer: Option<u64>,
         /// What you want to know. Without it, the worker is asked to explain and to suggest a
-        /// fix. A question on the whole change needs it
+        /// fix. A question on the overview needs it
         #[arg(long)]
         body: Option<String>,
         /// The file, as a path from the top of the worktree. Without one, the question is on
-        /// the whole change
+        /// the overview
         #[arg(long)]
         file: Option<String>,
         /// The first line it's about, in the file as the round froze it. Without one, the
@@ -1141,7 +1141,7 @@ fn setting_names(typed: &OsStr) -> Vec<CompletionCandidate> {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PrCommand {
-    /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
+    /// Open a GitHub pull request to read, with comments only you see. Run it again after a push
     ///
     /// It needs a public repository. It downloads less when this folder or a terminal is in a clone
     Review {

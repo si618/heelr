@@ -7,6 +7,13 @@ import {
   markdownMode,
   outcomeOf,
   pathShown,
+  descriptionOf,
+  linkAsked,
+  linkShown,
+  markdownShown,
+  markFor,
+  DOCUMENT_MARK,
+  OVERVIEW,
   pullKeys,
   saysFor,
   unhidden,
@@ -126,6 +133,8 @@ import {
   SAMPLE,
   ranOut,
   reveal,
+  frontMark,
+  frontRowAt,
   rowAtOffset,
   samePlace,
   scrollTo,
@@ -1576,6 +1585,28 @@ test("detailHeight adds up the box's padding, its gaps, and each part's label an
   });
 });
 
+test("frontRowAt counts a row from under the description", () => {
+  const rows = [0, 299, 300, 399, 400, 5000].map((offset) =>
+    frontRowAt([100, 100, 100], 300, offset),
+  );
+
+  assert.deepEqual(rows, [0, 0, 0, 0, 1, 2]);
+});
+
+test("frontMark shows a row a third of the way down, and the foot of a page that grew", () => {
+  const heights = [300, 300, 300, 300];
+  const at = { offset: 500, viewport: 600 };
+  const mark = (
+    /** @type {number} */ row,
+    /** @type {"top" | "center"} */ to,
+  ) => frontMark({ row, at: to }, heights, 400, at);
+
+  assert.equal(mark(0, "top"), 0);
+  assert.equal(mark(0, "center"), 200);
+  assert.equal(mark(2, "top"), 800 + 600 - DOCUMENT_MARK);
+  assert.equal(mark(3, "top"), 1600 - DOCUMENT_MARK);
+});
+
 test("rowAtOffset is the row that holds an offset, and the last row past the end", () => {
   const heights = [10, 20, 30];
 
@@ -1899,7 +1930,7 @@ test("follow opens every folder the file is in, and no other", () => {
   assert.deepEqual(to.closed, { ".claude/agents/": true, "docs/meta/": true });
 });
 
-test("follow stays where it is for the same file, the whole change, and one that's gone", () => {
+test("follow stays where it is for the same file, the overview, and one that's gone", () => {
   const closed = { ".claude/": true, "gone/": true };
   const stays = { closed, row: null };
 
@@ -2165,7 +2196,7 @@ test("KEYS names every key keyAction takes", () => {
   assert.ok(KEYS.every(([keys, does]) => keys && does));
 });
 
-// F1 is on a row of a.rs, C2 on b.rs as a whole, and F3 on the whole change.
+// F1 is on a row of a.rs, C2 on b.rs as a whole, and F3 on the overview.
 const walked = () =>
   diff(
     [changed, file("src/b.rs", [])],
@@ -4133,7 +4164,7 @@ test("boxOf draws a suggestion of yours as code, and the code it's on in a fold"
   assert.equal(folds[0].parts[0].language, "rust");
 });
 
-test("boxOf says where a thread is on a range, the base, a file, and the whole change", () => {
+test("boxOf says where a thread is on a range, the base, a file, and the overview", () => {
   const at = (extra) => boxOf(comment("C1", extra)).parts[0].label;
 
   assert.equal(
@@ -4141,7 +4172,7 @@ test("boxOf says where a thread is on a range, the base, a file, and the whole c
     "You · src/a.rs:2 to 4 in the base",
   );
   assert.equal(at({ line: null, end_line: null }), "You · src/a.rs");
-  assert.equal(at({ file: null, line: null }), "You · the whole change");
+  assert.equal(at({ file: null, line: null }), "You · overview");
 });
 
 test("boxOf names the commit a comment's old line is counted in after a merge", () => {
@@ -4354,7 +4385,7 @@ test("lines puts each thread under the row heelr placed it on", () => {
   assert.equal(items.length, 5);
 });
 
-test("outside lists the threads on no row, on their file's page or the whole change's", () => {
+test("outside lists the threads on no row, on their file's page or the overview", () => {
   const renamed = { ...changed, old_path: "src/old.rs" };
   const threads = [
     thread("F1"),
@@ -4371,7 +4402,7 @@ test("outside lists the threads on no row, on their file's page or the whole cha
   assert.deepEqual(on(null), ["C2", "F2", "F3"]);
 });
 
-test("filePage puts a file's own threads first, and says when the whole change has none", () => {
+test("filePage puts a file's own threads first, and says when the overview has none", () => {
   const own = diff([changed], [thread("F1"), comment("C1", { line: null })]);
 
   assert.equal(filePage(own, "src/a.rs", view())[0].key, "thread-C1");
@@ -4379,7 +4410,7 @@ test("filePage puts a file's own threads first, and says when the whole change h
     {
       key: "message",
       kind: "message",
-      text: "Nothing is said about the whole change yet",
+      text: "No comments yet",
       path: "",
     },
   ]);
@@ -4394,7 +4425,7 @@ test("filePage puts a file's own threads first, and says when the whole change h
   assert.deepEqual(
     said.map((item) => item.text),
     [
-      "Nothing is open on the whole change",
+      "Nothing is open on the overview",
       "Settled: 2 in round 1 and 1 in round 3",
       "To see them, choose the round above, or press o",
     ],
@@ -4499,6 +4530,20 @@ const sent = (extra = {}) => ({
   line_sent: true,
   reason: null,
   ...extra,
+});
+
+test("finishRows calls the overview by the pane's name for it", () => {
+  const item = (id, place) => ({ id, what: "", claim: "", place, note: null });
+  const list = finishList();
+  list.groups[0].items = [item("C1", "the round"), item("C2", "src/a.rs:2")];
+  const threads = [comment("C1", { file: null, line: null }), comment("C2")];
+
+  const [goes] = finishRows(diff([changed], threads), list);
+
+  assert.deepEqual(
+    goes.items.map((it) => it.place),
+    ["overview", "src/a.rs:2"],
+  );
 });
 
 test("askedNote says who was sent a question, and nothing for another command", () => {
@@ -6235,10 +6280,24 @@ test("roundsKey ignores a held key, unless it moves the mark", () => {
 
 test("escapeCloses ignores a held Esc, so your text stays", () => {
   const pane = { open: true, sides: false, composing: true };
+  const linked = { ...pane, linked: true };
 
   assert.equal(escapeCloses(pane, false), "all");
   assert.equal(escapeCloses(pane, true), null);
   assert.equal(escapeCloses({ ...pane, open: false }, false), null);
+  assert.equal(escapeCloses(linked, true), null);
+});
+
+test("escapeCloses closes a link's bar first, and only while it's on screen", () => {
+  const pane = { open: true, filtering: true, sides: true, composing: true };
+  const from1 = { round: 1 };
+
+  assert.equal(escapeCloses({ ...pane, linked: true }, false), "link");
+  assert.equal(escapeCloses({ linked: true, open: false }, false), "link");
+  assert.equal(linkShown(from1, true, 1), from1);
+  assert.equal(linkShown(from1, true, 2), null);
+  assert.equal(linkShown(from1, false, 1), null);
+  assert.equal(linkShown(null, true, 1), null);
 });
 
 test("escapeCloses leaves the filter alone while a composer is open", () => {
@@ -6369,7 +6428,7 @@ const pull = {
   head: "fix",
   fork: false,
 };
-// What heelr gives of a pull request with one note of yours.
+// What heelr gives of a pull request with one comment of yours.
 const note = (extra = {}) =>
   comment("C1", { state: "only you see it", ...extra }, { action: null });
 const pulled = (files = [changed], extra = {}) => ({
@@ -6378,7 +6437,7 @@ const pulled = (files = [changed], extra = {}) => ({
   pull,
   standing: { line: "nothing for you to decide", status: null },
   finish: finishList({
-    groups: [{ to: "you", title: "Your notes", items: [] }],
+    groups: [{ to: "you", title: "Your comments", items: [] }],
     button: null,
     outcome: "Nothing is posted yet",
   }),
@@ -6461,7 +6520,7 @@ test("a pull request's file is drawn without what hides in its name, and asked f
   assert.equal(pathShown(null, path), path);
   assert.equal(
     composerLabel({ kind: "comment" }, `Comment on ${path}:2`, pull),
-    "Note on a\ufffd/b\ufffd.md:2",
+    "Comment on a\ufffd/b\ufffd.md:2",
   );
 });
 
@@ -6474,7 +6533,7 @@ test("headline gives a pull request's details, and says when it comes from a for
   assert.ok(own.tooltip.startsWith("Correct the header"));
 });
 
-test("a pull request's composer adds or saves a note, and offers nothing for a worker", () => {
+test("a pull request's composer adds or saves a comment, and offers nothing for a worker", () => {
   const labels = (mode, of) =>
     composerButtons(mode, false, of).map(({ label }) => label);
 
@@ -6482,30 +6541,172 @@ test("a pull request's composer adds or saves a note, and offers nothing for a w
   const saved = labels({ kind: "edit", id: "C1" }, pull);
   const line = composerLine({ kind: "comment" }, "", "", false, pull);
 
-  assert.deepEqual(added, ["Add note", "Cancel"]);
-  assert.deepEqual(saved, ["Save note", "Cancel"]);
+  assert.deepEqual(added, ["Add comment", "Cancel"]);
+  assert.deepEqual(saved, ["Save comment", "Cancel"]);
   assert.ok(!line.includes("chooses"), line);
   assert.equal(labels({ kind: "comment" }, null)[0], "Fix it");
 });
 
-test("a pull request's words say its notes are yours, and a run's stay as they are", () => {
+test("descriptionOf gives a pull request's text, and says why there's none", () => {
+  const of = (extra) => descriptionOf({ ...pulled(), rounds: [], ...extra });
+  const later = [summary(1), summary(2)];
+
+  assert.deepEqual(of({ description: "# Why" }), { markdown: "# Why" });
+  assert.deepEqual(of({ description: " \n" }), { says: "No description" });
+  assert.match(of({ description: null }).says, /open the pull request's link/);
+  assert.equal(
+    of({ description: null, round: 1, rounds: later }).says,
+    "Heelr kept no description for this round",
+  );
+  assert.equal(of({ pull: null, description: null }), null);
+});
+
+test("descriptionOf takes the answer of a heelr that gives no description", () => {
+  const { description: _, ...older } = { ...pulled(), rounds: [] };
+
+  assert.match(descriptionOf(older).says, /open the pull request's link/);
+  assert.equal(descriptionOf({ ...older, pull: null }), null);
+});
+
+test("markdownShown leaves no image, and keeps where each one is from as a link", () => {
+  const shown = (text) => markdownShown(text).replaceAll("\u2060", "<J>");
+
+  assert.equal(shown("![a](u)"), "!<J>[a](u)");
+  assert.equal(shown("![](u) ![r][x] ![r]"), "!<J>[image](u) !<J>[r][x] ![r]");
+  assert.equal(shown("\\\\![a](u)"), "\\\\!<J>[a](u)");
+  assert.equal(shown("[![a](u)](v) [![](u)][w]"), "[a](v) [image][w]");
+  assert.equal(
+    shown("[![a][b]](v) [![a][]][w] [![a]](v)"),
+    "[a](v) [a][w] [a](v)",
+  );
+  assert.equal(shown("![![a](u)](v)"), "!<J>[a](v)");
+  assert.equal(shown("![A\n> b]\n\n[a B]: u"), "!<J>[A\n> b]\n\n[a B]: u");
+  assert.equal(shown("![a `]` b](u)"), "!<J>[a `]` b](u)");
+  assert.equal(shown("![a [b] c](u)"), "!<J>[a [b] c](u)");
+});
+
+test("markdownShown leaves code as its author wrote it, unless it holds an image", () => {
+  for (const code of [
+    "`vec![1, 2]`",
+    "`vec![1, 2]` and [a link](v)",
+    "```rust\nlet a = vec![0.5];\n```\n\n[a](v) [b][w]\n\n[w]: u",
+    "`let r = &x;` `&my_var;`",
+  ])
+    assert.equal(markdownShown(code), code);
+  assert.equal(markdownShown("`![a](u)`"), "`!\u2060[a](u)`");
+});
+
+test("markdownShown reads a long run of marks in one pass", () => {
+  const marks = "![".repeat(32_000);
+
+  for (const text of [marks, `${marks}](u)`, `[${"\\[".repeat(32_000)}`]) {
+    const before = Date.now();
+    markdownShown(text);
+    assert.ok(Date.now() - before < 200, text.slice(0, 6));
+  }
+});
+
+test("markdownShown shows what hides, as a character or as a reference to one", () => {
+  const shown = (text) => markdownShown(text).replaceAll("\u2060", "<J>");
+
+  assert.equal(shown("a\u202eb\r\n\tc\u{e0041}"), "a\ufffdb\n\tc\ufffd");
+  assert.equal(shown("&#x202e;&rlm;&#8204;"), "&<J>#x202e;&<J>rlm;&<J>#8204;");
+  assert.equal(shown("@&#8203;ada &#x200B;&#X0200b;b&#08203;"), "@ada b");
+  assert.equal(shown("!&#8203;[a](u) &#82&#8203;04;"), "!<J>[a](u) &<J>#8204;");
+  assert.equal(
+    shown("&lt;b&gt; &amp; a && b; &x"),
+    "&lt;b&gt; &amp; a && b; &x",
+  );
+});
+
+test("linkAsked gives the whole address, and opens a web one alone", () => {
+  const web = linkAsked("https://example.com:8080/a@b?b=%20#c");
+  const hidden = linkAsked("http://ex\u0430mple.com/\u202egnp");
+
+  assert.deepEqual(web, {
+    address: "https://example.com:8080/a@b?b=%20#c",
+    opens: true,
+    says: "This link goes to example.com:8080",
+  });
+  assert.equal(hidden.address, "http://ex%D0%B0mple.com/%E2%80%AEgnp");
+  for (const url of [
+    "javascript:alert(1)",
+    "file:///etc",
+    "docs/x.md",
+    "https://",
+    " http://x",
+  ])
+    assert.equal(linkAsked(url).opens, false, url);
+  assert.match(linkAsked("mailto:ada@example.com").says, /only http and https/);
+  assert.match(linkAsked("").says, /doesn't say where/);
+});
+
+test("linkAsked names no host longer than one can be, so the bar keeps its height", () => {
+  const of = (length) => linkAsked(`https://${"a".repeat(length)}:65535/x`);
+
+  assert.equal(of(253).opens, true);
+  assert.equal(of(254).opens, false);
+  assert.equal(
+    of(60_000).says,
+    "Heelr doesn't open a link whose host is longer than a host can be",
+  );
+});
+
+test("linkAsked opens no link that puts a user name before its host", () => {
+  for (const url of [
+    "https://contoso@example.com/x",
+    "https://contoso:x@example.com",
+    "https://contoso\\@example.com",
+    "https://@example.com",
+  ]) {
+    assert.equal(linkAsked(url).opens, false, url);
+    assert.match(linkAsked(url).says, /a user name before its host/, url);
+  }
+  assert.match(linkAsked("https://a.example?x@b").says, /goes to a\.example$/);
+  assert.equal(
+    linkAsked("https://a.example/\\").address,
+    "https://a.example/%5C",
+  );
+});
+
+test("the overview says when nobody has commented, in a run and a pull request", () => {
+  const none = (diff) => filePage(diff, null, { shown: {}, caps: {} })[0].text;
+  const empty = pulled([changed], { threads: [] });
+
+  assert.equal(none(empty), "No comments yet");
+  assert.equal(none({ ...empty, pull: null }), "No comments yet");
+  assert.equal(saysFor(null).onChange, "Add comment");
+  assert.equal(OVERVIEW, "Overview");
+});
+
+test("markFor puts the mark where showing it scrolls to a place, within the page", () => {
+  const at = { offset: 100, viewport: 200, content: 1000 };
+
+  assert.equal(markFor(40, at), 40);
+  assert.equal(markFor(300, at), 300 + 200 - DOCUMENT_MARK);
+  assert.equal(markFor(5000, at), 1000 - DOCUMENT_MARK);
+  assert.equal(markFor(-10, at), 0);
+});
+
+test("a pull request's words say its comments are yours, and a run's stay as they are", () => {
   const list = pulled().finish;
 
   const [group] = rail(pulled());
   const [empty] = finishRows(pulled(), list);
 
-  assert.equal(group.title, "Your notes");
-  assert.equal(empty.empty, "You've written no notes");
+  assert.equal(group.title, "Your comments");
+  assert.equal(empty.empty, "You've written no comments");
   assert.equal(standsAt(note(), pull), "Only you see it");
   assert.equal(
     outcomeOf(list, pull),
-    "Nothing is posted yet. Your notes stay here, where only you see them",
+    "Nothing is posted yet. Your comments stay here, where only you see them",
   );
   assert.equal(outcomeOf(list, null), "Nothing is posted yet");
-  assert.equal(saysFor(null).onFile, "Comment on file");
-  assert.equal(saysFor(pull).onFile, "Note on file");
-  assert.match(saysFor(null).side, /^Which side is the comment on\?/);
-  assert.match(saysFor(pull).side, /^Which side is the note on\?/);
+  for (const says of [saysFor(null), saysFor(pull)]) {
+    assert.equal(says.onFile, "Comment on file");
+    assert.match(says.side, /^Which side is the comment on\?/);
+  }
+  assert.match(saysFor(pull).choose, /^Choose a comment first/);
 });
 
 test("finishing a pull request never takes the accent, because it does nothing yet", () => {
@@ -6532,18 +6733,19 @@ test("a pull request's help lists its keys, and no word of a worker", () => {
   for (const gone of ["f / l", "a", "e / u", "m"])
     assert.ok(!names.includes(gone), gone);
   assert.ok(names.includes("e / r") && names.includes("j / k"));
+  assert.match(keys.find(([name]) => name === "Esc")[1], /a link's address/);
   assert.doesNotMatch(
     JSON.stringify(keys),
-    /worker|finding|comment|thread|decision|send/i,
+    /worker|finding|note|thread|decision|send/i,
   );
 });
 
-test("roundRows counts a pull request's notes, and none as open", () => {
+test("roundRows counts a pull request's comments, and none as open", () => {
   const [one] = roundRows([summary(1, { comments: 1, open: 1 })], pull);
   const [two] = roundRows([summary(1, { comments: 2, open: 2 })], pull);
 
-  assert.match(JSON.stringify(one), /1 note"/);
-  assert.match(JSON.stringify(two), /2 notes"/);
+  assert.match(JSON.stringify(one), /1 comment"/);
+  assert.match(JSON.stringify(two), /2 comments"/);
   assert.equal(one.open, "");
 });
 
@@ -6573,7 +6775,9 @@ test("a suggestion on a pull request's line keeps what the file has, and is draw
   const mine = note({ file: "a.rs", claim: block });
   read.threads = [mine];
   const item = { id: "C1", what: "", claim: block, place: "a.rs:1" };
-  const list = { groups: [{ to: "you", title: "Your notes", items: [item] }] };
+  const list = {
+    groups: [{ to: "you", title: "Your comments", items: [item] }],
+  };
   const drawn = JSON.stringify([
     boxOf(mine, pull),
     rail(read),

@@ -91,7 +91,7 @@ import Prism from "./prism.js";
 
 /** @typedef {import("../types/heelr").PullRequest | null | undefined} Pull Null for a run. */
 
-/** What the pane says where a run and a pull request, whose notes only you see, differ. */
+/** What the pane says for a run, then what it says otherwise for a pull request. */
 const RUN_SAYS = {
   add: "Fix it",
   save: "Save comment",
@@ -99,24 +99,21 @@ const RUN_SAYS = {
   keep: "Send what you're writing first, or cancel it",
   choose: "Choose a thread first: n goes to the next one",
   onFile: "Comment on file",
-  onChange: "Comment on the whole change",
+  onChange: "Add comment",
+  none: "No comments yet",
   mine: "In your review",
   stands: "Sent when you finish the review",
   count: "comment",
   side: "Which side is the comment on? · Esc closes",
 };
 const PULL_SAYS = {
-  add: "Add note",
-  save: "Save note",
+  ...RUN_SAYS,
+  add: "Add comment",
   sending: "Saving",
   keep: "Save what you're writing first, or cancel it",
-  choose: "Choose a note first: n goes to the next one",
-  onFile: "Note on file",
-  onChange: "Note on the whole change",
-  mine: "Your notes",
+  choose: "Choose a comment first: n goes to the next one",
+  mine: "Your comments",
   stands: "Only you see it",
-  count: "note",
-  side: "Which side is the note on? · Esc closes",
 };
 
 /** @param {Pull} pull */
@@ -139,6 +136,9 @@ const UNSEEN = new RegExp(
 export const unhidden = (text) =>
   text.replace(UNSEEN, (_, draws) => draws ?? "\ufffd");
 
+/** The page of the round as a whole, at the top of the list. */
+export const OVERVIEW = "Overview";
+
 /** {@link unhidden} for a line, without the `\r` that Windows ends one with. @param {string} line */
 const lineShown = (line) => unhidden(line.replace(/\r$/, ""));
 
@@ -150,7 +150,7 @@ const lineShown = (line) => unhidden(line.replace(/\r$/, ""));
 export const pathShown = (pull, text) => (pull ? unhidden(text) : text);
 
 /**
- * Text of several lines, as the pane draws it, such as a note that suggests a stranger's code.
+ * Text of several lines, as the pane draws it, such as a comment that suggests a stranger's code.
  * @param {Pull} pull
  * @param {string} text
  */
@@ -484,14 +484,17 @@ export function composerStep({ mode, place, round, text, filled }, to) {
 }
 
 /**
- * What Esc closes. While a composer is open, Esc in the filter only leaves the filter, and
- * the question of which side closes alone. A held Esc closes one thing.
- * @param {{ open: boolean, filtering: boolean, sides: boolean, composing: boolean }} pane
+ * What Esc closes: a link's bar first, then one thing at a time. While a composer is open,
+ * Esc in the filter only leaves the filter. A held Esc closes nothing more.
+ * @param {{ linked: boolean, open: boolean, filtering: boolean, sides: boolean, composing: boolean }} pane
  * @param {boolean} again Whether the key was already down.
- * @returns {"filter" | "sides" | "all" | null}
+ * @returns {"link" | "filter" | "sides" | "all" | null}
  */
-export function escapeCloses({ open, filtering, sides, composing }, again) {
-  if (again || !open) return null;
+export function escapeCloses(pane, again) {
+  const { linked, open, filtering, sides, composing } = pane;
+  if (again) return null;
+  if (linked) return "link";
+  if (!open) return null;
   if (filtering && composing) return "filter";
   return sides && composing ? "sides" : "all";
 }
@@ -950,11 +953,7 @@ export function composerButtons(mode, suggest, pull) {
  * @returns {string}
  */
 export function composerLabel(mode, place, pull) {
-  if (pull)
-    return pathShown(pull, composerLabel(mode, place)).replace(
-      /^Comment/,
-      "Note",
-    );
+  if (pull) return pathShown(pull, composerLabel(mode, place));
   if (mode.kind === "comment") return place;
   if (mode.kind === "edit")
     return place.replace(/^Comment on/, `Edit ${mode.id} on`);
@@ -1024,12 +1023,11 @@ const choiceOf = (/** @type {Thread} */ thread, /** @type {Pull} */ pull) => {
 };
 
 /**
- * Where a thread is: `src/a.rs:12`, `src/a.rs:12 to 15`, `src/a.rs`, or `the whole
- * change`.
+ * Where a thread is: `src/a.rs:12`, `src/a.rs:12 to 15`, `src/a.rs`, or `overview`.
  * @param {Thread} thread
  */
 function placeOf(thread) {
-  if (!thread.file) return "the whole change";
+  if (!thread.file) return "overview";
   if (thread.line === null) return thread.file;
   const last = lastLine(thread.line, thread.end_line);
   const end = last > thread.line ? ` to ${last}` : "";
@@ -1050,7 +1048,7 @@ export const placeFor = (thread) => ({
 });
 
 /**
- * The file of the round whose page shows a thread. Null for the page of the whole change:
+ * The file of the round whose page shows a thread. Null for the overview:
  * for a thread on it, on a file the round didn't change, or of an earlier round, whose
  * lines are counted in its own.
  * @param {ReviewDiff} diff
@@ -1387,7 +1385,7 @@ export const noteKey = (path, id) => `thread|${path ?? ""}|${threadKey(id)}`;
 /**
  * The threads a page lists above its rows, because they sit on no row the diff shows: one
  * on the file as a whole, or on a line of it too far from a change. With no `path`,
- * they're the ones on the page of the whole change.
+ * they're the ones on the overview.
  * @param {ReviewDiff} diff
  * @param {string | null} path
  * @returns {ThreadItem[]}
@@ -1464,7 +1462,7 @@ export function finishRows(diff, list) {
       group.to === "author"
         ? "No fix, and nothing to leave as it is"
         : diff.pull
-          ? "You've written no notes"
+          ? "You've written no comments"
           : "Nothing is left out",
     items: group.items.map((item) => {
       const thread = threadOf(diff, item.id);
@@ -1484,7 +1482,11 @@ export function finishRows(diff, list) {
             ];
       const by = item.relayed ? "The drover quotes you" : "You add";
       const adds = item.note === null ? null : `${by}: ${item.note}`;
-      const place = pathShown(diff.pull, item.place);
+      // The CLI calls the overview "the round", for a reader that has no pane.
+      const place =
+        thread && !thread.file
+          ? placeOf(thread)
+          : pathShown(diff.pull, item.place);
       return {
         ...item,
         claim: linesShown(diff.pull, unmarked(item.claim)),
@@ -1502,7 +1504,9 @@ export function finishRows(diff, list) {
  * @param {Pull} pull
  */
 export const outcomeOf = ({ outcome }, pull) =>
-  pull ? `${outcome}. Your notes stay here, where only you see them` : outcome;
+  pull
+    ? `${outcome}. Your comments stay here, where only you see them`
+    : outcome;
 
 /**
  * What the pane says after a command that worked, or null when the page shows it: a
@@ -1606,7 +1610,123 @@ export function receiptCloses({ result }, diff) {
 }
 
 /**
- * What the page of the whole change says while no thread is on it. A settled thread shows in
+ * What the overview shows above the comments: a pull request's description as Markdown that's
+ * safe to draw, or a line that says why there's none. Null for a run.
+ * @param {ReviewDiff} diff
+ * @returns {{ markdown: string } | { says: string } | null}
+ */
+export function descriptionOf({ pull, description, round, rounds }) {
+  if (!pull) return null;
+  if (typeof description === "string")
+    return description.trim()
+      ? { markdown: markdownShown(description) }
+      : { says: "No description" };
+  const isLatest = !(rounds ?? []).some(({ n }) => n > round);
+  return {
+    says: isLatest
+      ? "Heelr hasn't read the description yet. To read it, open the pull request's link again"
+      : "Heelr kept no description for this round",
+  };
+}
+
+// A link's label as one text for each way to write it: any case, and across lines of a quote.
+const labelKey = (/** @type {string} */ label) =>
+  label
+    .replace(/[\s>]+/g, "")
+    .toLowerCase()
+    .toUpperCase();
+
+/**
+ * Markdown with a joiner after the `!` of each `![` that could start an image: one with an
+ * address or a reference after it, or whose own label is defined. It reads code as text.
+ * @param {string} text
+ */
+function imagesOff(text) {
+  // An escaped `[` starts no label, and a search from each one would take quadratic time.
+  const defined = new Set(
+    [...text.matchAll(/\\[^]|\[((?:\\[^]|[^[\]\\])+)\]:/g)].map(
+      ([, label]) => label && labelKey(label),
+    ),
+  );
+  // An image never goes past a blank line.
+  return text
+    .split(/(\n[ \t]*(?=\n))/)
+    .map((part) => {
+      const last = Math.max(part.lastIndexOf("]("), part.lastIndexOf("]["));
+      return part.replace(
+        /!(?=\[(?:((?:\\[^]|[^[\]\\])*)\](.?))?)/g,
+        (mark, label, next, at) => {
+          // With none of these, the first `]` is the one that ends the label.
+          const ends = label !== undefined && !/[`\\<:.@$]/.test(label);
+          const could = ends ? /[([]/.test(next) : at < last;
+          const named = label !== undefined && defined.has(labelKey(label));
+          return could || named ? `${mark}\u2060` : mark;
+        },
+      );
+    })
+    .join("");
+}
+
+/**
+ * A stranger's Markdown as the page draws it. An image is a link to it, or its alternative
+ * text inside another link, and a character reference that could hide text shows as typed.
+ * @param {string} text
+ */
+export const markdownShown = (text) =>
+  text
+    .split("\n")
+    .map(lineShown)
+    .join("\n")
+    // A zero-width space, which a bot writes in a name so that it tells nobody.
+    .replace(/&#(?:0*8203|x0*200b);/gi, "")
+    .replace(
+      /\[!\[([^[\]\n]*)\](?:\([^()\n]*\)|\[[^[\]\n]*\])?\](?=[([])/g,
+      (_, alt) => `[${alt || "image"}]`,
+    )
+    .replaceAll("![](", "![image](")
+    .replace(
+      /&(?!(?:amp|lt|gt|quot|nbsp|#39);)(?=(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);)/gi,
+      "$&\u2060",
+    )
+    .replace(/^[^]*$/, imagesOff);
+
+// The most characters a host can have, with room for a port. A longer one could fill the pane.
+const HOST_MOST = 253 + ":65535".length;
+
+/**
+ * What the pane asks before it opens a stranger's link: its host in `says`, and its address
+ * with each character that could hide percent-encoded. A user name before the host stops it.
+ * @param {string} url
+ */
+export function linkAsked(url) {
+  const address = url.replace(/[^!-[\]-~]/gu, encodeURIComponent);
+  const site = /^https?:\/\/([^/?#]+)/i.exec(address)?.[1];
+  const named = site?.includes("@") === true;
+  const long = (site?.length ?? 0) > HOST_MOST;
+  const says = named
+    ? "Heelr doesn't open a link with a user name before its host, which can pass for the host"
+    : long
+      ? "Heelr doesn't open a link whose host is longer than a host can be"
+      : site
+        ? `This link goes to ${site}`
+        : address
+          ? "Heelr opens only http and https links, and this one is"
+          : "The app doesn't say where this link goes";
+  return { address, opens: site !== undefined && !named && !long, says };
+}
+
+/**
+ * The clicked link whose bar is on screen: one from the overview of the round shown.
+ * @template {{ round: number }} T
+ * @param {T | null | undefined} linked
+ * @param {boolean} fronted Whether the overview of a pull request is on screen.
+ * @param {number | undefined} round
+ */
+export const linkShown = (linked, fronted, round) =>
+  linked && fronted && linked.round === round ? linked : null;
+
+/**
+ * What the overview says while no thread is on it. A settled thread shows in
  * its own round, so the page names the rounds that hold some.
  * @param {ReviewDiff} diff
  */
@@ -1616,9 +1736,9 @@ function nothingSaid(diff) {
     .filter(({ n, count }) => n !== diff.round && count > 0)
     .map(({ n, count }) => `${count} in round ${n}`);
   return settled.length === 0
-    ? ["Nothing is said about the whole change yet"]
+    ? [saysFor(diff.pull).none]
     : [
-        "Nothing is open on the whole change",
+        "Nothing is open on the overview",
         `Settled: ${listed(settled)}`,
         "To see them, choose the round above, or press o",
       ];
@@ -1722,17 +1842,16 @@ export const KEYS = [
 // What the pane's help says otherwise for a pull request, and null for what it hasn't got.
 /** @type {Record<string, string | null>} */
 const PULL_KEYS = {
-  Drag: "Write a note on the lines you drag over, on one side",
-  "Click, click": "Write a note on a line, then stretch the range to another",
-  "Click a mark": "Go to the change or the note it stands for",
-  "n / p": "The next note, in whichever file, and the one before",
-  "Shift+n": "The note before, as p is",
+  "Click a mark": "Go to the change or the comment it stands for",
+  "n / p": "The next comment, in whichever file, and the one before",
+  "Shift+n": "The comment before, as p is",
   "f / l": null,
   a: null,
   "e / u": null,
-  "e / r": "Edit or remove the marked note",
+  "e / r": "Edit or remove the marked comment",
   m: null,
-  "Ctrl+Enter": "Add or save the note you're writing",
+  "Ctrl+Enter": "Add or save the comment you're writing",
+  Esc: "Close a link's address, the comment you're writing, or an open list, or leave the filter",
 };
 
 /** The mouse and the keys that do something in a pull request's pane. */
@@ -1819,7 +1938,7 @@ export const roundRows = (rounds, pull) =>
           [round.marked, "marked fixed"],
           [round.no_fix, "no fix"],
         ]),
-        // A note waits for nobody.
+        // A comment that only you see waits for nobody.
         open: pull ? "" : counts([[round.open, "open"]]),
       };
     })
@@ -4466,18 +4585,53 @@ export function documentMark(key, { offset, viewport, content }, line) {
     end: content,
   };
   if (!Object.hasOwn(moves, key)) return null;
+  return markFor(offset + moves[key], { offset, viewport, content });
+}
+
+/**
+ * Where to put the mark so that showing it scrolls a page to `wanted`, or as near as it goes.
+ * @param {number} wanted
+ * @param {{ offset: number, viewport: number, content: number }} at As [`documentMark`] has it.
+ */
+export function markFor(wanted, { offset, viewport, content }) {
   const last = Math.max(0, content - viewport);
-  const to = Math.min(last, Math.max(0, offset + moves[key]));
+  const to = Math.min(last, Math.max(0, wanted));
   // A mark below the screen shows at its foot, and one above it at its top.
   return to > offset ? to + viewport - DOCUMENT_MARK : to;
+}
+
+/**
+ * The row of the overview's comments at the top of the screen: the first while its description is.
+ * @param {number[]} heights
+ * @param {number} above How high the description over them is, in pixels.
+ * @param {number} offset How far the page has scrolled, in pixels.
+ */
+export function frontRowAt(heights, above, offset) {
+  return rowAtOffset(heights, offset - above);
+}
+
+/**
+ * Where to put the mark that shows a row of the overview, a third of the way down, or its top.
+ * It counts the page's height from its rows, because the app's own is from before a box opened.
+ * @param {{ row: number, at: "top" | "center" }} reveal
+ * @param {number[]} heights
+ * @param {number} above As [`frontRowAt`] has it.
+ * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
+ */
+export function frontMark({ row, at }, heights, above, { offset, viewport }) {
+  const sum = (/** @type {number[]} */ all) =>
+    all.reduce((total, height) => total + height, above);
+  const wanted =
+    row === 0 && at === "top" ? 0 : sum(heights.slice(0, row)) - viewport / 3;
+  return markFor(wanted, { offset, viewport, content: sum(heights) });
 }
 
 /** How high the mark is that a document scrolls to, in pixels. */
 export const DOCUMENT_MARK = 1;
 
 /**
- * The thread after `id` in the round's order, or with `back` the one before: the page of
- * the whole change, then each file's, going round at either end. When `id` is on no page,
+ * The thread after `id` in the round's order, or with `back` the one before: the
+ * overview, then each file's, going round at either end. When `id` is on no page,
  * it's counted from the page of `path`. Null for a round with no thread on a page.
  * @param {ReviewDiff} diff
  * @param {string[]} order What [`fileOrder`] gives.

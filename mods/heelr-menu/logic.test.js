@@ -2144,11 +2144,15 @@ test("pullSays tells a link that's being read from one that failed, or wasn't as
 });
 
 test("keySections shows a pull request's keys in place of the review pane's", () => {
-  const sections = keySections([["e / r", "Edit or remove the marked note"]]);
+  const sections = keySections([
+    ["e / r", "Edit or remove the marked comment"],
+  ]);
 
   const [review, debug] = sections;
   assert.equal(review.mod, "heelr-review");
-  assert.deepEqual(review.keys, [["e / r", "Edit or remove the marked note"]]);
+  assert.deepEqual(review.keys, [
+    ["e / r", "Edit or remove the marked comment"],
+  ]);
   assert.deepEqual(debug, keySections()[1]);
 });
 
