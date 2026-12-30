@@ -642,7 +642,7 @@ mod tests {
         let launched = hc.launched.borrow();
         assert_eq!(launched.len(), 1);
         assert_eq!(launched[0].template, "heelr-verifier");
-        assert_eq!(launched[0].cwd, Some(git::root(repo.path()).unwrap()));
+        assert_eq!(launched[0].cwd, Some(repo.path().to_path_buf()));
         assert_eq!(*hc.killed.borrow(), ["t5"]);
         assert_eq!(
             line,
