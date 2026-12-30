@@ -48,6 +48,7 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.59.0
+          fallback: none
 
       - name: List what the changes affect
         id: changes
@@ -149,6 +150,7 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.59.0
+          fallback: none
 
       # --strict fails the build on a link or anchor that resolves to nothing.
       - name: Build the site
