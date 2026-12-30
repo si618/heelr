@@ -197,6 +197,7 @@ import {
   BUTTON_GAP,
   KEY_OPACITY,
   boxOf,
+  startsOpen,
   answersOn,
   briefArgs,
   briefShown,
@@ -206,7 +207,6 @@ import {
   linkShown,
   frontMark,
   frontPlace,
-  foldOf,
   frontRowAt,
   frontRowsOn,
   OVERVIEW,
@@ -673,7 +673,7 @@ export default class HeelrReview extends View {
     // What the overview last scrolled to, and when: a long description grows for a few frames.
     /** @type {{ row: number, at: "top" | "center", from?: number, when: number } | null} */
     this.frontAt = null;
-    // The row that holds your place on the overview while the list is hidden or shown.
+    // The row that holds your place on the overview while the list or the brief shows or hides.
     /** @type {{ key: string, from: number, when: number } | null} */
     this.held = null;
     /** @type {{ from: string, shown: ReturnType<typeof descriptionOf> } | null} */
@@ -681,10 +681,9 @@ export default class HeelrReview extends View {
     // The brief of the run on screen, by what it was asked for with: null until it's read.
     /** @type {{ key: string, read: import("./logic.js").BriefText | null } | null} */
     this.brief = null;
-    // How high the text over the comments is when it isn't folded, and whether you unfolded it.
-    /** @type {number} */
-    this.textTall = 0;
-    this.textOpen = false;
+    // Whether the text over the comments shows, or null until the review's first diff says.
+    /** @type {boolean | null} */
+    this.textOpen = null;
     // The link of a description or a brief that was clicked, until you open it or say no.
     /** @type {(ReturnType<typeof linkAsked> & { round: number }) | null} */
     this.linked = null;
@@ -862,7 +861,7 @@ export default class HeelrReview extends View {
         this.closed = {};
         this.follows = null;
         this.anew = true;
-        this.textOpen = false;
+        this.textOpen = null;
         this.decided = [];
         this.picked = null;
         this.general = false;
@@ -924,7 +923,10 @@ export default class HeelrReview extends View {
       this.diff = parsed.ok === true ? parsed.diff : null;
       // An older heelr lists no rounds.
       if (this.diff) this.rounds = this.diff.rounds ?? [];
-      if (this.diff) this.about(this.diff);
+      if (this.diff) {
+        this.about(this.diff);
+        this.textOpen ??= startsOpen(this.diff);
+      }
       this.readBrief(where, cx);
       this.opened = openedLayout(this.opened, this.diff);
       this.drag = dragAfter(this.drag, before, this.diff);
@@ -1200,6 +1202,14 @@ export default class HeelrReview extends View {
   hide(cx) {
     this.hidden = !this.hidden;
     this.widens = true;
+    this.hold();
+    // A hidden filter can't keep the keys.
+    if (this.typing === this.filter) this.handle.focus();
+    cx.notify();
+  }
+
+  // Keeps the comments that are on the overview's screen where they are, as its height changes.
+  hold() {
     const place =
       this.fronted && this.describedTall
         ? frontPlace(this.heights, this.describedTall, this.frontOn())
@@ -1209,9 +1219,6 @@ export default class HeelrReview extends View {
       from: place.from,
       when: Date.now(),
     };
-    // A hidden filter can't keep the keys.
-    if (this.typing === this.filter) this.handle.focus();
-    cx.notify();
   }
 
   /**
@@ -3671,6 +3678,14 @@ export default class HeelrReview extends View {
         .child(div().flex_1().font_semibold().child(OVERVIEW))
         .child(
           this.push(
+            this.says().above,
+            t,
+            (_event, cx) => this.toggleAbove(cx),
+            { on: this.textOpen === true, key: "b" },
+          ),
+        )
+        .child(
+          this.push(
             this.says().onChange,
             t,
             (_event, cx) => this.compose(placeOfFile(null), cx),
@@ -3899,6 +3914,7 @@ export default class HeelrReview extends View {
           cx.notify();
         } else if (action === "viewed") this.setViewed(cx);
         else if (action === "list") this.hide(cx);
+        else if (action === "above") this.toggleAbove(cx);
         else if (action === "rounds") this.chooseRound(cx);
         else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
@@ -4469,7 +4485,7 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The name in the header, which shows the overview from its top, with its text unfolded.
+   * The name in the header, which shows the overview from its top, with its text open.
    * @param {string} name
    * @param {Theme} t
    */
@@ -4495,10 +4511,7 @@ export default class HeelrReview extends View {
         .accessibility_label(`${name}, ${says.toLowerCase()}`)
         .on_click((_event, cx) => {
           if (this.finish && this.sending) return;
-          const where = target(props(), spaces());
-          const failed = this.brief?.read && "error" in this.brief.read;
-          if (where && failed) this.readBrief(where, cx, true);
-          this.textOpen = true;
+          this.openAbove(cx);
           this.show(null, cx);
         })
         // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
@@ -4548,9 +4561,8 @@ export default class HeelrReview extends View {
   overview(shown, rows, round, t) {
     const mark = this.docMark;
     this.docMark = null;
-    const { most, button } = foldOf(this.textTall, this.textOpen === true);
-    const text = (/** @type {string} */ says) =>
-      div().whitespace_normal().text_color(t.muted).child(says);
+    const open = this.textOpen === true;
+    const says = ("says" in shown ? shown.says : shown.line) ?? "";
     return div()
       .id("review-overview")
       .size_full()
@@ -4560,8 +4572,9 @@ export default class HeelrReview extends View {
         div()
           .id("review-description")
           .px(24)
-          .py(16)
-          .border_b(1)
+          // Closed, it's a gap over the comments: the page counts from a height that isn't 0.
+          .py(open ? 16 : 4)
+          .border_b(open ? 1 : 0)
           .border_color(t.border)
           .on_size_change((box, cx) => {
             this.describedTall = box.height / zoomOf();
@@ -4573,39 +4586,23 @@ export default class HeelrReview extends View {
           .flex_col()
           .gap(8)
           .children(
-            shown.heading ? [div().font_semibold().child(shown.heading)] : [],
+            open && shown.heading
+              ? [div().font_semibold().child(shown.heading)]
+              : [],
           )
-          .children("line" in shown && shown.line ? [text(shown.line)] : [])
+          .when(open && says !== "", (el) =>
+            el.child(div().whitespace_normal().text_color(t.muted).child(says)),
+          )
           .child(
-            "says" in shown
-              ? text(shown.says)
-              : div()
-                  .overflow_hidden()
-                  .when(most !== null, (el) => el.max_h(most ?? 0))
-                  .child(
-                    div()
-                      .id("review-text")
-                      .on_size_change((box, cx) => {
-                        this.textTall = box.height / zoomOf();
-                        cx.notify();
-                      })
-                      .child(
-                        TextView.markdown(`overview-${round}`, shown.markdown)
-                          .selectable(true)
-                          .raw_html(false)
-                          .on_link_click((url, cx) => {
-                            this.linked = { ...linkAsked(url), round };
-                            cx.notify();
-                          }),
-                      ),
-                  ),
-          )
-          .when(!("says" in shown) && button !== null, (el) =>
-            el.child(
-              h_flex().child(
-                this.push(button ?? "", t, (_event, cx) => this.fold(cx)),
-              ),
-            ),
+            !open || "says" in shown
+              ? div()
+              : TextView.markdown(`overview-${round}`, shown.markdown)
+                  .selectable(true)
+                  .raw_html(false)
+                  .on_link_click((url, cx) => {
+                    this.linked = { ...linkAsked(url), round };
+                    cx.notify();
+                  }),
           ),
       )
       .when(mark !== null, (el) =>
@@ -4630,15 +4627,26 @@ export default class HeelrReview extends View {
       );
   }
 
+  /** Opens the text over the comments, and reads a brief again that couldn't be read. @param {Context} cx */
+  openAbove(cx) {
+    const where = target(props(), spaces());
+    const failed = this.brief?.read && "error" in this.brief.read;
+    if (where && failed) this.readBrief(where, cx, true);
+    this.textOpen = true;
+  }
+
   /**
-   * Unfolds the text over the comments where it is, or folds it and shows its top.
+   * Shows the text over the comments, or hides it, and keeps the comments on screen where they are.
    * @param {Context} cx
    */
-  fold(cx) {
-    this.textOpen = !this.textOpen;
+  toggleAbove(cx) {
+    if (!this.fronted) return;
+    this.hold();
     this.frontAt = null;
-    this.held = null;
-    if (!this.textOpen) this.reveal = { row: 0, at: "top" };
+    if (!this.held) this.reveal = { row: 0, at: "top" };
+    this.linked = null;
+    if (this.textOpen) this.textOpen = false;
+    else this.openAbove(cx);
     cx.notify();
   }
 

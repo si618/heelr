@@ -75,6 +75,7 @@ export const MOD_KEYS = [
       ["m", "A Markdown file as its source, or as a document again"],
       ["s", "The next layout of the diff: unified, split, or auto"],
       ["h", "Hide the list on the left, or show it again"],
+      ["b", "On Overview, show the run's brief, or hide it"],
       ["o", "The list of rounds, where Up, Down, and Enter choose one"],
       [
         "Space / Page Down",

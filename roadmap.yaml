@@ -266,5 +266,5 @@
   title: A run's brief shows on Overview, at the top of its review
   why: The brief opened in a dialog over the review, so you read it another way from a pull request's description.
   when: done
-  done-when: Overview starts with the run's brief, the run's name in the header goes there, and a long brief or description is folded.
+  done-when: Overview starts with the run's brief, the run's name in the header goes there, and a button shows or hides the brief or the description.
   finished: 2026-12-30

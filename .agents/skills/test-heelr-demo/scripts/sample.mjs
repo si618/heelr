@@ -63,7 +63,7 @@ let sizes = vec![1, 2];
 - [ ] A pointer over it is\u202e reversed.
 `;
 
-/** A long text's section, with a table, a list, and code for a fold to cut. */
+/** A long text's section, with a table, a list, and code. */
 const section = (n) => `## Part ${n}
 
 The header of \`<run>\` is 44 high, and [its page](https://example.com/part-${n}) says why. A reader who opens it sees the title, the author, and the branches on one line, and the rest wraps under them.

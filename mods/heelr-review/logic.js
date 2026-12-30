@@ -101,6 +101,7 @@ const RUN_SAYS = {
   choose: "Choose a thread first: n goes to the next one",
   onFile: "Comment on file",
   onChange: "Add comment",
+  above: "Brief",
   none: "No comments yet",
   mine: "In your review",
   stands: "Sent when you finish the review",
@@ -114,6 +115,7 @@ const PULL_SAYS = {
   keep: "Save what you're writing first, or cancel it",
   choose: "Choose a comment first: n goes to the next one",
   mine: "Your comments",
+  above: "Description",
   stands: "Only you see it",
 };
 
@@ -1644,14 +1646,9 @@ export const STATE_SCHEMA = 1;
  * @param {string} space
  * @param {string} path
  */
-export const briefArgs = (space, path) => [
-  "state",
-  "--file",
-  path,
-  "--json",
-  "--space",
-  space,
-];
+export function briefArgs(space, path) {
+  return ["state", "--file", path, "--json", "--space", space];
+}
 
 /** A brief as it's drawn, and what part of it that is, or why it can't be read. */
 /** @typedef {{ markdown: string, cut: string | null } | { error: string }} BriefText */
@@ -1697,20 +1694,12 @@ export function briefShown(brief, read) {
   return { heading, line, markdown: read.markdown };
 }
 
-/** How high a folded text is, in pixels: about 12 lines. */
-export const FOLDED = 264;
-
 /**
- * How a text over the overview's comments is drawn: at most `most` pixels high, with a button
- * under it. One that's only a little higher than the fold shows whole, with no button.
- * @param {number} tall How high the whole text is, or 0 until it's laid out.
- * @param {boolean} open Whether you unfolded it.
+ * Whether a review starts with the text over the overview's comments open: only while no finding
+ * or comment is under it.
+ * @param {ReviewDiff} diff
  */
-export function foldOf(tall, open) {
-  if (tall > 0 && tall <= FOLDED * 1.25) return { most: null, button: null };
-  if (open) return { most: null, button: tall > 0 ? "Show less" : null };
-  return { most: FOLDED, button: tall > 0 ? "Show all" : null };
-}
+export const startsOpen = (diff) => outside(diff, null).length === 0;
 
 // A link's label as one text for each way to write it: any case, and across lines of a quote.
 const labelKey = (/** @type {string} */ label) =>
@@ -1863,7 +1852,7 @@ export function headline(diff) {
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
  * @param {Pull} [pull] A pull request has no worker to decide for, and no document.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "above" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false, pull = null) {
   if (pull && ["f", "l", "a", "u", "m"].includes(key)) return null;
@@ -1877,6 +1866,7 @@ export function keyAction(key, held, again = false, pull = null) {
   if (key === "m") return "markdown";
   if (key === "s") return "layout";
   if (key === "h") return "list";
+  if (key === "b") return "above";
   if (key === "o") return "rounds";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
@@ -1907,6 +1897,7 @@ export const KEYS = [
   ["m", "A Markdown file as its source, or as a document again"],
   ["s", "The next layout of the diff: unified, split, or auto"],
   ["h", "Hide the list on the left, or show it again"],
+  ["b", "On Overview, show the run's brief, or hide it"],
   ["o", "The list of rounds, where Up, Down, and Enter choose one"],
   [
     "Space / Page Down",
@@ -1933,6 +1924,7 @@ const PULL_KEYS = {
   "e / u": null,
   "e / r": "Edit or remove the marked comment",
   m: null,
+  b: "On Overview, show the description, or hide it",
   "Ctrl+Enter": "Add or save the comment you're writing",
   Esc: "Close a link's address, the comment you're writing, or an open list, or leave the filter",
 };
@@ -2256,13 +2248,15 @@ export function wrapped(things, room, gap = BUTTON_GAP) {
 
 /**
  * A button's label in three parts, so the letter that presses it can be drawn bolder: what's
- * before it, such as a tick, the letter, and the rest. Null when no letter presses it.
+ * before it, such as a tick, the letter, and the rest. Null when its first letter isn't the key.
  * @param {string} label
  * @param {string} [key]
  */
 export function letterOf(label, key) {
-  const at = key?.length === 1 ? label.search(/[A-Z]/) : -1;
-  return at < 0 ? null : [label.slice(0, at), label[at], label.slice(at + 1)];
+  const at = label.search(/[A-Z]/);
+  return key && label[at]?.toLowerCase() === key
+    ? [label.slice(0, at), label[at], label.slice(at + 1)]
+    : null;
 }
 
 /**

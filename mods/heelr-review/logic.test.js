@@ -138,8 +138,7 @@ import {
   reveal,
   frontMark,
   frontPlace,
-  foldOf,
-  FOLDED,
+  startsOpen,
   frontRowAt,
   frontRowsOn,
   rowAtOffset,
@@ -2233,6 +2232,7 @@ test("keyAction names what a key does on the page", () => {
   assert.equal(keyAction("k", {}), "file-back");
   assert.equal(keyAction("v", {}), "viewed");
   assert.equal(keyAction("h", {}), "list");
+  assert.equal(keyAction("b", {}), "above");
   assert.equal(keyAction("o", {}), "rounds");
 });
 
@@ -4299,6 +4299,8 @@ test("letterOf finds the letter that presses a button, and none for any other ke
   assert.deepEqual(letterOf("✓ Fix it", "f"), ["✓ ", "F", "ix it"]);
   assert.equal(letterOf("Close", "Esc"), null);
   assert.equal(letterOf("Cancel"), null);
+  assert.equal(letterOf("Description", "b"), null);
+  assert.equal(letterOf("‹"), null);
 });
 
 test("threadButtons gives each button its label's first letter, and no letter twice", () => {
@@ -6664,21 +6666,14 @@ test("briefShown says when there's no brief, and when it's loading or can't be r
   );
 });
 
-test("foldOf cuts a long text until you unfold it, and leaves a short one whole", () => {
-  const whole = { most: null, button: null };
+test("startsOpen opens a brief only over no finding and no comment", () => {
+  const on = (/** @type {any[]} */ ...threads) =>
+    startsOpen(diff([changed], threads));
 
-  assert.deepEqual(foldOf(100, false), whole);
-  assert.deepEqual(foldOf(FOLDED * 1.25, true), whole);
-  assert.deepEqual(foldOf(FOLDED * 1.25 + 1, false), {
-    most: FOLDED,
-    button: "Show all",
-  });
-  assert.deepEqual(foldOf(5000, true), { most: null, button: "Show less" });
-});
-
-test("foldOf shows no button before the text is laid out", () => {
-  assert.deepEqual(foldOf(0, false), { most: FOLDED, button: null });
-  assert.deepEqual(foldOf(0, true), { most: null, button: null });
+  assert.equal(on(), true);
+  assert.equal(on(thread("F1")), true);
+  assert.equal(on(thread("F3", { file: null, line: null })), false);
+  assert.equal(on(comment("C2", { file: null, line: null })), false);
 });
 
 test("markdownShown leaves no image, and keeps where each one is from as a link", () => {
@@ -6789,6 +6784,8 @@ test("the overview says when nobody has commented, in a run and a pull request",
   assert.equal(none(empty), "No comments yet");
   assert.equal(none({ ...empty, pull: null }), "No comments yet");
   assert.equal(saysFor(null).onChange, "Add comment");
+  assert.equal(saysFor(null).above, "Brief");
+  assert.equal(saysFor(pulled().pull).above, "Description");
   assert.equal(OVERVIEW, "Overview");
 });
 
@@ -6846,6 +6843,7 @@ test("a pull request's help lists its keys, and no word of a worker", () => {
   for (const gone of ["f / l", "a", "e / u", "m"])
     assert.ok(!names.includes(gone), gone);
   assert.ok(names.includes("e / r") && names.includes("j / k"));
+  assert.match(keys.find(([name]) => name === "b")[1], /the description/);
   assert.match(keys.find(([name]) => name === "Esc")[1], /a link's address/);
   assert.doesNotMatch(
     JSON.stringify(keys),
