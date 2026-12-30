@@ -14,7 +14,7 @@ Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wiki
 
 ![Heelr architecture: the Herdr app and the agents in herdr-core terminals call the heelr CLI, which alone writes state and publishes the progress report](assets/architecture.svg)
 
-The drover, its workers, the inbox, the progress report, and the review of a run are built. The drover route, the space's plan, is built as far as its file and `heelr route`. Reviewing a pull request and the rest of the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
+The drover, its workers, the inbox, the progress report, the review of a run, and reading a pull request from GitHub are built. The drover route, the space's plan, is built as far as its file and `heelr route`. Posting a pull request's review and the rest of the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
 
 ## Trying it
 
@@ -53,7 +53,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 
 The `heelr` panel shows what waits on you, then the herd. A click on a row goes to its terminal. `Heelr Debug` at its foot opens a dialog with the news of the last 7 days, what the watcher did, and what the space's state holds.
 
-To dock the panel, run `heelr dock`. It adds the panel, and a signal with no height under the list of spaces, to the layout the app shows, and leaves the rest of that layout as it is. `heelr undock` takes them out again. `Heelr: show or hide the panel` in the command palette hides and shows the panel. A Heelr button in your own tab bar mod does too, and takes its colour from what waits in every space. Resting the pointer on it lists each space's drover, with `Space Station`, `New Space`, `Run Demo`, `Doctor`, and `Help`: [docs/dock.md](docs/dock.md#the-tab-bars-heelr-button) has the snippet. The panel's label starts, pauses, resumes, or ends the space. In a layout without them, `herdr-app do mod.open --name heelr` opens the panel as a dialog. For the details, see [docs/dock.md](docs/dock.md).
+To dock the panel, run `heelr dock`. It adds the panel, and a signal with no height under the list of spaces, to the layout the app shows, and leaves the rest of that layout as it is. `heelr undock` takes them out again. `Heelr: show or hide the panel` in the command palette hides and shows the panel. A Heelr button in your own tab bar mod does too, and takes its colour from what waits in every space. Resting the pointer on it lists each space's drover, with `Space Station`, `New Space`, `Review a pull request`, `Run Demo`, `Doctor`, and `Help`: [docs/dock.md](docs/dock.md#the-tab-bars-heelr-button) has the snippet. The panel's label starts, pauses, resumes, or ends the space. In a layout without them, `herdr-app do mod.open --name heelr` opens the panel as a dialog. For the details, see [docs/dock.md](docs/dock.md).
 
 ### Playbooks
 

@@ -51,9 +51,9 @@
 <rect x="46" y="378" width="328" height="54" rx="10" class="inner"/>
 <text x="58" y="400" class="h3" text-anchor="start">heelr-review pane mod</text>
 <text x="58" y="420" class="mono small muted" text-anchor="start">a round&#x27;s diff · findings · comments</text>
-<rect x="46" y="440" width="328" height="54" rx="10" class="inner planned"/>
-<text x="58" y="462" class="h3 muted" text-anchor="start">pull requests in heelr-review</text>
-<text x="58" y="482" class="mono small muted" text-anchor="start">planned: header · notes · menu</text>
+<rect x="46" y="440" width="328" height="54" rx="10" class="inner"/>
+<text x="58" y="462" class="h3" text-anchor="start">pull requests in heelr-review</text>
+<text x="58" y="482" class="mono small muted" text-anchor="start">header · your notes · dialog</text>
 <rect x="419" y="130" width="380" height="420" rx="10" class="box"/>
 <text x="435" y="158" class="h2" text-anchor="start">herdr-core (hc)</text>
 <text x="435" y="178" class="small muted mono" text-anchor="start">terminals labelled herdr.space=&lt;id&gt;</text>

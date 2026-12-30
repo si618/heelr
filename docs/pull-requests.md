@@ -27,6 +27,38 @@ Run a `heelr review` command in the folder `heelr pr review` names, or give that
 
 `crates/heelr/tests/it/pr.rs` runs each of these with no `hc` and no space.
 
+## In the app
+
+Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab-bars-heelr-button) opens a dialog with one box for the link. It runs `heelr pr review` on the machine the app runs on, then shows the review as a tab named `🔍 <owner>/<repository>#<number>`.
+
+- **You can close the dialog while it works.** The docked signal runs the command, because a dialog's own code ends as it closes. A notification then says the review is ready, and a click on it goes to the tab. One that fails says why in a notification too.
+- **A link that's still being read isn't read twice,** however it's written: `pullAsk` in `heelr-menu` compares the repository and the number.
+- **Text that holds no pull request's link is refused in the dialog,** which shares nothing of it with the other mods. For a link, it shares the part up to the number and drops the rest, and `heelr` still decides whether to take it.
+- **An error shows under the box,** and the link stays. When `heelr` reports the error, the words are its own. The mods word any other, such as text the dialog refuses, or a `heelr` that can't run.
+- **It stops after 10 minutes,** the longest the app lets a program run. It then says to run `heelr pr review` in a terminal, which has no limit, and to open the link again.
+- **A pull request that's open already goes to its tab.** `heelr` runs first, so a push since then is there as a new round.
+
+### The `Reavr` space
+
+The tabs are in a Herdr space named `Reavr`, which the first review makes. It has no drover and no terminal: Heelr closes the one the app starts in it. So `heelr status --all` and `heelr inbox --all` don't list it. The panel says it holds pull requests to review, and its label opens no menu, so nothing offers to start a drover there.
+
+- **It's found by its id, and never by its name.** The app's shared values keep the id and each review's tab as `heelr-reavr`, so a space of your own named `Reavr` is left alone.
+- **When you've closed it, or its record can't be read,** the next review makes another. Your notes and viewed marks are kept, because neither is in the space. After a lost record, the old space stays until you close it.
+
+### What the pane shows
+
+The [review pane](review-surface.md) is the one a run has, with the same three layouts, viewed marks, rounds, and filter. `diff.pull` alone decides what differs, in `heelr-review`'s `logic.js`.
+
+- **The header** has the title, then the repository and number, the author, the branches, and `from a fork` for one. `Open on GitHub` opens it in your browser, at the address `heelr` writes from the link's parts.
+- **Your notes** take the place of comments: `Add note`, `Save note`, `Edit`, and `Remove`. `Fix it`, `Leave it`, and `Ask` need a worker, so neither they nor their keys are there, and Help leaves them out.
+- **`Finish review`** lists your notes, and says nothing is posted and that they stay.
+
+### Strangers' text in the pane
+
+- **The title, the author, and the branches are drawn as plain text,** so a link or HTML in one is only its characters.
+- **A character that hides or reverses text shows as `�`,** in a line, a file's name, and the code a note is on. `unhidden` in `logic.js` goes by the CLI's list. `Suggest a change` takes the line as the file has it, so the note keeps the real character, and only the box you type in has no `�` for it. A command still gets the file's real name, joined to its option, so a name that starts with a dash isn't read as one.
+- **A Markdown file shows as its source alone.** The app's document view opens a link in the browser unless a mod handles the click, and whether it loads an image from the web isn't known. Read in herdr-app at `51704c8`, on 2026-12-29.
+
 ## Where it's kept
 
 Reavr's state folder is `reavr/` beside Heelr's, or the one `REAVR_STATE` names. Every role's [limits](drover.md#the-limits) deny its agent writes to the whole folder.
@@ -62,11 +94,12 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 - **Sign in as you:** the fetch turns off git's credential helpers, its prompts, and any `http.extraHeader`, and allows no protocol but HTTPS. Git can still read `~/.netrc`, and uses it only when the server asks for a sign-in, which GitHub doesn't for a public repository.
 - **Run anything:** the clone takes no template of yours, and the fetch and the checkout run with hooks off. They take no submodules, and Git LFS downloads nothing.
-- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in a diff's text. A base branch with one in its name is refused. In a diff, most emoji keep the two characters that draw them: U+FE0F after a symbol, and the joiner between two. `is_emoji` in `text.rs` lists the blocks of Unicode it goes by. An emoji whose symbol is outside them still shows a `�`, such as the information sign, the trade mark sign, or a digit drawn as a key. So does a flag spelt with tag characters, such as England's.
+- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in the diff and the notes `heelr review` prints. `--json` keeps them, so the pane [replaces them itself](#strangers-text-in-the-pane). A base branch with one in its name is refused. In a diff, most emoji keep the two characters that draw them: U+FE0F after a symbol, and the joiner between two. `is_emoji` in `text.rs` lists the blocks of Unicode it goes by. An emoji whose symbol is outside them still shows a `�`, such as the information sign, the trade mark sign, or a digit drawn as a key. So does a flag spelt with tag characters, such as England's.
 
 ## Not built yet
 
-- **The review pane doesn't know a pull request yet.** It still says `Fix it` and `Ask`, so `heelr pr review` opens no tab, and no mod lists a pull request. Until then, `heelr review diff` prints the diff in the folder `heelr pr review` names.
+- **No view lists the pull requests you've opened.** `heelr pr list` does, and `Review a pull request` with the same link goes back to a tab you closed. `heelr pr review` in a terminal opens no tab.
+- **The pane doesn't look for new pushes.** Open the link again for a round of what came since.
 - **Nothing reaches GitHub,** and its checks and comments aren't read.
 - **`heelr clean` removes nothing in Reavr's state folder,** neither a pull request's folder nor a clone.
 - **No reviewer reads one,** and there's no worktree to test one in.

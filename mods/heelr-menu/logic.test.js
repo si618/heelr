@@ -3,6 +3,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  PULLS_KEY,
+  PULL_ASK_KEY,
+  NO_LINK,
+  pullAsk,
+  pullSays,
   CHECKING_FLOOR_MS,
   COMMANDS_SCHEMA,
   DOCTOR_SCHEMA,
@@ -2076,4 +2081,82 @@ test("stationShown keeps what the signal shared, with a capital on each error", 
     ],
     errors: ["Couldn't ask heelr on wsl: no core"],
   });
+});
+
+test("a pull request's keys are names the heelr mod reads, and its dialog is modal there", () => {
+  assert.equal(PULL_ASK_KEY, heelr.PULL_ASK_KEY);
+  assert.equal(PULLS_KEY, heelr.PULLS_KEY);
+  assert.equal(isModal("pull"), true);
+  assert.equal(heelr.overlay("pull").modal, true);
+});
+
+test("pullAsk is one key and no more than the link, for each way to write it", () => {
+  for (const typed of [
+    "https://github.com/Contoso/Site.js/pull/12",
+    " https://github.com/Contoso/Site.js/pull/12/files?w=1#top\n",
+    "\u0085https://github.com/Contoso/Site.js/pull/12\u0085",
+    "https://github.com/Contoso/Site.js/pull/12?token=secret words",
+  ])
+    assert.deepEqual(pullAsk(typed), {
+      link: "https://github.com/Contoso/Site.js/pull/12",
+      key: "contoso/site.js#12",
+    });
+});
+
+test("pullAsk is one key for a number with zeros before it, which heelr takes too", () => {
+  const keyOf = (number) =>
+    pullAsk(`https://github.com/contoso/site/pull/${number}`)?.key;
+
+  assert.equal(keyOf("01"), "contoso/site#1");
+  assert.equal(keyOf("1"), keyOf("01"));
+  assert.equal(keyOf("100"), "contoso/site#100");
+});
+
+test("pullAsk is null for what holds no pull request's link, which the dialog then says", () => {
+  for (const typed of [
+    "",
+    "a password",
+    "github.com/contoso/site/pull/1",
+    "https://github.com/contoso/site/issues/1",
+    "https://github.com/contoso/site/pull/1 a password",
+    "a password https://github.com/contoso/site/pull/1",
+    "https://github.com/a password/site/pull/1",
+  ])
+    assert.equal(pullAsk(typed), null, typed);
+
+  const { busy, error } = pullSays({}, NO_LINK);
+  assert.equal(busy, false);
+  assert.match(error ?? "", /^That isn't a link to a GitHub pull request/);
+});
+
+test("pullSays tells a link that's being read from one that failed, or wasn't asked for", () => {
+  const states = { a: null, b: "not found" };
+
+  assert.equal(pullSays(states, "a").busy, true);
+  assert.equal(pullSays(states, "a").said.length, 1);
+  assert.deepEqual(pullSays(states, "b"), {
+    busy: false,
+    error: "not found",
+    said: [],
+  });
+  for (const none of [pullSays(states, null), pullSays(null, "a")])
+    assert.deepEqual(none, { busy: false, error: null, said: [] });
+});
+
+test("keySections shows a pull request's keys in place of the review pane's", () => {
+  const sections = keySections([["e / r", "Edit or remove the marked note"]]);
+
+  const [review, debug] = sections;
+  assert.equal(review.mod, "heelr-review");
+  assert.deepEqual(review.keys, [["e / r", "Edit or remove the marked note"]]);
+  assert.deepEqual(debug, keySections()[1]);
+});
+
+test("Help says a letter presses no button in Review a pull request, where it's typed", () => {
+  const [, does] = KEYS.find(([name]) => name.startsWith("A button")) ?? [];
+
+  assert.match(
+    does ?? "",
+    /but New Space, Review a pull request, and Demo's form/,
+  );
 });

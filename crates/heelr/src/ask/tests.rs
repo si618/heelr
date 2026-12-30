@@ -198,7 +198,7 @@ fn read_refuses_a_thread_with_no_question_and_one_that_is_not_there() {
 #[test]
 fn asked_to_text_says_when_the_worker_was_started_again_and_not_sent_its_line() {
     let (_state, repo, space) = delivered();
-    let asked = asks(&with_worker(), &space, &repo, None, saying("why?")).unwrap();
+    let asked = asks(&with_worker(), &space, &repo, None, saying("why\u{1b}?")).unwrap();
 
     let text = Asked {
         sent: Sent {
@@ -213,6 +213,6 @@ fn asked_to_text_says_when_the_worker_was_started_again_and_not_sent_its_line() 
 
     assert_eq!(
         text,
-        "asked in C1: why?\nsent to run `fix-anchors` in terminal t3, which Heelr started again with the session it had\nthe task wasn't sent: a dialogue waits\ncheck its screen with `hc read t3`"
+        "asked in C1: why\u{fffd}?\nsent to run `fix-anchors` in terminal t3, which Heelr started again with the session it had\nthe task wasn't sent: a dialogue waits\ncheck its screen with `hc read t3`"
     );
 }

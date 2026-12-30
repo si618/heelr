@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  PULL_MS,
+  holdsPulls,
+  madeReavr,
+  pullOutcome,
+  madeTab,
+  pullTab,
+  reavrAt,
   about,
   ALL_SCHEMA,
   LONGEST_TEXT,
@@ -1642,10 +1649,10 @@ test("overlay opens the popup where it's told, tall enough for its lines", () =>
     props: { view: "menu" },
     kind: "popup",
     width: 320,
-    height: 8 * 30 + 12,
+    height: 9 * 30 + 12,
     at: { x: 900, y: 40 },
   });
-  assert.equal(empty.height, 7 * 30 + 12);
+  assert.equal(empty.height, 8 * 30 + 12);
   assert.equal("at" in empty, false);
 });
 
@@ -1673,6 +1680,7 @@ test("overlay gives each dialog the whole window with no frame, and keeps what a
   const kept = [
     overlay("space"),
     overlay("demo"),
+    overlay("pull"),
     overlay("down", { space: "sp1" }),
   ];
 
@@ -1691,7 +1699,7 @@ test("overlay gives each dialog the whole window with no frame, and keeps what a
       { ...dialog, props: doctor.props },
       { ...doctor, modal: true },
     );
-  assert.deepEqual(kept[2].props, { view: "down", space: "sp1" });
+  assert.deepEqual(kept[3].props, { view: "down", space: "sp1" });
 });
 
 test("errorLine keeps the first line that isn't blank, and says no answer when there's none", () => {
@@ -2574,4 +2582,114 @@ test("rows gives where a worker's review stands, first once its turn is over", (
     "1 fixed since round 1 · nothing for you to decide  tests pass",
   );
   assert.equal(line("done", { message: "tests pass" }), "tests pass");
+});
+
+const opened = { folder: "/pr/1", repository: "contoso/site", number: 1 };
+const reavr = (extra = {}) => ({
+  id: "sp1",
+  name: "Reavr",
+  machine: null,
+  tabs: [{ id: "tb1" }],
+  ...extra,
+});
+
+test("pullOutcome gives the review heelr opened", () => {
+  const stdout = JSON.stringify({ schema: 1, ...opened });
+
+  const outcome = pullOutcome({ ok: true, stdout }, 5);
+
+  assert.deepEqual(outcome, { ok: true, pull: { schema: 1, ...opened } });
+});
+
+test("pullOutcome gives heelr's reason, or says the download took too long", () => {
+  const failed = (error, took) => pullOutcome({ ok: false, error }, took).error;
+
+  const refused = failed("Error: that isn't a link\n\nCaused by:\n  0: no", 5);
+  const late = failed("couldn't run heelr: timeout", PULL_MS);
+
+  assert.equal(refused, "that isn't a link: no");
+  assert.match(late, /over 10 minutes.*heelr pr review/);
+});
+
+test("pullOutcome refuses output it can't read, and another schema", () => {
+  for (const stdout of ["", "null", '{"schema":2}'])
+    assert.deepEqual(pullOutcome({ ok: true, stdout }, 5), {
+      ok: false,
+      error: "This mod can't read what heelr printed",
+    });
+});
+
+test("reavrAt finds the space and the tab by the ids heelr recorded", () => {
+  const record = { space: "sp1", tabs: { "/pr/1": "tb1", "/pr/2": "gone" } };
+
+  const found = reavrAt(record, [reavr()], "/pr/1");
+  const closedTab = reavrAt(record, [reavr()], "/pr/2");
+
+  assert.deepEqual(found, { space: "sp1", tab: "tb1" });
+  assert.deepEqual(closedTab, { space: "sp1", tab: null });
+});
+
+test("reavrAt finds nothing once the space is closed, though yours has its name", () => {
+  const record = { space: "sp1", tabs: { "/pr/1": "tb1" } };
+
+  const at = reavrAt(record, [reavr({ id: "sp2" })], "/pr/1");
+
+  assert.deepEqual(at, { space: null, tab: null });
+});
+
+test("reavrAt reads a spoiled record as none, or keeps the space it names", () => {
+  for (const record of [null, undefined, "junk", 5, [], {}, { space: 1 }])
+    assert.deepEqual(reavrAt(record, [reavr()], "/pr/1"), {
+      space: null,
+      tab: null,
+    });
+  assert.deepEqual(reavrAt({ space: "sp1" }, [reavr()], "/pr/1"), {
+    space: "sp1",
+    tab: null,
+  });
+});
+
+test("madeReavr is the one new space here with the name and a tab", () => {
+  const made = reavr({ id: "sp2" });
+  const others = [
+    reavr(),
+    reavr({ id: "sp3", name: "web" }),
+    reavr({ id: "sp4", machine: "box" }),
+    reavr({ id: "sp5", tabs: [] }),
+  ];
+
+  assert.equal(madeReavr(["sp1"], [...others, made]), made);
+  assert.equal(madeReavr(["sp1"], others), undefined);
+  assert.equal(madeReavr(["sp1"], [made, reavr({ id: "sp6" })]), undefined);
+});
+
+test("pullTab names the pull request and gives the pane a folder alone", () => {
+  assert.deepEqual(pullTab("sp1", opened), {
+    space: "sp1",
+    mod: "heelr-review",
+    name: "🔍 contoso/site#1",
+    props: { folder: "/pr/1" },
+    focus: false,
+  });
+});
+
+test("madeTab is the new tab of that name, and no other that opened meanwhile", () => {
+  const old = { id: "t1", name: "🔍 contoso/site#1" };
+  const yours = { id: "t2", name: "2" };
+  const made = { id: "t3", name: "🔍 contoso/site#1" };
+
+  assert.equal(madeTab(["t1"], [old, yours, made], made.name), "t3");
+  assert.equal(madeTab(["t1"], [old, yours], made.name), undefined);
+});
+
+test("holdsPulls is true of the recorded space alone, while it has no drover", () => {
+  const down = { state: "down" };
+
+  assert.equal(holdsPulls({ space: "sp1" }, { id: "sp1" }, down), true);
+  assert.equal(holdsPulls({ space: "sp1" }, { id: "sp2" }, down), false);
+  assert.equal(
+    holdsPulls({ space: "sp1" }, { id: "sp1" }, { state: "up" }),
+    false,
+  );
+  assert.equal(holdsPulls({}, undefined, down), false);
 });

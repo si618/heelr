@@ -147,6 +147,10 @@ import {
   roundLabel,
   roundRows,
   roundsKey,
+  markdownMode,
+  outcomeOf,
+  pathShown,
+  saysFor,
   roundToShow,
   stamps,
   footText,
@@ -377,6 +381,9 @@ const COMPOSER_BUTTONS = 36;
 
 // How high a row of the composer's error is.
 const ERROR_ROW = 18;
+
+// What opens a pull request in the browser.
+const OPEN_PULL = "Open on GitHub";
 
 // The page's width until the app says what it is.
 const WIDTH = 900;
@@ -860,7 +867,10 @@ export default class HeelrReview extends View {
       if (parsed.ok === false && rowsOf !== null && this.rowsOf === rowsOf) {
         this.rowsOf = null;
         this.view.refused = rowsOf;
-        this.notice = refusedNote(rowsOf, parsed.error);
+        this.notice = refusedNote(
+          pathShown(this.diff?.pull, rowsOf),
+          parsed.error,
+        );
         this.lay(cx);
         cx.notify();
         this.refresh(cx, true);
@@ -908,6 +918,16 @@ export default class HeelrReview extends View {
     this.moved = null;
     if (to) this.open(to, cx);
     cx.notify();
+  }
+
+  // The words for the review the pane shows.
+  says() {
+    return saysFor(this.diff?.pull);
+  }
+
+  // Whether a Markdown file shows as a document or as its source.
+  reads() {
+    return markdownMode(this.markdown, this.diff?.pull);
   }
 
   // Each row's height as the list draws it, which the scroll position counts in.
@@ -1271,7 +1291,7 @@ export default class HeelrReview extends View {
    * @param {Theme} t
    */
   roundList(t) {
-    const rows = roundRows(this.rounds);
+    const rows = roundRows(this.rounds, this.diff?.pull);
     const shown = this.round ?? this.diff?.round ?? this.rounds.at(-1)?.n;
     const cell = (/** @type {string} */ text, /** @type {number} */ width) =>
       div().w(width).flex_none().truncate().child(text);
@@ -1345,7 +1365,7 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   keepText(cx) {
-    this.notice = "Send what you're writing first, or cancel it";
+    this.notice = this.says().keep;
     this.showComposer = true;
     this.input.focus();
     cx.notify();
@@ -1577,7 +1597,7 @@ export default class HeelrReview extends View {
               .truncate()
               .text_size(11)
               .text_color(t.muted)
-              .child("Which side is the comment on? · Esc closes"),
+              .child(this.says().side),
           ),
       click: (cx) => {
         const button = buttonAt(buttons, this.pointer, indent);
@@ -2203,7 +2223,11 @@ export default class HeelrReview extends View {
   composerRows(mode, t, marked) {
     const alone = marked === undefined;
     const at = { marked: marked ?? true, indent: BOX_LEFT };
-    const buttons = composerButtons(mode, this.offered() !== null);
+    const buttons = composerButtons(
+      mode,
+      this.offered() !== null,
+      this.diff?.pull,
+    );
     const error = this.composerErrors(this.room());
     const text =
       typedHeight(this.typedText, this.pane) + COMPOSER_PAD + (alone ? 6 : 0);
@@ -2311,6 +2335,7 @@ export default class HeelrReview extends View {
         round,
         this.placed?.commit,
       ),
+      this.diff?.pull,
     );
     return h_flex()
       .id(`composer-buttons-${buttons[0].name}`)
@@ -2340,7 +2365,7 @@ export default class HeelrReview extends View {
             .text_color(t.muted)
             .child(
               this.sending
-                ? "Sending"
+                ? this.says().sending
                 : composerLine(
                     mode,
                     says,
@@ -2350,6 +2375,7 @@ export default class HeelrReview extends View {
                       this.suggested?.place ?? null,
                       this.place,
                     ),
+                    this.diff?.pull,
                   ),
             ),
         ),
@@ -2468,7 +2494,11 @@ export default class HeelrReview extends View {
    * @param {Theme} t
    */
   composer(mode, t) {
-    const buttons = composerButtons(mode, this.offered() !== null);
+    const buttons = composerButtons(
+      mode,
+      this.offered() !== null,
+      this.diff?.pull,
+    );
     const error = this.composerErrors(this.width - 24);
     return v_flex()
       .id("review-composer")
@@ -2822,7 +2852,9 @@ export default class HeelrReview extends View {
               .when(last && thread.group === "waiting", (el) =>
                 el.child(spinner(t)),
               )
-              .when(shut && last, (el) => el.child(line(summaryOf(thread)))),
+              .when(shut && last, (el) =>
+                el.child(line(pathShown(diff.pull, summaryOf(thread)))),
+              ),
           ),
         click: (/** @type {Context} */ cx) => {
           this.shut[id] = !shut;
@@ -2831,11 +2863,11 @@ export default class HeelrReview extends View {
       };
     });
     if (shut) return rows;
-    const { parts, folds } = boxOf(thread);
+    const { parts, folds } = boxOf(thread, diff.pull);
     const body = laid(parts);
     const buttons = threadButtons(thread, this.removing === id);
     const tick = kindRow(thread);
-    const stands = standsAt(thread);
+    const stands = standsAt(thread, diff.pull);
     rows.push(
       {
         key: `parts|${key}`,
@@ -3081,7 +3113,7 @@ export default class HeelrReview extends View {
       .items_center()
       .cursor_pointer()
       // The row shows the end of a path, and a long one cut in its middle.
-      .tooltip(row.path)
+      .tooltip(pathShown(this.diff?.pull, row.path))
       .hover((el) => el.bg(t.hover));
     if (row.kind === "folder")
       return base
@@ -3337,7 +3369,7 @@ export default class HeelrReview extends View {
             .border_t(1)
             .border_color(t.border)
             .child(
-              this.push("Comment on the whole change", t, (_event, cx) => {
+              this.push(this.says().onChange, t, (_event, cx) => {
                 this.show(null, cx);
                 this.compose(placeOfFile(null), cx);
               }),
@@ -3355,7 +3387,7 @@ export default class HeelrReview extends View {
                   this.sendError ??
                     (stale
                       ? "The list changed after you opened it"
-                      : (why ?? list.outcome)),
+                      : (why ?? outcomeOf(list, diff.pull))),
                 ),
             )
             .when(this.sending, (el) => el.child(spinner(t)))
@@ -3517,7 +3549,7 @@ export default class HeelrReview extends View {
       return bar
         .child(div().flex_1().font_semibold().child("The whole change"))
         .child(
-          this.push("Comment on the whole change", t, (_event, cx) =>
+          this.push(this.says().onChange, t, (_event, cx) =>
             this.compose(placeOfFile(null), cx),
           ),
         );
@@ -3547,7 +3579,13 @@ export default class HeelrReview extends View {
           .text_color(kind)
           .child(row?.mark ?? ""),
       )
-      .child(div().min_w(0).truncate().font_semibold().child(file.path))
+      .child(
+        div()
+          .min_w(0)
+          .truncate()
+          .font_semibold()
+          .child(pathShown(diff.pull, file.path)),
+      )
       .child(count(`+${added}`, colours.added.full))
       .child(count(`−${deleted}`, colours.removed.full));
     const controls = h_flex()
@@ -3555,15 +3593,16 @@ export default class HeelrReview extends View {
       .justify_end()
       .gap(10)
       .items_center()
-      .when(canExpand(file) && !showsRendered(file, this.markdown), (el) =>
+      .when(canExpand(file) && !showsRendered(file, this.reads()), (el) =>
         el.child(
           this.push("Whole file", t, (_event, cx) => this.expand(path, cx), {
             on: this.view.all?.[path] === true,
           }),
         ),
       )
-      .when(languageOf(path) === "markdown" && !file.binary, (el) =>
-        el.child(this.markdownSwitch(t)),
+      .when(
+        languageOf(path) === "markdown" && !file.binary && !diff.pull,
+        (el) => el.child(this.markdownSwitch(t)),
       )
       .child(
         this.link(
@@ -3589,7 +3628,7 @@ export default class HeelrReview extends View {
         ),
       )
       .child(
-        this.link("Comment on file", t, (_event, cx) =>
+        this.link(this.says().onFile, t, (_event, cx) =>
           this.compose(placeOfFile(path), cx),
         ),
       )
@@ -3715,7 +3754,12 @@ export default class HeelrReview extends View {
           cx.notify();
           return;
         }
-        const action = keyAction(event.key, event.modifiers, again);
+        const action = keyAction(
+          event.key,
+          event.modifiers,
+          again,
+          this.diff?.pull,
+        );
         if (action === null) return;
         // A click in a document's text gives it the focus, which would go with the text.
         if (this.reading) this.handle.focus();
@@ -3737,7 +3781,7 @@ export default class HeelrReview extends View {
           const thread = threadOf(this.diff, note ?? null);
           if (thread) this.act(thread, action, cx, true);
           else {
-            this.notice = "Choose a thread first: n goes to the next one";
+            this.notice = this.says().choose;
             cx.notify();
           }
         }
@@ -3771,10 +3815,12 @@ export default class HeelrReview extends View {
         .child(
           this.error === null
             ? message("Asking heelr", t.dim)
-            : // A worktree nobody has reviewed is no fault, so it isn't drawn as one.
+            : // What nobody has reviewed, or a pull request that's gone, isn't drawn as a fault.
               message(
-                notReviewed(this.error) ?? this.error,
-                notReviewed(this.error) === null ? t.blocked : t.muted,
+                notReviewed(this.error, where.space === null) ?? this.error,
+                notReviewed(this.error, where.space === null) === null
+                  ? t.blocked
+                  : t.muted,
               ),
         );
     }
@@ -3783,7 +3829,7 @@ export default class HeelrReview extends View {
     const size = /** @type {number} */ (settings().font_size);
     const gutter = Math.ceil(this.wide * this.mono);
     const shown = diff.files.find((file) => file.path === this.file);
-    const rendered = showsRendered(shown, this.markdown);
+    const rendered = showsRendered(shown, this.reads());
     // A thread chosen in the rail can be past the rows a long file's page draws, so the page draws as many as it takes. A held file's rows aren't here
     // yet, so it waits for them.
     const refused = refusedStill(shown, this.view.refused ?? null);
@@ -3804,7 +3850,7 @@ export default class HeelrReview extends View {
       this.refresh(cx, true);
     }
     // A document needs every line of its file, which heelr prints when asked.
-    if (shown && needsWhole(shown, this.markdown) && !this.whole[shown.path]) {
+    if (shown && needsWhole(shown, this.reads()) && !this.whole[shown.path]) {
       this.whole[shown.path] = true;
       this.refresh(cx, true);
     }
@@ -3985,7 +4031,13 @@ export default class HeelrReview extends View {
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
     const stands = headline(diff);
     const finishing = finishControl(diff);
-    const words = [diff.worktree, finishing.status ?? finishing.label];
+    const { pull } = diff;
+    const name = pull ? pull.title : diff.worktree;
+    const words = [
+      name,
+      finishing.status ?? finishing.label,
+      ...(pull ? [OPEN_PULL] : []),
+    ];
     const fits = lineFits(stands.line, words, this.headerWide);
     const headlineRow = div()
       .id("headline")
@@ -3994,11 +4046,15 @@ export default class HeelrReview extends View {
       .text_color(t.muted)
       .tooltip(stands.tooltip)
       .child(stands.line);
+    // heelr writes the address from the link's parts, so no text of a stranger's is in it.
+    const web = pull
+      ? [this.link(OPEN_PULL, t, (_event, cx) => cx.open_url(pull.url))]
+      : [];
 
     return (
       root
         .child(
-          header(diff.worktree)
+          header(name)
             .id("review-header")
             .on_size_change((box, cx) => {
               const wide = box.width / zoomOf();
@@ -4007,11 +4063,20 @@ export default class HeelrReview extends View {
               cx.notify();
             })
             .child(this.roundControl(t))
-            .child(fits ? headlineRow.flex_1().truncate() : div().flex_1())
+            .child(
+              fits
+                ? h_flex()
+                    .flex_1()
+                    .min_w(0)
+                    .gap(10)
+                    .child(headlineRow.truncate())
+                    .children(web)
+                : div().flex_1(),
+            )
             .child(this.layoutSwitch(t))
             .child(
               this.push("?", t, () =>
-                openOverlay(helpOverlay(target(props(), spaces()))),
+                openOverlay(helpOverlay(target(props(), spaces()), pull)),
               ),
             )
             .child(
@@ -4038,13 +4103,15 @@ export default class HeelrReview extends View {
         // In a narrow pane the line has its own row, on as many lines as it takes.
         .when(!fits, (el) =>
           el.child(
-            headlineRow
+            h_flex()
               .flex_none()
-              .whitespace_normal()
               .px(14)
               .py(6)
+              .gap(10)
               .border_b(1)
-              .border_color(t.border),
+              .border_color(t.border)
+              .child(headlineRow.whitespace_normal())
+              .children(web),
           ),
         )
         .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
@@ -4271,6 +4338,9 @@ export default class HeelrReview extends View {
       .text_size(15)
       .font_semibold()
       .child(name);
+    const title = this.diff?.pull?.title;
+    // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
+    if (title) return label.max_w_full().min_w(0).truncate().tooltip(title);
     if (!where || !brief) return label;
     return (
       label

@@ -54,6 +54,7 @@ pub struct Pull {
 
 /// A pull request that was opened, as its `pr.json` holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Record {
     pub key: String,
     /// The checkout, which is where its review is read.
@@ -73,6 +74,8 @@ struct Repository {
 
 /// What `heelr pr review` did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "OpenedPull"))]
 pub struct Opened {
     pub schema: u32,
     /// The latest round.

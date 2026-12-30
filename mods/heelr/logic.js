@@ -1,7 +1,7 @@
 // Everything the panel decides. This file imports nothing from the app, so `node --test`
 // runs it. main.js only turns what these functions return into elements.
 
-// The types of what `heelr status --json` prints, which `just types` writes from the CLI's
+// The types of what `heelr` prints as JSON, which `just types` writes from the CLI's
 // own. They're read by `just typecheck` alone: the installed mod has no such file.
 /** @typedef {import("../types/heelr").StatusReport} StatusReport */
 /** @typedef {import("../types/heelr").Terminal} Terminal */
@@ -9,6 +9,7 @@
 /** @typedef {import("../types/heelr").AllSpaces} AllSpaces */
 /** @typedef {import("../types/heelr").AllStatus} AllStatus */
 /** @typedef {import("../types/heelr").SpaceSummary} SpaceSummary */
+/** @typedef {import("../types/heelr").OpenedPull} OpenedPull */
 /** @typedef {{ name: string, icon: string | null, tint: boolean }} AppProgram */
 
 /** The version of `heelr status --json` this mod reads. */
@@ -711,6 +712,105 @@ export const MENU_OPEN_KEY = "heelr-menu-open";
  */
 export const OPEN_KEY = "heelr-open";
 
+/** What Review a pull request last asked for, `{ link, key, overlay, at }`, or null once it closes. */
+export const PULL_ASK_KEY = "heelr-pull";
+
+/** Each link's state by its key: null while heelr reads it, and why it failed after that. */
+export const PULLS_KEY = "heelr-pulls";
+
+/** The `Reavr` space heelr made, and each review's tab in it by its folder. */
+export const REAVR_KEY = "heelr-reavr";
+
+/** How long `heelr pr review` may take, in ms: the longest the app lets a program run. */
+export const PULL_MS = 600000;
+
+/**
+ * Reads what `heelr pr review --json` gave, or why there's no review to open.
+ * @param {{ ok: true, stdout: string } | { ok: false, error: string }} ran
+ * @param {number} took How long it ran, in ms.
+ * @returns {{ ok: true, pull: OpenedPull } | { ok: false, error: string }}
+ */
+export function pullOutcome(ran, took) {
+  if (ran.ok === false && took >= PULL_MS)
+    return {
+      ok: false,
+      error:
+        "The download took over 10 minutes. Run `heelr pr review <link>` in a terminal, then open the link here again.",
+    };
+  if (ran.ok === false)
+    return { ok: false, error: errorLine(ran.error).replace(/^Error: /, "") };
+  try {
+    const pull = JSON.parse(ran.stdout);
+    if (pull?.schema === 1) return { ok: true, pull };
+  } catch {
+    // It's told the same way as a schema this mod doesn't read.
+  }
+  return { ok: false, error: "This mod can't read what heelr printed" };
+}
+
+/** @typedef {{ id: string, name: string, machine: string | null, tabs: { id: string, name: string }[] }} TabbedSpace */
+
+/**
+ * The space that holds reviews, and the tab `folder`'s has there. It's found by the id heelr
+ * recorded and never by its name, because a space of your own can be named `Reavr`.
+ * @param {any} record What `REAVR_KEY` holds.
+ * @param {TabbedSpace[]} open
+ * @param {string} folder
+ */
+export function reavrAt(record, open, folder) {
+  const space = open.find((one) => one.id === record?.space);
+  const tab = space?.tabs.find((one) => one.id === record.tabs?.[folder]);
+  return { space: space?.id ?? null, tab: tab?.id ?? null };
+}
+
+/**
+ * The space the app just made for reviews, or undefined unless exactly one could be it.
+ * @param {string[]} before The ids there were before.
+ * @param {TabbedSpace[]} open
+ */
+export function madeReavr(before, open) {
+  const made = open.filter(
+    (one) =>
+      !before.includes(one.id) &&
+      one.name === "Reavr" &&
+      one.machine === null &&
+      one.tabs.length > 0,
+  );
+  return made.length === 1 ? made[0] : undefined;
+}
+
+/**
+ * What opens a pull request's review as a tab. A folder without a space is a pull request's.
+ * @param {string} space
+ * @param {OpenedPull} pull
+ */
+export const pullTab = (space, { folder, repository, number }) => ({
+  space,
+  mod: "heelr-review",
+  name: `🔍 ${repository}#${number}`,
+  props: { folder },
+  focus: false,
+});
+
+/**
+ * The id of the tab the app just made, or undefined while there's none. You can open one of
+ * your own meanwhile, so it's found by its name too.
+ * @param {string[]} before The ids there were before.
+ * @param {TabbedSpace["tabs"]} tabs
+ * @param {string} name
+ */
+export const madeTab = (before, tabs, name) =>
+  tabs.find((one) => !before.includes(one.id) && one.name === name)?.id;
+
+/**
+ * Whether the shown space only holds reviews, so it isn't a Heelr space that's down.
+ * @param {any} record What `REAVR_KEY` holds.
+ * @param {{ id: string } | undefined} space
+ * @param {{ state?: string | null } | null} report
+ */
+export const holdsPulls = (record, space, report) =>
+  space !== undefined && record?.space === space.id && report?.state === "down";
+
 /** How long the pointer rests on the button before the popup opens, in ms. */
 export const OPEN_AFTER = 250;
 
@@ -1319,9 +1419,9 @@ export function popupAt(anchor) {
  * The overlay Heelr opens for `view`, as the app's `openOverlay` takes it. The popup opens
  * at `at`, which `popupAt` gives. Each dialog's overlay is the whole window, and the mod
  * draws the dialog's box in it, because the app has no maximum width. The Down dialog is
- * modal, as `Heelr Clean up` is, because it ends something, and New Space and Demo are
+ * modal, as `Heelr Clean up` is, because it ends something, and each dialog with a form is
  * because a click beside one would lose what was typed or picked.
- * @param {"menu" | "station" | "space" | "demo" | "doctor" | "help" | "down"} view
+ * @param {"menu" | "station" | "space" | "pull" | "demo" | "doctor" | "help" | "down"} view
  * @param {Record<string, unknown>} [props] What the view reads beside its name.
  * @param {number} [rows] For the popup, how many lines it lists above its divider.
  * @param {{ x: number, y: number } | null} [at] For the popup, where it opens.
@@ -1331,12 +1431,12 @@ export function overlay(view, props = {}, rows = 0, at = null) {
   const spec = { mod: "heelr-menu", props: { view, ...props } };
   if (view === "menu") {
     // A row for each space, or one that says there's none, then the divider, Space Station,
-    // New Space, Run Demo, Doctor, and Help.
-    const height = (Math.max(rows, 1) + 6) * MENU_ROW + 12;
+    // New Space, Review a pull request, Run Demo, Doctor, and Help.
+    const height = (Math.max(rows, 1) + 7) * MENU_ROW + 12;
     const popup = { ...spec, kind: /** @type {const} */ ("popup") };
     return { ...popup, width: POPUP_WIDTH, height, ...(at ? { at } : {}) };
   }
-  const modal = view === "down" || view === "space" || view === "demo";
+  const modal = ["down", "space", "pull", "demo"].includes(view);
   return { ...spec, kind: "dialog", width: 1, height: 1, modal, frame: "none" };
 }
 

@@ -38,11 +38,11 @@ export const MENU_ROW = 30;
 export const KEYS = [
   [
     "A button's bolder letter",
-    "Press that button, in any dialog but New Space and Demo's form",
+    "Press that button, in any dialog but New Space, Review a pull request, and Demo's form",
   ],
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
   ["Up / Down", "Move in an open list"],
-  ["Enter", "Pick from an open list"],
+  ["Enter", "Pick from an open list, or open the pull request you linked"],
   ["Esc", "Close an open list, or the dialog"],
 ];
 
@@ -118,11 +118,11 @@ export const MOD_KEYS = [
     keys: [
       [
         "A button's bolder letter",
-        "Press that button, in any dialog but New Space and Demo's form",
+        "Press that button, in any dialog but New Space, Review a pull request, and Demo's form",
       ],
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
       ["Up / Down", "Move in an open list"],
-      ["Enter", "Pick from an open list"],
+      ["Enter", "Pick from an open list, or open the pull request you linked"],
       ["Esc", "Close an open list, or the dialog"],
     ],
   },
@@ -151,9 +151,63 @@ export const HELP_SECTIONS = [
 export const helpSection = (id) =>
   HELP_SECTIONS.find((one) => one.id === id) ?? HELP_SECTIONS[0];
 
-/** The groups of the help dialog's `Keys`: each mod that handles a key. */
-export function keySections() {
-  return MOD_KEYS.filter((section) => section.keys.length > 0);
+/**
+ * The groups of the help dialog's `Keys`: each mod that handles a key.
+ * @param {[string, string][]} [pull] The review pane's keys, when a pull request's pane asks.
+ */
+export function keySections(pull) {
+  return MOD_KEYS.filter((section) => section.keys.length > 0).map((section) =>
+    pull && section.mod === "heelr-review"
+      ? { ...section, keys: pull }
+      : section,
+  );
+}
+
+/** What this dialog last asked for, and each link's state. The `heelr` mod names the same keys. */
+export const PULL_ASK_KEY = "heelr-pull";
+export const PULLS_KEY = "heelr-pulls";
+
+// Every link that `heelr` takes, and some that it refuses. `\s` leaves out `\x85`, which it trims.
+const PULL_LINK =
+  /^[\s\x85]*(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/0*(\d+))(?:[/?#]|[\s\x85]*$)/;
+
+/**
+ * The pull request's link in what's typed, without what follows its number, and a key that's
+ * the same however it's typed. Null when it holds none, so nothing else typed is shared.
+ * @param {string} typed
+ */
+export function pullAsk(typed) {
+  const at = PULL_LINK.exec(typed);
+  return at && { link: at[1], key: `${at[2]}#${at[3]}`.toLowerCase() };
+}
+
+/** What stands for the key of text that holds no pull request's link. */
+export const NO_LINK = "";
+
+/**
+ * What the dialog says of the link it asked for: that heelr reads it, or why it failed.
+ * `NO_LINK` was never asked for.
+ * @param {any} states What `PULLS_KEY` holds.
+ * @param {string | null} key
+ * @returns {{ busy: boolean, error: string | null, said: string[] }}
+ */
+export function pullSays(states, key) {
+  const state =
+    key === NO_LINK
+      ? "That isn't a link to a GitHub pull request. One looks like https://github.com/contoso/site/pull/1"
+      : key === null
+        ? undefined
+        : states?.[key];
+  const busy = state === null;
+  return {
+    busy,
+    error: state ?? null,
+    said: busy
+      ? [
+          "The first one from a repository downloads all of it, which can take minutes. You can close this: a notification says when it's ready.",
+        ]
+      : [],
+  };
 }
 
 // What a line can start with that's typed in lower case.
@@ -586,7 +640,7 @@ export const WIDEST = LOOK.nav.wide + 2 * LOOK.page.x + ROW_WIDTH + BORDER;
  * @param {string} view
  */
 export const isModal = (view) =>
-  view === "space" || view === "demo" || view === "down";
+  ["space", "pull", "demo", "down"].includes(view);
 
 /** The width of New Space's and Demo's column of controls. */
 export const CONTROLS = 440;
@@ -1092,7 +1146,7 @@ const FAKE_READS_NONE =
 const SPACE_ICON = "mods/workspace-chrome/folder.svg";
 // The mark the tab bar draws for Heelr.
 const DEMO_ICON = "mods/heelr/heelr.svg";
-const PULL_ICON = "mods/heelr-menu/git-pull-request-arrow.svg";
+export const PULL_ICON = "mods/heelr-menu/git-pull-request-arrow.svg";
 
 /**
  * A dialog's sections. `mark` is the triangle beside one, red for what's wrong and the

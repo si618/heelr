@@ -61,6 +61,10 @@ import {
   menuStep,
   overlay,
   heldAnswers,
+  holdsPulls,
+  PULL_ASK_KEY,
+  PULLS_KEY,
+  REAVR_KEY,
   parseAll,
   parseStation,
   signalOf,
@@ -88,6 +92,7 @@ import {
   terminalsKey,
   addressWidth,
 } from "./logic.js";
+import { openPull } from "./pulls.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 
@@ -241,6 +246,7 @@ export default class Heelr extends View {
    */
   async heelr(space, args, timeout = 10000) {
     const machine = space.machine ?? "";
+    const started = Date.now();
     let failure = null;
     for (const program of candidates(this.program[machine])) {
       try {
@@ -252,6 +258,8 @@ export default class Heelr extends View {
         return ranOf(result);
       } catch (error) {
         failure = /** @type {Error} */ (error);
+        // The program ran out of time, so it's there, and another try would start it over.
+        if (Date.now() - started >= timeout) break;
       }
     }
     return {
@@ -281,6 +289,14 @@ export default class Heelr extends View {
     // The `at` of the last dialog the popup asked for, so each request opens one.
     /** @type {unknown} */
     this.request = /** @type {any} */ (shared(OPEN_KEY))?.at ?? null;
+    // The last pull request asked for, and the end of the last one shown.
+    /** @type {unknown} */
+    this.pullAsked = null;
+    /** @type {Promise<unknown>} */
+    this.opening = Promise.resolve();
+    // Nothing the app was asked for or was reading when it closed is still wanted.
+    setShared(PULL_ASK_KEY, null);
+    setShared(PULLS_KEY, {});
     // What Space Station holds while it's open, as the fields above do for the signal.
     this.askingStation = false;
     /** @type {string | null} */
@@ -419,6 +435,13 @@ export default class Heelr extends View {
         setShared(STATION_OPEN_KEY, id);
       }
     }
+    const pull = /** @type {any} */ (shared(PULL_ASK_KEY));
+    if (pull && pull.at !== this.pullAsked) {
+      this.pullAsked = pull.at;
+      openPull(this, pull, cx);
+    }
+    // Its dialog closed, so the link goes once it's taken.
+    if (pull?.overlay === null) setShared(PULL_ASK_KEY, null);
     if (
       shared(STATION_OPEN_KEY) &&
       !this.askingStation &&
@@ -594,7 +617,9 @@ export default class Heelr extends View {
       .child(
         heading(
           waiting.length === 0
-            ? "Nothing to do"
+            ? holdsPulls(shared(REAVR_KEY), space, this.report)
+              ? "Pull requests to review, each in a tab"
+              : "Nothing to do"
             : `Waiting on you: ${waiting.length}`,
         ),
       )
@@ -825,7 +850,14 @@ export default class Heelr extends View {
           .h_full()
           .on_mouse_down("left", (_event, cx) => cx.stop_propagation()),
       );
-    if (!space || !this.report || this.busy) return header;
+    // A space that only holds reviews has no drover to start.
+    if (
+      !space ||
+      !this.report ||
+      this.busy ||
+      holdsPulls(shared(REAVR_KEY), space, this.report)
+    )
+      return header;
     return Popover.new("heelr-label-menu")
       .open(this.labelOpen)
       .on_open_change(

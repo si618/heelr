@@ -21,7 +21,7 @@ use crate::record::Question;
 use crate::review::{self, Round};
 use crate::state::Space;
 use crate::submit::{by_hand, started_again};
-use crate::text::QUOTING;
+use crate::text::{QUOTING, for_terminal, one_line};
 use crate::threads;
 
 /// What a question with no words asks.
@@ -49,7 +49,7 @@ impl Asked {
         let mut text = format!(
             "asked in {}: {}\nsent to run `{}` in terminal {}{}",
             self.id,
-            crate::text::one_line(&self.body),
+            one_line(&self.body),
             sent.run,
             sent.address,
             started_again(sent.reached)
@@ -58,7 +58,7 @@ impl Asked {
             text.push('\n');
             text.push_str(&task_not_sent(&sent.address, sent.reason.as_deref()));
         }
-        text
+        for_terminal(&text)
     }
 }
 
