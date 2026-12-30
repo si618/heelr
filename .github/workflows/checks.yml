@@ -306,11 +306,16 @@ jobs:
           key: lychee-${{ github.run_id }}
           restore-keys: lychee-
 
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+          fallback: none
+
       # lychee isn't in the action's own list, so it installs the pinned release with
       # cargo-binstall. The justfile's install-lychee recipe names the same version.
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: just@1.59.0,lychee@0.24.2
+          tool: lychee@0.24.2
 
       # Weekly and manual runs request every link last checked over a day ago. Other runs
       # reuse results for 8 days, so most last until the next weekly run.
