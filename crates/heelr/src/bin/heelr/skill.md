@@ -113,7 +113,7 @@ heelr review finish  # what finishing the review would send, and what it leaves 
 
 When a round, or the news that a review stopped, says that a new file is held back, tell the engineer. To have it reviewed, they run `heelr review start --include <path> --read`, which refuses the terminal of any agent Heelr started.
 
-The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer. The inbox never lists that round, so follow it with `heelr status`, which also starts the watcher it needs. In a space that's down it starts none, and findings stay `not verified`: tell the engineer the round needs `heelr up`. The round has ended when `heelr status` lists no reviewer or verifier, and `heelr review show` says `read by` and marks no finding `not verified`.
+The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer. The inbox never lists that round, so follow it with `heelr status`, which also starts the watcher it needs. In a space that's down it starts none, and findings stay `not verified`: tell the engineer the round needs `heelr up`. A `heelr` you built yourself doesn't replace an installed one's watcher, and says so: run `heelr status` with the installed `heelr`. The round has ended when `heelr status` lists no reviewer or verifier, and `heelr review show` says `read by` and marks no finding `not verified`.
 
 ## Record a learning
 
