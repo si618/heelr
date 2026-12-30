@@ -4,7 +4,8 @@ Heelr brings your agents to heel. It gives a Herdr space one lead agent, the dro
 
 ## What this repository is
 
-- **[PLAN.md](PLAN.md) is the design.** It holds the principles, the architecture, the phases, and the decisions. Read it before you propose a change.
+- **[PLAN.md](PLAN.md) is the design.** It holds the principles, the architecture, and the decisions. Read it before you propose a change.
+- **[roadmap.yaml](roadmap.yaml) says what's done, what's next, and why.** [The roadmap](#the-roadmap) has its rules.
 - **`docs/` says what's built.** Most files there are one area as built, with its dated history: [PLAN.md: What's built](PLAN.md#whats-built) lists them. When a change alters what a command or a mod does, update that area's file in the same pull request. When it changes the design or a decision, update the plan. When it stores, reads, or sends something new, update [docs/privacy.md](docs/privacy.md).
 - **`crates/heelr/` is the `heelr` CLI, and `mods/` holds the Herdr app mods.** Both are built on `hc` and the app's mod API. Don't use the terminal `herdr` CLI, tmux, or a browser as a dependency. `crates/heelr-fake-agent/` stands in for a coding agent in the tests and the fake demo, `crates/reavr/` reads a pull request from its provider for `heelr pr`, `templates/` holds the `hc` agent templates, `playbooks/` holds the playbooks Heelr ships, and `reviewers/` holds the reviewers a playbook can name.
 - **`.agents/skills/` holds the agent skills,** each a folder with a `SKILL.md` that follows the [Agent Skills specification](https://agentskills.io/specification). Claude Code reads `.claude/skills/` alone, so give each skill a `SKILL.md` there with the same `name` and `description`, whose body says to read the one in `.agents/skills/`. Don't use a symbolic link, which git on Windows checks out as a text file by default.
@@ -149,6 +150,17 @@ Both rules come from [awesome-humans/dotnet: Testing: Seeing tests fail](https:/
 - **Bring each open branch up to date after a pull request merges.** Merge `main` into it in its own worktree, and run `just verify` there before you call it ready, because two branches that merge without a conflict might not compile together.
 - **Never run `gh pr update-branch`.** It makes a merge commit under the engineer's account, and the squash can then put their private email in a trailer on `main`. Before you merge a pull request, read the trailers of its squash message.
 
+### The roadmap
+
+[roadmap.yaml](roadmap.yaml) lists what Heelr has and what comes next, in the planned order. The comment at its top says what each field means, and `just roadmap`, which `just check` runs, checks it.
+
+- **Only the engineer decides** what's on it, when an item moves, and the order. Ask them before each edit.
+- **Move an item in the pull request that does its work,** and not in one of its own. The first pull request for an item moves it to `now`, and the one that finishes it moves it to `done`. A new idea can have a pull request of its own.
+- **When only a person's trial can finish an item,** have them try it before the pull request that moves it to `done` merges.
+- **Name the item in its pull request.** End the description of a pull request for an item with the trailer `Roadmap: <id>`. CI fails when an id isn't in the file, but passes a line it can't read as an id, such as one that ends in a full stop. A pull request for no item leaves the line out.
+- **Write a title as what a user notices,** and not how it's built, because a design changes.
+- **Don't confuse it with the drover route.** A route is one space's working order, which its drover keeps with `heelr route`. It's private to that space.
+
 ### Pull request descriptions
 
 A pull request squash-merges with its description as the commit body. GitHub renders the description as Markdown, but `git log` shows it as plain text, so write it to read well both ways.
@@ -158,7 +170,7 @@ A pull request squash-merges with its description as the commit body. GitHub ren
 - **Follow with `## Why`.** State the problem or the decision in the present tense, as the code stands without the change.
 - **Add another `##` section only for something the merged commit needs,** such as a setting to turn on before a workflow works.
 - **Use only Markdown that reads as plain text:** paragraphs, `##` headings, `-` lists, `**Label:**` leads, and inline code.
-- **End with trailers,** one per line in the last paragraph. Use `Closes: #12` for an issue the change finishes, and `Refs: #12` for one it only relates to.
+- **End with trailers,** one per line in the last paragraph. Use `Closes: #12` for an issue the change finishes, `Refs: #12` for one it only relates to, and `Roadmap: <id>` for an item of [the roadmap](#the-roadmap).
 
 ### Agent reviews
 

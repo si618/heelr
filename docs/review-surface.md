@@ -252,7 +252,7 @@ The first plan was to run Prism in a render if 400 rows fit in the 50 ms a rende
 - **The lexer takes up to 40 ms for 400 rows.** It has never overrun a render, because it reads only the rows on screen.
 - **Not measured:** a job inside a task, because `herdr-app check` draws one frame and runs no task. The times above are the engine's, which a task shares.
 
-Because the CLI serves the whole model as JSON, a web UI could later be pointed at it. That is on the roadmap under Phases, after Phase 5.
+Because the CLI serves the whole model as JSON, a web UI could later be pointed at it. [PLAN.md: Later](../PLAN.md#later) says what it needs.
 
 ## Finding a review again
 
