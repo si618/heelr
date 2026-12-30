@@ -11,11 +11,11 @@
 #
 # Within now, next, and later, the order here is the planned order.
 
-- id: pull-request-overview
-  title: A pull request's description shows on an Overview page in its review
-  why: You need to know what a change is for before you read its diff.
+- id: brief-on-overview
+  title: A run's brief shows on Overview, at the top of its review
+  why: The brief opens in a dialog over the review, so you read it another way from a pull request's description.
   when: now
-  done-when: Opening a pull request from its link shows its description on Overview.
+  done-when: Overview starts with the run's brief, the run's name in the header goes there, and a long brief or description is folded.
 
 - id: round-commits
   title: A review shows the commits in each round
@@ -49,7 +49,7 @@
 
 - id: post-review
   title: You can post your review to GitHub from Heelr
-  why: Your notes stay on your machine, so you have to write them again on GitHub.
+  why: Your comments stay on your machine, so you have to write them again on GitHub.
   when: next
   done-when: Your chosen comments and your verdict reach a real pull request, and nothing else does.
 
@@ -64,7 +64,7 @@
   title: heelr.dev explains what Heelr does and how to use it
   why: The site has only a landing page, so a visitor can't learn enough to try Heelr.
   when: next
-  done-when: A visitor can learn what Heelr is, install it, and find its documentation from the site.
+  done-when: A visitor can learn what Heelr is, install it, find its documentation, and see the roadmap as a timeline.
   issue: 274
 
 - id: models-by-run-and-playbook
@@ -259,4 +259,11 @@
   why: Heelr's review showed only its own runs, and most changes come from elsewhere.
   when: done
   done-when: A link pasted into the Heelr menu opens the pull request in the review pane.
+  finished: 2026-12-30
+
+- id: pull-request-overview
+  title: A pull request's description shows on an Overview page in its review
+  why: You need to know what a change is for before you read its diff.
+  when: done
+  done-when: Opening a pull request from its link shows its description on Overview.
   finished: 2026-12-30

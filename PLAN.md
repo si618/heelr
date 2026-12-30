@@ -1035,7 +1035,7 @@ Reavr gets a demo of its own, on the `fake` provider. The engineer asked for it 
 - **Its state** goes in `demo/` in Reavr's state folder, as Heelr's demo keeps its own in `demo/`, and `reavr demo end` removes the folder. It touches no provider and needs no token, so it runs on a machine with no sign-in.
 - **`heelr demo --fake` gains a last stage,** the hand-over: a run's work goes from Heelr's review to a fake pull request in Reavr, so the demo shows a run reaching `in PR`.
 - **It uses only invented data,** with the names in `leaks.allow.txt`, from the fixtures the tests use where they fit. So the engineer can try it, record it, or publish it with no work data.
-- **Phase 3's "done when" starts there,** before a real Azure DevOps pull request, as each phase's test starts in a demo.
+- **[Phase 3's "done when"](#phases) starts there,** before a real Azure DevOps pull request, as each phase's test starts in a demo.
 
 ## Cleaning up
 
@@ -1300,7 +1300,7 @@ These need no agent but Claude Code, and can land before [Models: Steps](#steps)
 - **Phase 0, spikes:** none. [Phase 0 findings](#phase-0-findings) has the answers.
 - **Phase 1, the drover:** `drover-and-herd` and `demo`.
 - **Phase 2, review:** `run-review` and `decide-in-review`.
-- **Phase 3, pull request review:** `pull-request-from-link`, `pull-request-overview`, `pull-request-by-number`, `reavr-panel`, `follow-pushes`, `github-checks-and-comments`, `post-review`, `pull-request-reviewers`, and `private-pull-requests`.
+- **Phase 3, pull request review:** `pull-request-from-link`, `pull-request-overview`, `pull-request-by-number`, `reavr-panel`, `follow-pushes`, `github-checks-and-comments`, `post-review`, `pull-request-reviewers`, and `private-pull-requests`. No one item has all of its "done when", so it stays here: a real Azure DevOps PR and a real GitHub PR are each reviewed, and their comments and vote published from the `reavr` mod. A run's pull request hands over, and a routed comment reaches its worker. A word from the local deny list fails a commit.
 - **Phase 4, the route:** `saved-plan`, `route-follows-runs`, and `open-pull-request`.
 - **Phase 5, sharing Heelr:** `releases`, `website`, `other-agents`, and `claude-code-view`. It also held the review surface's stages 2 and 3, the layout, `RECIPE.md` with previews, and the Claude Code plugin, which have no item.
 
