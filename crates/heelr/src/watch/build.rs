@@ -9,20 +9,36 @@
 //! labels the new CLI reads, and asks it to record its findings again, so the round finishes
 //! where it was.
 
+use std::io;
+
+use crate::error::Error;
 use crate::hc::{BUILD_LABEL, Detail, Hc, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, Role};
 use crate::stamp::Stamp;
+use crate::state::{Space, write_whole};
 
 /// The value of `heelr.build` for a build without a stamp.
 pub const NO_STAMP: &str = "none";
 
-/// Labels the terminal this runs in `heelr.build`, to `own`, the stamp this `heelr` was
-/// built with, or [`NO_STAMP`]. A watcher that runs outside an `hc` terminal labels nothing.
-pub(super) fn record(hc: &impl Hc, own: Option<&Stamp>) -> anyhow::Result<()> {
-    let Some(address) = hc.own_address() else {
-        return Ok(());
-    };
+/// Records `own`, the stamp this `heelr` was built with, or [`NO_STAMP`], in `folder` and as
+/// the `heelr.build` label of the terminal this runs in, when it runs in an `hc` terminal.
+pub(super) fn record(hc: &impl Hc, folder: &Space, own: Option<&Stamp>) -> anyhow::Result<()> {
     let value = own.map_or_else(|| NO_STAMP.to_string(), Stamp::label);
-    hc.label(address, BUILD_LABEL, &value)
+    let labelled = hc
+        .own_address()
+        .map_or(Ok(()), |address| hc.label(address, BUILD_LABEL, &value));
+    write_whole(&folder.watcher_build(), &value)?;
+    labelled
+}
+
+/// The stamp of the space's last watcher, as [`record`] wrote it. `None` when that watcher had
+/// none, or nothing is recorded.
+pub(crate) fn last(folder: &Space) -> Result<Option<Stamp>, Error> {
+    let path = folder.watcher_build();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Stamp::parse(&text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(Error::State { path, source }),
+    }
 }
 
 /// What became of one reviewer that a watcher of an older build started.
@@ -113,6 +129,13 @@ mod tests {
         hc.labelled.borrow().clone()
     }
 
+    /// Space `sp1`, in a state folder of its own that goes when the first value is dropped.
+    fn space() -> (tempfile::TempDir, Space) {
+        let state = tempfile::tempdir().unwrap();
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        (state, folder)
+    }
+
     fn label(address: &str, key: &str, value: &str) -> (String, String, String) {
         (address.to_string(), key.to_string(), value.to_string())
     }
@@ -124,8 +147,9 @@ mod tests {
             ..FakeHc::default()
         };
         let own = Stamp::parse("d5ce8154a1b2c3d4e5f60718293a4b5c6d7e8f90-dirty").unwrap();
+        let (_state, folder) = space();
 
-        record(&hc, Some(&own)).unwrap();
+        record(&hc, &folder, Some(&own)).unwrap();
 
         assert_eq!(
             labelled(&hc),
@@ -143,8 +167,9 @@ mod tests {
             own_address: Some("t9".to_string()),
             ..FakeHc::default()
         };
+        let (_state, folder) = space();
 
-        record(&hc, None).unwrap();
+        record(&hc, &folder, None).unwrap();
 
         assert_eq!(labelled(&hc), [label("t9", BUILD_LABEL, NO_STAMP)]);
     }
@@ -152,10 +177,28 @@ mod tests {
     #[test]
     fn record_labels_nothing_outside_an_hc_terminal() {
         let hc = FakeHc::default();
+        let (_state, folder) = space();
 
-        record(&hc, None).unwrap();
+        record(&hc, &folder, None).unwrap();
 
         assert_eq!(labelled(&hc), []);
+    }
+
+    #[test]
+    fn last_gives_the_stamp_record_kept_even_when_hc_refused_the_label() {
+        let hc = FakeHc {
+            own_address: Some("t9".to_string()),
+            ..FakeHc::default()
+        };
+        hc.refuse_label.set(true);
+        let (_state, folder) = space();
+        let own = Stamp::parse("d5ce815-dirty").unwrap();
+
+        let unrecorded = last(&folder).unwrap();
+        let refused = record(&hc, &folder, Some(&own)).is_err();
+        let stamped = last(&folder).unwrap();
+
+        assert_eq!((unrecorded, refused, stamped), (None, true, Some(own)));
     }
 
     #[test]
