@@ -82,7 +82,7 @@ Run `demo`. Before the first round starts, about 20 seconds later, put a file na
 - [ ] After 30 seconds, the review's header says that the reviewer ended before it finished, and to send a fix or approve. The foot names the files, and `beta` still gets to `ready`.
 - [ ] **No verifier judged it:** `lab $F lab-3 --unverified` ends as `review-stopped`, and never `ready`. The panel says `no verifier judged F1`. After 30 seconds, the header says `1 for you to decide, because no verifier judged it`.
 - [ ] **The same with no rounds left:** a lab with `--finds --unverified --rounds 1`. The header says `2 for you to decide, 1 of them because no verifier judged it`. After `Leave it` on `F1`, the run still says `needs you`, and `Finish review` warns that `F2` is not verified yet.
-- [ ] **Settled in an earlier round:** a lab with `--finds --unverified --rounds 2`. Leave `F2` and approve. `The whole change` then says `Settled: 2 in round 1`.
+- [ ] **Settled in an earlier round:** a lab with `--finds --unverified --rounds 2`. Leave `F2` and approve. `Overview` then says `Settled: 2 in round 1`.
 - [ ] **No rounds left:** a new lab with `--finds --rounds 1` ends as `review-stopped`. The panel, the review, and `heelr status` agree on what's yours to decide. `Fix it` and `Ctrl+Enter` in the finish list start another round, whose reviewers then wait, because no script plays them.
 
 ## 5. Interruptions
@@ -102,7 +102,7 @@ Use `lab-1`, and take a shot after each command.
 - [ ] Doctor's warnings are only the sample's: `heelr` isn't in `~/.local/bin`, it has no stamp, and the templates are fake. `draft_wait` might be the fourth.
 - [ ] After `look light`, the review, the panel, and each dialog can be read. Then `look dark`.
 - [ ] At `size 900 700`, after `run -- herdr-app do window.maximize`, the panel, the review, and two dialogs still fit. The buttons in the review's header and in a thread go to the next row, and each can be clicked. Maximise again after.
-- [ ] From `The whole change`, `j` shows the first file, then the next, and `k` goes back. With text in `Filter the files`, both go only to the files it keeps.
+- [ ] From `Overview`, `j` shows the first file, then the next, and `k` goes back. With text in `Filter the files`, both go only to the files it keeps.
 - [ ] Do checklist 2 on `beta` with keys alone once its review is open, except the click on `Finish review`, which no key opens yet. No key does something other than Help says.
 
 ## 7. Larger work
@@ -110,7 +110,7 @@ Use `lab-1`, and take a shot after each command.
 - [ ] **Several spaces:** with the demo and two labs, the popup and Space Station list each space, what waits first. A click on one shows it.
 - [ ] **A very large change:** `lab $F lab-2 --files 400 --lines 250`, then open its review. It draws within 3 seconds, `wheel` and `j` don't lag, and the filter narrows the list.
 - [ ] **New Space:** make `$F/work/fresh`, type its path in `Folder`, and press `Ctrl+Enter`. The space shows with a drover, and the dialog closes by itself.
-- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
+- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. A click on its title shows `Overview`, with the description over `No notes yet`, and no image. A click on a link in it shows the address under the header, and `links` prints it only after `Open in browser`. `the script` has no such button. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
 
 **Can't be tested here:** a pull request's review on GitHub. The words of a real agent, and how long one takes, need a model.
 

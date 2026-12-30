@@ -640,6 +640,7 @@ fn each_round_keeps_the_description_it_was_last_opened_with() {
     let second = site.open();
 
     assert_eq!(at_first.as_deref(), Some("first"));
+    assert_eq!(edited.as_deref(), Some("edited, with no push"));
     assert_eq!(second.record.key, first.record.key);
     assert_eq!(of(&second, 1).as_deref(), Some("edited, with no push"));
     assert_eq!(of(&second, 2).as_deref(), Some("after a push"));

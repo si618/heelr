@@ -99,7 +99,8 @@ const RUN_SAYS = {
   keep: "Send what you're writing first, or cancel it",
   choose: "Choose a thread first: n goes to the next one",
   onFile: "Comment on file",
-  onChange: "Comment on the whole change",
+  onChange: "Add comment",
+  none: "No comments yet",
   mine: "In your review",
   stands: "Sent when you finish the review",
   count: "comment",
@@ -112,7 +113,8 @@ const PULL_SAYS = {
   keep: "Save what you're writing first, or cancel it",
   choose: "Choose a note first: n goes to the next one",
   onFile: "Note on file",
-  onChange: "Note on the whole change",
+  onChange: "Add note",
+  none: "No notes yet",
   mine: "Your notes",
   stands: "Only you see it",
   count: "note",
@@ -138,6 +140,9 @@ const UNSEEN = new RegExp(
  */
 export const unhidden = (text) =>
   text.replace(UNSEEN, (_, draws) => draws ?? "\ufffd");
+
+/** The page of the round as a whole, at the top of the list. */
+export const OVERVIEW = "Overview";
 
 /** {@link unhidden} for a line, without the `\r` that Windows ends one with. @param {string} line */
 const lineShown = (line) => unhidden(line.replace(/\r$/, ""));
@@ -1024,12 +1029,11 @@ const choiceOf = (/** @type {Thread} */ thread, /** @type {Pull} */ pull) => {
 };
 
 /**
- * Where a thread is: `src/a.rs:12`, `src/a.rs:12 to 15`, `src/a.rs`, or `the whole
- * change`.
+ * Where a thread is: `src/a.rs:12`, `src/a.rs:12 to 15`, `src/a.rs`, or `overview`.
  * @param {Thread} thread
  */
 function placeOf(thread) {
-  if (!thread.file) return "the whole change";
+  if (!thread.file) return "overview";
   if (thread.line === null) return thread.file;
   const last = lastLine(thread.line, thread.end_line);
   const end = last > thread.line ? ` to ${last}` : "";
@@ -1050,7 +1054,7 @@ export const placeFor = (thread) => ({
 });
 
 /**
- * The file of the round whose page shows a thread. Null for the page of the whole change:
+ * The file of the round whose page shows a thread. Null for the overview:
  * for a thread on it, on a file the round didn't change, or of an earlier round, whose
  * lines are counted in its own.
  * @param {ReviewDiff} diff
@@ -1387,7 +1391,7 @@ export const noteKey = (path, id) => `thread|${path ?? ""}|${threadKey(id)}`;
 /**
  * The threads a page lists above its rows, because they sit on no row the diff shows: one
  * on the file as a whole, or on a line of it too far from a change. With no `path`,
- * they're the ones on the page of the whole change.
+ * they're the ones on the overview.
  * @param {ReviewDiff} diff
  * @param {string | null} path
  * @returns {ThreadItem[]}
@@ -1606,7 +1610,64 @@ export function receiptCloses({ result }, diff) {
 }
 
 /**
- * What the page of the whole change says while no thread is on it. A settled thread shows in
+ * What the overview shows above the notes: a pull request's description as Markdown that's
+ * safe to draw, or a line that says why there's none. Null for a run.
+ * @param {ReviewDiff} diff
+ * @returns {{ markdown: string } | { says: string } | null}
+ */
+export function descriptionOf({ pull, description, round, rounds }) {
+  if (!pull) return null;
+  if (typeof description === "string")
+    return description.trim()
+      ? { markdown: markdownShown(description) }
+      : { says: "No description" };
+  const isLatest = !(rounds ?? []).some(({ n }) => n > round);
+  return {
+    says: isLatest
+      ? "Heelr hasn't read the description yet. To read it, open the pull request's link again"
+      : "Heelr kept no description for this round",
+  };
+}
+
+/**
+ * A stranger's Markdown as the page draws it. An image is a link to it, or its alternative
+ * text inside another link, and a character reference that could hide text shows as typed.
+ * @param {string} text
+ */
+export const markdownShown = (text) =>
+  text
+    .split("\n")
+    .map(lineShown)
+    .join("\n")
+    .replace(
+      /\[!\[([^[\]\n]*)\]\([^()\n]*\)\](?=[([])/g,
+      (_, alt) => `[${alt || "image"}]`,
+    )
+    .replaceAll("![](", "![image](")
+    // Every image starts with `![`, so this comes last: a joiner between the two leaves none.
+    .replace(
+      /!(?=\[)|&(?!(?:amp|lt|gt|quot|nbsp|#39);)(?=#?\w+;)/g,
+      "$&\u2060",
+    );
+
+/**
+ * What the pane asks before it opens a link of a stranger's: the address, with each
+ * character that could hide or pass for another percent-encoded, and whether it can open.
+ * @param {string} url
+ */
+export function linkAsked(url) {
+  const address = url.replace(/[^!-~]/gu, encodeURIComponent);
+  const opens = /^https?:\/\/[^/]/i.test(address);
+  const says = opens
+    ? "This link goes to"
+    : address
+      ? "Heelr opens only http and https links, and this one is"
+      : "The app doesn't say where this link goes";
+  return { address, opens, says };
+}
+
+/**
+ * What the overview says while no thread is on it. A settled thread shows in
  * its own round, so the page names the rounds that hold some.
  * @param {ReviewDiff} diff
  */
@@ -1616,9 +1677,9 @@ function nothingSaid(diff) {
     .filter(({ n, count }) => n !== diff.round && count > 0)
     .map(({ n, count }) => `${count} in round ${n}`);
   return settled.length === 0
-    ? ["Nothing is said about the whole change yet"]
+    ? [saysFor(diff.pull).none]
     : [
-        "Nothing is open on the whole change",
+        "Nothing is open on the overview",
         `Settled: ${listed(settled)}`,
         "To see them, choose the round above, or press o",
       ];
@@ -4466,8 +4527,17 @@ export function documentMark(key, { offset, viewport, content }, line) {
     end: content,
   };
   if (!Object.hasOwn(moves, key)) return null;
+  return markFor(offset + moves[key], { offset, viewport, content });
+}
+
+/**
+ * Where to put the mark so that showing it scrolls a page to `wanted`, or as near as it goes.
+ * @param {number} wanted
+ * @param {{ offset: number, viewport: number, content: number }} at As [`documentMark`] has it.
+ */
+export function markFor(wanted, { offset, viewport, content }) {
   const last = Math.max(0, content - viewport);
-  const to = Math.min(last, Math.max(0, offset + moves[key]));
+  const to = Math.min(last, Math.max(0, wanted));
   // A mark below the screen shows at its foot, and one above it at its top.
   return to > offset ? to + viewport - DOCUMENT_MARK : to;
 }
@@ -4476,8 +4546,8 @@ export function documentMark(key, { offset, viewport, content }, line) {
 export const DOCUMENT_MARK = 1;
 
 /**
- * The thread after `id` in the round's order, or with `back` the one before: the page of
- * the whole change, then each file's, going round at either end. When `id` is on no page,
+ * The thread after `id` in the round's order, or with `back` the one before: the
+ * overview, then each file's, going round at either end. When `id` is on no page,
  * it's counted from the page of `path`. Null for a round with no thread on a page.
  * @param {ReviewDiff} diff
  * @param {string[]} order What [`fileOrder`] gives.

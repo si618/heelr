@@ -198,6 +198,10 @@ import {
   boxOf,
   briefOverlay,
   helpOverlay,
+  descriptionOf,
+  linkAsked,
+  markFor,
+  OVERVIEW,
   changeArgs,
   chipsOf,
   afterSend,
@@ -381,6 +385,9 @@ const COMPOSER_BUTTONS = 36;
 
 // How high a row of the composer's error is.
 const ERROR_ROW = 18;
+
+// How long the overview keeps to the note it was asked for while its description is laid out.
+const SETTLES_MS = 1000;
 
 // What opens a pull request in the browser.
 const OPEN_PULL = "Open on GitHub";
@@ -646,6 +653,20 @@ export default class HeelrReview extends View {
     // Where a key scrolls the document to at the next render, or null.
     /** @type {number | null} */
     this.docMark = null;
+    // The overview of a pull request: its scroll position, whether it's on screen, how high its
+    // description is once it's laid out, and that text with what's drawn for it.
+    /** @type {ScrollHandle} */
+    this.front = ScrollHandle.new();
+    this.fronted = false;
+    this.describedTall = 0;
+    // What the overview last scrolled to, and when: a long description grows for a few frames.
+    /** @type {{ row: number, at: "top" | "center", when: number } | null} */
+    this.frontAt = null;
+    /** @type {{ from: string, shown: ReturnType<typeof descriptionOf> } | null} */
+    this.described = null;
+    // The link of a description that was clicked, until you open it or say no.
+    /** @type {(ReturnType<typeof linkAsked> & { round: number }) | null} */
+    this.linked = null;
     // The page's rows again in a list one pixel high, which says how high they are in all.
     // The page's own list says no less than the pane's height.
     /** @type {VirtualListScrollHandle} */
@@ -903,7 +924,9 @@ export default class HeelrReview extends View {
   jump(back, cx) {
     if (!this.diff) return;
     // With no thread marked, it counts from the row at the top of the screen.
-    const top = rowAtOffset(this.drawn(), this.scroll.offset().y);
+    const top = this.fronted
+      ? 0
+      : rowAtOffset(this.drawn(), this.scroll.offset().y);
     const near = back
       ? this.rows.slice(top).find((row) => row.note)
       : this.rows
@@ -1075,6 +1098,7 @@ export default class HeelrReview extends View {
       this.follows = row;
     }
     this.sides = null;
+    this.linked = null;
     this.picked = path;
     this.general = path === null;
     this.at = null;
@@ -2488,7 +2512,7 @@ export default class HeelrReview extends View {
 
   /**
    * The composer's bar, at the foot of the page, for text that has no row of the page to go
-   * under: a comment on a whole file, on the whole change, or on lines the page doesn't
+   * under: a comment on a whole file, on the overview, or on lines the page doesn't
    * show.
    * @param {Mode} mode
    * @param {Theme} t
@@ -3156,7 +3180,7 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The rail: the page of the whole change, the threads by what each waits for, and the
+   * The rail: the overview, the threads by what each waits for, and the
    * files. While the filter has text, it shows the files alone.
    * @param {import("../types/heelr").ReviewDiff} diff
    * @param {Theme} t
@@ -3227,8 +3251,7 @@ export default class HeelrReview extends View {
     /** @type {Line} */
     const whole = {
       key: "general",
-      draw: () =>
-        row("general", this.file === null).child(text("The whole change")),
+      draw: () => row("general", this.file === null).child(text(OVERVIEW)),
       click: (cx) => this.show(null, cx),
     };
     return [
@@ -3547,10 +3570,13 @@ export default class HeelrReview extends View {
     const file = diff.files.find((f) => f.path === path);
     if (path === null || !file)
       return bar
-        .child(div().flex_1().font_semibold().child("The whole change"))
+        .child(div().flex_1().font_semibold().child(OVERVIEW))
         .child(
-          this.push(this.says().onChange, t, (_event, cx) =>
-            this.compose(placeOfFile(null), cx),
+          this.push(
+            this.says().onChange,
+            t,
+            (_event, cx) => this.compose(placeOfFile(null), cx),
+            { id: "overview" },
           ),
         );
     const row = fileRows(diff).find((listed) => listed.path === path);
@@ -3692,6 +3718,12 @@ export default class HeelrReview extends View {
         const open =
           this.diff !== null &&
           !!(this.mode || this.finish || this.typing || this.sides);
+        if (event.key === "escape" && this.linked) {
+          if (!again) this.linked = null;
+          cx.stop_propagation();
+          cx.notify();
+          return;
+        }
         if (event.key === "escape" && open) {
           const [sides, composing] = [this.sides !== null, this.mode !== null];
           const filtering = this.typing === this.filter;
@@ -3713,8 +3745,8 @@ export default class HeelrReview extends View {
         // Every other key belongs to the text while you type.
         if (this.typing) return;
         const key = pageKey(event.key, event.modifiers);
-        if (this.reading) {
-          const { scroll } = this.reading;
+        if (this.reading || this.fronted) {
+          const scroll = this.reading?.scroll ?? this.front;
           const at = {
             offset: scroll.offset().y,
             viewport: scroll.viewport_size().height,
@@ -3724,7 +3756,8 @@ export default class HeelrReview extends View {
           const mark = documentMark(key, at, line);
           if (mark !== null) {
             this.docMark = mark;
-            // The mark is the document's second child.
+            this.frontAt = null;
+            // The mark is the second child of a document, and of the overview.
             scroll.scroll_to_item(1);
             cx.stop_propagation();
             cx.notify();
@@ -3762,7 +3795,7 @@ export default class HeelrReview extends View {
         );
         if (action === null) return;
         // A click in a document's text gives it the focus, which would go with the text.
-        if (this.reading) this.handle.focus();
+        if (this.reading || this.fronted) this.handle.focus();
         if (action === "layout") {
           this.chosen = nextLayout(this.layout());
           cx.notify();
@@ -3896,7 +3929,8 @@ export default class HeelrReview extends View {
     // their heights are still the last render's here.
     const same = this.drew?.file === this.file;
     const turned = same && this.drew?.split !== split;
-    const moved = turned || (same && this.refit);
+    const front = this.file === null ? this.about(diff) : null;
+    const moved = !front && (turned || (same && this.refit));
     this.refit = false;
     /** @type {import("./logic.js").Showing} */
     const on = {
@@ -4001,23 +4035,32 @@ export default class HeelrReview extends View {
     if (this.restore?.due || this.reveal) this.restore = null;
     // The row to show is asked for once the list has it: a box that just opened is a
     // row the list didn't have when the click came.
-    if (this.reveal && this.reveal.row < rows.length)
+    this.fronted = front !== null;
+    if (!this.fronted) {
+      this.describedTall = 0;
+      this.frontAt = null;
+    }
+    const waits = this.fronted && this.describedTall === 0;
+    if (this.reveal && this.fronted && !waits) this.showFront(this.reveal);
+    else if (this.reveal && !this.fronted && this.reveal.row < rows.length)
       this.scroll.scroll_to_item(this.reveal.row, this.reveal.at);
-    this.reveal = null;
+    // The overview's rows are under its description, whose height the app gives a frame later.
+    if (!waits) this.reveal = null;
     const heights = this.heights;
     // These rows aren't laid out yet, so `drawn` can't say how high the app draws them.
     const snaps = snapAt(heights, this.density, zoom);
-    this.strip = rendered
-      ? null
-      : stripOf(
-          stretches(rows, snaps),
-          snaps.reduce((all, height) => all + height, 0),
-          this.tall,
-          (id) => {
-            const thread = threadOf(diff, id);
-            return thread ? colourOf(thread) : "muted";
-          },
-        );
+    this.strip =
+      rendered || this.fronted
+        ? null
+        : stripOf(
+            stretches(rows, snaps),
+            snaps.reduce((all, height) => all + height, 0),
+            this.tall,
+            (id) => {
+              const thread = threadOf(diff, id);
+              return thread ? colourOf(thread) : "muted";
+            },
+          );
     const side = this.side(diff, t);
     // The list scrolls only as far as it takes to show the row. A hidden one waits.
     if ((this.follows !== null || this.anew) && !this.hidden) {
@@ -4117,6 +4160,9 @@ export default class HeelrReview extends View {
         .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
         .when(this.finish !== null, (el) =>
           el.child(this.finishList(diff, this.finish ?? diff.finish, t)),
+        )
+        .when(this.fronted && this.linked?.round === diff.round, (el) =>
+          this.linked ? el.child(this.linkBar(this.linked, t)) : el,
         )
         // Where a submission went shows in the finish list's place, so it's plain that it
         // went.
@@ -4240,29 +4286,24 @@ export default class HeelrReview extends View {
                                 cx.notify();
                               })
                               .child(
-                                v_virtual_list(
-                                  "review-page",
-                                  rows.length,
-                                  heights,
-                                  (index) => rows[index].key,
-                                  (range) =>
-                                    rows
-                                      .slice(range.start, range.end)
-                                      .map((row) => row.draw()),
-                                )
-                                  .size_full()
-                                  .track_scroll(this.scroll)
-                                  // A row in a list takes no handler of its own.
-                                  .on_item_click((key, cx) => {
-                                    if (this.dragged) return;
-                                    if (this.finish && this.sending) return;
-                                    // The page takes the keys again, unless the click opens
-                                    // the composer.
-                                    if (key === "composer")
-                                      return this.input.focus();
-                                    this.handle.focus();
-                                    clicks.get(key)?.(cx);
-                                  }),
+                                front
+                                  ? this.overview(front, rows, diff.round, t)
+                                  : v_virtual_list(
+                                      "review-page",
+                                      rows.length,
+                                      heights,
+                                      (index) => rows[index].key,
+                                      (range) =>
+                                        rows
+                                          .slice(range.start, range.end)
+                                          .map((row) => row.draw()),
+                                    )
+                                      .size_full()
+                                      .track_scroll(this.scroll)
+                                      // A row in a list takes no handler of its own.
+                                      .on_item_click((key, cx) =>
+                                        this.clicked(key, clicks.get(key), cx),
+                                      ),
                               )
                               .child(
                                 v_virtual_list(
@@ -4282,11 +4323,13 @@ export default class HeelrReview extends View {
                                   .h(1)
                                   .track_scroll(this.measure),
                               )
-                              .child(
-                                Scrollbar.vertical("review-page")
-                                  .viewport_from_layout()
-                                  .absolute()
-                                  .inset_0(),
+                              .when(!front, (el) =>
+                                el.child(
+                                  Scrollbar.vertical("review-page")
+                                    .viewport_from_layout()
+                                    .absolute()
+                                    .inset_0(),
+                                ),
                               )
                               .when(this.strip !== null, (el) =>
                                 el.child(this.marks(t)),
@@ -4338,11 +4381,10 @@ export default class HeelrReview extends View {
       .text_size(15)
       .font_semibold()
       .child(name);
-    const title = this.diff?.pull?.title;
-    // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
-    if (title) return label.max_w_full().min_w(0).truncate().tooltip(title);
-    if (!where || !brief) return label;
-    return (
+    const opens = (
+      /** @type {string} */ says,
+      /** @type {(event: unknown, cx: Context) => void} */ action,
+    ) =>
       label
         // The highlight is wider than the name, which stays where a plain one is.
         .px(6)
@@ -4351,10 +4393,185 @@ export default class HeelrReview extends View {
         .rounded(6)
         .cursor_pointer()
         .hover((el) => el.bg(t.hover))
-        .tooltip("Show the brief")
-        .accessibility_label(`${name}, show the brief`)
-        .on_click(() => openOverlay(briefOverlay(where, brief)))
+        .tooltip(says)
+        .accessibility_label(`${name}, ${says.toLowerCase()}`)
+        .on_click(action);
+    // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
+    if (this.diff?.pull)
+      return opens("Show the overview", (_event, cx) => {
+        if (!(this.finish && this.sending)) this.show(null, cx);
+      })
+        .max_w_full()
+        .min_w(0)
+        .truncate();
+    if (!where || !brief) return label;
+    return opens("Show the brief", () =>
+      openOverlay(briefOverlay(where, brief)),
     );
+  }
+
+  /**
+   * What the overview shows above the notes, made again only when the description changes: a
+   * long one takes a while to read through.
+   * @param {import("../types/heelr").ReviewDiff} diff
+   */
+  about(diff) {
+    const from = diff.description;
+    if (from === null) return descriptionOf(diff);
+    if (this.described?.from !== from)
+      this.described = { from, shown: descriptionOf(diff) };
+    return this.described.shown;
+  }
+
+  /**
+   * Scrolls the overview to a row of its notes, a third of the way down, or to its top.
+   * @param {{ row: number, at: "top" | "center" }} reveal
+   */
+  showFront({ row, at }) {
+    const front = /** @type {ScrollHandle} */ (this.front);
+    const when = this.frontAt?.row === row ? this.frontAt.when : Date.now();
+    this.frontAt = { row, at, when };
+    const above = this.heights.slice(0, row).reduce((all, one) => all + one, 0);
+    const to =
+      row === 0 && at === "top"
+        ? 0
+        : (this.describedTall ?? 0) + above - this.tall / 3;
+    this.docMark = markFor(to, {
+      offset: front.offset().y,
+      viewport: front.viewport_size().height,
+      content: front.content_size().height,
+    });
+    front.scroll_to_item(1);
+  }
+
+  /**
+   * The overview of a pull request: its description, then the notes. They scroll as one page,
+   * outside the list of rows, because a row there can't hear a click on a link.
+   * @param {NonNullable<ReturnType<typeof descriptionOf>>} shown
+   * @param {Line[]} rows
+   * @param {number} round
+   * @param {Theme} t
+   */
+  overview(shown, rows, round, t) {
+    const mark = this.docMark;
+    this.docMark = null;
+    return div()
+      .id("review-overview")
+      .size_full()
+      .overflow_y_scrollbar()
+      .track_scroll(this.front)
+      .child(
+        div()
+          .id("review-description")
+          .px(24)
+          .py(16)
+          .border_b(1)
+          .border_color(t.border)
+          .on_size_change((box, cx) => {
+            this.describedTall = box.height / zoomOf();
+            if (this.frontAt && Date.now() - this.frontAt.when < SETTLES_MS)
+              this.reveal ??= this.frontAt;
+            cx.notify();
+          })
+          .child(
+            "says" in shown
+              ? div().text_color(t.muted).child(shown.says)
+              : TextView.markdown(`description-${round}`, shown.markdown)
+                  .selectable(true)
+                  .raw_html(false)
+                  .on_link_click((url, cx) => {
+                    this.linked = { ...linkAsked(url), round };
+                    cx.notify();
+                  }),
+          ),
+      )
+      .when(mark !== null, (el) =>
+        el.child(
+          div()
+            .absolute()
+            .top(mark ?? 0)
+            .left(0)
+            .w(1)
+            .h(DOCUMENT_MARK),
+        ),
+      )
+      .children(
+        rows.map((row, at) =>
+          div()
+            .id(row.key)
+            .w_full()
+            .h(this.heights[at])
+            .on_click((_event, cx) => this.clicked(row.key, row.click, cx))
+            .child(row.draw()),
+        ),
+      );
+  }
+
+  /**
+   * The bar under the header that says where a clicked link goes, and opens it if you say so.
+   * @param {ReturnType<typeof linkAsked>} linked
+   * @param {Theme} t
+   */
+  linkBar({ address, opens, says }, t) {
+    return h_flex()
+      .id("review-link")
+      .flex_none()
+      .px(14)
+      .py(6)
+      .gap(10)
+      .items_center()
+      .border_b(1)
+      .border_color(t.border)
+      .text_size(12)
+      .child(
+        v_flex()
+          .id("review-link-address")
+          .flex_1()
+          .min_w(0)
+          .max_h(120)
+          .overflow_y_scrollbar()
+          .child(div().text_color(t.muted).child(says))
+          .child(div().whitespace_normal().child(address)),
+      )
+      .when(opens, (el) =>
+        el.child(
+          this.push(
+            "Open in browser",
+            t,
+            (_event, cx) => {
+              this.linked = null;
+              cx.open_url(address);
+              cx.notify();
+            },
+            { go: true },
+          ),
+        ),
+      )
+      .child(
+        this.push(
+          opens ? "Cancel" : "Dismiss",
+          t,
+          (_event, cx) => {
+            this.linked = null;
+            cx.notify();
+          },
+          { id: "link" },
+        ),
+      );
+  }
+
+  /**
+   * Does what a click on a row of the page does. The page takes the keys again, unless the
+   * click opens the composer.
+   * @param {string} key
+   * @param {Line["click"]} click
+   * @param {Context} cx
+   */
+  clicked(key, click, cx) {
+    if (this.dragged || (this.finish && this.sending)) return;
+    if (key === "composer") return this.input.focus();
+    this.handle.focus();
+    click?.(cx);
   }
 
   /**

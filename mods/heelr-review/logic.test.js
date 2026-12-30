@@ -7,6 +7,12 @@ import {
   markdownMode,
   outcomeOf,
   pathShown,
+  descriptionOf,
+  linkAsked,
+  markdownShown,
+  markFor,
+  DOCUMENT_MARK,
+  OVERVIEW,
   pullKeys,
   saysFor,
   unhidden,
@@ -1899,7 +1905,7 @@ test("follow opens every folder the file is in, and no other", () => {
   assert.deepEqual(to.closed, { ".claude/agents/": true, "docs/meta/": true });
 });
 
-test("follow stays where it is for the same file, the whole change, and one that's gone", () => {
+test("follow stays where it is for the same file, the overview, and one that's gone", () => {
   const closed = { ".claude/": true, "gone/": true };
   const stays = { closed, row: null };
 
@@ -2165,7 +2171,7 @@ test("KEYS names every key keyAction takes", () => {
   assert.ok(KEYS.every(([keys, does]) => keys && does));
 });
 
-// F1 is on a row of a.rs, C2 on b.rs as a whole, and F3 on the whole change.
+// F1 is on a row of a.rs, C2 on b.rs as a whole, and F3 on the overview.
 const walked = () =>
   diff(
     [changed, file("src/b.rs", [])],
@@ -4133,7 +4139,7 @@ test("boxOf draws a suggestion of yours as code, and the code it's on in a fold"
   assert.equal(folds[0].parts[0].language, "rust");
 });
 
-test("boxOf says where a thread is on a range, the base, a file, and the whole change", () => {
+test("boxOf says where a thread is on a range, the base, a file, and the overview", () => {
   const at = (extra) => boxOf(comment("C1", extra)).parts[0].label;
 
   assert.equal(
@@ -4141,7 +4147,7 @@ test("boxOf says where a thread is on a range, the base, a file, and the whole c
     "You · src/a.rs:2 to 4 in the base",
   );
   assert.equal(at({ line: null, end_line: null }), "You · src/a.rs");
-  assert.equal(at({ file: null, line: null }), "You · the whole change");
+  assert.equal(at({ file: null, line: null }), "You · overview");
 });
 
 test("boxOf names the commit a comment's old line is counted in after a merge", () => {
@@ -4354,7 +4360,7 @@ test("lines puts each thread under the row heelr placed it on", () => {
   assert.equal(items.length, 5);
 });
 
-test("outside lists the threads on no row, on their file's page or the whole change's", () => {
+test("outside lists the threads on no row, on their file's page or the overview", () => {
   const renamed = { ...changed, old_path: "src/old.rs" };
   const threads = [
     thread("F1"),
@@ -4371,7 +4377,7 @@ test("outside lists the threads on no row, on their file's page or the whole cha
   assert.deepEqual(on(null), ["C2", "F2", "F3"]);
 });
 
-test("filePage puts a file's own threads first, and says when the whole change has none", () => {
+test("filePage puts a file's own threads first, and says when the overview has none", () => {
   const own = diff([changed], [thread("F1"), comment("C1", { line: null })]);
 
   assert.equal(filePage(own, "src/a.rs", view())[0].key, "thread-C1");
@@ -4379,7 +4385,7 @@ test("filePage puts a file's own threads first, and says when the whole change h
     {
       key: "message",
       kind: "message",
-      text: "Nothing is said about the whole change yet",
+      text: "No comments yet",
       path: "",
     },
   ]);
@@ -4394,7 +4400,7 @@ test("filePage puts a file's own threads first, and says when the whole change h
   assert.deepEqual(
     said.map((item) => item.text),
     [
-      "Nothing is open on the whole change",
+      "Nothing is open on the overview",
       "Settled: 2 in round 1 and 1 in round 3",
       "To see them, choose the round above, or press o",
     ],
@@ -6486,6 +6492,87 @@ test("a pull request's composer adds or saves a note, and offers nothing for a w
   assert.deepEqual(saved, ["Save note", "Cancel"]);
   assert.ok(!line.includes("chooses"), line);
   assert.equal(labels({ kind: "comment" }, null)[0], "Fix it");
+});
+
+test("descriptionOf gives a pull request's text, and says why there's none", () => {
+  const of = (extra) => descriptionOf({ ...pulled(), rounds: [], ...extra });
+  const later = [summary(1), summary(2)];
+
+  assert.deepEqual(of({ description: "# Why" }), { markdown: "# Why" });
+  assert.deepEqual(of({ description: " \n" }), { says: "No description" });
+  assert.match(of({ description: null }).says, /open the pull request's link/);
+  assert.equal(
+    of({ description: null, round: 1, rounds: later }).says,
+    "Heelr kept no description for this round",
+  );
+  assert.equal(of({ pull: null, description: null }), null);
+});
+
+test("markdownShown leaves no image, and keeps where each one is from as a link", () => {
+  const shown = (text) => markdownShown(text).replaceAll("\u2060", "<J>");
+
+  assert.equal(shown("![a](u)"), "!<J>[a](u)");
+  assert.equal(
+    shown("![](u) ![r][x] ![r]"),
+    "!<J>[image](u) !<J>[r][x] !<J>[r]",
+  );
+  assert.equal(shown("\\\\![a](u)"), "\\\\!<J>[a](u)");
+  assert.equal(shown("[![a](u)](v) [![](u)][w]"), "[a](v) [image][w]");
+  assert.equal(shown("![![a](u)](v)"), "!<J>[a](v)");
+  assert.equal(shown("[link](v) vec![1]!"), "[link](v) vec!<J>[1]!");
+});
+
+test("markdownShown shows what hides, as a character or as a reference to one", () => {
+  const shown = (text) => markdownShown(text).replaceAll("\u2060", "<J>");
+
+  assert.equal(shown("a\u202eb\r\n\tc\u{e0041}"), "a\ufffdb\n\tc\ufffd");
+  assert.equal(shown("&#x202e;&rlm;&#8203;"), "&<J>#x202e;&<J>rlm;&<J>#8203;");
+  assert.equal(
+    shown("&lt;b&gt; &amp; a && b; &x"),
+    "&lt;b&gt; &amp; a && b; &x",
+  );
+});
+
+test("linkAsked gives the whole address, and opens a web one alone", () => {
+  const web = linkAsked("https://github.com@example.com/a?b=%20#c");
+  const hidden = linkAsked("http://ex\u0430mple.com/\u202egnp");
+
+  assert.deepEqual(web, {
+    address: "https://github.com@example.com/a?b=%20#c",
+    opens: true,
+    says: "This link goes to",
+  });
+  assert.equal(hidden.address, "http://ex%D0%B0mple.com/%E2%80%AEgnp");
+  for (const url of [
+    "javascript:alert(1)",
+    "file:///etc",
+    "docs/x.md",
+    "https://",
+    " http://x",
+  ])
+    assert.equal(linkAsked(url).opens, false, url);
+  assert.match(linkAsked("mailto:ada@example.com").says, /only http and https/);
+  assert.match(linkAsked("").says, /doesn't say where/);
+});
+
+test("the overview's words are a run's comments, or a pull request's notes", () => {
+  const none = (diff) => filePage(diff, null, { shown: {}, caps: {} })[0].text;
+  const empty = pulled([changed], { threads: [] });
+
+  assert.equal(none(empty), "No notes yet");
+  assert.equal(none({ ...empty, pull: null }), "No comments yet");
+  assert.equal(saysFor(pull).onChange, "Add note");
+  assert.equal(saysFor(null).onChange, "Add comment");
+  assert.equal(OVERVIEW, "Overview");
+});
+
+test("markFor puts the mark where showing it scrolls to a place, within the page", () => {
+  const at = { offset: 100, viewport: 200, content: 1000 };
+
+  assert.equal(markFor(40, at), 40);
+  assert.equal(markFor(300, at), 300 + 200 - DOCUMENT_MARK);
+  assert.equal(markFor(5000, at), 1000 - DOCUMENT_MARK);
+  assert.equal(markFor(-10, at), 0);
 });
 
 test("a pull request's words say its notes are yours, and a run's stay as they are", () => {

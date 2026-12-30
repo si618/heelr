@@ -398,7 +398,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 `heelr review comment --body "..."` adds a comment of the engineer's on a round. It goes when they finish the review.
 
 - **It asks for a fix unless it says otherwise.** `--leave` asks for no change, and `--kind "..."` with it names what not to raise again in the run.
-- **The place decides what the comment is on.** `--file` with `--line` is a line, and `--end-line` makes it a range. `--file` alone is the file. With neither, it's the whole change.
+- **The place decides what the comment is on.** `--file` with `--line` is a line, and `--end-line` makes it a range. `--file` alone is the file. With neither, it's on the pane's `Overview` page.
 - **`--old` counts the line in the commit the diff compares with,** for a line the change removed. That's `base` in `heelr review diff --json`: the review's base, or the commit the run last merged, as [Rounds](#rounds) says. After a merge the comment records that commit as `old_commit`, and the worker reads its name with the line. Without `--old`, the line is counted in the round's snapshot.
 - **Heelr reads the code, as it does for a finding.** A line its side's commit doesn't hold is refused. A comment on a file needs the snapshot or the commit the diff compares with to hold it, so a file the change removed can have one. A folder is refused.
 - **Ids count across the review:** `C1`, `C2`, and so on, apart from the findings' ids.
@@ -409,9 +409,9 @@ The watcher prints a line for each thing it does, and about half of them are in 
 
 ## Asking as built
 
-`heelr review ask` asks the run's worker a question now, while the review stays open. `--on <id>` asks in a thread. Without it, the question starts a thread of its own on the place it names, or on the whole change.
+`heelr review ask` asks the run's worker a question now, while the review stays open. `--on <id>` asks in a thread. Without it, the question starts a thread of its own on the place it names, or on `Overview`.
 
-- **An empty question in a thread sends "Explain it, and suggest a fix."** On a place, or on the whole change, it needs words.
+- **An empty question in a thread sends "Explain it, and suggest a fix."** On a place, or on `Overview`, it needs words.
 - **The worker reads a file.** Heelr writes the thread with its code to `reviews/<worktree>.ask-<id>.md`, and sends the worker one line that names `heelr review read --ask <id>`.
 - **No answer changes code.** The file says to reply `--answered`, or `--will-change` with the change it suggests, and to change nothing. The engineer's `Fix it` then asks for the latest suggestion.
 - **A question leaves a decision as it was,** and the worker's file leaves out one that hasn't gone. A thread can hold a decision to send and a question with no answer.

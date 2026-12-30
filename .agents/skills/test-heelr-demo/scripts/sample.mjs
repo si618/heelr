@@ -26,6 +26,38 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
   links                      print each link the app opened
   end                        end the demo, the window, and every terminal of the sample`;
 
+/** A pull request's description with what a stranger might write: an image, links, and HTML. */
+const DESCRIPTION = `This changes the header, and moves two packages on.
+
+| Package | Change | Age |
+| --- | --- | --- |
+| [example-kit](https://example.com/kit) | \`4.17.20\` → \`4.17.21\` | [![age](https://example.com/age.svg)](https://example.com/age) |
+| [example-lint](https://example.com/lint) | \`9.1.0\` → \`9.2.0\` | [![age](https://example.com/age.svg)](https://example.com/age) |
+
+![The header, before and after](https://example.com/header.png)
+
+---
+
+### Release notes
+
+<details>
+<summary>contoso/example-kit (example-kit)</summary>
+
+- Fix a crash on an empty list, by [@&#8203;ada](https://example.com/ada)
+- See <https://example.com/notes>, https://example.com/bare, or [the script](javascript:alert)
+
+\`\`\`rust
+let sizes = vec![1, 2];
+\`\`\`
+
+</details>
+
+<!-- a comment that GitHub hides -->
+
+- [x] The header is 44 high.
+- [ ] A pointer over it is\u202e reversed.
+`;
+
 const CHECKOUT = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../../..",
@@ -423,6 +455,7 @@ const commands = {
       };
       const answer = {
         title: "Correct the header",
+        body: DESCRIPTION,
         user: { login: "ada" },
         base: { ref: "main", sha: base, repo },
         head: { ref: "fix", sha: head, repo },

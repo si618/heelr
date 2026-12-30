@@ -7,7 +7,7 @@ What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Re
 ## Opening one
 
 1. **`heelr` reads the link itself.** It takes `https://github.com/<owner>/<repository>/pull/<number>`, with or without a page of the pull request after it, and refuses any other. Letter case makes no difference to which pull request it is.
-2. **`gh api` gives what git can't:** the title, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
+2. **`gh api` gives what git can't:** the title, the description, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
 3. **Reavr's own clone holds the commits.** The first pull request of a repository makes it, and each later one uses it. When the command runs in a clone of yours, or a live terminal is in one, Reavr's [starts from it](#starting-from-a-clone-of-yours). Otherwise the first fetch downloads the whole history, and prints nothing while it runs.
 4. **Git fetches the change** into `refs/heelr/reavr/<key>/` in that clone.
 5. **The review engine starts round 1,** from where the pull request left its base branch to its latest commit.
@@ -50,14 +50,22 @@ The tabs are in a Herdr space named `Reavr`, which the first review makes. It ha
 The [review pane](review-surface.md) is the one a run has, with the same three layouts, viewed marks, rounds, and filter. `diff.pull` alone decides what differs, in `heelr-review`'s `logic.js`.
 
 - **The header** has the title, then the repository and number, the author, the branches, and `from a fork` for one. `Open on GitHub` opens it in your browser, at the address `heelr` writes from the link's parts.
+- **`Overview` has the description at its top,** and your notes under it. A click on the title in the header goes there, to the top. Built on 2026-12-30.
+  - **The description and the notes scroll as one page.** However long the description is, a click on a note in the list goes to it, and so do `n` and `p`. `End` goes to the foot, and `Add note` stays in the bar over the page.
+  - **Each round shows its own.** The latest round has what GitHub said when you last opened the link, so an edit with no push shows once you open it again. An earlier round keeps the last one read before the next round opened.
+  - **With none, a line says why:** `No description` when the author wrote none, and otherwise that Heelr hasn't read it yet, or kept none for that round.
 - **Your notes** take the place of comments: `Add note`, `Save note`, `Edit`, and `Remove`. `Fix it`, `Leave it`, and `Ask` need a worker, so neither they nor their keys are there, and Help leaves them out.
 - **`Finish review`** lists your notes, and says nothing is posted and that they stay.
 
 ### Strangers' text in the pane
 
 - **The title, the author, and the branches are drawn as plain text,** so a link or HTML in one is only its characters.
-- **A character that hides or reverses text shows as `�`,** in a line, a file's name, and the code a note is on. `unhidden` in `logic.js` goes by the CLI's list. `Suggest a change` takes the line as the file has it, so the note keeps the real character, and only the box you type in has no `�` for it. A command still gets the file's real name, joined to its option, so a name that starts with a dash isn't read as one.
-- **A Markdown file shows as its source alone.** The app's document view opens a link in the browser unless a mod handles the click, and whether it loads an image from the web isn't known. Read in herdr-app at `51704c8`, on 2026-12-29.
+- **The description is drawn as Markdown,** by the app's `TextView.markdown` with `raw_html(false)`, so HTML and its comments show as typed. Built on 2026-12-30. Nothing in it loads or opens by itself:
+  - **An image is a link to it,** with a `!` before its alternative text. One inside a link, such as a badge, is that link with the image's alternative text. `markdownShown` in `logic.js` puts an unseen character, U+2060, between the `!` and the `[` that start every image. Code with those two characters, such as `vec![1]`, has it too, and so does what you copy of it.
+  - **A click on a link opens nothing.** A bar under the header shows the address, with `Open in browser` and `Cancel`, and Esc closes it. Only an `http` or `https` address has `Open in browser`. A character outside ASCII is percent-encoded, so one that looks like another letter can't pass for it.
+  - **A character reference shows as typed,** such as `&#8203;`, because it could hide text. The ones for `&`, `<`, `>`, `"`, `'`, and a fixed space are drawn.
+- **A character that hides or reverses text shows as `�`,** in the description, a line, a file's name, and the code a note is on. `unhidden` in `logic.js` goes by the CLI's list. `Suggest a change` takes the line as the file has it, so the note keeps the real character, and only the box you type in has no `�` for it. A command still gets the file's real name, joined to its option, so a name that starts with a dash isn't read as one.
+- **A Markdown file shows as its source alone.** The app's document view opens a link in the browser unless a mod handles the click. [Findings](findings.md#what-a-markdown-view-loads-and-opens) has what it does with an image.
 
 ## Where it's kept
 
@@ -66,6 +74,7 @@ Reavr's state folder is `reavr/` beside Heelr's, or the one `REAVR_STATE` names.
 - **`repos/<key>/`:** one for each repository. `clone/` is the clone, `repo.json` names the repository, and `lock` is held by the one `heelr pr review` that works in the clone.
 - **`repos.lock`:** held while `heelr pr review` finds or makes a repository's folder.
 - **`prs/<key>/pr.json`:** what GitHub said when the pull request was last opened, with the folder.
+- **`prs/<key>/descriptions/<n>.md`:** the description of round `n`, as its author wrote it with each line end as `\n`. One over 65,536 characters, which is the most GitHub takes, is cut there and ends with `…`. A review opened before 2026-12-30 has none until you open its link again. `heelr review diff --json` gives the shown round's as `description`, and no other command prints it.
 - **`prs/<key>/reviews/`:** the rounds, the notes, and the viewed marks, in the files a space's `reviews/` has.
 - **`prs/<key>/<key>/`:** a worktree of the base branch, which gives the review its name. No file of the pull request is written outside git's own store.
 
@@ -100,6 +109,7 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 - **No view lists the pull requests you've opened.** `heelr pr list` does, and `Review a pull request` with the same link goes back to a tab you closed. `heelr pr review` in a terminal opens no tab.
 - **The pane doesn't look for new pushes.** Open the link again for a round of what came since.
+- **`Overview` doesn't list a round's commits.**
 - **Nothing reaches GitHub,** and its checks and comments aren't read.
 - **`heelr clean` removes nothing in Reavr's state folder,** neither a pull request's folder nor a clone.
 - **No reviewer reads one,** and there's no worktree to test one in.
