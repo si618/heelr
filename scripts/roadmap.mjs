@@ -122,14 +122,15 @@ export function problemsIn(text, parse) {
 }
 
 /**
- * The lines of a description whose `Roadmap:` names no item, counted from 1.
+ * The lines of a description whose `Roadmap:` names no item, counted from 1. A line with
+ * anything but one word shaped as an id, in either case, is prose.
  * @param {string} description
  * @param {string[]} ids
  */
 export function unknownIn(description, ids) {
   return description.split(/\r\n|\r|\n/).flatMap((line, index) => {
-    const named = /^roadmap:(.*)$/i.exec(line);
-    return named && !ids.includes(named[1].trim()) ? [index + 1] : [];
+    const named = /^roadmap:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*$/i.exec(line);
+    return named && !ids.includes(named[1]) ? [index + 1] : [];
   });
 }
 

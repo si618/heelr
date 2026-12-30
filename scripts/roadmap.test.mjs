@@ -166,7 +166,12 @@ test("unknownIn finds each Roadmap line that names no item", () => {
     unknownIn("one\r\nRoadmap: mend\r\nroadmap: b", ids),
     [2, 3],
   );
-  assert.deepEqual(unknownIn("Roadmap:\nRoadmap: a, mend-fences", ids), [1, 2]);
+  assert.deepEqual(unknownIn("Roadmap: Mend-Fences\nRoadmap:b-", ids), [1]);
+});
+
+test("unknownIn passes a Roadmap line that isn't one word shaped as an id", () => {
+  for (const value of ["we plan to mend", "gates, a", "gates.", "b--a", ""])
+    assert.deepEqual(unknownIn(`Roadmap: ${value}`, ["a"]), [], value);
 });
 
 test("the event check needs no npm package, and never prints the description", (t) => {
