@@ -115,7 +115,7 @@ Not built yet: no `just ui-test` recipe exists, and this section is the plan for
 Built on 2026-12-30, in `scripts/roadmap.mjs`, as two recipes:
 
 - **`just roadmap`,** which `just check` runs, checks `roadmap.yaml`. It names each item that's wrong and what to change: an id that's repeated or isn't in lowercase words joined by hyphens, an unknown `when` or field, a missing field, or a date that isn't real.
-- **`just roadmap-event`** checks that each `Roadmap: <id>` line of a pull request's description names an item. A line counts only when one word shaped as an id follows `Roadmap:`, so prose passes and a mistyped id fails. The `pr-text` job runs it, and it prints the line's number and never the text. That job installs no npm packages, so it finds the ids with a plain pattern. `just roadmap` fails on an id the pattern would read differently.
+- **`just roadmap-event`** checks that each `Roadmap: <id>` line of a pull request's description names an item. A line counts only when one word shaped as an id follows `Roadmap:`, in lowercase or capitals. So prose passes, and so does an id with a slip that breaks the shape, such as `round_commits` or a full stop after it. A mistyped id that keeps the shape, such as `round-comits`, fails. The `pr-text` job runs it, and it prints the line's number and never the text. That job installs no npm packages, so it finds the ids with a plain pattern. `just roadmap` fails on an id the pattern would read differently.
 
 ## The mods' checks
 

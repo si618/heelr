@@ -157,7 +157,7 @@ Both rules come from [awesome-humans/dotnet: Testing: Seeing tests fail](https:/
 - **Only the engineer decides** what's on it, when an item moves, and the order. Ask them before each edit.
 - **Move an item in the pull request that does its work,** and not in one of its own. The first pull request for an item moves it to `now`, and the one that finishes it moves it to `done`. A new idea can have a pull request of its own.
 - **When only a person's trial can finish an item,** have them try it before the pull request that moves it to `done` merges.
-- **Name the item in its pull request.** End the description of a pull request for an item with the trailer `Roadmap: <id>`. CI fails when the id isn't in the file. A pull request for no item leaves the line out.
+- **Name the item in its pull request.** End the description of a pull request for an item with the trailer `Roadmap: <id>`. CI fails when an id isn't in the file, but passes a line it can't read as an id, such as one that ends in a full stop. A pull request for no item leaves the line out.
 - **Write a title as what a user notices,** and not how it's built, because a design changes.
 - **Don't confuse it with the drover route.** A route is one space's working order, which its drover keeps with `heelr route`. It's private to that space.
 
