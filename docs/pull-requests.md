@@ -34,7 +34,7 @@ Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab
 - **You can close the dialog while it works.** The docked signal runs the command, because a dialog's own code ends as it closes. A notification then says the review is ready, and a click on it goes to the tab. One that fails says why in a notification too.
 - **A link that's still being read isn't read twice,** however it's written: `pullAsk` in `heelr-menu` compares the repository and the number.
 - **Text that holds no pull request's link is refused in the dialog,** which shares nothing of it with the other mods. For a link, it shares the part up to the number and drops the rest, and `heelr` still decides whether to take it.
-- **An error shows under the box,** and the link stays. `heelr` words what it reports. The mods word the rest: text the dialog refuses, a download that takes too long, and a tab that doesn't open.
+- **An error shows under the box,** and the link stays. When `heelr` reports the error, the words are its own. The mods word any other, such as text the dialog refuses, or a `heelr` that can't run.
 - **It stops after 10 minutes,** the longest the app lets a program run. It then says to run `heelr pr review` in a terminal, which has no limit, and to open the link again.
 - **A pull request that's open already goes to its tab.** `heelr` runs first, so a push since then is there as a new round.
 
