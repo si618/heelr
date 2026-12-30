@@ -2,9 +2,9 @@ name: Pull request text
 
 # Checks a pull request's text for work data, and for a `Roadmap:` line that names no
 # item, on each event that can change it. It's a workflow of its own so an edit runs
-# this job alone. In checks.yml, an edit cancelled the run in progress and repeated the
+# this job alone. In checks.yaml, an edit cancelled the run in progress and repeated the
 # Rust lint and the tests, and a run cancelled before its matrix expanded reported a
-# failed `test`. A skipped job satisfies a required check, so an edit can't run checks.yml
+# failed `test`. A skipped job satisfies a required check, so an edit can't run checks.yaml
 # with the other jobs skipped either: its skipped `check` would replace a failed one.
 #
 # It runs on every push to a pull request too, so the main ruleset can require `pr-text`
@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 
-# One group for each pull request, apart from checks.yml's. A newer edit or push cancels
+# One group for each pull request, apart from checks.yaml's. A newer edit or push cancels
 # the check of the text before it, and the newest run reports `pr-text` again.
 concurrency:
   group: pr-text-${{ github.event.pull_request.number || github.ref }}

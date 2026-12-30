@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides which jobs a pull request's changes can affect, as checks.yml does.
+  # Decides which jobs a pull request's changes can affect, as checks.yaml does.
   changes:
     runs-on: ubuntu-latest
     permissions:
