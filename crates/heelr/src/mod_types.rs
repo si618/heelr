@@ -147,6 +147,8 @@ fn rendered() -> String {
         finish::Item,
         finish::Button,
         waiting::Waited,
+        // `heelr pr review --json`
+        pr::Opened,
         // `heelr review comment --json`, `heelr review ask --json`, and
         // `heelr review send --json`
         comments::Commented,

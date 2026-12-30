@@ -1,7 +1,7 @@
 // Everything the panel decides. This file imports nothing from the app, so `node --test`
 // runs it. main.js only turns what these functions return into elements.
 
-// The types of what `heelr status --json` prints, which `just types` writes from the CLI's
+// The types of what `heelr` prints as JSON, which `just types` writes from the CLI's
 // own. They're read by `just typecheck` alone: the installed mod has no such file.
 /** @typedef {import("../types/heelr").StatusReport} StatusReport */
 /** @typedef {import("../types/heelr").Terminal} Terminal */
@@ -9,6 +9,7 @@
 /** @typedef {import("../types/heelr").AllSpaces} AllSpaces */
 /** @typedef {import("../types/heelr").AllStatus} AllStatus */
 /** @typedef {import("../types/heelr").SpaceSummary} SpaceSummary */
+/** @typedef {import("../types/heelr").OpenedPull} OpenedPull */
 /** @typedef {{ name: string, icon: string | null, tint: boolean }} AppProgram */
 
 /** The version of `heelr status --json` this mod reads. */
@@ -722,8 +723,6 @@ export const REAVR_KEY = "heelr-reavr";
 
 /** How long `heelr pr review` may take, in ms: the longest the app lets a program run. */
 export const PULL_MS = 600000;
-
-/** @typedef {{ folder: string, repository: string, number: number }} OpenedPull */
 
 /**
  * Reads what `heelr pr review --json` gave, or why there's no review to open.

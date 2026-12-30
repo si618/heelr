@@ -3815,10 +3815,12 @@ export default class HeelrReview extends View {
         .child(
           this.error === null
             ? message("Asking heelr", t.dim)
-            : // A worktree nobody has reviewed is no fault, so it isn't drawn as one.
+            : // What nobody has reviewed, or a pull request that's gone, isn't drawn as a fault.
               message(
                 notReviewed(this.error, where.space === null) ?? this.error,
-                notReviewed(this.error) === null ? t.blocked : t.muted,
+                notReviewed(this.error, where.space === null) === null
+                  ? t.blocked
+                  : t.muted,
               ),
         );
     }

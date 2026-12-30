@@ -1538,6 +1538,40 @@ sent: Sent | null,
  */
 ended: string | null, };
 
+export type OpenedPull = { schema: number, 
+/**
+ * The latest round.
+ */
+round: number, 
+/**
+ * Whether this opened the round, because the pull request is new or was pushed to.
+ */
+new_round: boolean, key: string, 
+/**
+ * The checkout, which is where its review is read.
+ */
+folder: string, 
+/**
+ * When it was last opened, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The repository, as `owner/repository`.
+ */
+repository: string, number: number, url: string, title: string, author: string, 
+/**
+ * The branch it merges into.
+ */
+base: string, 
+/**
+ * The branch it comes from, which might be deleted.
+ */
+head: string, 
+/**
+ * Whether it comes from another repository.
+ */
+fork: boolean, };
+
 export type Commented = { schema: number, 
 /**
  * `C1`, `C2`, and so on, counted across the review's rounds.

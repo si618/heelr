@@ -291,10 +291,11 @@ export default class Heelr extends View {
     this.request = /** @type {any} */ (shared(OPEN_KEY))?.at ?? null;
     // The last pull request asked for, and the end of the last one shown.
     /** @type {unknown} */
-    this.pullAsked = /** @type {any} */ (shared(PULL_ASK_KEY))?.at ?? null;
+    this.pullAsked = null;
     /** @type {Promise<unknown>} */
     this.opening = Promise.resolve();
-    // Nothing the app was reading when it closed is still being read.
+    // Nothing the app was asked for or was reading when it closed is still wanted.
+    setShared(PULL_ASK_KEY, null);
     setShared(PULLS_KEY, {});
     // What Space Station holds while it's open, as the fields above do for the signal.
     this.askingStation = false;
