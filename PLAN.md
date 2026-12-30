@@ -1296,14 +1296,14 @@ These need no agent but Claude Code, and can land before [Models: Steps](#steps)
 
 ## Phases
 
-[roadmap.yaml](roadmap.yaml) says what's done, what's next, and why. It replaced the table of phases on 2026-12-30. The plan and the docs still name a phase by its number, so this says which items each became:
+[roadmap.yaml](roadmap.yaml) says what's done, what's next, and why. It replaced the table of phases on 2026-12-30. The plan and the docs still name a phase by its number, so this says which items each became. It keeps the "done when" of phases 1 to 5 from the table, because other text uses them:
 
 - **Phase 0, spikes:** none. [Phase 0 findings](#phase-0-findings) has the answers.
-- **Phase 1, the drover:** `drover-and-herd` and `demo`.
-- **Phase 2, review:** `run-review` and `decide-in-review`.
-- **Phase 3, pull request review:** `pull-request-from-link`, `pull-request-overview`, `pull-request-by-number`, `reavr-panel`, `follow-pushes`, `github-checks-and-comments`, `post-review`, `pull-request-reviewers`, and `private-pull-requests`. No one item has all of its "done when", so it stays here: a real Azure DevOps PR and a real GitHub PR are each reviewed, and their comments and vote published from the `reavr` mod. A run's pull request hands over, and a routed comment reaches its worker. A word from the local deny list fails a commit.
-- **Phase 4, the route:** `saved-plan`, `route-follows-runs`, and `open-pull-request`.
-- **Phase 5, sharing Heelr:** `releases`, `website`, `other-agents`, and `claude-code-view`. It also held the review surface's stages 2 and 3, the layout, `RECIPE.md` with previews, and the Claude Code plugin, which have no item.
+- **Phase 1, the drover:** `drover-and-herd` and `demo`. Done when: One space runs a drover and two workers, survives a drover restart without losing them, and its artifact updates as they move.
+- **Phase 2, review:** `run-review` and `decide-in-review`. Done when: A two-round review of a worker's diff completes without leaving Herdr, including a stopped worker.
+- **Phase 3, pull request review:** `pull-request-from-link`, `pull-request-overview`, `pull-request-by-number`, `reavr-panel`, `follow-pushes`, `github-checks-and-comments`, `post-review`, `pull-request-reviewers`, and `private-pull-requests`. Done when: A real Azure DevOps PR and a real GitHub PR are each reviewed, and their comments and vote published from the `reavr` mod. A run's pull request hands over, and a routed comment reaches its worker. A word from the local deny list fails a commit.
+- **Phase 4, the route:** `saved-plan`, `route-follows-runs`, and `open-pull-request`. Done when: A piece of work goes from first prompt to an open PR with the engineer only answering selectors.
+- **Phase 5, sharing Heelr:** `releases`, `website`, `other-agents`, and `claude-code-view`. It also held the review surface's stages 2 and 3, the layout, `RECIPE.md` with previews, and the Claude Code plugin, which have no item. Done when: A colleague installs it from one line and completes a review.
 
 Each phase is usable alone, and each is built with the one before it: from Phase 2 on, Heelr reviews its own diffs.
 

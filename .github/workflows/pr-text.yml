@@ -1,7 +1,7 @@
 name: Pull request text
 
-# Checks a pull request's title and description for work data, and the description for a
-# `Roadmap:` line that names no item, on each event that can change them. It's a workflow of its own so that editing the title or description runs
+# Checks a pull request's text for work data, and for a `Roadmap:` line that names no
+# item, on each event that can change it. It's a workflow of its own so an edit runs
 # this job alone. In checks.yml, an edit cancelled the run in progress and repeated the
 # Rust lint and the tests, and a run cancelled before its matrix expanded reported a
 # failed `test`. A skipped job satisfies a required check, so an edit can't run checks.yml
