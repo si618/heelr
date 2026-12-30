@@ -133,6 +133,8 @@ import {
   SAMPLE,
   ranOut,
   reveal,
+  frontMark,
+  frontRowAt,
   rowAtOffset,
   samePlace,
   scrollTo,
@@ -1581,6 +1583,28 @@ test("detailHeight adds up the box's padding, its gaps, and each part's label an
     label: 18,
     row: 20,
   });
+});
+
+test("frontRowAt counts a row from under the description", () => {
+  const rows = [0, 299, 300, 399, 400, 5000].map((offset) =>
+    frontRowAt([100, 100, 100], 300, offset),
+  );
+
+  assert.deepEqual(rows, [0, 0, 0, 0, 1, 2]);
+});
+
+test("frontMark shows a row a third of the way down, and the foot of a page that grew", () => {
+  const heights = [300, 300, 300, 300];
+  const at = { offset: 500, viewport: 600 };
+  const mark = (
+    /** @type {number} */ row,
+    /** @type {"top" | "center"} */ to,
+  ) => frontMark({ row, at: to }, heights, 400, at);
+
+  assert.equal(mark(0, "top"), 0);
+  assert.equal(mark(0, "center"), 200);
+  assert.equal(mark(2, "top"), 800 + 600 - DOCUMENT_MARK);
+  assert.equal(mark(3, "top"), 1600 - DOCUMENT_MARK);
 });
 
 test("rowAtOffset is the row that holds an offset, and the last row past the end", () => {

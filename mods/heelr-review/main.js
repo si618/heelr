@@ -201,7 +201,8 @@ import {
   descriptionOf,
   linkAsked,
   linkShown,
-  markFor,
+  frontMark,
+  frontRowAt,
   OVERVIEW,
   changeArgs,
   chipsOf,
@@ -927,7 +928,11 @@ export default class HeelrReview extends View {
     if (!this.diff) return;
     // With no thread marked, it counts from the row at the top of the screen.
     const top = this.fronted
-      ? 0
+      ? frontRowAt(
+          this.heights,
+          this.describedTall ?? 0,
+          /** @type {ScrollHandle} */ (this.front).offset().y,
+        )
       : rowAtOffset(this.drawn(), this.scroll.offset().y);
     const near = back
       ? this.rows.slice(top).find((row) => row.note)
@@ -4432,16 +4437,15 @@ export default class HeelrReview extends View {
     const front = /** @type {ScrollHandle} */ (this.front);
     const when = this.frontAt?.row === row ? this.frontAt.when : Date.now();
     this.frontAt = { row, at, when };
-    const above = this.heights.slice(0, row).reduce((all, one) => all + one, 0);
-    const to =
-      row === 0 && at === "top"
-        ? 0
-        : (this.describedTall ?? 0) + above - this.tall / 3;
-    this.docMark = markFor(to, {
-      offset: front.offset().y,
-      viewport: front.viewport_size().height,
-      content: front.content_size().height,
-    });
+    this.docMark = frontMark(
+      { row, at },
+      this.heights,
+      this.describedTall ?? 0,
+      {
+        offset: front.offset().y,
+        viewport: front.viewport_size().height,
+      },
+    );
     front.scroll_to_item(1);
   }
 

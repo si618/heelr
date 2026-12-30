@@ -4596,6 +4596,32 @@ export function markFor(wanted, { offset, viewport, content }) {
   return to > offset ? to + viewport - DOCUMENT_MARK : to;
 }
 
+/**
+ * The row of the overview's comments at the top of the screen: the first while its description is.
+ * @param {number[]} heights
+ * @param {number} above How high the description over them is, in pixels.
+ * @param {number} offset How far the page has scrolled, in pixels.
+ */
+export function frontRowAt(heights, above, offset) {
+  return rowAtOffset(heights, offset - above);
+}
+
+/**
+ * Where to put the mark that shows a row of the overview, a third of the way down, or its top.
+ * It counts the page's height from its rows, because the app's own is from before a box opened.
+ * @param {{ row: number, at: "top" | "center" }} reveal
+ * @param {number[]} heights
+ * @param {number} above As [`frontRowAt`] has it.
+ * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
+ */
+export function frontMark({ row, at }, heights, above, { offset, viewport }) {
+  const sum = (/** @type {number[]} */ all) =>
+    all.reduce((total, height) => total + height, above);
+  const wanted =
+    row === 0 && at === "top" ? 0 : sum(heights.slice(0, row)) - viewport / 3;
+  return markFor(wanted, { offset, viewport, content: sum(heights) });
+}
+
 /** How high the mark is that a document scrolls to, in pixels. */
 export const DOCUMENT_MARK = 1;
 
