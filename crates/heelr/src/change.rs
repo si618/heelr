@@ -52,7 +52,7 @@ impl Change {
     pub(crate) const fn destination(self) -> (Destination, &'static str) {
         match self {
             Self::Run => (Destination::Author, "For the worker"),
-            Self::Pull => (Destination::You, "Your notes"),
+            Self::Pull => (Destination::You, "Your comments"),
         }
     }
 

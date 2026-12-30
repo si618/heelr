@@ -200,6 +200,7 @@ import {
   helpOverlay,
   descriptionOf,
   linkAsked,
+  linkShown,
   markFor,
   OVERVIEW,
   changeArgs,
@@ -386,7 +387,7 @@ const COMPOSER_BUTTONS = 36;
 // How high a row of the composer's error is.
 const ERROR_ROW = 18;
 
-// How long the overview keeps to the note it was asked for while its description is laid out.
+// How long the overview keeps to the thread it was asked for while its description is laid out.
 const SETTLES_MS = 1000;
 
 // What opens a pull request in the browser.
@@ -3719,18 +3720,14 @@ export default class HeelrReview extends View {
         const open =
           this.diff !== null &&
           !!(this.mode || this.finish || this.typing || this.sides);
-        if (event.key === "escape" && this.linkShown()) {
-          if (!again) this.linked = null;
-          cx.stop_propagation();
-          cx.notify();
-          return;
-        }
-        if (event.key === "escape" && open) {
+        const linked = this.linkShown() !== null;
+        if (event.key === "escape" && (linked || open)) {
           const [sides, composing] = [this.sides !== null, this.mode !== null];
           const filtering = this.typing === this.filter;
-          const pane = { open, filtering, sides, composing };
+          const pane = { linked, open, filtering, sides, composing };
           const closes = escapeCloses(pane, again);
-          if (closes === "filter") this.handle.focus();
+          if (closes === "link") this.linked = null;
+          else if (closes === "filter") this.handle.focus();
           else if (closes === "sides") this.sides = null;
           else if (closes && !this.going()) this.dismiss();
           cx.stop_propagation();
@@ -4413,7 +4410,7 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * What the overview shows above the notes, made again only when the description changes: a
+   * What the overview shows above the comments, made again only when the description changes: a
    * long one takes a while to read through.
    * @param {import("../types/heelr").ReviewDiff} diff
    */
@@ -4427,7 +4424,7 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Scrolls the overview to a row of its notes, a third of the way down, or to its top.
+   * Scrolls the overview to a row of its comments, a third of the way down, or to its top.
    * @param {{ row: number, at: "top" | "center" }} reveal
    */
   showFront({ row, at }) {
@@ -4448,7 +4445,7 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The overview of a pull request: its description, then the notes. They scroll as one page,
+   * The overview of a pull request: its description, then the comments. They scroll as one page,
    * outside the list of rows, because a row there can't hear a click on a link.
    * @param {NonNullable<ReturnType<typeof descriptionOf>>} shown
    * @param {Line[]} rows
@@ -4510,10 +4507,9 @@ export default class HeelrReview extends View {
       );
   }
 
-  /** The clicked link whose bar is on screen: one from the overview of the round shown. */
+  // The clicked link whose bar is on screen, or null.
   linkShown() {
-    const shown = this.fronted && this.linked?.round === this.diff?.round;
-    return shown ? (this.linked ?? null) : null;
+    return linkShown(this.linked, this.fronted === true, this.diff?.round);
   }
 
   /**
@@ -4534,13 +4530,18 @@ export default class HeelrReview extends View {
       .text_size(12)
       .child(
         v_flex()
-          .id("review-link-address")
           .flex_1()
           .min_w(0)
-          .max_h(120)
-          .overflow_y_scrollbar()
-          .child(div().text_color(t.muted).child(says))
-          .child(div().whitespace_normal().child(address)),
+          .child(div().whitespace_normal().child(says))
+          .child(
+            div()
+              .id("review-link-address")
+              .max_h(100)
+              .overflow_y_scrollbar()
+              .whitespace_normal()
+              .text_color(t.muted)
+              .child(address),
+          ),
       )
       .when(opens, (el) =>
         el.child(

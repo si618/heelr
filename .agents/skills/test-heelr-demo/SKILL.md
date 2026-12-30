@@ -110,7 +110,7 @@ Use `lab-1`, and take a shot after each command.
 - [ ] **Several spaces:** with the demo and two labs, the popup and Space Station list each space, what waits first. A click on one shows it.
 - [ ] **A very large change:** `lab $F lab-2 --files 400 --lines 250`, then open its review. It draws within 3 seconds, `wheel` and `j` don't lag, and the filter narrows the list.
 - [ ] **New Space:** make `$F/work/fresh`, type its path in `Folder`, and press `Ctrl+Enter`. The space shows with a drover, and the dialog closes by itself.
-- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. A click on its title shows `Overview`, with the description over `No notes yet`, and no image. A click on a link in it shows the address under the header, and `links` prints it only after `Open in browser`. `the script` has no such button. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
+- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. A click on its title shows `Overview`, with the description over `No comments yet`, and no image. A click on a link in it shows the address under the header, and `links` prints it only after `Open in browser`. `the script` has no such button. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
 
 **Can't be tested here:** a pull request's review on GitHub. The words of a real agent, and how long one takes, need a model.
 

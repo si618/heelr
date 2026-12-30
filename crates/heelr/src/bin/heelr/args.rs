@@ -1141,7 +1141,7 @@ fn setting_names(typed: &OsStr) -> Vec<CompletionCandidate> {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PrCommand {
-    /// Open a GitHub pull request to read, with notes only you see. Run it again after a push
+    /// Open a GitHub pull request to read, with comments only you see. Run it again after a push
     ///
     /// It needs a public repository. It downloads less when this folder or a terminal is in a clone
     Review {

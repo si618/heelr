@@ -842,7 +842,7 @@ fn finishing_a_pull_request_lists_your_notes_and_sends_nothing() {
         .iter()
         .map(|group| group.title.as_str())
         .collect();
-    assert_eq!(titles, ["Your notes"]);
+    assert_eq!(titles, ["Your comments"]);
     assert_eq!(list.groups[0].items[0].what, "Only you see it");
     assert_eq!(
         (list.button, list.outcome.as_str()),

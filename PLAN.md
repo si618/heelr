@@ -163,7 +163,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
     - `<worktree>.submission-<id>.md`: each round the engineer submitted
 - **Per demo that ended:** `demos/<started>/` holds what `heelr demo end` kept of a demo, with the files a space's folder has and the demo's `demo.json`. No space's id leads there: [Demo](docs/demo.md).
 - **For all of them:** `reflector.lock` is locked by a command from before it looks for a reflector that still reads until its own has started, so two at once start one. `heelr clean` locks it while it removes closed spaces and kept demos, so neither goes while a reflector for it is being started.
-- **Reavr's own:** A pull request's rounds, the engineer's notes, its checkout, and what GitHub said of it are in a state folder beside Heelr's, with one clone for each repository. No space holds any of it: [docs/pull-requests.md](docs/pull-requests.md#where-its-kept).
+- **Reavr's own:** A pull request's rounds, the engineer's comments, its checkout, and what GitHub said of it are in a state folder beside Heelr's, with one clone for each repository. No space holds any of it: [docs/pull-requests.md](docs/pull-requests.md#where-its-kept).
 - **Per repo:** `<git-dir>/heelr/` holds session baselines. Snapshots are commit objects at `refs/heelr/<space>/<worktree>/round-N`, built with a temporary index so the engineer's index is never touched.
 - **The state directory is the platform's own:** `~/.local/state/heelr/` on Linux, `%LOCALAPPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. On Linux, `XDG_STATE_HOME` replaces `~/.local/state`. `HEELR_STATE` names another folder on any platform, which the tests use.
 - **Logs are append-only JSONL under a file lock**, with the current view derived on read. This is because agents, the watcher and mods all write through the CLI at once and a mutable `state.json` would race. A crash can cut a write short. The next write starts a new line, and a read skips the cut line and counts it.
@@ -339,7 +339,7 @@ The first was built on 2026-12-22: [Decisions as built](docs/review.md#decisions
 - **The `↕` button gets a label.** It expands every line of the file, or folds the unchanged ones, and Herdr Power Tools labels its own `Whole file`.
 - **A comment on a split row that changed on both sides asks which side it's on.** The idea is from [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools), which [the comparison](docs/comparisons.md#what-herdr-power-tools-has-that-the-plan-doesnt-cover) describes.
 
-**The engineer's condition:** Reavr folds into Heelr as long as it's clean. So one type names the kind of change, and says who can change the code, who answers a question, and what finishing does. Nothing else asks which kind it is. It's `Change`, with `Run` and, since 2026-12-24, `Pull` for a pull request, whose notes only the engineer sees.
+**The engineer's condition:** Reavr folds into Heelr as long as it's clean. So one type names the kind of change, and says who can change the code, who answers a question, and what finishing does. Nothing else asks which kind it is. It's `Change`, with `Run` and, since 2026-12-24, `Pull` for a pull request, whose comments only the engineer sees.
 
 #### Reviewing any pull request
 
@@ -357,7 +357,7 @@ What holds at both levels:
 - **Agents take their rules from the base,** and never from the pull request's own instruction files, settings, or hooks. Heelr runs none of the pull request's checks unasked.
 - **Reavr is a place of its own.** Decided by the engineer on 2026-12-26. It replaces keeping a review in the space that works on the repository, and refusing when there's none.
   - **One place holds every pull request from outside,** in any repository, with many open at once.
-  - **Reavr keeps its own rounds, notes, viewed marks, and clones,** in its state folder. When the command runs in the engineer's clone of the repository, or a live terminal is in one, Reavr's starts from it: it's read once, and never written to. A Heelr space is needed only to build or test a pull request, which isn't built yet.
+  - **Reavr keeps its own rounds, comments, viewed marks, and clones,** in its state folder. When the command runs in the engineer's clone of the repository, or a live terminal is in one, Reavr's starts from it: it's read once, and never written to. A Heelr space is needed only to build or test a pull request, which isn't built yet.
   - **A `Reavr` button beside `Heelr` in the tab bar** opens a panel under Heelr's that lists them. It isn't built yet. Until it is, each review is a tab in a Herdr space named `Reavr`, which has no drover: [docs/pull-requests.md: The `Reavr` space](docs/pull-requests.md#the-reavr-space). The engineer tries it, and changes it once it's used.
   - **It's still one program,** with its commands under `heelr pr`.
 - **GitHub's public repositories come first.** Private ones and Azure DevOps wait until that has been used.

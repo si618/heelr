@@ -25,7 +25,7 @@ use crate::threads::{Group, Thread};
 pub enum Destination {
     /// To whoever wrote the change.
     Author,
-    /// To nobody else: they're the engineer's own notes.
+    /// To nobody else: they're the engineer's own comments.
     You,
     /// Nowhere: it's listed so the engineer sees that.
     NotIncluded,
