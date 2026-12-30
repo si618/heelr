@@ -970,6 +970,10 @@ export default class HeelrReview extends View {
         : result.code === 0
           ? parseBrief(result.stdout)
           : { error: result.stderr.trim() };
+      // A place that's still settling goes on from here, and any other is where you are now.
+      const on = this.held ?? this.frontAt;
+      if (on && Date.now() - on.when < SETTLES_MS) on.when = Date.now();
+      else this.hold();
       cx.notify();
     });
   }
@@ -4563,11 +4567,13 @@ export default class HeelrReview extends View {
     this.docMark = null;
     const open = this.textOpen === true;
     const says = ("says" in shown ? shown.says : shown.line) ?? "";
+    // Your own scroll ends whatever keeps the page in place.
     return div()
       .id("review-overview")
       .size_full()
       .overflow_y_scrollbar()
       .track_scroll(this.front)
+      .on_scroll_wheel(() => void (this.held = this.frontAt = null))
       .child(
         div()
           .id("review-description")
@@ -4965,7 +4971,7 @@ export default class HeelrReview extends View {
           /** @type {(event: unknown, cx: Context) => void} */ (action),
         ),
       )
-      .when(letter !== null, (el) =>
+      .when(key !== undefined, (el) =>
         el.accessibility_label(`${label}, key ${key}`),
       )
       .child(
