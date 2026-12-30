@@ -14,7 +14,7 @@ Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wiki
 
 ![Heelr architecture: the Herdr app and the agents in herdr-core terminals call the heelr CLI, which alone writes state and publishes the progress report](assets/architecture.svg)
 
-The drover, its workers, the inbox, the progress report, the review of a run, and reading a pull request from GitHub are built. The drover route, the space's plan, is built as far as its file and `heelr route`. Posting a pull request's review and the rest of the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
+The drover, its workers, the inbox, the progress report, the review of a run, and reading a pull request from GitHub are built. The drover route, the space's plan, is built as far as its file and `heelr route`. The [roadmap](roadmap.yaml) says what comes next, and why. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
 
 ## Trying it
 
@@ -197,7 +197,7 @@ Heelr has no account and no usage telemetry, and it keeps what it stores in plai
 | `docs/`                    | What each part does as built, with its history.                                                      |
 | `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                                      |
 | `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.                     |
-| `PLAN.md`                  | The design, its phases, and the decisions.                                                           |
+| `PLAN.md`                  | The design and the decisions.                                                                        |
 | `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.              |
 | `reviewers/`               | The reviewers a playbook can name, which `just install-playbooks` copies too.                        |
 | `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, the verifier, and the reflector.  |

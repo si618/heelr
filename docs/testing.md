@@ -110,6 +110,13 @@ Not built yet: no `just ui-test` recipe exists, and this section is the plan for
 - **Why the merge base and not a list of old comments:** a list needs an edit each time an old comment moves, and two branches that shorten comments would conflict in it.
 - **The old comments:** `just comments --all` lists them. On 2026-12-23 `main` had 772: 494 `///`, 167 JSDoc, 88 `//`, and 23 `#`. Another 81 files had a `//!` over two lines, which the check leaves out.
 
+## The roadmap check
+
+Built on 2026-12-30, in `scripts/roadmap.mjs`, as two recipes:
+
+- **`just roadmap`,** which `just check` runs, checks `roadmap.yaml`. It names each item that's wrong and what to change: an id that's repeated or isn't in lowercase words joined by hyphens, an unknown `when` or field, a missing field, or a date that isn't real.
+- **`just roadmap-event`** checks that each `Roadmap: <id>` line of a pull request's description names an item. The `pr-text` job runs it, and it prints the line's number and never the text. That job installs no npm packages, so it finds the ids with a plain pattern. `just roadmap` fails on an id the pattern would read differently.
+
 ## The mods' checks
 
 Mods are plain JavaScript, run by the app's embedded QuickJS engine. `just check` type-checks them against the app's `herdr.d.ts` and `gpui-kit.d.ts`, and against types generated from the CLI's JSON output. A change to the CLI's output then fails the check before it breaks a panel.
