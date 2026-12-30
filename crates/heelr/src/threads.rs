@@ -96,7 +96,7 @@ pub struct Thread {
     /// Who it's from: `you`, or the reviewer.
     pub from: String,
     pub round: u32,
-    /// The file it's on. A thread on the whole change has none.
+    /// The file it's on. A thread on the overview has none.
     pub file: Option<String>,
     pub side: Side,
     /// The first line it's on. A thread on a whole file has none.
@@ -638,7 +638,7 @@ impl Thread {
         match (&self.file, self.line) {
             (Some(file), Some(line)) => format!("{file}:{line}"),
             (Some(file), None) => file.clone(),
-            (None, _) => "the whole change".to_string(),
+            (None, _) => "overview".to_string(),
         }
     }
 

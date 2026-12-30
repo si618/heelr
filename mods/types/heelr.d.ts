@@ -991,6 +991,11 @@ worktree: string,
  */
 pull: PullRequest | null, 
 /**
+ * The pull request's description as of this round, as its author wrote it. Null for a run's
+ * review, and for a round last opened before Heelr kept one.
+ */
+description: string | null, 
+/**
  * The brief of the run the round reviews. Null for a pull request's review, a round no run
  * was delivered for, and a brief that's gone or that a start after the delivery wrote over.
  */
@@ -1232,7 +1237,7 @@ id: string,
  */
 from: string, round: number, 
 /**
- * The file it's on. A thread on the whole change has none.
+ * The file it's on. A thread on the overview has none.
  */
 file: string | null, side: Side, 
 /**

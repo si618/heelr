@@ -24,12 +24,18 @@ pub enum Provider {
     Fake(PathBuf),
 }
 
-/// What a provider says of a pull request. Each text is one plain line.
+/// The most characters of a description that are kept, which is the most GitHub takes.
+const DESCRIPTION_MOST: usize = 65_536;
+
+/// What a provider says of a pull request. Each text but the description is one plain line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequest {
     /// The link, with the repository's name in the letter case GitHub gives it.
     pub link: Link,
     pub title: String,
+    /// Its Markdown as the author wrote it, hidden characters included, with each line end as
+    /// `\n`. Empty when there's none, and cut with a `…` when it's too long.
+    pub description: String,
     pub author: String,
     /// The branch it merges into, which is a name git allows.
     pub base: String,
@@ -45,6 +51,8 @@ pub struct PullRequest {
 #[derive(Deserialize)]
 struct Answer {
     title: String,
+    /// `None` for an empty description.
+    body: Option<String>,
     /// `None` for a person whose account is gone.
     user: Option<User>,
     base: Side,
@@ -100,6 +108,16 @@ fn plain(text: &str) -> String {
         .filter(|c| !is_unseen(*c))
         .collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The description in `body`, with one kind of line end, cut to [`DESCRIPTION_MOST`].
+fn description(body: &str) -> String {
+    let mut text = body.replace("\r\n", "\n").replace('\r', "\n");
+    if let Some((end, _)) = text.char_indices().nth(DESCRIPTION_MOST) {
+        text.truncate(end);
+        text.push('…');
+    }
+    text
 }
 
 /// Whether git allows `name` for a branch, by the rules of `git check-ref-format`, and it
@@ -183,6 +201,7 @@ impl Provider {
 fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
     let Answer {
         title,
+        body,
         user,
         base,
         head,
@@ -203,6 +222,7 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
     Ok(PullRequest {
         link: name(&base).map_or_else(|| link.clone(), |name| link.written_as(&name)),
         title: plain(&title),
+        description: description(&body.unwrap_or_default()),
         author: plain(&user.map_or_else(|| "ghost".to_string(), |user| user.login)),
         fork: name(&head) != name(&base),
         base: base.branch,
@@ -230,7 +250,7 @@ mod tests {
     fn answer() -> Value {
         let repo = json!({"full_name": "contoso/site", "private": false, "visibility": "public"});
         json!({
-            "title": "Fix the header", "user": {"login": "ada"},
+            "title": "Fix the header", "body": null, "user": {"login": "ada"},
             "base": {"ref": "main", "sha": "a".repeat(40), "repo": repo},
             "head": {"ref": "fix", "sha": "b".repeat(40), "repo": repo},
         })
@@ -249,6 +269,28 @@ mod tests {
         assert_eq!(pull.title, "Fix the header");
         assert_eq!((pull.author.as_str(), pull.fork), ("ada", false));
         assert_eq!((pull.base.as_str(), pull.head.as_str()), ("main", "fix"));
+    }
+
+    #[test]
+    fn read_keeps_the_description_as_written_with_one_kind_of_line_end() {
+        let none = read_changed(|_| {}).unwrap();
+        let some = read_changed(|it| it["body"] = json!("# Why\r\n\tone\rtwo\n\u{202e}")).unwrap();
+
+        assert_eq!(none.description, "");
+        assert_eq!(some.description, "# Why\n\tone\ntwo\n\u{202e}");
+    }
+
+    #[test]
+    fn read_cuts_a_description_longer_than_github_takes() {
+        let of = |length: usize| {
+            let body = "é".repeat(length);
+            read_changed(|it| it["body"] = json!(body))
+                .unwrap()
+                .description
+        };
+
+        assert_eq!(of(65_536), "é".repeat(65_536));
+        assert_eq!(of(65_537), format!("{}…", "é".repeat(65_536)));
     }
 
     #[test]

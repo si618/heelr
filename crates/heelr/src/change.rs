@@ -96,6 +96,14 @@ impl Change {
         }
     }
 
+    /// The description of the pull request at `root` as of round `n`. A run has none.
+    pub(crate) fn description(self, root: &Path, n: u32) -> anyhow::Result<Option<String>> {
+        match self {
+            Self::Run => Ok(None),
+            Self::Pull => pr::description(root, n),
+        }
+    }
+
     /// What the button that finishes round `n` says, with `fixes` to send. A change that
     /// finishing does nothing to has none.
     pub(crate) fn button(self, fixes: usize, n: u32) -> Option<String> {

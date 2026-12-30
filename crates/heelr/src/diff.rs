@@ -123,6 +123,9 @@ pub struct Diff {
     pub worktree: String,
     /// The pull request the review is of. Null for a run's review.
     pub pull: Option<Pull>,
+    /// The pull request's description as of this round, as its author wrote it. Null for a run's
+    /// review, and for a round last opened before Heelr kept one.
+    pub description: Option<String>,
     /// The brief of the run the round reviews. Null for a pull request's review, a round no run
     /// was delivered for, and a brief that's gone or that a start after the delivery wrote over.
     pub brief: Option<RunBrief>,
@@ -353,6 +356,7 @@ fn read(
         space: space_id.to_string(),
         worktree,
         pull: change.pull(&root)?,
+        description: change.description(&root, found.n)?,
         brief: match fixes::delivery_of(space, found)? {
             Some(delivery) => run::brief_of(space, &delivery.run, delivery.at)?,
             None => None,
@@ -672,7 +676,7 @@ fn hunk(line: &str) -> Option<(u32, u32)> {
 /// diff has no place for. A thread on a range sits on the last line of it that the diff
 /// shows, and one on the old side sits on a line the base holds. A thread on a file needs the
 /// file to be in the diff, under either of its names when it was renamed, and one on the
-/// whole change needs nothing.
+/// overview needs nothing.
 fn place(files: &mut [File], threads: &[Thread], n: u32) -> Vec<String> {
     let mut unplaced = Vec::new();
     for thread in threads.iter().filter(|thread| thread.round == n) {
