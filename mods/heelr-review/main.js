@@ -4924,7 +4924,7 @@ export default class HeelrReview extends View {
    * A button with a border. With `go`, it's filled, as the one that does what the bar
    * it's in is for. With `next` too, it takes the accent. With
    * `on`, it's the one chosen. `key` is the key that does
-   * the same: a letter is the label's first, drawn bolder, and any other follows the label.
+   * the same: the label's first letter is drawn bolder, and any other key follows the label.
    * With no `action`, it's only drawn: a row of the page's list takes one click for the
    * whole row, and the app refuses a handler registered inside one. There it has the
    * `width` [`buttonAt`] counts with. `id` tells it from others with its label.
