@@ -6560,12 +6560,12 @@ test("markdownShown leaves code as its author wrote it, unless it holds an image
 
 test("markdownShown reads a long run of marks in one pass", () => {
   const marks = "![".repeat(32_000);
-  const before = Date.now();
 
-  markdownShown(marks);
-  markdownShown(`${marks}](u)`);
-
-  assert.ok(Date.now() - before < 2000);
+  for (const text of [marks, `${marks}](u)`, `[${"\\[".repeat(32_000)}`]) {
+    const before = Date.now();
+    markdownShown(text);
+    assert.ok(Date.now() - before < 200, text.slice(0, 6));
+  }
 });
 
 test("markdownShown shows what hides, as a character or as a reference to one", () => {

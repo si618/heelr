@@ -903,6 +903,7 @@ export default class HeelrReview extends View {
       this.diff = parsed.ok === true ? parsed.diff : null;
       // An older heelr lists no rounds.
       if (this.diff) this.rounds = this.diff.rounds ?? [];
+      if (this.diff) this.about(this.diff);
       this.opened = openedLayout(this.opened, this.diff);
       this.drag = dragAfter(this.drag, before, this.diff);
       this.error = parsed.ok === false ? parsed.error : null;
@@ -4410,8 +4411,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * What the overview shows above the comments, made again only when the description changes: a
-   * long one takes a while to read through.
+   * What the overview shows above the comments, made once for each description. That's as the
+   * diff arrives, because a long one can take the 50 ms a render has.
    * @param {import("../types/heelr").ReviewDiff} diff
    */
   about(diff) {

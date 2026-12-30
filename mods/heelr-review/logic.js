@@ -1638,9 +1638,10 @@ const labelKey = (/** @type {string} */ label) =>
  * @param {string} text
  */
 function imagesOff(text) {
+  // An escaped `[` starts no label, and a search from each one would take quadratic time.
   const defined = new Set(
-    [...text.matchAll(/\[((?:\\[^]|[^[\]\\])+)\]:/g)].map(([, label]) =>
-      labelKey(label),
+    [...text.matchAll(/\\[^]|\[((?:\\[^]|[^[\]\\])+)\]:/g)].map(
+      ([, label]) => label && labelKey(label),
     ),
   );
   // An image never goes past a blank line.

@@ -53,6 +53,7 @@ The [review pane](review-surface.md) is the one a run has, with the same three l
 - **`Overview` has the description at its top,** and your comments under it. A click on the title in the header goes there, to the top. Built on 2026-12-30.
   - **The description and the comments scroll as one page.** However long the description is, a click on a comment in the list goes to it, and so do `n` and `p`. `End` goes to the foot, and `Add comment` stays in the bar over the page.
   - **Each round shows its own.** The latest round has what GitHub said when you last opened the link, so an edit with no push shows once you open it again. An earlier round keeps the last one read before the next round opened.
+  - **The pane reads a description as the diff arrives, and not in a render,** which has 50 ms. On 2026-12-30, 65,400 characters in lines of one took 48 ms in the app.
   - **With none, a line says why:** `No description` when the author wrote none, and otherwise that Heelr hasn't read it yet, or kept none for that round.
 - **Your comments are private:** each says `Only you see it`. Their buttons are `Add comment`, `Save comment`, `Edit`, and `Remove`. They were named notes until 2026-12-30. `Fix it`, `Leave it`, and `Ask` need a worker, so neither they nor their keys are there, and Help leaves them out.
 - **`Finish review`** lists your comments, and says nothing is posted and that they stay.
