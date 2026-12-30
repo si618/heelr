@@ -32,13 +32,15 @@ jobs:
         if: github.event_name == 'merge_group'
         run: echo "The pull request's own run checked its title and description."
 
-      # The justfile, the script, and the allow lists. The text check reads no history.
+      # The justfile, the two scripts, the allow lists, and roadmap.yaml. Neither script
+      # reads history here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
 
-      # The script has no dependencies, so it needs Node and no npm install.
+      # No npm install: leaks.mjs has no dependencies, and roadmap.mjs imports js-yaml only
+      # without --event.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.event_name == 'pull_request'
         with:

@@ -1302,7 +1302,7 @@ These need no agent but Claude Code, and can land before [Models: Steps](#steps)
 - **Phase 2, review:** `run-review` and `decide-in-review`.
 - **Phase 3, pull request review:** `pull-request-from-link`, `pull-request-overview`, `pull-request-by-number`, `reavr-panel`, `follow-pushes`, `github-checks-and-comments`, `post-review`, `pull-request-reviewers`, and `private-pull-requests`.
 - **Phase 4, the route:** `saved-plan`, `route-follows-runs`, and `open-pull-request`.
-- **Phase 5, sharing Heelr:** `releases`, `website`, `other-agents`, and `claude-code-view`. It also held the review surface's stages 2 and 3, the layout, and `RECIPE.md` with previews, which have no item.
+- **Phase 5, sharing Heelr:** `releases`, `website`, `other-agents`, and `claude-code-view`. It also held the review surface's stages 2 and 3, the layout, `RECIPE.md` with previews, and the Claude Code plugin, which have no item.
 
 Each phase is usable alone, and each is built with the one before it: from Phase 2 on, Heelr reviews its own diffs.
 
