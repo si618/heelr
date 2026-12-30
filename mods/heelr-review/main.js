@@ -576,7 +576,7 @@ export default class HeelrReview extends View {
     // The threads whose new answer was drawn, and when it was made, until heelr is told that you read it.
     /** @type {Map<string, number>} */
     this.seen = new Map();
-    // The ones heelr was told of from the overview, so that it's told of each once.
+    // The ones the overview told heelr of. One that heelr didn't take is dropped, to try again.
     /** @type {Map<string, number>} */
     this.told = new Map();
     // The text the composer opened with, which you didn't type.
@@ -1881,11 +1881,19 @@ export default class HeelrReview extends View {
     const seen = [...this.seen];
     this.seen.clear();
     cx.spawn(async (cx) => {
+      const failed = [];
       for (const [id, answer] of seen) {
         this.shut[id] = false;
-        await this.heelr(where, openArgs(where, id, answer));
+        const args = openArgs(where, id, answer);
+        const { result } = await this.heelr(where, args);
+        if (result?.code !== 0) failed.push({ id, answer });
       }
       this.refresh(cx, true);
+      if (failed.length === 0) return;
+      // The overview tells heelr again after a while, unless a newer answer was told since.
+      await cx.sleep(REFRESH_MS);
+      for (const { id, answer } of failed)
+        if (this.told.get(id) === answer) this.told.delete(id);
     });
   }
 
