@@ -1794,6 +1794,7 @@ const PULL_KEYS = {
   "e / r": "Edit or remove the marked note",
   m: null,
   "Ctrl+Enter": "Add or save the note you're writing",
+  Esc: "Close a link's address, the note you're writing, or an open list, or leave the filter",
 };
 
 /** The mouse and the keys that do something in a pull request's pane. */

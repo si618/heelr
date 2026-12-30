@@ -6508,6 +6508,13 @@ test("descriptionOf gives a pull request's text, and says why there's none", () 
   assert.equal(of({ pull: null, description: null }), null);
 });
 
+test("descriptionOf takes the answer of a heelr that gives no description", () => {
+  const { description: _, ...older } = { ...pulled(), rounds: [] };
+
+  assert.match(descriptionOf(older).says, /open the pull request's link/);
+  assert.equal(descriptionOf({ ...older, pull: null }), null);
+});
+
 test("markdownShown leaves no image, and keeps where each one is from as a link", () => {
   const shown = (text) => markdownShown(text).replaceAll("\u2060", "<J>");
 
@@ -6619,6 +6626,7 @@ test("a pull request's help lists its keys, and no word of a worker", () => {
   for (const gone of ["f / l", "a", "e / u", "m"])
     assert.ok(!names.includes(gone), gone);
   assert.ok(names.includes("e / r") && names.includes("j / k"));
+  assert.match(keys.find(([name]) => name === "Esc")[1], /a link's address/);
   assert.doesNotMatch(
     JSON.stringify(keys),
     /worker|finding|comment|thread|decision|send/i,

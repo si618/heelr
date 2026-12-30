@@ -1250,6 +1250,7 @@ export default class HeelrReview extends View {
       this.drag = null;
       this.removing = null;
       this.notice = null;
+      this.linked = null;
       this.handle.focus();
     }
     this.refresh(cx);
@@ -3718,7 +3719,7 @@ export default class HeelrReview extends View {
         const open =
           this.diff !== null &&
           !!(this.mode || this.finish || this.typing || this.sides);
-        if (event.key === "escape" && this.linked) {
+        if (event.key === "escape" && this.linkShown()) {
           if (!again) this.linked = null;
           cx.stop_propagation();
           cx.notify();
@@ -4161,7 +4162,7 @@ export default class HeelrReview extends View {
         .when(this.finish !== null, (el) =>
           el.child(this.finishList(diff, this.finish ?? diff.finish, t)),
         )
-        .when(this.fronted && this.linked?.round === diff.round, (el) =>
+        .when(this.linkShown() !== null, (el) =>
           this.linked ? el.child(this.linkBar(this.linked, t)) : el,
         )
         // Where a submission went shows in the finish list's place, so it's plain that it
@@ -4368,7 +4369,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The name in the header, which opens the run's brief when Heelr has one.
+   * The name in the header. A pull request's title shows the overview, and a run's name opens
+   * its brief when Heelr has one.
    * @param {string} name
    * @param {Theme} t
    */
@@ -4417,7 +4419,8 @@ export default class HeelrReview extends View {
    */
   about(diff) {
     const from = diff.description;
-    if (from === null) return descriptionOf(diff);
+    // A heelr older than descriptions prints no such field.
+    if (typeof from !== "string") return descriptionOf(diff);
     if (this.described?.from !== from)
       this.described = { from, shown: descriptionOf(diff) };
     return this.described.shown;
@@ -4505,6 +4508,12 @@ export default class HeelrReview extends View {
             .child(row.draw()),
         ),
       );
+  }
+
+  /** The clicked link whose bar is on screen: one from the overview of the round shown. */
+  linkShown() {
+    const shown = this.fronted && this.linked?.round === this.diff?.round;
+    return shown ? (this.linked ?? null) : null;
   }
 
   /**
