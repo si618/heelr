@@ -12,9 +12,9 @@ pub struct Error(Box<Repr>);
 pub enum ErrorKind {
     /// The text isn't a link to a GitHub pull request.
     Link,
-    /// `gh` can't start, or the fake provider's file can't be read.
+    /// `gh` can't start.
     NotStarted,
-    /// The provider refused, and said why.
+    /// GitHub gave no pull request, or the `fake` provider's folder has none or can't be read.
     Refused,
     /// The provider's answer isn't a pull request that Reavr can use.
     Answer,
