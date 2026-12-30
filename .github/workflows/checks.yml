@@ -126,6 +126,9 @@ jobs:
       - name: Check for work data
         run: just leaks
 
+      - name: Check the roadmap
+        run: just roadmap
+
       # Both read Cargo.lock against the RustSec Advisory Database, and cargo deny also
       # checks the licences, bans, and sources deny.toml sets.
       - name: Check the dependencies' advisories

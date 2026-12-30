@@ -1,0 +1,262 @@
+# What Heelr has, what comes next, and why. `just roadmap` checks this file.
+# Only the engineer decides when an item moves: AGENTS.md, "The roadmap".
+#
+# id:        names the item for good, in lowercase words joined by hyphens
+# title:     what a user notices when it's done
+# why:       the reason it's worth doing
+# when:      now, next, later, done, or dropped
+# done-when: how to tell that it's done, which a later or dropped item can leave out
+# finished:  the UTC date a done or dropped item ended
+# issue:     the number of its GitHub issue, when it has one
+#
+# Within now, next, and later, the order here is the planned order.
+
+- id: pull-request-overview
+  title: A pull request's description shows on an Overview page in its review
+  why: You need to know what a change is for before you read its diff.
+  when: now
+  done-when: Opening a pull request from its link shows its description on Overview.
+
+- id: round-commits
+  title: A review shows the commits in each round
+  why: A diff alone doesn't say which commit made a change, or what its author said about it.
+  when: next
+  done-when: Each round of a run's or a pull request's review lists its commits and their messages.
+
+- id: pull-request-by-number
+  title: You can open a pull request by its number
+  why: Finding and copying a link is slow when you already know the repository.
+  when: next
+  done-when: A number opens the same review as the pull request's link does.
+
+- id: reavr-panel
+  title: A Reavr panel lists the pull requests you're reviewing
+  why: Only a terminal command lists them, so a closed tab is hard to find again.
+  when: next
+  done-when: A Reavr button in the tab bar opens a panel, and a click on a pull request there opens its review.
+
+- id: follow-pushes
+  title: An open review tells you when its pull request has new commits
+  why: You can finish reading a change that its author has already replaced.
+  when: next
+  done-when: A push to an open pull request is offered as a new round, without opening the link again.
+
+- id: github-checks-and-comments
+  title: GitHub's checks and comments show in the review
+  why: You have to go to GitHub to see what failed and what others have said.
+  when: next
+  done-when: A pull request's review shows its checks, and each comment as a thread on its line.
+
+- id: post-review
+  title: You can post your review to GitHub from Heelr
+  why: Your notes stay on your machine, so you have to write them again on GitHub.
+  when: next
+  done-when: Your chosen comments and your verdict reach a real pull request, and nothing else does.
+
+- id: clean-up
+  title: The code, the tests, and then the docs are shorter and easier to follow
+  why: Each area has grown with its history, and some of that no longer helps a reader.
+  when: next
+  done-when: Repeats and history that helps nobody are gone from the code, the tests, and then the docs.
+  issue: 273
+
+- id: website
+  title: heelr.dev explains what Heelr does and how to use it
+  why: The site has only a landing page, so a visitor can't learn enough to try Heelr.
+  when: next
+  done-when: A visitor can learn what Heelr is, install it, and find its documentation from the site.
+  issue: 274
+
+- id: models-by-run-and-playbook
+  title: You can choose the model for each role, run, and playbook
+  why: Settings choose a model for a role, but one run or one playbook can't ask for another.
+  when: next
+  done-when: A playbook that sets a reviewer's model starts it on that model, and a run can be given its own.
+  issue: 158
+
+- id: hermes-trial
+  title: You know whether Hermes is worth using as a reviewer
+  why: Every reviewer runs on Claude Code, and another agent might find what it misses.
+  when: next
+  done-when: Hermes and today's reviewers have read the same changes, and what each found is compared.
+  issue: 272
+
+- id: pull-request-reviewers
+  title: Heelr's reviewers can read any pull request when you ask
+  why: Agents review a run's work, but you read a pull request from outside alone.
+  when: later
+
+- id: open-pull-request
+  title: A run's pull request opens and updates from its review
+  why: You leave the review and go through the drover to get approved work into a pull request.
+  when: later
+  done-when: You edit the drafted words, approve, and the pull request opens with the work you approved.
+
+- id: private-pull-requests
+  title: You can review private and Azure DevOps pull requests
+  why: Only GitHub's public ones open, and much work is private. They follow public GitHub, from link to posted review.
+  when: later
+  done-when: A real Azure DevOps pull request is reviewed, and its comments and vote are published.
+
+- id: route-follows-runs
+  title: The space's plan follows its runs, and shows in the panel
+  why: The plan is a file, so nothing marks a step as its run moves, and only a command shows it.
+  when: later
+  done-when: A piece of work goes from its first prompt to an open pull request, and you only answer choices.
+
+- id: changes-since-last-round
+  title: A review can show only what changed since the last round
+  why: After a fix, you read the whole change again to find the part that's new.
+  when: later
+  issue: 220
+
+- id: drover-questions
+  title: A drover's question waits in the inbox
+  why: The drover asks in its terminal, so you miss a question when you're looking elsewhere.
+  when: later
+  issue: 234
+
+- id: resume-drover
+  title: A lost drover picks up its own conversation again
+  why: A new drover reads the plan and the briefs, but not what you told the lost one.
+  when: later
+  issue: 84
+
+- id: space-station-actions
+  title: You can do more for every space from the Space Station
+  why: It shows each space's drover, and the one thing you can do there is open a space.
+  when: later
+  issue: 233
+
+- id: reviews-off
+  title: You can turn reviews off for yourself
+  why: Only a repository's own settings file turns them off, and small work might not be worth the cost.
+  when: later
+  issue: 237
+
+- id: review-images
+  title: A review shows images
+  why: You can't judge a changed picture, or a screenshot of a change, from text.
+  when: later
+  issue: 243
+
+- id: usage-and-cost
+  title: You can see the tokens, time, and cost of each run
+  why: A review starts four or more agents, and you choose its settings without knowing what they cost.
+  when: later
+  done-when: The tokens and cost of each session in a demo equal Claude Code's own figures.
+
+- id: other-agents
+  title: Workers and reviewers can run on Pi, Codex, or agy
+  why: Every agent is Claude Code, so one vendor's model checks its own work.
+  when: later
+  done-when: A Claude Code worker's round completes with a reviewer on another vendor's model.
+
+- id: model-picker
+  title: Heelr picks a model to suit each piece of work
+  why: Choosing by hand for each run is slow, and one model for everything costs more than it needs to.
+  when: later
+  issue: 246
+
+- id: measured-prompts
+  title: A change to an agent's instructions is measured before it ships
+  why: Nothing shows whether new wording makes the agents better or worse.
+  when: later
+  issue: 157
+
+- id: reflect-on-transcripts
+  title: Suggestions draw on what the agents said, not only on what they recorded
+  why: An agent that doesn't record a problem leaves the reflector nothing to learn from.
+  when: later
+  issue: 145
+
+- id: consolidate-reflections
+  title: Suggestions are merged and followed up, and don't pile up
+  why: Each reflection stands alone, so repeats and stale suggestions hide the useful ones.
+  when: later
+  issue: 159
+
+- id: releases
+  title: You can install a released version of Heelr with one line
+  why: Trying Heelr takes a clone, Rust, and several commands.
+  when: later
+  done-when: A colleague installs it from one line and completes a review.
+  issue: 15
+
+- id: claude-code-view
+  title: A Claude Code session can show a space's herd and inbox
+  why: Someone who works in Claude Code has to switch to the Herdr app to see what waits.
+  when: later
+
+- id: web-and-mobile
+  title: You can answer the inbox from a browser or a phone
+  why: Work waits on you whenever you're away from the Herdr app.
+  when: later
+
+- id: faster-git
+  title: Heelr runs faster on Windows
+  why: Each git call starts a program, which costs about 75 ms there.
+  when: later
+
+- id: drover-and-herd
+  title: One lead agent runs a herd of workers, and a panel shows what waits on you
+  why: Running several agents by hand means watching every terminal.
+  when: done
+  done-when: A space runs a drover and two workers, and survives a restart of the drover.
+  finished: 2026-12-03
+
+- id: run-review
+  title: Agents review each run's work before you see it
+  why: Your time goes on faults that another agent could have found.
+  when: done
+  done-when: A two-round review of a worker's change completes without leaving the Herdr app.
+  finished: 2026-12-03
+
+- id: demo
+  title: You can watch Heelr work in a demo that costs nothing
+  why: A new user wants to see Heelr before giving it real work.
+  when: done
+  done-when: The demo runs a drover, two workers, and their reviews with no model.
+  finished: 2026-12-03
+
+- id: playbooks
+  title: You can choose a playbook, the stages work moves through
+  why: Trying another engineer's way of working meant explaining it to the drover each time.
+  when: done
+  done-when: A space started with a playbook moves its work through that playbook's stages.
+  finished: 2026-12-05
+
+- id: learnings
+  title: Heelr suggests changes from what its agents learned
+  why: The same surprise cost the next agent as much as the last.
+  when: done
+  done-when: Taking a space down starts an agent that suggests changes from what was recorded.
+  finished: 2026-12-15
+
+- id: decide-in-review
+  title: You decide every finding in the review itself
+  why: Most steps from ready to merged went through the drover, and some of what you said was lost.
+  when: done
+  done-when: Each finding takes a decision or a question, and finishing lists what goes to the worker.
+  finished: 2026-12-23
+
+- id: space-station
+  title: One dialog shows the drover of every space
+  why: With several spaces open, you had to visit each to see which one needed you.
+  when: done
+  done-when: The Space Station lists each space in the order of whose move it is.
+  finished: 2026-12-25
+
+- id: saved-plan
+  title: A space's plan outlives its drover
+  why: The plan was in the drover's conversation, so losing the drover lost the plan.
+  when: done
+  done-when: A drover saves its steps, and a new drover can read them.
+  finished: 2026-12-26
+
+- id: pull-request-from-link
+  title: You can open a public GitHub pull request in the app from its link
+  why: Heelr's review showed only its own runs, and most changes come from elsewhere.
+  when: done
+  done-when: A link pasted into the Heelr menu opens the pull request in the review pane.
+  finished: 2026-12-30

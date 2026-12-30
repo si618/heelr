@@ -71,8 +71,8 @@ format:
     # Placeholder: turn on with the first Python file, and add ruff to website/pyproject.toml.
     # uv run ruff format
 
-# Run every check CI's check job runs on a pull request: formatting, lint, types, spelling, and work data
-check: format-check lint typecheck spell leaks
+# Run every check CI's check job runs on a pull request: formatting, lint, types, spelling, work data, and the roadmap
+check: format-check lint typecheck spell leaks roadmap
 
 # Check that the formatters leave every file unchanged
 format-check:
@@ -157,6 +157,14 @@ leaks-text file label="":
 # Check a pull request's title and description for work data, from the event file GitHub gives a job
 leaks-event file:
     node scripts/leaks.mjs --event "$1"
+
+# Check that roadmap.yaml has the fields each item needs, and ids that differ
+roadmap:
+    node scripts/roadmap.mjs
+
+# Check that each `Roadmap: <id>` line of a pull request's description names an item, from the event file GitHub gives a job
+roadmap-event file:
+    node scripts/roadmap.mjs --event "$1"
 
 # Check links with lychee, which `just install-lychee` installs
 links max_cache_age="1d":
@@ -292,7 +300,7 @@ _test-js:
     node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
         --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
         "mods/*/*.test.js"
-    # The scripts' tests: the leak and comment checks, which make git repositories of their
+    # The scripts' tests: the leak, comment, and roadmap checks, which make git repositories of their
     # own, what the benchmark works out, and the panel's mark against the favicon's.
     node --test "scripts/*.test.mjs"
 
