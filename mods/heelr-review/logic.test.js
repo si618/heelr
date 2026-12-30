@@ -4532,6 +4532,20 @@ const sent = (extra = {}) => ({
   ...extra,
 });
 
+test("finishRows calls the overview by the pane's name for it", () => {
+  const item = (id, place) => ({ id, what: "", claim: "", place, note: null });
+  const list = finishList();
+  list.groups[0].items = [item("C1", "the round"), item("C2", "src/a.rs:2")];
+  const threads = [comment("C1", { file: null, line: null }), comment("C2")];
+
+  const [goes] = finishRows(diff([changed], threads), list);
+
+  assert.deepEqual(
+    goes.items.map((it) => it.place),
+    ["overview", "src/a.rs:2"],
+  );
+});
+
 test("askedNote says who was sent a question, and nothing for another command", () => {
   const note = (extra) =>
     askedNote(JSON.stringify({ id: "C3", sent: sent(extra) }));

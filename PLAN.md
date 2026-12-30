@@ -296,7 +296,7 @@ Rounds, findings and votes, the three reviewers and the verifier, the watcher's 
 
 The engineer leaves the review to finish it, and it loses what they say. On one run, 13 of the 18 kinds of step from ready to merged went through the drover, and a 👍 on a worker's suggested fix was sent to nobody. Five pull requests change that. Designed and decided by the engineer on 2026-12-22, for [issue #77](https://github.com/si618/heelr/issues/77), as a first pass to judge by using it.
 
-**Three actions decide each thread, and the `Overview` page:**
+**Three actions decide each thread, and the round as a whole:**
 
 - **`Fix it`** asks for the change, with the latest suggestion in the thread and any note the engineer adds. It goes when they finish the review.
 - **`Leave it`** asks for no change. A tick stops that kind being raised again in the run. It goes when they finish too.

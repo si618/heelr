@@ -638,7 +638,7 @@ impl Thread {
         match (&self.file, self.line) {
             (Some(file), Some(line)) => format!("{file}:{line}"),
             (Some(file), None) => file.clone(),
-            (None, _) => "overview".to_string(),
+            (None, _) => "the round".to_string(),
         }
     }
 

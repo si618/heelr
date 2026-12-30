@@ -1482,7 +1482,11 @@ export function finishRows(diff, list) {
             ];
       const by = item.relayed ? "The drover quotes you" : "You add";
       const adds = item.note === null ? null : `${by}: ${item.note}`;
-      const place = pathShown(diff.pull, item.place);
+      // The CLI calls the overview "the round", for a reader that has no pane.
+      const place =
+        thread && !thread.file
+          ? placeOf(thread)
+          : pathShown(diff.pull, item.place);
       return {
         ...item,
         claim: linesShown(diff.pull, unmarked(item.claim)),

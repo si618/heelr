@@ -287,7 +287,7 @@ fn list_is_the_latest_rounds_and_holds_what_an_earlier_one_left() {
         text.to_text(),
         format!(
             "round 2\n\
-             For the worker (1)\n  C1 at overview: split it\n    Fix it\n\
+             For the worker (1)\n  C1 at the round: split it\n    Fix it\n\
              Not included (1)\n  F1 at work.txt:2: beta is never read\n    undecided: not verified\n\
              warning: F1 is not verified yet\n\
              The worker makes the fixes and delivers round 3\n\
