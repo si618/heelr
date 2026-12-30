@@ -1686,6 +1686,9 @@ export const markdownShown = (text) =>
     )
     .replace(/^[^]*$/, imagesOff);
 
+// The most characters a host can have, with room for a port. A longer one could fill the pane.
+const HOST_MOST = 253 + ":65535".length;
+
 /**
  * What the pane asks before it opens a stranger's link: its host in `says`, and its address
  * with each character that could hide percent-encoded. A user name before the host stops it.
@@ -1695,14 +1698,17 @@ export function linkAsked(url) {
   const address = url.replace(/[^!-[\]-~]/gu, encodeURIComponent);
   const site = /^https?:\/\/([^/?#]+)/i.exec(address)?.[1];
   const named = site?.includes("@") === true;
+  const long = (site?.length ?? 0) > HOST_MOST;
   const says = named
     ? "Heelr doesn't open a link with a user name before its host, which can pass for the host"
-    : site
-      ? `This link goes to ${site}`
-      : address
-        ? "Heelr opens only http and https links, and this one is"
-        : "The app doesn't say where this link goes";
-  return { address, opens: site !== undefined && !named, says };
+    : long
+      ? "Heelr doesn't open a link whose host is longer than a host can be"
+      : site
+        ? `This link goes to ${site}`
+        : address
+          ? "Heelr opens only http and https links, and this one is"
+          : "The app doesn't say where this link goes";
+  return { address, opens: site !== undefined && !named && !long, says };
 }
 
 /**

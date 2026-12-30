@@ -6603,6 +6603,17 @@ test("linkAsked gives the whole address, and opens a web one alone", () => {
   assert.match(linkAsked("").says, /doesn't say where/);
 });
 
+test("linkAsked names no host longer than one can be, so the bar keeps its height", () => {
+  const of = (length) => linkAsked(`https://${"a".repeat(length)}:65535/x`);
+
+  assert.equal(of(253).opens, true);
+  assert.equal(of(254).opens, false);
+  assert.equal(
+    of(60_000).says,
+    "Heelr doesn't open a link whose host is longer than a host can be",
+  );
+});
+
 test("linkAsked opens no link that puts a user name before its host", () => {
   for (const url of [
     "https://contoso@example.com/x",
