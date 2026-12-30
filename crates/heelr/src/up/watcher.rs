@@ -284,7 +284,8 @@ fn not_checked(error: &impl fmt::Display) -> Revived {
 }
 
 /// What [`revive_from`] says it did, when `started` is what its start gave, `checked` says
-/// it found the space needs a watcher, and `replacing` that it ended a stuck one.
+/// it found the space needs a watcher, and `replacing` that each live one is stuck, whether or
+/// not it was ended.
 fn revived(
     started: anyhow::Result<Option<Watcher>>,
     checked: bool,
