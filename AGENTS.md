@@ -82,6 +82,7 @@ To run `just links` locally, install lychee first with `just install-lychee`. `j
 - **Keep `website/pages/llms.txt` current.** It follows [llmstxt.org](https://llmstxt.org), and links what an agent should read. Add a page there when you add one to the site.
 - **Write prose in Australian English,** one paragraph per line, unwrapped. cspell checks the spelling. [Writing style](#writing-style) has the rest.
 - **Write dates in ISO 8601 (`YYYY-MM-DD`), in UTC.**
+- **End a YAML file in `.yaml`,** unless a tool reads only `.yml`.
 
 ## Code
 
@@ -176,7 +177,7 @@ A pull request squash-merges with its description as the commit body. GitHub ren
 
 Any agent or person who reviews a change here, whatever tool runs the review, judges it by [REVIEW.md](REVIEW.md): what counts as Important, what each severity means, and its cap of five Nits. Read it before you review. This file stays the source of every other rule.
 
-The agent reviewer, Greptile, reviews every pull request here except Renovate's and Dependabot's. Greptile reads [greptile.json](greptile.json) at the root of this repository. Claude is the second reviewer, and reviews only when you ask: comment `@claude review this pull request`, and `.github/workflows/claude.yml` posts each finding as an inline comment on its line, with its own comment as the summary. The automatic Claude review in `.github/workflows/claude-code-review.yml` stays turned off in GitHub.
+The agent reviewer, Greptile, reviews every pull request here except Renovate's and Dependabot's. Greptile reads [greptile.json](greptile.json) at the root of this repository. Claude is the second reviewer, and reviews only when you ask: comment `@claude review this pull request`, and `.github/workflows/claude.yaml` posts each finding as an inline comment on its line, with its own comment as the summary. The automatic Claude review in `.github/workflows/claude-code-review.yaml` stays turned off in GitHub.
 
 - **Check that the review started.** The agent reviewer reviews a new pull request when it opens, and not each push after that, because each review costs a credit. For a review of later commits, comment `@greptileai review`. For a second review, from Claude, comment `@claude review this pull request`.
 - **Its findings are advisory.** The agent reviewer never blocks a merge: the engineer decides what merges. Still, answer every finding: fix it, or reply with the reason you didn't. End the reply with the agent attribution line, and don't resolve a thread without doing one or the other.

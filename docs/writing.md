@@ -26,7 +26,7 @@ A comment says what the line does and why, in one or two lines. The history goes
 Write:
 
 ```yaml
-# This workflow is separate from checks.yml, so editing the title or description
+# This workflow is separate from checks.yaml, so editing the title or description
 # doesn't repeat the Rust lint and the tests.
 ```
 
@@ -34,7 +34,7 @@ Not:
 
 ```yaml
 # It's a workflow of its own so that editing the title or description runs this job
-# alone. In checks.yml, an edit cancelled the run in progress and repeated the Rust
+# alone. In checks.yaml, an edit cancelled the run in progress and repeated the Rust
 # lint and the tests, and a run cancelled before its matrix expanded reported a
 # failed `test`.
 ```
