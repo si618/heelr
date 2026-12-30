@@ -97,6 +97,7 @@ import {
   threadAfter,
   toUndo,
   noteKey,
+  parseBrief,
   parseDiff,
   placeLabel,
   placeOfFile,
@@ -196,13 +197,17 @@ import {
   BUTTON_GAP,
   KEY_OPACITY,
   boxOf,
-  briefOverlay,
+  answersOn,
+  briefArgs,
+  briefShown,
   helpOverlay,
   descriptionOf,
   linkAsked,
   linkShown,
   frontMark,
+  foldOf,
   frontRowAt,
+  frontRowsOn,
   OVERVIEW,
   changeArgs,
   chipsOf,
@@ -570,6 +575,9 @@ export default class HeelrReview extends View {
     // The threads whose new answer was drawn, and when it was made, until heelr is told that you read it.
     /** @type {Map<string, number>} */
     this.seen = new Map();
+    // The ones heelr was told of from the overview, so that it's told of each once.
+    /** @type {Map<string, number>} */
+    this.told = new Map();
     // The text the composer opened with, which you didn't type.
     /** @type {string} */
     this.filled = "";
@@ -655,8 +663,8 @@ export default class HeelrReview extends View {
     // Where a key scrolls the document to at the next render, or null.
     /** @type {number | null} */
     this.docMark = null;
-    // The overview of a pull request: its scroll position, whether it's on screen, how high its
-    // description is once it's laid out, and that text with what's drawn for it.
+    // The overview: its scroll position, whether it's on screen, how high what's over its
+    // comments is once it's laid out, and a description with what's drawn for it.
     /** @type {ScrollHandle} */
     this.front = ScrollHandle.new();
     this.fronted = false;
@@ -666,7 +674,14 @@ export default class HeelrReview extends View {
     this.frontAt = null;
     /** @type {{ from: string, shown: ReturnType<typeof descriptionOf> } | null} */
     this.described = null;
-    // The link of a description that was clicked, until you open it or say no.
+    // The brief of the run on screen, by what it was asked for with: null until it's read.
+    /** @type {{ key: string, read: import("./logic.js").BriefText | null } | null} */
+    this.brief = null;
+    // How high the text over the comments is when it isn't folded, and whether you unfolded it.
+    /** @type {number} */
+    this.textTall = 0;
+    this.textOpen = false;
+    // The link of a description or a brief that was clicked, until you open it or say no.
     /** @type {(ReturnType<typeof linkAsked> & { round: number }) | null} */
     this.linked = null;
     // The page's rows again in a list one pixel high, which says how high they are in all.
@@ -843,6 +858,7 @@ export default class HeelrReview extends View {
         this.closed = {};
         this.follows = null;
         this.anew = true;
+        this.textOpen = false;
         this.decided = [];
         this.picked = null;
         this.general = false;
@@ -905,6 +921,7 @@ export default class HeelrReview extends View {
       // An older heelr lists no rounds.
       if (this.diff) this.rounds = this.diff.rounds ?? [];
       if (this.diff) this.about(this.diff);
+      this.readBrief(where, cx);
       this.opened = openedLayout(this.opened, this.diff);
       this.drag = dragAfter(this.drag, before, this.diff);
       this.error = parsed.ok === false ? parsed.error : null;
@@ -915,6 +932,38 @@ export default class HeelrReview extends View {
       // A list being sent stays the one you pressed the button of.
       if (this.finish && adopt && this.diff && !this.sending)
         this.finish = this.diff.finish;
+      cx.notify();
+    });
+  }
+
+  /**
+   * Reads the brief of the run on screen where its space lives, once for each brief, or `again`.
+   * @param {Where} where
+   * @param {Context} cx
+   * @param {boolean} [again]
+   */
+  readBrief(where, cx, again = false) {
+    const brief = this.diff?.brief;
+    const { space } = where;
+    if (!brief || !space) return;
+    const key = JSON.stringify([where, brief]);
+    if (this.brief?.key === key && !again) return;
+    /** @type {NonNullable<typeof this.brief>} */
+    const asked = { key, read: null };
+    this.brief = asked;
+    cx.spawn(async (cx) => {
+      const { result, failure } = await this.heelr(
+        where,
+        briefArgs(space, brief.path),
+      );
+      // It's made ready to draw here, because a long one can take the 50 ms a render has.
+      // The app stops a task that runs over its time, and this is then what the page says.
+      asked.read = { error: "it takes too long to draw" };
+      asked.read = !result
+        ? { error: `couldn't run heelr: ${failure?.message ?? failure}` }
+        : result.code === 0
+          ? parseBrief(result.stdout)
+          : { error: result.stderr.trim() };
       cx.notify();
     });
   }
@@ -1797,6 +1846,19 @@ export default class HeelrReview extends View {
    */
   tellRead(cx) {
     const where = target(props(), spaces());
+    const front = /** @type {ScrollHandle} */ (this.front);
+    const at = {
+      offset: front.offset().y,
+      viewport: front.viewport_size().height,
+    };
+    if (this.diff && this.fronted && this.describedTall && !this.sending) {
+      const on = frontRowsOn(this.heights, this.describedTall, at);
+      const keys = this.rows.slice(...on).map(({ key }) => key);
+      for (const [id, answer] of answersOn(this.diff, keys, this.told)) {
+        this.told.set(id, answer);
+        this.seen.set(id, answer);
+      }
+    }
     if (!where || this.seen.size === 0 || this.sending) return;
     const seen = [...this.seen];
     this.seen.clear();
@@ -2905,7 +2967,9 @@ export default class HeelrReview extends View {
         key: `parts|${key}`,
         height: detailHeight(body),
         draw: () => {
-          if (thread.unopened) this.seen.set(id, lastAnswer(thread));
+          // The overview draws each of its rows, and `tellRead` finds those on screen.
+          if (thread.unopened && !this.fronted)
+            this.seen.set(id, lastAnswer(thread));
           return this.boxRow(
             `parts|${key}`,
             detailHeight(body),
@@ -4372,24 +4436,20 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The name in the header. A pull request's title shows the overview, and a run's name opens
-   * its brief when Heelr has one.
+   * The name in the header, which shows the overview from its top, with its text unfolded.
    * @param {string} name
    * @param {Theme} t
    */
   runName(name, t) {
-    const where = target(props(), spaces());
-    const brief = this.diff?.brief;
     const label = div()
       .id("review-name")
       .flex_none()
       .text_size(15)
       .font_semibold()
       .child(name);
-    const opens = (
-      /** @type {string} */ says,
-      /** @type {(event: unknown, cx: Context) => void} */ action,
-    ) =>
+    if (!this.diff) return label;
+    const says = "Show the overview";
+    return (
       label
         // The highlight is wider than the name, which stays where a plain one is.
         .px(6)
@@ -4400,27 +4460,26 @@ export default class HeelrReview extends View {
         .hover((el) => el.bg(t.hover))
         .tooltip(says)
         .accessibility_label(`${name}, ${says.toLowerCase()}`)
-        .on_click(action);
-    // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
-    if (this.diff?.pull)
-      return opens("Show the overview", (_event, cx) => {
-        if (!(this.finish && this.sending)) this.show(null, cx);
-      })
-        .max_w_full()
-        .min_w(0)
-        .truncate();
-    if (!where || !brief) return label;
-    return opens("Show the brief", () =>
-      openOverlay(briefOverlay(where, brief)),
+        .on_click((_event, cx) => {
+          if (this.finish && this.sending) return;
+          const where = target(props(), spaces());
+          const failed = this.brief?.read && "error" in this.brief.read;
+          if (where && failed) this.readBrief(where, cx, true);
+          this.textOpen = true;
+          this.show(null, cx);
+        })
+        // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
+        .when(!!this.diff.pull, (el) => el.max_w_full().min_w(0).truncate())
     );
   }
 
   /**
-   * What the overview shows above the comments, made once for each description. That's as the
-   * diff arrives, because a long one can take the 50 ms a render has.
+   * What the overview shows above the comments. A description is made ready once, as the diff
+   * arrives, because a long one can take the 50 ms a render has.
    * @param {import("../types/heelr").ReviewDiff} diff
    */
   about(diff) {
+    if (!diff.pull) return briefShown(diff.brief, this.brief?.read ?? null);
     const from = diff.description;
     // A heelr older than descriptions prints no such field.
     if (typeof from !== "string") return descriptionOf(diff);
@@ -4450,8 +4509,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The overview of a pull request: its description, then the comments. They scroll as one page,
-   * outside the list of rows, because a row there can't hear a click on a link.
+   * The overview: a description or a brief, then the comments. They scroll as one page, outside
+   * the list of rows, because a row there can't hear a click on a link.
    * @param {NonNullable<ReturnType<typeof descriptionOf>>} shown
    * @param {Line[]} rows
    * @param {number} round
@@ -4460,6 +4519,9 @@ export default class HeelrReview extends View {
   overview(shown, rows, round, t) {
     const mark = this.docMark;
     this.docMark = null;
+    const { most, button } = foldOf(this.textTall, this.textOpen === true);
+    const text = (/** @type {string} */ says) =>
+      div().whitespace_normal().text_color(t.muted).child(says);
     return div()
       .id("review-overview")
       .size_full()
@@ -4478,16 +4540,43 @@ export default class HeelrReview extends View {
               this.reveal ??= this.frontAt;
             cx.notify();
           })
+          .flex()
+          .flex_col()
+          .gap(8)
+          .children(
+            shown.heading ? [div().font_semibold().child(shown.heading)] : [],
+          )
+          .children("line" in shown && shown.line ? [text(shown.line)] : [])
           .child(
             "says" in shown
-              ? div().text_color(t.muted).child(shown.says)
-              : TextView.markdown(`description-${round}`, shown.markdown)
-                  .selectable(true)
-                  .raw_html(false)
-                  .on_link_click((url, cx) => {
-                    this.linked = { ...linkAsked(url), round };
-                    cx.notify();
-                  }),
+              ? text(shown.says)
+              : div()
+                  .overflow_hidden()
+                  .when(most !== null, (el) => el.max_h(most ?? 0))
+                  .child(
+                    div()
+                      .id("review-text")
+                      .on_size_change((box, cx) => {
+                        this.textTall = box.height / zoomOf();
+                        cx.notify();
+                      })
+                      .child(
+                        TextView.markdown(`overview-${round}`, shown.markdown)
+                          .selectable(true)
+                          .raw_html(false)
+                          .on_link_click((url, cx) => {
+                            this.linked = { ...linkAsked(url), round };
+                            cx.notify();
+                          }),
+                      ),
+                  ),
+          )
+          .when(!("says" in shown) && button !== null, (el) =>
+            el.child(
+              h_flex().child(
+                this.push(button ?? "", t, (_event, cx) => this.fold(cx)),
+              ),
+            ),
           ),
       )
       .when(mark !== null, (el) =>
@@ -4510,6 +4599,17 @@ export default class HeelrReview extends View {
             .child(row.draw()),
         ),
       );
+  }
+
+  /**
+   * Unfolds the text over the comments where it is, or folds it and shows its top.
+   * @param {Context} cx
+   */
+  fold(cx) {
+    this.textOpen = !this.textOpen;
+    this.frontAt = null;
+    if (!this.textOpen) this.reveal = { row: 0, at: "top" };
+    cx.notify();
   }
 
   // The clicked link whose bar is on screen, or null.

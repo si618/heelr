@@ -4,6 +4,7 @@ import Prism from "./prism.js";
 
 // The types of what `heelr review diff --json` prints, which `just types` writes from the
 // CLI's own. They're read by `just typecheck` alone: the installed mod has no such file.
+/** @typedef {import("../types/heelr").RunBrief} RunBrief */
 /** @typedef {import("../types/heelr").ReviewDiff} ReviewDiff */
 /** @typedef {import("../types/heelr").DiffFile} DiffFile */
 /** @typedef {import("../types/heelr").DiffRow} DiffRow */
@@ -1610,10 +1611,16 @@ export function receiptCloses({ result }, diff) {
 }
 
 /**
+ * What the overview shows above the comments: Markdown that's safe to draw, or a line that says
+ * why there's none. A run's brief has a heading, and a line under it.
+ * @typedef {{ heading?: string } & ({ markdown: string, line?: string } | { says: string })} Above
+ */
+
+/**
  * What the overview shows above the comments: a pull request's description as Markdown that's
  * safe to draw, or a line that says why there's none. Null for a run.
  * @param {ReviewDiff} diff
- * @returns {{ markdown: string } | { says: string } | null}
+ * @returns {Above | null}
  */
 export function descriptionOf({ pull, description, round, rounds }) {
   if (!pull) return null;
@@ -1627,6 +1634,82 @@ export function descriptionOf({ pull, description, round, rounds }) {
       ? "Heelr hasn't read the description yet. To read it, open the pull request's link again"
       : "Heelr kept no description for this round",
   };
+}
+
+/** The schema of `heelr state --json` this mod reads. */
+export const STATE_SCHEMA = 1;
+
+/**
+ * The arguments that print a run's brief, by the path the review's diff gave.
+ * @param {string} space
+ * @param {string} path
+ */
+export const briefArgs = (space, path) => [
+  "state",
+  "--file",
+  path,
+  "--json",
+  "--space",
+  space,
+];
+
+/** A brief as it's drawn, and what part of it that is, or why it can't be read. */
+/** @typedef {{ markdown: string, cut: string | null } | { error: string }} BriefText */
+
+/**
+ * Reads a brief as `heelr state --file` printed it.
+ * @param {string} stdout
+ * @returns {BriefText}
+ */
+export function parseBrief(stdout) {
+  /** @type {import("../types/heelr").StateFile} */
+  let file;
+  try {
+    file = JSON.parse(stdout);
+  } catch {
+    return { error: "heelr printed something that isn't JSON" };
+  }
+  return file?.schema === STATE_SCHEMA && typeof file.text === "string"
+    ? { markdown: markdownShown(file.text), cut: file.cut ?? null }
+    : {
+        error: `this mod reads state schema ${STATE_SCHEMA}, and heelr printed schema ${file?.schema}`,
+      };
+}
+
+/**
+ * What the overview of a run shows above its threads: its brief under a line that says when the
+ * run started, because what it was sent after that isn't there, or why there's none.
+ * @param {RunBrief | null | undefined} brief
+ * @param {BriefText | null} read Null until heelr has printed it.
+ * @returns {Above}
+ */
+export function briefShown(brief, read) {
+  const heading = "Brief";
+  if (!brief) return { heading, says: "Heelr kept no brief for this round" };
+  if (!read) return { heading, says: "Loading the brief" };
+  if ("error" in read)
+    return { heading, says: `Heelr couldn't read the brief: ${read.error}` };
+  const at = brief.started
+    ? ` at ${new Date(brief.started).toISOString().slice(0, 16).replace("T", " ")} UTC`
+    : "";
+  const cut = read.cut ? ` This is ${read.cut}.` : "";
+  const line = `The run started with this${at}. What it was sent later isn't here.${cut}`;
+  return { heading, line, markdown: read.markdown };
+}
+
+/** How high a folded text is, in pixels: about 12 lines. */
+export const FOLDED = 264;
+
+/**
+ * How a text over the overview's comments is drawn: at most `most` pixels high, with a button
+ * under it. One that's only a little higher than the fold shows whole, with no button.
+ * @param {number} tall How high the whole text is, or 0 until it's laid out.
+ * @param {boolean} open Whether you unfolded it.
+ */
+export function foldOf(tall, open) {
+  if (tall > 0 && tall <= FOLDED * 1.25) return { most: null, button: null };
+  if (open) return { most: null, button: tall > 0 ? "Show less" : null };
+  return { most: FOLDED, button: tall > 0 ? "Show all" : null };
 }
 
 // A link's label as one text for each way to write it: any case, and across lines of a quote.
@@ -4611,6 +4694,38 @@ export function frontRowAt(heights, above, offset) {
 }
 
 /**
+ * The rows of the overview that are on screen, in part or whole: the first, and the one after
+ * the last.
+ * @param {number[]} heights
+ * @param {number} above As [`frontRowAt`] has it.
+ * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
+ * @returns {[number, number]}
+ */
+export function frontRowsOn(heights, above, { offset, viewport }) {
+  let bottom = above;
+  const ends = heights.map((height) => (bottom += height));
+  const from = ends.filter((end) => end <= offset).length;
+  const to = ends.filter((end, row) => end - heights[row] < offset + viewport);
+  return [from, to.length];
+}
+
+/**
+ * The answers you've now read on the overview: those of the open boxes on screen, with when each
+ * was made, without the ones in `told`.
+ * @param {ReviewDiff} diff
+ * @param {string[]} keys The keys of the rows on screen.
+ * @param {Map<string, number>} told
+ * @returns {[string, number][]}
+ */
+export const answersOn = (diff, keys, told) =>
+  diff.threads
+    .filter(({ id }) => keys.includes(`parts|${noteKey(null, id)}`))
+    .filter(
+      (thread) => thread.unopened && told.get(thread.id) !== lastAnswer(thread),
+    )
+    .map((thread) => [thread.id, lastAnswer(thread)]);
+
+/**
  * Where to put the mark that shows a row of the overview, a third of the way down, or its top.
  * It counts the page's height from its rows, because the app's own is from before a box opened.
  * @param {{ row: number, at: "top" | "center" }} reveal
@@ -5011,8 +5126,6 @@ export function composerLine(mode, label, place, stale = false, pull = null) {
 // and 4.5 to 1 on the accent in each theme the app ships.
 export const KEY_OPACITY = { solid: 0.7, accent: 0.85 };
 
-/** @typedef {import("../types/heelr").RunBrief} RunBrief */
-
 /** A dialog of `heelr-menu`, as the app's `openOverlay` takes it. @param {Record<string, unknown>} props */
 const dialog = (props) => ({
   mod: "heelr-menu",
@@ -5022,14 +5135,6 @@ const dialog = (props) => ({
   height: 1,
   frame: /** @type {const} */ ("none"),
 });
-
-/**
- * The dialog that shows a run's brief, which it reads where the space lives.
- * @param {{ space: string | null, machine: string | null }} where
- * @param {RunBrief} brief
- */
-export const briefOverlay = ({ space, machine }, brief) =>
-  dialog({ view: "brief", space, machine, ...brief });
 
 /** Heelr Help, at its keys. @param {{ machine: string | null } | null} where @param {Pull} [pull] */
 export const helpOverlay = (where, pull) =>

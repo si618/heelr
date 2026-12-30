@@ -59,6 +59,7 @@ Run `demo` and `wait`, then click `review` on `alpha`.
 - [ ] `a` on `F3`, type a question, `Ctrl+Enter`: the thread waits, then shows the fake agent's apology.
 - [ ] Drag over three lines of `alpha.txt`, type, and `Ctrl+Enter`: a comment stands under the last line, and in the list.
 - [ ] `Finish review` lists `F2` and the comment under `For the worker`, and `F3` under `Not included`. Close it with `Esc`, and open it again.
+- [ ] A click on the run's name shows `Overview`, with the run's brief under `Brief`, and the findings and comments under that.
 - [ ] `Ctrl+Enter` sends. The pane shows round 3 by itself, `wait` says `ready`, and `F2` and the comment are settled.
 
 ## 3. Decisions the drover records, and an approval
@@ -109,8 +110,9 @@ Use `lab-1`, and take a shot after each command.
 
 - [ ] **Several spaces:** with the demo and two labs, the popup and Space Station list each space, what waits first. A click on one shows it.
 - [ ] **A very large change:** `lab $F lab-2 --files 400 --lines 250`, then open its review. It draws within 3 seconds, `wheel` and `j` don't lag, and the filter narrows the list.
+- [ ] **Briefs:** `lab $F short`, `lab $F long --sections 40`, and `lab $F none --no-brief`. In `long`, `Overview` in the list shows the brief folded, and `Show all` and the run's name unfold it. `n`, `p`, and a click on a comment in the list go to each comment, folded or not. `short` has no button, and `none` says that Heelr kept no brief.
 - [ ] **New Space:** make `$F/work/fresh`, type its path in `Folder`, and press `Ctrl+Enter`. The space shows with a drover, and the dialog closes by itself.
-- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. A click on its title shows `Overview`, with the description over `No comments yet`, and no image. A click on a link in it shows the address under the header, and `links` prints it only after `Open in browser`. `the script` has no such button. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
+- [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. A click on its title shows `Overview`, with the description unfolded over `No comments yet`, and no image. `pr $F --sections 12` opens `https://github.com/contoso/docs/pull/2`, whose long description is folded when `Overview` in the list opens it first. A click on a link in it shows the address under the header, and `links` prints it only after `Open in browser`. `the script` has no such button. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
 
 **Can't be tested here:** a pull request's review on GitHub. The words of a real agent, and how long one takes, need a model.
 

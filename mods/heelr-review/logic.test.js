@@ -70,7 +70,9 @@ import {
   staleSuggestion,
   composerLine,
   KEY_OPACITY,
-  briefOverlay,
+  answersOn,
+  briefArgs,
+  briefShown,
   helpOverlay,
   dragEnd,
   dragPlace,
@@ -115,6 +117,7 @@ import {
   outside,
   ownNote,
   overran,
+  parseBrief,
   parseDiff,
   placeLabel,
   placeOfFile,
@@ -134,7 +137,10 @@ import {
   ranOut,
   reveal,
   frontMark,
+  foldOf,
+  FOLDED,
   frontRowAt,
+  frontRowsOn,
   rowAtOffset,
   samePlace,
   scrollTo,
@@ -1605,6 +1611,36 @@ test("frontMark shows a row a third of the way down, and the foot of a page that
   assert.equal(mark(0, "center"), 200);
   assert.equal(mark(2, "top"), 800 + 600 - DOCUMENT_MARK);
   assert.equal(mark(3, "top"), 1600 - DOCUMENT_MARK);
+});
+
+test("frontRowsOn is the rows on screen, those cut off at its edges too", () => {
+  const heights = [100, 100, 100, 100];
+  const on = (/** @type {number} */ offset) =>
+    frontRowsOn(heights, 300, { offset, viewport: 200 });
+
+  assert.deepEqual(on(0), [0, 0]);
+  assert.deepEqual(on(100), [0, 0]);
+  assert.deepEqual(on(101), [0, 1]);
+  assert.deepEqual(on(400), [1, 3]);
+  assert.deepEqual(on(450), [1, 4]);
+  assert.deepEqual(on(900), [4, 4]);
+});
+
+test("answersOn is the new answers of the open boxes on screen, each once", () => {
+  const said = [{ who: "worker", at: 9, text: "done" }];
+  const threads = [
+    thread("F1", { unopened: true, said }),
+    thread("F2", { said }),
+    thread("F3", { unopened: true, said }),
+  ];
+  const keys = ["F1", "F2"].map((id) => `parts|${noteKey(null, id)}`);
+  const on = (/** @type {[string, number][]} */ ...told) =>
+    answersOn(diff([], threads), keys, new Map(told));
+
+  assert.deepEqual(on(), [["F1", 9]]);
+  assert.deepEqual(on(["F1", 9]), []);
+  assert.deepEqual(on(["F1", 4]), [["F1", 9]]);
+  assert.deepEqual(answersOn(diff([], threads), [], new Map()), []);
 });
 
 test("rowAtOffset is the row that holds an offset, and the last row past the end", () => {
@@ -5831,22 +5867,6 @@ test("KEY_OPACITY keeps a key readable on each fill, in the app's own themes", (
   assert.equal(MENU_KEY_OPACITY, KEY_OPACITY.accent);
 });
 
-test("briefOverlay opens the brief of the review's run on the space's machine", () => {
-  const brief = {
-    run: "fix-anchors",
-    path: "briefs/fix-anchors.md",
-    started: 7,
-  };
-
-  const spec = briefOverlay({ space: "sp1", machine: "ada" }, brief);
-
-  assert.deepEqual(spec, {
-    ...{ mod: "heelr-menu", kind: "dialog", frame: "none" },
-    ...{ width: 1, height: 1 },
-    props: { view: "brief", space: "sp1", machine: "ada", ...brief },
-  });
-});
-
 test("helpOverlay opens Heelr Help at its keys, in a review of no space too", () => {
   const here = helpOverlay({ machine: "ada" });
   const nowhere = helpOverlay(null);
@@ -6566,6 +6586,79 @@ test("descriptionOf takes the answer of a heelr that gives no description", () =
 
   assert.match(descriptionOf(older).says, /open the pull request's link/);
   assert.equal(descriptionOf({ ...older, pull: null }), null);
+});
+
+test("briefArgs asks for the brief in the review's space", () => {
+  assert.deepEqual(briefArgs("sp1", "briefs/a.md"), [
+    ...["state", "--file", "briefs/a.md", "--json", "--space", "sp1"],
+  ]);
+});
+
+test("parseBrief makes the brief safe to draw, and says why it can't read it", () => {
+  const file = { schema: 1, text: "Do `<run>` ![a](u)", cut: "the start" };
+  const { cut: _, ...whole } = file;
+  const read = (/** @type {unknown} */ printed) =>
+    parseBrief(JSON.stringify(printed));
+
+  assert.deepEqual(read(file), {
+    markdown: "Do `<run>` !\u2060[a](u)",
+    cut: "the start",
+  });
+  assert.equal(read(whole).cut, null);
+  assert.deepEqual(parseBrief("no"), {
+    error: "heelr printed something that isn't JSON",
+  });
+  assert.match(read({ ...file, schema: 2 }).error, /printed schema 2$/);
+  assert.match(read({ schema: 1 }).error, /reads state schema 1/);
+});
+
+test("briefShown gives the brief under when the run started with it", () => {
+  const brief = { run: "a", path: "briefs/a.md", started: null };
+  const started = Date.UTC(2026, 11, 26, 4, 5, 6);
+  const later = "What it was sent later isn't here.";
+
+  const shown = briefShown({ ...brief, started }, { markdown: "x", cut: null });
+  const cut = briefShown(brief, { markdown: "x", cut: "the first 256 KiB" });
+
+  assert.deepEqual(shown, {
+    heading: "Brief",
+    line: `The run started with this at 2026-12-26 04:05 UTC. ${later}`,
+    markdown: "x",
+  });
+  assert.equal(
+    cut.line,
+    `The run started with this. ${later} This is the first 256 KiB.`,
+  );
+});
+
+test("briefShown says when there's no brief, and when it's loading or can't be read", () => {
+  const brief = { run: "a", path: "briefs/a.md", started: 7 };
+  const says = (/** @type {any[]} */ ...of) => briefShown(of[0], of[1]).says;
+
+  assert.equal(says(null, null), "Heelr kept no brief for this round");
+  assert.equal(says(null, { error: "x" }), says(undefined, null));
+  assert.equal(says(brief, null), "Loading the brief");
+  assert.equal(
+    says(brief, { error: "it's gone" }),
+    "Heelr couldn't read the brief: it's gone",
+  );
+});
+
+test("foldOf cuts a long text until you unfold it, and leaves a short one whole", () => {
+  const whole = { most: null, button: null };
+
+  assert.deepEqual(foldOf(100, false), whole);
+  assert.deepEqual(foldOf(FOLDED * 1.25, true), whole);
+  assert.deepEqual(foldOf(FOLDED * 1.25 + 1, false), {
+    most: FOLDED,
+    button: "Show all",
+  });
+  assert.deepEqual(foldOf(5000, true), { most: null, button: "Show less" });
+});
+
+test("foldOf shows no button before the text is laid out", () => {
+  assert.deepEqual(foldOf(0, false), { most: FOLDED, button: null });
+  assert.deepEqual(foldOf(0, true), { most: null, button: null });
 });
 
 test("markdownShown leaves no image, and keeps where each one is from as a link", () => {
