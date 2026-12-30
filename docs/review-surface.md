@@ -25,7 +25,7 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - **A name too long for it is cut in its middle,** as `ledger-…test.rs`, so its start and its end both show. A hover on a row shows its whole path.
   - **A drag of its edge** makes it from 150 to 520 pixels wide, until a round brings names of another width.
 - **The icon right of the filter hides the list on the left,** and `h` does too, so the diff takes the pane's whole width. The icon is then at the left of the file's header, and brings the list back at the width it had. Built on 2026-12-23.
-  - **Every key and button works while it's hidden.** `Auto` measures the new width, so hiding the list can split the diff. The line at the top of the page stays there when the lines wrap again.
+  - **Every key and button works while it's hidden.** `Auto` measures the new width, so hiding the list can split the diff. The line at the top of the page stays there when the lines wrap again. So do the comments on `Overview`, from 2026-12-30.
   - **A filter keeps its text,** and has it when the list is back. `j`, `k`, and `v` go only to the files it keeps while the list shows, and to every file while the list is hidden. Until 2026-12-28 they went to every file.
   - **The header still says what's left to decide.** How many files are viewed shows only in the list.
   - **It lasts while the pane is open,** and the next pane shows the list. To keep it, the mod would store it in the app's storage, as it does the viewed marks, under one key for every review.

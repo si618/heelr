@@ -11,12 +11,6 @@
 #
 # Within now, next, and later, the order here is the planned order.
 
-- id: brief-on-overview
-  title: A run's brief shows on Overview, at the top of its review
-  why: The brief opens in a dialog over the review, so you read it another way from a pull request's description.
-  when: now
-  done-when: Overview starts with the run's brief, the run's name in the header goes there, and a long brief or description is folded.
-
 - id: round-commits
   title: A review shows the commits in each round
   why: A diff alone doesn't say which commit made a change, or what its author said about it.
@@ -266,4 +260,11 @@
   why: You need to know what a change is for before you read its diff.
   when: done
   done-when: Opening a pull request from its link shows its description on Overview.
+  finished: 2026-12-30
+
+- id: brief-on-overview
+  title: A run's brief shows on Overview, at the top of its review
+  why: The brief opened in a dialog over the review, so you read it another way from a pull request's description.
+  when: done
+  done-when: Overview starts with the run's brief, the run's name in the header goes there, and a long brief or description is folded.
   finished: 2026-12-30

@@ -137,6 +137,7 @@ import {
   ranOut,
   reveal,
   frontMark,
+  frontPlace,
   foldOf,
   FOLDED,
   frontRowAt,
@@ -1611,6 +1612,25 @@ test("frontMark shows a row a third of the way down, and the foot of a page that
   assert.equal(mark(0, "center"), 200);
   assert.equal(mark(2, "top"), 800 + 600 - DOCUMENT_MARK);
   assert.equal(mark(3, "top"), 1600 - DOCUMENT_MARK);
+});
+
+test("frontPlace holds the first row that starts on the screen", () => {
+  const place = (/** @type {number} */ offset, above = 300) =>
+    frontPlace([100, 100, 100], above, { offset, viewport: 200 });
+
+  assert.equal(place(0, 100), null);
+  assert.equal(place(100), null);
+  assert.deepEqual(place(101), { row: 0, from: 199 });
+  assert.deepEqual(place(400), { row: 1, from: 0 });
+  assert.deepEqual(place(420), { row: 2, from: 80 });
+  assert.deepEqual(place(550), { row: 2, from: -50 });
+});
+
+test("frontMark puts a row as far down the screen as it was", () => {
+  const at = { offset: 900, viewport: 200 };
+  const reveal = { row: 2, at: /** @type {const} */ ("center"), from: 80 };
+
+  assert.equal(frontMark(reveal, [150, 150, 400], 300, at), 520);
 });
 
 test("frontRowsOn is the rows on screen, those cut off at its edges too", () => {

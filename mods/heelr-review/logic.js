@@ -4726,18 +4726,40 @@ export const answersOn = (diff, keys, told) =>
     .map((thread) => [thread.id, lastAnswer(thread)]);
 
 /**
- * Where to put the mark that shows a row of the overview, a third of the way down, or its top.
- * It counts the page's height from its rows, because the app's own is from before a box opened.
- * @param {{ row: number, at: "top" | "center" }} reveal
+ * What holds your place on the overview: the first of its rows that starts on the screen, and how
+ * far down it starts. Null at the page's top, and while only the text over the rows is on screen.
  * @param {number[]} heights
  * @param {number} above As [`frontRowAt`] has it.
  * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
  */
-export function frontMark({ row, at }, heights, above, { offset, viewport }) {
+export function frontPlace(heights, above, { offset, viewport }) {
+  if (offset <= 0 || above >= offset + viewport) return null;
+  let top = above;
+  let row = 0;
+  while (top < offset && row < heights.length - 1) top += heights[row++];
+  return { row, from: top - offset };
+}
+
+/**
+ * Where to put the mark that shows a row of the overview `from` below the screen's top. The page's
+ * height is counted from its rows, because the app's own is from before a box opened.
+ * @param {{ row: number, at: "top" | "center", from?: number }} reveal
+ * @param {number[]} heights
+ * @param {number} above As [`frontRowAt`] has it.
+ * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
+ */
+export function frontMark(
+  { row, at, from },
+  heights,
+  above,
+  { offset, viewport },
+) {
   const sum = (/** @type {number[]} */ all) =>
     all.reduce((total, height) => total + height, above);
   const wanted =
-    row === 0 && at === "top" ? 0 : sum(heights.slice(0, row)) - viewport / 3;
+    row === 0 && at === "top"
+      ? 0
+      : sum(heights.slice(0, row)) - (from ?? viewport / 3);
   return markFor(wanted, { offset, viewport, content: sum(heights) });
 }
 

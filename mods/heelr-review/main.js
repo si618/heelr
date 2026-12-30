@@ -205,6 +205,7 @@ import {
   linkAsked,
   linkShown,
   frontMark,
+  frontPlace,
   foldOf,
   frontRowAt,
   frontRowsOn,
@@ -670,8 +671,11 @@ export default class HeelrReview extends View {
     this.fronted = false;
     this.describedTall = 0;
     // What the overview last scrolled to, and when: a long description grows for a few frames.
-    /** @type {{ row: number, at: "top" | "center", when: number } | null} */
+    /** @type {{ row: number, at: "top" | "center", from?: number, when: number } | null} */
     this.frontAt = null;
+    // The row that holds your place on the overview while the list is hidden or shown.
+    /** @type {{ key: string, from: number, when: number } | null} */
+    this.held = null;
     /** @type {{ from: string, shown: ReturnType<typeof descriptionOf> } | null} */
     this.described = null;
     // The brief of the run on screen, by what it was asked for with: null until it's read.
@@ -697,7 +701,7 @@ export default class HeelrReview extends View {
     /** @type {string | null} */
     this.at = null;
     // The row to scroll to at the next render, and where on the screen to put it.
-    /** @type {{ row: number, at: "top" | "center" } | null} */
+    /** @type {{ row: number, at: "top" | "center", from?: number } | null} */
     this.reveal = null;
     /** @type {number} */
     this.width = WIDTH;
@@ -1158,6 +1162,7 @@ export default class HeelrReview extends View {
     this.picked = path;
     this.general = path === null;
     this.at = null;
+    this.held = null;
     this.reveal = { row: 0, at: "top" };
     this.lay(cx);
     cx.notify();
@@ -1173,6 +1178,15 @@ export default class HeelrReview extends View {
     if (to !== null) this.show(to, cx);
   }
 
+  // How far the overview has scrolled, and how much of it is on screen.
+  frontOn() {
+    const front = /** @type {ScrollHandle} */ (this.front);
+    return {
+      offset: front.offset().y,
+      viewport: front.viewport_size().height,
+    };
+  }
+
   // The files the keys go to: those the filter keeps, or all while the list is hidden.
   listed() {
     const filter = this.hidden ? "" : this.filter.value();
@@ -1186,6 +1200,15 @@ export default class HeelrReview extends View {
   hide(cx) {
     this.hidden = !this.hidden;
     this.widens = true;
+    const place =
+      this.fronted && this.describedTall
+        ? frontPlace(this.heights, this.describedTall, this.frontOn())
+        : null;
+    this.held = place && {
+      key: this.rows[place.row].key,
+      from: place.from,
+      when: Date.now(),
+    };
     // A hidden filter can't keep the keys.
     if (this.typing === this.filter) this.handle.focus();
     cx.notify();
@@ -1846,13 +1869,8 @@ export default class HeelrReview extends View {
    */
   tellRead(cx) {
     const where = target(props(), spaces());
-    const front = /** @type {ScrollHandle} */ (this.front);
-    const at = {
-      offset: front.offset().y,
-      viewport: front.viewport_size().height,
-    };
     if (this.diff && this.fronted && this.describedTall && !this.sending) {
-      const on = frontRowsOn(this.heights, this.describedTall, at);
+      const on = frontRowsOn(this.heights, this.describedTall, this.frontOn());
       const keys = this.rows.slice(...on).map(({ key }) => key);
       for (const [id, answer] of answersOn(this.diff, keys, this.told)) {
         this.told.set(id, answer);
@@ -3825,6 +3843,7 @@ export default class HeelrReview extends View {
           if (mark !== null) {
             this.docMark = mark;
             this.frontAt = null;
+            this.held = null;
             // The mark is the second child of a document, and of the overview.
             scroll.scroll_to_item(1);
             cx.stop_propagation();
@@ -4075,6 +4094,12 @@ export default class HeelrReview extends View {
         ? -1
         : this.rows.findIndex((row) => row.key === this.want);
     if (wanted >= 0) this.reveal = { row: wanted, at: "center" };
+    // Another width gives the overview's rows other heights, over a few frames.
+    const { held } = this;
+    if (held && front && Date.now() - held.when < SETTLES_MS) {
+      const row = rows.findIndex(({ key }) => key === held.key);
+      if (row >= 0) this.reveal = { row, at: "center", from: held.from };
+    }
     // A held file has no such row until its rows arrive, so the choice is kept for then.
     if (!awaits) this.want = null;
     // The list scrolls only as far as it takes to show the row it's asked for.
@@ -4490,22 +4515,18 @@ export default class HeelrReview extends View {
 
   /**
    * Scrolls the overview to a row of its comments, a third of the way down, or to its top.
-   * @param {{ row: number, at: "top" | "center" }} reveal
+   * @param {{ row: number, at: "top" | "center", from?: number }} reveal
    */
-  showFront({ row, at }) {
-    const front = /** @type {ScrollHandle} */ (this.front);
+  showFront({ row, at, from }) {
     const when = this.frontAt?.row === row ? this.frontAt.when : Date.now();
-    this.frontAt = { row, at, when };
+    this.frontAt = { row, at, from, when };
     this.docMark = frontMark(
-      { row, at },
+      { row, at, from },
       this.heights,
       this.describedTall ?? 0,
-      {
-        offset: front.offset().y,
-        viewport: front.viewport_size().height,
-      },
+      this.frontOn(),
     );
-    front.scroll_to_item(1);
+    /** @type {ScrollHandle} */ (this.front).scroll_to_item(1);
   }
 
   /**
@@ -4608,6 +4629,7 @@ export default class HeelrReview extends View {
   fold(cx) {
     this.textOpen = !this.textOpen;
     this.frontAt = null;
+    this.held = null;
     if (!this.textOpen) this.reveal = { row: 0, at: "top" };
     cx.notify();
   }
