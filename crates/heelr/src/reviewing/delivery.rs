@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(agents_of(&launched), ["security", "adversary", "standards"]);
         for launch in launched.iter() {
             assert_eq!(launch.template, "heelr-reviewer");
-            assert_eq!(launch.cwd, Some(git::root(repo.path()).unwrap()));
+            assert_eq!(launch.cwd, Some(repo.path().to_path_buf()));
         }
         assert_eq!(
             line,

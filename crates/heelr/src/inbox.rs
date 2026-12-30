@@ -2562,10 +2562,7 @@ mod tests {
         assert_eq!(inbox.items[0].run.as_deref(), Some("fix-anchors"));
         assert_eq!(inbox.items[0].since, Some(5));
         assert_eq!(inbox.items[0].detail.as_deref(), Some("1 decision to send"));
-        assert_eq!(
-            inbox.items[0].folder,
-            Some(crate::git::root(repo.path()).unwrap())
-        );
+        assert_eq!(inbox.items[0].folder, Some(repo.path().to_path_buf()));
         assert_eq!(
             inbox.to_text(),
             "space sp1\n       not sent       run fix-anchors, since 1970-01-01 00:00 UTC: 1 decision to send"

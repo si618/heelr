@@ -10,7 +10,6 @@ use crate::decisions::Action;
 use crate::findings::Severity;
 use crate::findings::fixture::cant_tell;
 use crate::fixes::fixture::with_worker;
-use crate::git;
 use crate::reviewer::fixture::reviewed;
 use crate::submit::fixture::send;
 use crate::threads::fixture::{decide, found};
@@ -39,7 +38,7 @@ fn in_space_counts_what_waits_and_gives_when_the_first_was_said() {
 
     let expected = Unsent {
         run: "fix-anchors".to_string(),
-        folder: git::root(repo.path()).unwrap(),
+        folder: repo.path().to_path_buf(),
         since: 4,
         count: 2,
         left_unsettled: None,

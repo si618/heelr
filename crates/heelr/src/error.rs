@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use crate::hc::Role;
+use crate::stamp::Stamp;
 
 #[derive(Debug)]
 pub enum Error {
@@ -301,6 +302,8 @@ pub enum Error {
     },
     /// The space already has a live watcher.
     WatcherExists { space: String, address: String },
+    /// This `heelr` has no stamp, and the space's last watcher ran the installed one, `last`.
+    Unstamped { last: Stamp },
     /// The progress report's page has a name the watcher can't type into the drover's
     /// terminal.
     PagePath { path: PathBuf },
@@ -855,6 +858,10 @@ impl Error {
                 f,
                 "space {space} already has a watcher, in terminal {address}"
             ),
+            Self::Unstamped { last } => write!(
+                f,
+                "the last one ran an installed heelr ({last}), and this heelr isn't an installed build. Run `heelr status` with the installed heelr to start it"
+            ),
             Self::PagePath { path } => write!(
                 f,
                 "can't ask the drover to publish {}: its name holds a quote or a control character",
@@ -1151,6 +1158,7 @@ impl std::error::Error for Error {
             | Self::Settings { .. }
             | Self::CheckFailed { .. }
             | Self::WatcherExists { .. }
+            | Self::Unstamped { .. }
             | Self::PagePath { .. }
             | Self::DemoRunning { .. }
             | Self::DemoExists { .. }
