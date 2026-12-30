@@ -50,7 +50,7 @@ jobs:
           # The action sets up its own git credentials for pushing.
           persist-credentials: false
       # The tools the justfile's recipes run, so Claude can format, check, and build the site.
-      # uv is at the exact version checks.yml installs, which Renovate bumps in both.
+      # uv is at the exact version checks.yaml installs, which Renovate bumps in both.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
