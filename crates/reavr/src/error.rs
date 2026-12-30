@@ -28,11 +28,21 @@ pub enum ErrorKind {
 #[derive(Debug)]
 pub(crate) enum Repr {
     Link,
-    NotStarted { source: io::Error },
-    Refused { why: String },
-    Answer { source: serde_json::Error },
+    NotStarted {
+        source: io::Error,
+    },
+    /// The `fake` provider's folder gave no answer for the pull request.
+    Fake(String, io::Error),
+    Refused {
+        why: String,
+    },
+    Answer {
+        source: serde_json::Error,
+    },
     Branch,
-    Private { repository: String },
+    Private {
+        repository: String,
+    },
 }
 
 impl Error {
@@ -42,7 +52,7 @@ impl Error {
         match *self.0 {
             Repr::Link => ErrorKind::Link,
             Repr::NotStarted { .. } => ErrorKind::NotStarted,
-            Repr::Refused { .. } => ErrorKind::Refused,
+            Repr::Refused { .. } | Repr::Fake(..) => ErrorKind::Refused,
             Repr::Answer { .. } => ErrorKind::Answer,
             Repr::Branch => ErrorKind::Branch,
             Repr::Private { .. } => ErrorKind::Private,
@@ -56,6 +66,11 @@ impl From<Repr> for Error {
     }
 }
 
+/// Whether the message says all that `source` does: that there's no such file.
+fn is_missing(source: &io::Error) -> bool {
+    source.kind() == io::ErrorKind::NotFound
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &*self.0 {
@@ -65,6 +80,14 @@ impl fmt::Display for Error {
             Repr::NotStarted { .. } => {
                 f.write_str("can't ask GitHub for the pull request with `gh`")
             }
+            Repr::Fake(pull, source) if is_missing(source) => write!(
+                f,
+                "the stand-in for GitHub that `REAVR_FAKE` names has no pull request {pull}"
+            ),
+            Repr::Fake(pull, _) => write!(
+                f,
+                "can't read pull request {pull} from the stand-in for GitHub that `REAVR_FAKE` names"
+            ),
             Repr::Refused { why } => write!(f, "GitHub gave no pull request: {why}"),
             Repr::Answer { .. } => f.write_str("can't read what GitHub said of the pull request"),
             Repr::Branch => f.write_str("the pull request's base branch has a name git refuses, or one that hides text"),
@@ -80,8 +103,13 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match &*self.0 {
             Repr::NotStarted { source } => Some(source),
+            Repr::Fake(_, source) if !is_missing(source) => Some(source),
             Repr::Answer { source } => Some(source),
-            Repr::Link | Repr::Refused { .. } | Repr::Branch | Repr::Private { .. } => None,
+            Repr::Link
+            | Repr::Fake(..)
+            | Repr::Refused { .. }
+            | Repr::Branch
+            | Repr::Private { .. } => None,
         }
     }
 }

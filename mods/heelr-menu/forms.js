@@ -1662,7 +1662,9 @@ export function pullPage(view, t, size) {
               ),
           ],
         ),
-      ]),
+      ])
+        // With no list of sections, the card takes the dialog's whole width.
+        .max_w_full(),
     ],
   };
 }

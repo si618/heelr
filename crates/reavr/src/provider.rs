@@ -147,7 +147,7 @@ impl Provider {
     /// # Errors
     ///
     /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Refused` when
-    /// GitHub gives no pull request, and `Private` for a repository that isn't public. It's
+    /// GitHub or the `fake` provider's folder gives no pull request, and `Private` for a repository that isn't public. It's
     /// `Answer` or `Branch` for an answer that can't be used.
     pub fn pull_request(&self, link: &Link) -> Result<PullRequest, Error> {
         read(link, &self.answer(link)?)
@@ -158,7 +158,8 @@ impl Provider {
         if let Self::Fake(folder) = self {
             let (owner, name) = link.parts();
             let file = folder.join(owner).join(name).join(format!("{number}.json"));
-            return Ok(fs::read(file).map_err(|source| Repr::NotStarted { source })?);
+            let pull = format!("{repository}#{number}");
+            return Ok(fs::read(file).map_err(|source| Repr::Fake(pull, source))?);
         }
         let output = Command::new("gh")
             .args(["api", "--method", "GET", "--hostname", "github.com"])
@@ -347,6 +348,28 @@ mod tests {
             "can't read what GitHub said of the pull request"
         );
         assert!(std::error::Error::source(&error).is_some_and(|it| it.is::<serde_json::Error>()));
+    }
+
+    #[test]
+    fn pull_request_says_when_the_stand_in_has_none_or_cant_be_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let fake = Provider::Fake(folder.path().into());
+
+        let missing = fake.pull_request(&link()).unwrap_err();
+        fs::create_dir_all(folder.path().join("contoso/site/1.json")).unwrap();
+        let unread = fake.pull_request(&link()).unwrap_err();
+
+        assert_eq!(missing.kind(), ErrorKind::Refused);
+        assert_eq!(
+            missing.to_string(),
+            "the stand-in for GitHub that `REAVR_FAKE` names has no pull request contoso/site#1"
+        );
+        assert!(std::error::Error::source(&missing).is_none());
+        assert_eq!(
+            unread.to_string(),
+            "can't read pull request contoso/site#1 from the stand-in for GitHub that `REAVR_FAKE` names"
+        );
+        assert!(std::error::Error::source(&unread).is_some());
     }
 
     #[test]
