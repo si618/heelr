@@ -80,7 +80,7 @@ A reviewer that works alone reports false findings. So a round's findings go to 
 - **To the engineer, in the review.** Every thread a reviewer wrote is in the review when the engineer opens it, marked as the reviewer's, with its verdict and the worker's answer. The engineer decides each with `Fix it` or `Leave it`, or asks about it: [Decisions as built](#decisions-as-built).
 - **It stops at one clean round, or after three.** A clean round is one that its reviewers read in full, with no confirmed finding of `should` or `must`. A run whose third round still has one stops, and its inbox item says so. The engineer's `Fix it` on a finding, then `heelr review send`, starts the count again.
 - **Both numbers are settings.** `review.clean_rounds` is how many clean rounds in a row end the review, and `review.rounds` is how many in a row can have findings to fix before it stops. `2` and `5` are the Elephant-Goldfish Model's numbers. A second clean round is for fresh reviewers to read the same code again, and costs a whole round. Each reviewer gets the whole change from the base again, whatever it read before.
-- **In a PR review, no reviewer runs yet.** `heelr pr review` opens any public GitHub pull request in Reavr's own place, with no space and only your own notes: [Pull requests](pull-requests.md). [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) plans the rest.
+- **In a PR review, no reviewer runs yet.** `heelr pr review` opens any public GitHub pull request in Reavr's own place, with no space and only your own comments: [Pull requests](pull-requests.md). [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) plans the rest.
 
 ### Settings
 
@@ -398,7 +398,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 `heelr review comment --body "..."` adds a comment of the engineer's on a round. It goes when they finish the review.
 
 - **It asks for a fix unless it says otherwise.** `--leave` asks for no change, and `--kind "..."` with it names what not to raise again in the run.
-- **The place decides what the comment is on.** `--file` with `--line` is a line, and `--end-line` makes it a range. `--file` alone is the file. With neither, it's the whole change.
+- **The place decides what the comment is on.** `--file` with `--line` is a line, and `--end-line` makes it a range. `--file` alone is the file. With neither, it's on the pane's `Overview` page.
 - **`--old` counts the line in the commit the diff compares with,** for a line the change removed. That's `base` in `heelr review diff --json`: the review's base, or the commit the run last merged, as [Rounds](#rounds) says. After a merge the comment records that commit as `old_commit`, and the worker reads its name with the line. Without `--old`, the line is counted in the round's snapshot.
 - **Heelr reads the code, as it does for a finding.** A line its side's commit doesn't hold is refused. A comment on a file needs the snapshot or the commit the diff compares with to hold it, so a file the change removed can have one. A folder is refused.
 - **Ids count across the review:** `C1`, `C2`, and so on, apart from the findings' ids.
@@ -409,9 +409,9 @@ The watcher prints a line for each thing it does, and about half of them are in 
 
 ## Asking as built
 
-`heelr review ask` asks the run's worker a question now, while the review stays open. `--on <id>` asks in a thread. Without it, the question starts a thread of its own on the place it names, or on the whole change.
+`heelr review ask` asks the run's worker a question now, while the review stays open. `--on <id>` asks in a thread. Without it, the question starts a thread of its own on the place it names, or on `Overview`.
 
-- **An empty question in a thread sends "Explain it, and suggest a fix."** On a place, or on the whole change, it needs words.
+- **An empty question in a thread sends "Explain it, and suggest a fix."** On a place, or on `Overview`, it needs words.
 - **The worker reads a file.** Heelr writes the thread with its code to `reviews/<worktree>.ask-<id>.md`, and sends the worker one line that names `heelr review read --ask <id>`.
 - **No answer changes code.** The file says to reply `--answered`, or `--will-change` with the change it suggests, and to change nothing. The engineer's `Fix it` then asks for the latest suggestion.
 - **A question leaves a decision as it was,** and the worker's file leaves out one that hasn't gone. A thread can hold a decision to send and a question with no answer.
@@ -476,7 +476,7 @@ One line says what's done, what's left, and whose turn it is. `reviewing/standin
 
 `heelr review finish` prints what finishing the review would do. `heelr review diff --json` holds the same list in `finish`.
 
-- **A group is a destination.** In a run's review, `For the worker` has each decision and comment to send. In a pull request's, `Your notes` has each, and only the engineer sees them. `Not included` has each thread to decide, each question or fix with no answer yet, and each answer the engineer hasn't opened, with why. Since 2026-12-26 it also has each thread the drover left with `--passed-on`, with the words it quoted, until the engineer decides it in the review.
+- **A group is a destination.** In a run's review, `For the worker` has each decision and comment to send. In a pull request's, `Your comments` has each, and only the engineer sees them. `Not included` has each thread to decide, each question or fix with no answer yet, and each answer the engineer hasn't opened, with why. Since 2026-12-26 it also has each thread the drover left with `--passed-on`, with the words it quoted, until the engineer decides it in the review.
 - **One button fits the list.** With a fix to send it's `Send 2 fixes`, which is `heelr review send`. With none it's `Approve round 4`, which is `heelr review approve`. A round that's approved, with nothing new to send, has none, and neither does a pull request's round, where nothing is posted.
 - **It warns of what isn't over, and a warning refuses nothing.** `warnings` has a sentence for the reviewers that still read, one for the findings not verified yet, one for those a verifier couldn't tell on, one for those confirmed and not decided, and one for the threads the drover left with `--passed-on`. `heelr review finish` prints them over the last lines, and the pane draws them over the button. The stamp leaves them out, so a reviewer that finishes doesn't refuse an approval. Built on 2026-12-24 for [heelr#222](https://github.com/si618/heelr/issues/222).
 - **It says what the worker still has to do.** While the worker owes a change, the approving button has it in `owed`, such as `the worker still has F14 to fix`. `heelr review finish` prints that over the last line, which then has `--anyway`. The stamp leaves it out, because `heelr review approve` asks again. Built on 2026-12-27.

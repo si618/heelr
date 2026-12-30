@@ -1,5 +1,5 @@
 //! A question the engineer asks about a round while they read it: on a line, a file, or the
-//! whole change, or in a thread. `heelr review ask` sends it to the run's worker at once, so
+//! overview, or in a thread. `heelr review ask` sends it to the run's worker at once, so
 //! no submission sends it. Heelr writes the question to a file, and sends the worker one line
 //! that names `heelr review read --ask <id>`, which prints the file. The worker answers with
 //! `heelr review reply`, and changes no code for it.
@@ -63,7 +63,7 @@ impl Asked {
 }
 
 /// Asks the worker a question: in the thread `on`, or at the place `said` names. With no
-/// words, it asks for an explanation and a fix, unless it's about the whole change. It goes to
+/// words, it asks for an explanation and a fix, unless it's on the overview. It goes to
 /// the worker of the run last delivered in the worktree, and a worker that has stopped is
 /// started again. A worker that can't be reached leaves nothing recorded, and so does a
 /// worktree no run was delivered in.

@@ -7,14 +7,14 @@ What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Re
 ## Opening one
 
 1. **`heelr` reads the link itself.** It takes `https://github.com/<owner>/<repository>/pull/<number>`, with or without a page of the pull request after it, and refuses any other. Letter case makes no difference to which pull request it is.
-2. **`gh api` gives what git can't:** the title, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
+2. **`gh api` gives what git can't:** the title, the description, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
 3. **Reavr's own clone holds the commits.** The first pull request of a repository makes it, and each later one uses it. When the command runs in a clone of yours, or a live terminal is in one, Reavr's [starts from it](#starting-from-a-clone-of-yours). Otherwise the first fetch downloads the whole history, and prints nothing while it runs.
 4. **Git fetches the change** into `refs/heelr/reavr/<key>/` in that clone.
 5. **The review engine starts round 1,** from where the pull request left its base branch to its latest commit.
 
-Run it again after a push, or a force-push, and it opens a new round with a base of its own. Notes and viewed marks carry over as they do in a run. When nothing changed, it says so. A pull request that's merged, or whose branch was deleted, opens too, because GitHub keeps `refs/pull/<number>/head`. When a merged one's base branch was deleted, `heelr` fetches the commit GitHub names as its base.
+Run it again after a push, or a force-push, and it opens a new round with a base of its own. Comments and viewed marks carry over as they do in a run. When nothing changed, it says so. A pull request that's merged, or whose branch was deleted, opens too, because GitHub keeps `refs/pull/<number>/head`. When a merged one's base branch was deleted, `heelr` fetches the commit GitHub names as its base.
 
-If you delete the checkout or the clone, the next `heelr pr review` makes it again, and the review goes on with your notes. When the new clone lacks a commit of an earlier round, as it can after a force-push, a new review starts instead.
+If you delete the checkout or the clone, the next `heelr pr review` makes it again, and the review goes on with your comments. When the new clone lacks a commit of an earlier round, as it can after a force-push, a new review starts instead.
 
 Two commands at once for one repository take turns, and commands for different repositories don't wait for each other after GitHub has answered.
 
@@ -43,21 +43,33 @@ Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab
 The tabs are in a Herdr space named `Reavr`, which the first review makes. It has no drover and no terminal: Heelr closes the one the app starts in it. So `heelr status --all` and `heelr inbox --all` don't list it. The panel says it holds pull requests to review, and its label opens no menu, so nothing offers to start a drover there.
 
 - **It's found by its id, and never by its name.** The app's shared values keep the id and each review's tab as `heelr-reavr`, so a space of your own named `Reavr` is left alone.
-- **When you've closed it, or its record can't be read,** the next review makes another. Your notes and viewed marks are kept, because neither is in the space. After a lost record, the old space stays until you close it.
+- **When you've closed it, or its record can't be read,** the next review makes another. Your comments and viewed marks are kept, because neither is in the space. After a lost record, the old space stays until you close it.
 
 ### What the pane shows
 
 The [review pane](review-surface.md) is the one a run has, with the same three layouts, viewed marks, rounds, and filter. `diff.pull` alone decides what differs, in `heelr-review`'s `logic.js`.
 
 - **The header** has the title, then the repository and number, the author, the branches, and `from a fork` for one. `Open on GitHub` opens it in your browser, at the address `heelr` writes from the link's parts.
-- **Your notes** take the place of comments: `Add note`, `Save note`, `Edit`, and `Remove`. `Fix it`, `Leave it`, and `Ask` need a worker, so neither they nor their keys are there, and Help leaves them out.
-- **`Finish review`** lists your notes, and says nothing is posted and that they stay.
+- **`Overview` has the description at its top,** and your comments under it. A click on the title in the header goes there, to the top. Built on 2026-12-30.
+  - **The description and the comments scroll as one page.** However long the description is, a click on a comment in the list goes to it, and so do `n` and `p`, which go on from the top of the screen when no comment is marked. `End` goes to the foot, and `Add comment` stays in the bar over the page.
+  - **Each round shows its own.** The latest round has what GitHub said when you last opened the link, so an edit with no push shows once you open it again. An earlier round keeps the last one read before the next round opened.
+  - **The pane reads a description as the diff arrives, and not in a render,** which has 50 ms. On 2026-12-30, 65,400 characters in lines of one took 48 ms in the app.
+  - **With none, a line says why:** `No description` when the author wrote none, and otherwise that Heelr hasn't read it yet, or kept none for that round.
+- **Your comments are private:** each says `Only you see it`. Their buttons are `Add comment`, `Save comment`, `Edit`, and `Remove`. They were named notes until 2026-12-30. `Fix it`, `Leave it`, and `Ask` need a worker, so neither they nor their keys are there, and Help leaves them out.
+- **`Finish review`** lists your comments, and says nothing is posted and that they stay.
 
 ### Strangers' text in the pane
 
 - **The title, the author, and the branches are drawn as plain text,** so a link or HTML in one is only its characters.
-- **A character that hides or reverses text shows as `�`,** in a line, a file's name, and the code a note is on. `unhidden` in `logic.js` goes by the CLI's list. `Suggest a change` takes the line as the file has it, so the note keeps the real character, and only the box you type in has no `�` for it. A command still gets the file's real name, joined to its option, so a name that starts with a dash isn't read as one.
-- **A Markdown file shows as its source alone.** The app's document view opens a link in the browser unless a mod handles the click, and whether it loads an image from the web isn't known. Read in herdr-app at `51704c8`, on 2026-12-29.
+- **The description is drawn as Markdown,** by the app's `TextView.markdown` with `raw_html(false)`, so HTML and its comments show as typed. Built on 2026-12-30. Nothing in it loads or opens by itself:
+  - **An image is a link to it,** with a `!` before its alternative text. One inside a link, such as a badge, is that link with the image's alternative text, whether the image is written with an address or by reference. `markdownShown` in `logic.js` puts an unseen character, U+2060, after the `!` of each `![` that could start an image: one with `(` or `[` after its label, or whose label the text defines.
+  - **Code copies as its author wrote it, with two exceptions,** because `markdownShown` doesn't parse Markdown and so can't tell code from text. `vec![1, 2]` and `&x;` copy clean. Code that itself holds an image or a character reference, such as `![a](b)` or `&#8238;`, gets U+2060 and what you copy has it. A badge or a zero-width space written in code changes as it does outside. Some code only looks like a reference or an image, and gets U+2060 too. For a reference, that's `&` before a name of two or more letters and a `;`. For an image, it's an `![` that meets both of these conditions:
+    - Its label holds a full stop, a colon, a backtick, a backslash, `<`, `@`, `$`, or a bracket.
+    - `](` or `][` comes later in the paragraph.
+  - **A click on a link opens nothing.** A bar under the header names the host, on a line that doesn't scroll, over the whole address, with `Open in browser` and `Cancel`, and Esc closes it. Only an `http` or `https` address has `Open in browser`. One with a user name before its host, such as `https://contoso@example.com`, has none, because the name can pass for the host. One whose host and port take over 259 characters has none either, so the bar stays short: a real host has at most 253, and a port 6 with its colon. A link that can't be opened has `Dismiss` in place of both buttons. A character outside ASCII is percent-encoded, so one that looks like another letter can't pass for it.
+  - **A character reference shows as typed,** such as `&#8204;`, because it could hide text. The ones for `&`, `<`, `>`, `"`, `'`, and a fixed space are drawn. A zero-width space, `&#8203;` or `&#x200b;`, is left out: Renovate writes one in each name, and leaving it out hides nothing.
+- **A character that hides or reverses text shows as `�`,** in the description, a line, a file's name, and the code a comment is on. `unhidden` in `logic.js` goes by the CLI's list. `Suggest a change` takes the line as the file has it, so the comment keeps the real character, and only the box you type in has no `�` for it. A command still gets the file's real name, joined to its option, so a name that starts with a dash isn't read as one.
+- **A Markdown file shows as its source alone.** The app's document view opens a link in the browser unless a mod handles the click. [Findings](findings.md#what-a-markdown-view-loads-and-opens) has what it does with an image.
 
 ## Where it's kept
 
@@ -66,7 +78,8 @@ Reavr's state folder is `reavr/` beside Heelr's, or the one `REAVR_STATE` names.
 - **`repos/<key>/`:** one for each repository. `clone/` is the clone, `repo.json` names the repository, and `lock` is held by the one `heelr pr review` that works in the clone.
 - **`repos.lock`:** held while `heelr pr review` finds or makes a repository's folder.
 - **`prs/<key>/pr.json`:** what GitHub said when the pull request was last opened, with the folder.
-- **`prs/<key>/reviews/`:** the rounds, the notes, and the viewed marks, in the files a space's `reviews/` has.
+- **`prs/<key>/descriptions/<n>.md`:** the description of round `n`, as its author wrote it with each line end as `\n`. One over 65,536 characters, which is the most GitHub takes, is cut there and ends with `…`. A review opened before 2026-12-30 has none until you open its link again. `heelr review diff --json` gives the shown round's as `description`, and no other command prints it.
+- **`prs/<key>/reviews/`:** the rounds, the comments, and the viewed marks, in the files a space's `reviews/` has.
 - **`prs/<key>/<key>/`:** a worktree of the base branch, which gives the review its name. No file of the pull request is written outside git's own store.
 
 A key is `repo-` or `pr-` and ten random characters, so no path names the work. The review's JSON and its refs have `reavr` where a run's have the space's id.
@@ -94,12 +107,13 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 - **Sign in as you:** the fetch turns off git's credential helpers, its prompts, and any `http.extraHeader`, and allows no protocol but HTTPS. Git can still read `~/.netrc`, and uses it only when the server asks for a sign-in, which GitHub doesn't for a public repository.
 - **Run anything:** the clone takes no template of yours, and the fetch and the checkout run with hooks off. They take no submodules, and Git LFS downloads nothing.
-- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in the diff and the notes `heelr review` prints. `--json` keeps them, so the pane [replaces them itself](#strangers-text-in-the-pane). A base branch with one in its name is refused. In a diff, most emoji keep the two characters that draw them: U+FE0F after a symbol, and the joiner between two. `is_emoji` in `text.rs` lists the blocks of Unicode it goes by. An emoji whose symbol is outside them still shows a `�`, such as the information sign, the trade mark sign, or a digit drawn as a key. So does a flag spelt with tag characters, such as England's.
+- **Draw in your terminal:** control characters and those that hide or reverse text are removed from the title, the author, and the branch, and replaced with `�` in the diff and the comments `heelr review` prints. `--json` keeps them, so the pane [replaces them itself](#strangers-text-in-the-pane). A base branch with one in its name is refused. In a diff, most emoji keep the two characters that draw them: U+FE0F after a symbol, and the joiner between two. `is_emoji` in `text.rs` lists the blocks of Unicode it goes by. An emoji whose symbol is outside them still shows a `�`, such as the information sign, the trade mark sign, or a digit drawn as a key. So does a flag spelt with tag characters, such as England's.
 
 ## Not built yet
 
 - **No view lists the pull requests you've opened.** `heelr pr list` does, and `Review a pull request` with the same link goes back to a tab you closed. `heelr pr review` in a terminal opens no tab.
 - **The pane doesn't look for new pushes.** Open the link again for a round of what came since.
+- **`Overview` doesn't list a round's commits.**
 - **Nothing reaches GitHub,** and its checks and comments aren't read.
 - **`heelr clean` removes nothing in Reavr's state folder,** neither a pull request's folder nor a clone.
 - **No reviewer reads one,** and there's no worktree to test one in.

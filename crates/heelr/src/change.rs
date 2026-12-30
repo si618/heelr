@@ -52,7 +52,7 @@ impl Change {
     pub(crate) const fn destination(self) -> (Destination, &'static str) {
         match self {
             Self::Run => (Destination::Author, "For the worker"),
-            Self::Pull => (Destination::You, "Your notes"),
+            Self::Pull => (Destination::You, "Your comments"),
         }
     }
 
@@ -93,6 +93,14 @@ impl Change {
         match self {
             Self::Run => Ok(None),
             Self::Pull => pr::at(root),
+        }
+    }
+
+    /// The description of the pull request at `root` as of round `n`. A run has none.
+    pub(crate) fn description(self, root: &Path, n: u32) -> anyhow::Result<Option<String>> {
+        match self {
+            Self::Run => Ok(None),
+            Self::Pull => pr::description(root, n),
         }
     }
 

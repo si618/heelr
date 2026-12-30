@@ -77,7 +77,7 @@ fn pull_request(home: &Path) {
     git(&["update-ref", "refs/pull/1/head", &head]);
     let repo = json!({"full_name": "contoso/site", "private": false, "visibility": "public"});
     let answer = json!({
-        "title": "Fix the header", "user": {"login": "ada"},
+        "title": "Fix the header", "body": "It was too tall.", "user": {"login": "ada"},
         "base": {"ref": "main", "sha": base, "repo": repo},
         "head": {"ref": "fix", "sha": head, "repo": repo},
     });
@@ -123,6 +123,9 @@ fn a_pull_request_is_read_and_noted_from_its_folder_with_no_space() {
     let after = here(&["review", "diff"]);
 
     assert_eq!(diff["files"][0]["path"], "new.txt");
+    assert_eq!(diff["description"], "It was too tall.");
+    let listed = json(home.path(), home.path(), &["pr", "list"]);
+    assert!(!listed.to_string().contains("too tall"), "{listed}");
     assert_eq!(shown["round"]["n"], 1);
     assert!(noted.to_string().contains("Why not two?"), "{noted}");
     assert_eq!(after["threads"], json!([]));

@@ -619,6 +619,49 @@ fn a_push_is_a_round_that_keeps_notes_and_viewed_marks() {
 }
 
 #[test]
+fn each_round_keeps_the_description_it_was_last_opened_with() {
+    let site = Site::new();
+    let describe = |text: &str| site.says(|it| it["body"] = json!(text));
+    let of = |opened: &Opened, n| {
+        let folder = &opened.record.folder;
+        let diff = diff::of_round(&kept(opened), SPACE_ID, folder, Some(n), &[]).unwrap();
+        diff.description
+    };
+    describe("first");
+    let first = site.open();
+    let at_first = of(&first, 1);
+    describe("edited, with no push");
+    site.open();
+    let edited = of(&first, 1);
+    commit_file(&site.author(), "more.txt", "two\n");
+    site.push();
+    describe("after a push");
+
+    let second = site.open();
+
+    assert_eq!(at_first.as_deref(), Some("first"));
+    assert_eq!(edited.as_deref(), Some("edited, with no push"));
+    assert_eq!(second.record.key, first.record.key);
+    assert_eq!(of(&second, 1).as_deref(), Some("edited, with no push"));
+    assert_eq!(of(&second, 2).as_deref(), Some("after a push"));
+}
+
+#[test]
+fn a_review_from_before_descriptions_has_none_until_its_link_is_opened_again() {
+    let site = Site::new();
+    let opened = site.open();
+    let folder = opened.record.folder.parent().unwrap();
+    fs::remove_dir_all(folder.join("descriptions")).unwrap();
+
+    let before = diff_of(&opened).description;
+    site.open();
+    let after = diff_of(&opened).description;
+
+    assert_eq!(before, None);
+    assert_eq!(after.as_deref(), Some(""));
+}
+
+#[test]
 fn a_force_push_onto_a_later_base_is_a_round_with_a_base_of_its_own() {
     let site = Site::new();
     let first = site.open();
@@ -799,7 +842,7 @@ fn finishing_a_pull_request_lists_your_notes_and_sends_nothing() {
         .iter()
         .map(|group| group.title.as_str())
         .collect();
-    assert_eq!(titles, ["Your notes"]);
+    assert_eq!(titles, ["Your comments"]);
     assert_eq!(list.groups[0].items[0].what, "Only you see it");
     assert_eq!(
         (list.button, list.outcome.as_str()),

@@ -3,8 +3,9 @@
 //!
 //! Everything is in Reavr's state folder, and no Heelr space is needed. Each repository has one
 //! clone, `repos/<key>/clone/`, which all its pull requests share. Each pull request has a
-//! folder, `prs/<key>/`, that holds `pr.json`, its review, and in `<key>/` a checkout of the
-//! base branch, which gives the review its name. No file of the pull request is written outside
+//! folder, `prs/<key>/`, that holds `pr.json`, its review, the description of each round in
+//! `descriptions/`, and in `<key>/` a checkout of the base branch, which gives the review its
+//! name. No file of the pull request is written outside
 //! git's own store.
 
 use std::cmp::Reverse;
@@ -12,7 +13,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::{env, fs, iter};
+use std::{env, fs, io, iter};
 
 use reavr::{Link, Provider, PullRequest};
 use serde::{Deserialize, Serialize};
@@ -173,6 +174,22 @@ pub(crate) fn at(root: &Path) -> anyhow::Result<Option<Pull>> {
     };
     let record = state::read_record::<Record>(&folder.join("pr.json"))?;
     Ok(record.map(|record| record.pull))
+}
+
+/// Where the description of round `n` is kept, in the pull request's folder.
+fn description_file(kept: &Path, n: u32) -> PathBuf {
+    kept.join("descriptions").join(format!("{n}.md"))
+}
+
+/// The description that round `n` of the pull request checked out at `root` was last opened
+/// with, as its author wrote it. `None` for a round last opened before Heelr kept any.
+pub(crate) fn description(root: &Path, n: u32) -> anyhow::Result<Option<String>> {
+    let path = description_file(root.parent().unwrap_or(root), n);
+    match fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(Error::State { path, source }.into()),
+    }
 }
 
 /// Where the review of the pull request whose checkout `folder` is in is kept. `None` when
@@ -360,8 +377,10 @@ fn open(
     };
     let text = serde_json::to_string(&record).expect("a record should serialise as JSON");
     state::write_whole(&kept.join("pr.json"), &text)?;
-    let state = Space::of_pull(kept);
+    let state = Space::of_pull(kept.clone());
     let (round, new_round) = review::start_pull(&state, SPACE_ID, &folder, base, head, now)?;
+    // An earlier round keeps the one that was read last before this round opened.
+    state::write_whole(&description_file(&kept, round), &said.description)?;
     Ok(Opened {
         schema: SCHEMA,
         round,
