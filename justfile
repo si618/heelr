@@ -100,6 +100,10 @@ lint: comments
 comments *args:
     node scripts/comment-length.mjs "$@"
 
+# Count the lines the branch adds, as code, tests, and lines moved unchanged, or what a commit adds with `just size <base> <commit>`
+size *args:
+    node scripts/size.mjs "$@"
+
 # Check each mod's JavaScript against the Herdr app's typings and the types of the CLI's JSON
 typecheck: app-types
     tsc -p mods/jsconfig.json
@@ -300,8 +304,8 @@ _test-js:
     node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
         --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
         "mods/*/*.test.js"
-    # The scripts' tests: the leak and comment checks, which make git repositories of their
-    # own, the roadmap check, what the benchmark works out, and the panel's mark against the favicon's.
+    # The scripts' tests: the leak and comment checks and the size count, which make git
+    # repositories of their own, the roadmap check, what the benchmark works out, and the panel's mark against the favicon's.
     node --test "scripts/*.test.mjs"
 
 # Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them, or into ~/.local/bin when you can't write there

@@ -6,6 +6,8 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { Linter } from "eslint";
 
+import { git, mergeBase } from "./git.mjs";
+
 /** The most lines of prose a comment can have. */
 export const LIMIT = 2;
 
@@ -166,15 +168,6 @@ export function added(now, base, edited = base) {
   );
 }
 
-/** Runs git, and returns what it prints. @param {string[]} args */
-function git(...args) {
-  return execFileSync("git", args, {
-    encoding: "utf8",
-    maxBuffer: 1 << 30,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-
 /** The paths git prints with -z whose comments are read. @param {string[]} args */
 function paths(...args) {
   return git(...args)
@@ -202,16 +195,6 @@ function textsAt(commit, paths) {
   });
 }
 
-/** Whether a revision names a commit here. @param {string} rev */
-function hasCommit(rev) {
-  try {
-    git("rev-parse", "--verify", "--quiet", `${rev}^{commit}`);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Runs the check, prints each long comment, and returns the exit code.
  * @param {string[]} args `--all` lists every long comment, old ones too, and passes
@@ -230,10 +213,7 @@ export function main(args) {
   try {
     if (all) changed = paths("ls-files", "-z");
     else {
-      // Both, because a local main can be behind the origin/main a branch started from.
-      const mains = ["main", "origin/main"].filter(hasCommit);
-      if (mains.length === 0) throw new Error("no main or origin/main here");
-      const from = git("merge-base", "HEAD", ...mains).trim();
+      const from = mergeBase();
       const diff = ["diff", "--name-only", "--no-renames", "-z"];
       const before = new Set(paths(...diff, "--diff-filter=a", from));
       const tree = paths("ls-tree", "-r", "--name-only", "-z", from);
