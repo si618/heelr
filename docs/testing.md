@@ -110,6 +110,16 @@ Not built yet: no `just ui-test` recipe exists, and this section is the plan for
 - **Why the merge base and not a list of old comments:** a list needs an edit each time an old comment moves, and two branches that shorten comments would conflict in it.
 - **The old comments:** `just comments --all` lists them. On 2026-12-23 `main` had 772: 494 `///`, 167 JSDoc, 88 `//`, and 23 `#`. Another 81 files had a `//!` over two lines, which the check leaves out.
 
+## The size of a change
+
+`just size` counts the lines a branch adds since its merge base with `main`, as `code`, `tests`, and `moved`. Built on 2026-12-31, in `scripts/size.mjs`, because each worker counted a size limit in its own way. It's no check, and `just verify` leaves it out: a limit is where a worker stops to ask, and each brief sets its own.
+
+- **What it reads:** Rust and JavaScript, blank lines and comments included. The copy of Prism, `justfile`, CSS, TypeScript typings, JSON, TOML, YAML, SVG, and Markdown count in none of the three.
+- **What a test is:** a `tests.rs`, a `fixture.rs`, a file under a `tests/` folder, a `*.test.js`, a `*.test.mjs`, and a Rust file from its `#[cfg(test)]` and `mod tests {` on. All other Rust and JavaScript is code, `crates/heelr-fake-agent` too.
+- **What moved is:** what `git diff --color-moved=blocks` marks as moved, with `allow-indentation-change`, so a block whose indent changed as a whole counts as moved. The lines of a renamed file do too. Git marks no block with fewer than 20 letters and digits, so a short one counts as new.
+- **Uncommitted work counts,** and the output says when there is some. Git's diff leaves out a file it doesn't track, so `just size` reads that file itself, and a line moved there counts as new until you run `git add`.
+- **Another change:** `just size <base> <commit>` counts what a commit adds since its merge base with `<base>`, and leaves the working tree out.
+
 ## The roadmap check
 
 Built on 2026-12-30, in `scripts/roadmap.mjs`, as two recipes:
