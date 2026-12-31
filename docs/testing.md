@@ -116,7 +116,7 @@ Not built yet: no `just ui-test` recipe exists, and this section is the plan for
 
 - **What it reads:** Rust and JavaScript, blank lines and comments included. The copy of Prism, `justfile`, CSS, TypeScript typings, JSON, TOML, YAML, SVG, and Markdown count in none of the three.
 - **What a test is:** a `tests.rs`, a `fixture.rs`, a file under a `tests/` folder, a `*.test.js`, a `*.test.mjs`, and a Rust file from its `#[cfg(test)]` and `mod tests {` on. All other Rust and JavaScript is code, `crates/heelr-fake-agent` too.
-- **What moved is:** what `git diff --color-moved=blocks` marks as moved, with `allow-indentation-change`, so a block whose indent changed as a whole counts as moved. The lines of a renamed file do too. Git marks no block with fewer than 20 letters and digits, so a short one counts as new.
+- **What moved is:** what `git diff --color-moved=blocks` marks as moved, with `allow-indentation-change`, so a block whose indent changed as a whole counts as moved. The lines of a renamed file do too. Git marks no block with fewer than 20 letters and digits, so a short one counts as new. A block that's deleted once and pasted in several places counts as moved in each, so the count can come out low.
 - **Uncommitted work counts,** and the output says when there is some. Git's diff leaves out a file it doesn't track, so `just size` reads that file itself, and a line moved there counts as new until you run `git add`.
 - **Another change:** `just size <base> <commit>` counts what a commit adds since its merge base with `<base>`, and leaves the working tree out.
 
