@@ -4051,9 +4051,9 @@ export default class HeelrReview extends View {
       !rendered &&
       shown !== undefined &&
       isSplit(this.layout(), shown.status, this.width, gutter, this.mono);
-    // Another layout of the same file keeps the row at the top where it was. The rows and
-    // their heights are still the last render's here.
-    const same = this.drew?.file === this.file;
+    // Another layout of the same file keeps the row at the top where it was. The rows and their
+    // heights are still the last render's here. A document has no rows to keep.
+    const same = !rendered && this.drew?.file === this.file;
     const turned = same && this.drew?.split !== split;
     const front = this.file === null ? this.about(diff) : null;
     const moved = !front && (turned || (same && this.refit));
