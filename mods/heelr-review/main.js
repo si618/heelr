@@ -494,8 +494,8 @@ export default class HeelrReview extends View {
     // The scroll a new layout waits to do.
     /** @type {import("./logic.js").Restore | null} */
     this.restore = null;
-    // The file and the layout last drawn, so a change of layout can keep the top row.
-    /** @type {{ file: string | null, split: boolean } | null} */
+    // The file whose rows were last drawn, with its layout, so the top row can be kept.
+    /** @type {{ file: string | null, split: boolean, rows: Line[], heights: number[] } | null} */
     this.drew = null;
     // The row of the split view that's asking which side a comment is on, or null.
     /** @type {{ path: string, old: Place, new: Place, round: number } | null} */
@@ -685,7 +685,7 @@ export default class HeelrReview extends View {
     /** @type {boolean | null} */
     this.textOpen = null;
     // What a click on the name left, to go back to. While it's set, that text shows.
-    /** @type {{ path: string | null, at: string | null, rows: Line[], heights: number[], reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
+    /** @type {{ path: string | null, at: string | null, reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
     this.preview = null;
     // The link of a description or a brief that was clicked, until you open it or say no.
     /** @type {(ReturnType<typeof linkAsked> & { round: number }) | null} */
@@ -1027,9 +1027,9 @@ export default class HeelrReview extends View {
   }
 
   // Each row's height as the list draws it, which the scroll position counts in.
-  drawn() {
+  drawn(heights = this.heights) {
     return snapped(
-      this.heights,
+      heights,
       this.measure.content_size().height,
       /** @type {number | undefined} */ (settings().zoom) ?? 1,
     );
@@ -4051,12 +4051,15 @@ export default class HeelrReview extends View {
       !rendered &&
       shown !== undefined &&
       isSplit(this.layout(), shown.status, this.width, gutter, this.mono);
-    // Another layout of the same file keeps the row at the top where it was. The rows and their
-    // heights are still the last render's here. A document has no rows to keep.
-    const same = !rendered && this.drew?.file === this.file;
-    const turned = same && this.drew?.split !== split;
+    // Another layout of the same file keeps the row at the top where it was, also after the
+    // overview or the file's document showed in between.
+    const drew = this.drew ?? { file: null, split, rows: [], heights: [] };
+    const same = !rendered && drew.file === this.file;
+    const turned = same && drew.split !== split;
     const front = this.file === null ? this.about(diff) : null;
-    const moved = !front && (turned || (same && this.refit));
+    const moved =
+      !front &&
+      (turned || (same && (this.refit || drew.heights !== this.heights)));
     this.refit = false;
     /** @type {import("./logic.js").Showing} */
     const on = {
@@ -4068,10 +4071,9 @@ export default class HeelrReview extends View {
     this.restore = stillWaits(this.restore, on);
     // A pixel of slack, because a row put at the top can start a fraction above it.
     const top = moved
-      ? rowAtOffset(this.drawn(), this.scroll.offset().y + 1)
+      ? rowAtOffset(this.drawn(drew.heights), this.scroll.offset().y + 1)
       : 0;
-    const kept = moved ? (this.restore?.keys ?? heldAt(this.rows, top)) : [];
-    if (shown && !rendered) this.drew = { file: this.file, split };
+    const kept = moved ? (this.restore?.keys ?? heldAt(drew.rows, top)) : [];
     if (!split || this.sides?.round !== diff.round) this.sides = null;
     const items = split ? pairRows(this.items) : this.items;
     // Unfolding the file can push the row asked about past the most rows a page draws.
@@ -4109,16 +4111,17 @@ export default class HeelrReview extends View {
     const clicks = new Map(rows.map((row) => [row.key, row.click]));
     const line = rowHeight(size);
     this.rows = rows;
-    const before = this.heights;
     const zoom = /** @type {number | undefined} */ (settings().zoom) ?? 1;
     const laid = this.measure.content_size().height;
-    this.density = densityOf(before, laid, zoom, this.density);
+    this.density = densityOf(drew.heights, laid, zoom, this.density);
     this.heights = rows.map(
       (row) =>
         row.height ??
         HEIGHTS.find(([start]) => row.key.startsWith(start))?.[1] ??
         line,
     );
+    if (shown && !rendered)
+      this.drew = { file: this.file, split, rows, heights: this.heights };
     // A held file's rows have arrived, so its page starts at its top, wherever the page
     // before it was scrolled to.
     if (shown && awaits) this.awaited = shown.path;
@@ -4151,7 +4154,8 @@ export default class HeelrReview extends View {
     this.showSides = false;
     // The list scrolls only as far as it takes to show a row, so it goes to its foot
     // first, and the row kept is then above it and lands at the top.
-    if (kept.length > 0 && (turned || resized(before, this.heights, top))) {
+    const resizes = resized(drew.heights, this.heights, top);
+    if (!this.reveal && kept.length > 0 && (turned || resizes)) {
       const restore = { keys: kept, on, due: false };
       this.restore = restore;
       this.scroll.scroll_to_bottom();
@@ -4671,17 +4675,13 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   glance(cx) {
-    const { preview, reading, at, rows, heights, file: path } = this;
+    const { preview, reading, at, file: path } = this;
     if (preview) {
       this.preview = null;
       this.show(preview.path, cx);
       // A file's list and a document kept their places, and `held` puts the overview's back.
       this.reveal = null;
       this.at = preview.at;
-      // The next render finds the file's place in these, in case its layout or width changed.
-      this.rows = preview.rows;
-      this.heights = preview.heights;
-      this.refit = true;
       this.reading = preview.reading;
       this.held = preview.held && { ...preview.held, when: Date.now() };
       return;
@@ -4691,7 +4691,7 @@ export default class HeelrReview extends View {
     this.reading = null;
     this.retryBrief(cx);
     this.show(null, cx);
-    this.preview = { path, at, rows, heights, reading, held };
+    this.preview = { path, at, reading, held };
   }
 
   /**
