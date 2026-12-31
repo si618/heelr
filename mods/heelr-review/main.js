@@ -684,6 +684,9 @@ export default class HeelrReview extends View {
     // Whether the text over the comments shows, or null until the review's first diff says.
     /** @type {boolean | null} */
     this.textOpen = null;
+    // What a click on the name left, to go back to. While it's set, that text shows.
+    /** @type {{ path: string | null, at: string | null, reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
+    this.preview = null;
     // The link of a description or a brief that was clicked, until you open it or say no.
     /** @type {(ReturnType<typeof linkAsked> & { round: number }) | null} */
     this.linked = null;
@@ -845,6 +848,7 @@ export default class HeelrReview extends View {
     if (key !== this.asked) {
       this.asked = key;
       this.printed = null;
+      this.endPreview();
       // The diff of another space or round isn't this one's, so no click lands on it.
       this.diff = null;
       this.error = null;
@@ -1163,6 +1167,7 @@ export default class HeelrReview extends View {
       this.closed = closed;
       this.follows = row;
     }
+    this.endPreview();
     this.sides = null;
     this.linked = null;
     this.picked = path;
@@ -3685,7 +3690,7 @@ export default class HeelrReview extends View {
             this.says().above,
             t,
             (_event, cx) => this.toggleAbove(cx),
-            { on: this.textOpen === true, key: "b" },
+            { on: this.showsAbove(), key: "b" },
           ),
         )
         .child(
@@ -4489,7 +4494,7 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The name in the header, which shows the overview from its top, with its text open.
+   * The name in the header, which previews the overview's text, and goes back at a second click.
    * @param {string} name
    * @param {Theme} t
    */
@@ -4501,7 +4506,9 @@ export default class HeelrReview extends View {
       .font_semibold()
       .child(name);
     if (!this.diff) return label;
-    const says = "Show the overview";
+    const says = this.preview
+      ? "Go back"
+      : `Show the ${this.says().above.toLowerCase()}`;
     return (
       label
         // The highlight is wider than the name, which stays where a plain one is.
@@ -4514,9 +4521,7 @@ export default class HeelrReview extends View {
         .tooltip(says)
         .accessibility_label(`${name}, ${says.toLowerCase()}`)
         .on_click((_event, cx) => {
-          if (this.finish && this.sending) return;
-          this.openAbove(cx);
-          this.show(null, cx);
+          if (!(this.finish && this.sending)) this.glance(cx);
         })
         // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
         .when(!!this.diff.pull, (el) => el.max_w_full().min_w(0).truncate())
@@ -4565,7 +4570,7 @@ export default class HeelrReview extends View {
   overview(shown, rows, round, t) {
     const mark = this.docMark;
     this.docMark = null;
-    const open = this.textOpen === true;
+    const open = this.showsAbove();
     const says = ("says" in shown ? shown.says : shown.line) ?? "";
     // Your own scroll ends whatever keeps the page in place.
     return div()
@@ -4633,12 +4638,48 @@ export default class HeelrReview extends View {
       );
   }
 
-  /** Opens the text over the comments, and reads a brief again that couldn't be read. @param {Context} cx */
-  openAbove(cx) {
+  /** Reads a brief again that couldn't be read. @param {Context} cx */
+  retryBrief(cx) {
     const where = target(props(), spaces());
     const failed = this.brief?.read && "error" in this.brief.read;
     if (where && failed) this.readBrief(where, cx, true);
-    this.textOpen = true;
+  }
+
+  // Whether the text over the comments shows: always in a preview.
+  showsAbove() {
+    return this.preview !== null || this.textOpen === true;
+  }
+
+  // Forgets the page a preview left, and lets go of a document's scroll position there.
+  endPreview() {
+    this.preview?.reading?.scroll.release();
+    // The page waits for its new height before it scrolls.
+    if (this.preview && !this.textOpen) this.describedTall = 0;
+    this.preview = null;
+  }
+
+  /**
+   * Shows the overview from its top with its text open, or goes back to where that was asked.
+   * @param {Context} cx
+   */
+  glance(cx) {
+    const { preview, reading, at, file: path } = this;
+    if (preview) {
+      this.preview = null;
+      this.show(preview.path, cx);
+      // A file's list and a document kept their places, and `held` puts the overview's back.
+      this.reveal = null;
+      this.at = preview.at;
+      this.reading = preview.reading;
+      this.held = preview.held && { ...preview.held, when: Date.now() };
+      return;
+    }
+    const from = (this.describedTall ?? 0) - this.frontOn().offset;
+    const held = this.fronted ? { key: this.rows[0].key, from, when: 0 } : null;
+    this.reading = null;
+    this.retryBrief(cx);
+    this.show(null, cx);
+    this.preview = { path, at, reading, held };
   }
 
   /**
@@ -4651,8 +4692,9 @@ export default class HeelrReview extends View {
     this.frontAt = null;
     if (!this.held) this.reveal = { row: 0, at: "top" };
     this.linked = null;
-    if (this.textOpen) this.textOpen = false;
-    else this.openAbove(cx);
+    this.textOpen = !this.showsAbove();
+    this.endPreview();
+    if (this.textOpen) this.retryBrief(cx);
     cx.notify();
   }
 

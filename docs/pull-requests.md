@@ -50,8 +50,8 @@ The tabs are in a Herdr space named `Reavr`, which the first review makes. It ha
 The [review pane](review-surface.md) is the one a run has, with the same three layouts, viewed marks, rounds, and filter. `diff.pull` alone decides what differs, in `heelr-review`'s `logic.js`.
 
 - **The header** has the title, then the repository and number, the author, the branches, and `from a fork` for one. `Open on GitHub` opens it in your browser, at the address `heelr` writes from the link's parts.
-- **`Overview` has the description at its top,** and your comments under it. A click on the title in the header goes there, to the top. Built on 2026-12-30.
-  - **`Description`, left of `Add comment`, shows the description or hides it,** and so does `b`. It starts, and keeps your place, as [a run's brief](review-surface.md#the-review-surface-as-built) does. The title's click shows it.
+- **`Overview` has the description at its top,** and your comments under it. Built on 2026-12-30.
+  - **`Description`, left of `Add comment`, shows the description or hides it,** and so does `b`. It starts, and keeps your place, as [a run's brief](review-surface.md#the-review-surface-as-built) does. A click on the title previews it, and a second click goes back, as on a run's name.
   - **The description and the comments scroll as one page.** However long the description is, a click on a comment in the list goes to it, and so do `n` and `p`, which go on from the top of the screen when no comment is marked. `End` goes to the foot, and `Add comment` stays in the bar over the page.
   - **Each round shows its own.** The latest round has what GitHub said when you last opened the link, so an edit with no push shows once you open it again. An earlier round keeps the last one read before the next round opened.
   - **The pane reads a description as the diff arrives, and not in a render,** which has 50 ms. On 2026-12-30, 65,400 characters in lines of one took 48 ms in the app.
