@@ -65,7 +65,9 @@ To run `just links` locally, install lychee first with `just install-lychee`. `j
 - `just lint` runs `just comments`, which fails when a comment the branch adds or rewrites has over two lines of prose. [docs/testing.md: The comment check](docs/testing.md#the-comment-check) says what counts.
 - `just typecheck` checks each mod's JavaScript with `tsc`, against the Herdr app's typings and `mods/types/heelr.d.ts`. It copies the app's typings from your Herdr app home first, so it needs the app to have started once on the machine. CI has no app, so it runs `just app-types-released` first, which fetches the typings herdr-app has released at the commit the `justfile` pins. Give a function's parameters their types in a JSDoc comment.
 - When a change alters what the CLI prints as JSON for a mod, run `just types` to write `mods/types/heelr.d.ts` again, and commit it. A test fails while the file is out of date. To let a mod read a type it doesn't yet, derive `ts_rs::TS` on it and add it to `crates/heelr/src/mod_types.rs`.
-- `just test` fails when a test runs under 95% of the branches of a mod's `logic.js`, or leaves a line or a function of it out. Put a mod's decisions in `logic.js`, where a test reaches them. The mods' tests don't depend on the platform, so they run on Linux alone.
+- `just test` fails when a test runs under 95% of the branches of a mod's `logic.js`, or leaves a line or a function of it out. Put a mod's decisions in `logic.js`, where a test reaches them. The mods' and the scripts' tests run on Linux and Windows. A test that needs Linux skips itself on Windows with a reason, as `notOnWindows` in `scripts/benchmark.test.mjs` does.
+- Read a check's own exit code, because a pipe into `tail` hides a failure.
+- A size limit means the code and tests that `just size` counts. Run it after each commit.
 - When a change touches a mod, run `just check-mods` before you open the pull request. It loads each mod in the Herdr app with `herdr-app check`, which is the only check that runs `main.js`. It needs the app on your machine, so `just verify` leaves it out. Say in the description whether it passed.
 - To look at a mod or send it keys, run `just sample-window <folder>`, which starts the app headless on Linux, apart from your own app, `hc` session, and state. Never start the app on the engineer's display. [docs/testing.md: A sample window](docs/testing.md#a-sample-window) says how to use it.
 - CI runs `just clippy` and the tests on Windows for each pull request that touches `crates/`, with `just test-half` on two machines at once, and `test (windows-latest)` passes once both halves do. So a pull request needs no Windows run of its own. When a failure shows only on Windows, run `just verify-windows` to chase it on your own machine. From WSL, it lints the CLI for Windows, and runs its tests as Windows processes on the `hc` machine `windows`. It needs `mingw-w64` from `apt`, and Windows needs only `hc`.
@@ -74,7 +76,7 @@ To run `just links` locally, install lychee first with `just install-lychee`. `j
 
 ## Conventions
 
-- **Correct what a change makes false.** When you change a behaviour, a message, or a field, search `docs/`, `PLAN.md`, `mods/types/`, and the comments for the old words and the field's name before you deliver, and correct each statement that's no longer true.
+- **Correct what a change makes false.** When you change a behaviour, a message, or a field, search `docs/`, `PLAN.md`, `mods/types/`, and the comments for the old words and the field's name before you deliver, and correct each statement that's no longer true. Check each sentence you added about what Heelr does against the code that does it.
 - **Run `just format` and `just check` before you open a pull request.** Never run a tool through `npx` or `uvx`.
 - **Pin every tool and action.** `.node-version` pins Node, `package.json` the Node tools, `website/pyproject.toml` the Python tools, `website/.python-version` Python, and each workflow its actions by commit digest and uv by exact version. A new release then arrives as a reviewed Renovate pull request. `required-version` in `website/pyproject.toml` is a floor at CI's version, which Renovate bumps with it, so a local uv may be newer.
 - **Pin Rust too.** `rust-toolchain.toml` pins the toolchain, and `Cargo.lock` the crates.
@@ -107,7 +109,7 @@ Write unit tests with the code they cover, in the same pull request. Follow Rust
 - **Assertions:** Use `assert_eq!` and `assert_ne!` instead of `assert!(a == b)`, because they print both values when they fail. When the two values don't explain the failure, add a message.
 - **Errors:** `unwrap()` and `expect()` are fine in a test. A test can also return `Result` and use `?`.
 - **Panics:** To test a panic, use `#[should_panic(expected = "...")]`. Without the expected text, any panic passes the test.
-- **Doc tests:** An example in a public item's doc comment runs as a test. `just test` runs `cargo test`, which runs the doc tests with the rest.
+- **Doc tests:** An example in a public item's doc comment runs as a test. `just test` runs `cargo test`, which runs the doc tests with the rest. It isn't `cargo-nextest`, because that starts a process for each test, which is slow on Windows. [The testing opinion](https://github.com/awesome-humans/rust/blob/main/opinions/testing.md) makes an exception for that.
 - **When a test fails after a deliberate change,** change the test to match the new behaviour. Don't change the code to match the old test.
 
 ### Seeing tests fail
