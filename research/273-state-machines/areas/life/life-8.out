@@ -1,0 +1,23 @@
+$ git apply life-8.patch && cargo test --locked -p heelr --lib clean_leaves_the_brief_of_a_run_that_starts
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.51s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test clean::tests::over_runs::clean_leaves_the_brief_of_a_run_that_starts_while_it_looks ... FAILED
+
+failures:
+
+---- clean::tests::over_runs::clean_leaves_the_brief_of_a_run_that_starts_while_it_looks stdout ----
+
+thread 'clean::tests::over_runs::clean_leaves_the_brief_of_a_run_that_starts_while_it_looks' (13434) panicked at crates/heelr/src/clean/tests/over_runs.rs:359:5:
+the worker of `docs` is told to read its brief, and it went: ["docs", "old", "older"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    clean::tests::over_runs::clean_leaves_the_brief_of_a_run_that_starts_while_it_looks
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p heelr --lib`

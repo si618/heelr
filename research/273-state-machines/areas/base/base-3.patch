@@ -1,0 +1,33 @@
+diff --git a/crates/heelr/src/report/tests/page.rs b/crates/heelr/src/report/tests/page.rs
+index d5816b5..0a8b785 100644
+--- a/crates/heelr/src/report/tests/page.rs
++++ b/crates/heelr/src/report/tests/page.rs
+@@ -192,3 +192,28 @@ fn page_lists_no_run_for_the_drovers_end() {
+     assert!(page.runs.iter().all(|run| !run.name.is_empty()), "{page:?}");
+     assert_eq!(page.news, [ended]);
+ }
++
++#[test]
++fn page_leaves_out_the_news_of_a_setting() {
++    use crate::roles::Command;
++    use crate::settings::{Key, Place, Value, levels, write};
++    let folder = tempfile::tempdir().unwrap();
++    let file = folder.path().join("config").join("settings.json");
++    let space = Space::new(folder.path(), "sp1")
++        .unwrap()
++        .with_settings(Some(file));
++    fs::create_dir_all(space.dir()).unwrap();
++    levels(&space, 1).unwrap();
++    // What `heelr settings set --space sp1 review.rounds 5` does, and the watcher's next read.
++    let rounds = [(Key::ReviewRounds, Some(Value::Count(5)))];
++    let place = Place::session(&space);
++    write(&FakeHc::default(), Command::SettingsSet, &place, &rounds, 2).unwrap();
++    levels(&space, 3).unwrap();
++
++    let html = page(&herd(), folder.path(), Some("sp1"), 4)
++        .unwrap()
++        .to_html();
++
++    let news = html.split("<h2>News</h2>").nth(1).unwrap();
++    assert!(news.contains("No news yet."), "{news}");
++}

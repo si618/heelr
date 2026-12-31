@@ -1,0 +1,21 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 47.11s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'run_done::tests::a_run_that_reuses_a_name_is_reviewed_on_its_own_change' (3480) panicked at crates/heelr/src/run_done/tests.rs:945:5:
+assertion `left == right` failed: round Some(Round { n: 2, at: 7, root: "/tmp/.tmpXM4akE/shop-docs", base: "f41c658b4e085e9f07095b7488f27240abdabdd1", base_from: BranchPoint, snapshot: "797f67af3a8247fa82fb84093fdccfe9244b3220", reference: "refs/heelr/sp1/shop-docs/round-2", head: Some("a72f5066fb79e4e0fb91bd73ae92f42177862f7b"), merges: [], own_from: None, left_out: [], size: Some(Size { files: 3, added: 3, deleted: 0 }), held_back: [], included: [] })
+  left: ["first.txt", "second.txt", "someone-elses.txt"]
+ right: ["second.txt"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test run_done::tests::a_run_that_reuses_a_name_is_reviewed_on_its_own_change ... FAILED
+
+failures:
+
+failures:
+    run_done::tests::a_run_that_reuses_a_name_is_reviewed_on_its_own_change
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 2.59s
+
+error: test failed, to rerun pass `-p heelr --lib`

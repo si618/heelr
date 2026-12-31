@@ -1,0 +1,21 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 38.53s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'watch::tests::review::watch_reviews_a_fix_whose_whole_turn_was_among_the_events_hc_dropped' (29298) panicked at crates/heelr/src/watch/tests/review.rs:835:5:
+assertion `left == right` failed: `hc` sent a snapshot in the turn's place
+  left: (1, 1)
+ right: (2, 2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test watch::tests::review::watch_reviews_a_fix_whose_whole_turn_was_among_the_events_hc_dropped ... FAILED
+
+failures:
+
+failures:
+    watch::tests::review::watch_reviews_a_fix_whose_whole_turn_was_among_the_events_hc_dropped
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 2.14s
+
+error: test failed, to rerun pass `-p heelr --lib`

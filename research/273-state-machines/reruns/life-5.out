@@ -1,0 +1,19 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.38s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'clean::tests::over_runs::clean_while_a_runs_reviewers_read_leaves_its_worker_to_get_what_they_find' (16648) panicked at crates/heelr/src/clean/tests/over_runs.rs:332:5:
+the worker wasn't started again to take F1: Said { line: "review of worktree-tmpkvPrIe, round 1: 1 confirmed", owed: Some(Owed { worktree: "worktree-tmpkvPrIe", delivered: None }), closed: None, stuck: None, late: None, unsettled: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test clean::tests::over_runs::clean_while_a_runs_reviewers_read_leaves_its_worker_to_get_what_they_find ... FAILED
+
+failures:
+
+failures:
+    clean::tests::over_runs::clean_while_a_runs_reviewers_read_leaves_its_worker_to_get_what_they_find
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 1.74s
+
+error: test failed, to rerun pass `-p heelr --lib`

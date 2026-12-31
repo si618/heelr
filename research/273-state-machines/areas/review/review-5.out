@@ -1,0 +1,25 @@
+$ cargo test --locked -p heelr --lib watch_makes_news_of_a_review_whose
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.68s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::review::watch_makes_news_of_a_review_whose_verifier_can_never_start ... FAILED
+
+failures:
+
+---- watch::tests::review::watch_makes_news_of_a_review_whose_verifier_can_never_start stdout ----
+
+thread 'watch::tests::review::watch_makes_news_of_a_review_whose_verifier_can_never_start' (27286) panicked at crates/heelr/src/watch/tests/review.rs:827:5:
+assertion `left == right` failed
+  left: [Reviewing]
+ right: [Reviewing, ReviewStopped]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::review::watch_makes_news_of_a_review_whose_verifier_can_never_start
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.69s
+
+error: test failed, to rerun pass `-p heelr --lib`

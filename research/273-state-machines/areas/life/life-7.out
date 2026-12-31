@@ -1,0 +1,25 @@
+$ git apply life-7.patch && cargo test --locked -p heelr --lib done_with_worktree_refuses_changes_in_a_worktree
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.52s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test run_done::tests::done_with_worktree_refuses_changes_in_a_worktree_the_run_did_not_deliver_from ... FAILED
+
+failures:
+
+---- run_done::tests::done_with_worktree_refuses_changes_in_a_worktree_the_run_did_not_deliver_from stdout ----
+
+thread 'run_done::tests::done_with_worktree_refuses_changes_in_a_worktree_the_run_did_not_deliver_from' (26154) panicked at crates/heelr/src/run_done/tests.rs:904:5:
+assertion `left matches right` failed: Ok(Done { run: "fix-anchors", space: "sp1", ended: Some("t2"), folder: Some("/tmp/.tmpUJHZRT/clone"), still_waiting: None, unlabelled: None, removed: None, not_removed: Some("`git worktree remove /tmp/.tmpUJHZRT/fix-anchors` failed in /tmp/.tmpUJHZRT/clone: fatal: '/tmp/.tmpUJHZRT/fix-anchors' contains modified or untracked files, use --force to delete it") })
+  left: None
+ right: Some(Error::RunUncommitted { folder, .. }) if *folder == made.folder
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    run_done::tests::done_with_worktree_refuses_changes_in_a_worktree_the_run_did_not_deliver_from
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 2.15s
+
+error: test failed, to rerun pass `-p heelr --lib`

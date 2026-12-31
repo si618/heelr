@@ -1,0 +1,29 @@
+$ git apply watch-9.patch && cargo test --locked -p heelr --lib -- watch_types_a_nudge_that_hc_held
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.08s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::caught::watch_types_a_nudge_that_hc_held_for_over_ten_minutes_only_once ... FAILED
+
+failures:
+
+---- watch::tests::caught::watch_types_a_nudge_that_hc_held_for_over_ten_minutes_only_once stdout ----
+
+thread 'watch::tests::caught::watch_types_a_nudge_that_hc_held_for_over_ten_minutes_only_once' (26730) panicked at crates/heelr/src/watch/tests/caught.rs:165:5:
+assertion `left == right` failed: watching space sp1
+run `fix-anchors` is ready in terminal t2
+`hc` holds the nudge for t1, as it does while you have an unfinished draft there, and sends it once you send or clear the draft
+no review of run `fix-anchors`: its delivery doesn't say where the work is
+t1 took the nudge `hc` held
+
+  left: [("t1", "run `heelr news read`"), ("t1", "run `heelr news read`")]
+ right: [("t1", "run `heelr news read`")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::caught::watch_types_a_nudge_that_hc_held_for_over_ten_minutes_only_once
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p heelr --lib`

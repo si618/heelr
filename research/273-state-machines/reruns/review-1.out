@@ -1,0 +1,25 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 08s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'watch::tests::review::watch_stops_the_review_whose_verifier_ends_before_its_turn_does' (2108) panicked at crates/heelr/src/watch/tests/review.rs:834:5:
+assertion `left == right` failed
+  left: [Reviewing]
+ right: [Reviewing, ReviewStopped]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test watch::tests::review::watch_stops_the_review_whose_verifier_ends_before_its_turn_does ... FAILED
+
+failures:
+
+failures:
+    watch::tests::review::watch_stops_the_review_whose_verifier_ends_before_its_turn_does
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 2.60s
+
+error: test failed, to rerun pass `-p heelr --lib`

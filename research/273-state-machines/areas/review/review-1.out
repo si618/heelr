@@ -1,0 +1,25 @@
+$ cargo test --locked -p heelr --lib watch_stops_the_review_whose_verifier_ends_before_its_turn_does
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.87s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::review::watch_stops_the_review_whose_verifier_ends_before_its_turn_does ... FAILED
+
+failures:
+
+---- watch::tests::review::watch_stops_the_review_whose_verifier_ends_before_its_turn_does stdout ----
+
+thread 'watch::tests::review::watch_stops_the_review_whose_verifier_ends_before_its_turn_does' (24408) panicked at crates/heelr/src/watch/tests/review.rs:834:5:
+assertion `left == right` failed
+  left: [Reviewing]
+ right: [Reviewing, ReviewStopped]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::review::watch_stops_the_review_whose_verifier_ends_before_its_turn_does
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.62s
+
+error: test failed, to rerun pass `-p heelr --lib`

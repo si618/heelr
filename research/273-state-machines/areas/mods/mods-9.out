@@ -1,0 +1,36 @@
+$ cd areas/mods && MODS=<heelr>/mods node --test mods-9.test.mjs   # node v22.24.0, heelr c223404
+TAP version 13
+# folder: /work/fabrikam · the dialog says: Error: there's no folder /work/typo
+# Subtest: what heelr said of one folder isn't said of the next
+not ok 1 - what heelr said of one folder isn't said of the next
+  ---
+  duration_ms: 30.008207
+  type: 'test'
+  location: 'areas/mods/mods-9.test.mjs:7:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    logic.js:1070: what `heelr` said of the folder is marked until its value changes
+    + actual - expected
+    
+    + "Error: there's no folder /work/typo"
+    - null
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ~
+  actual: "Error: there's no folder /work/typo"
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-9.test.mjs:25:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 109.571546

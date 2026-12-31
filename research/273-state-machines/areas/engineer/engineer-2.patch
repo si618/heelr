@@ -1,0 +1,56 @@
+diff --git a/crates/heelr/src/watch/tests/late.rs b/crates/heelr/src/watch/tests/late.rs
+index 9d60065..10b4cb5 100644
+--- a/crates/heelr/src/watch/tests/late.rs
++++ b/crates/heelr/src/watch/tests/late.rs
+@@ -444,3 +444,51 @@ fn what_a_verifier_cant_tell_is_no_news_of_its_own_in_a_round_that_sends_nothing
+         assert_eq!((kinds(&space), written), ends);
+     }
+ }
++
++/// The kinds of news of a delivered run, and how the inbox lists it, when its worker took a turn
++/// that changed nothing, such as to answer a question, while its review was read, and that turn
++/// went through `states`.
++fn reviewed_through(states: &[&str]) -> (Vec<Kind>, Vec<Why>) {
++    let (state, repo, space) = crate::reviewer::fixture::reviewed();
++    crate::reviewing::fixture::deliver_tree(&space, &repo, 1);
++    let reviewing = News {
++        at: 2,
++        address: "t3".to_string(),
++        ..news(Kind::Reviewing, None)
++    };
++    space.news().append(&reviewing).unwrap();
++    let live = || {
++        let labels = [
++            (SPACE_LABEL, "sp1"),
++            (ROLE_LABEL, "reviewer"),
++            (crate::hc::REVIEWER_LABEL, "standards"),
++            (REVIEW_LABEL, &name_of(&repo)),
++            (ROUND_LABEL, "1"),
++        ];
++        let reviewer = terminal("t5", &labels, Some("working"), 0);
++        vec![drover("t1"), worker("t3", "fix-anchors"), reviewer]
++    };
++    // The reviewer reads the round, finds nothing, and ends its turn after the worker does.
++    let clean = || {
++        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 18).unwrap();
++    };
++    let mut steps: Vec<Step<'_>> = vec![(Event::Snapshot(live()), NOTHING)];
++    steps.extend(states.iter().map(|it| (status("t3", it), NOTHING)));
++    steps.push((status("t5", "done"), &clean));
++    steps.push((Event::Heartbeat, NOTHING));
++
++    follow(&state, live(), 10, &steps);
++
++    let whys = listed(&state).into_iter().map(|(why, _)| why).collect();
++    (kinds(&space), whys)
++}
++
++#[test]
++fn a_review_ends_as_news_when_the_worker_asked_for_a_permission_as_it_answered_a_question() {
++    let (without, listed_without) = reviewed_through(&["working", "done"]);
++    let (_, listed_with) = reviewed_through(&["working", "blocked", "working", "done"]);
++
++    assert_eq!(without, [Kind::Reviewing, Kind::Ready]);
++    assert_eq!(listed_without, [Why::Ready]);
++    assert_eq!(listed_with, [Why::Ready], "after a permission prompt");
++}

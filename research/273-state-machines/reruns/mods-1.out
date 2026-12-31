@@ -1,0 +1,66 @@
+TAP version 13
+# 0 s: heelr down --space sp1 --reflect
+# 60 s: .local/bin/heelr down --space sp1 --reflect
+# the dialog says: Heelr Down: contoso | Couldn't run heelr: .local/bin/heelr took longer than 60s and was stopped | C | C | ancel | D | D | own | Reflect on what the agents learn
+# Subtest: Heelr Down: a `heelr down` that outlasts 60 s is run once
+not ok 1 - Heelr Down: a `heelr down` that outlasts 60 s is run once
+  ---
+  duration_ms: 41.238369
+  type: 'test'
+  location: 'areas/mods/mods-1.test.mjs:12:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    `heelr down` might have done its work, so it isn't run again
+    
+    2 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-1.test.mjs:25:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# 0 s: heelr demo end
+# 60 s: .local/bin/heelr demo end
+# the dialog says: Error: no demo runs on this machine
+# Subtest: Demo: a `heelr demo end` that outlasts 60 s is run once
+not ok 2 - Demo: a `heelr demo end` that outlasts 60 s is run once
+  ---
+  duration_ms: 36.652046
+  type: 'test'
+  location: 'areas/mods/mods-1.test.mjs:28:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    `heelr demo end` might have done its work, so it isn't run again
+    
+    2 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-1.test.mjs:48:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: the review pane and the panel run such a command once, so this is what's expected
+ok 3 - the review pane and the panel run such a command once, so this is what's expected
+  ---
+  duration_ms: 81.258518
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 1
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 330.479521

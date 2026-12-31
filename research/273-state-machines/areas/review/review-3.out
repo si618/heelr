@@ -1,0 +1,25 @@
+$ cargo test --locked -p heelr --lib findings_kept_for_the_engineer_stay_theirs
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.13s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test reviewing::advance::tests::findings_kept_for_the_engineer_stay_theirs_when_review_rounds_is_raised ... FAILED
+
+failures:
+
+---- reviewing::advance::tests::findings_kept_for_the_engineer_stay_theirs_when_review_rounds_is_raised stdout ----
+
+thread 'reviewing::advance::tests::findings_kept_for_the_engineer_stay_theirs_when_review_rounds_is_raised' (26295) panicked at crates/heelr/src/reviewing/advance.rs:2130:9:
+assertion `left == right` failed: F3's state, and its lines to the worker
+  left: ((Waiting, "the worker has it to fix"), 0)
+ right: ((Decide, "to decide"), 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    reviewing::advance::tests::findings_kept_for_the_engineer_stay_theirs_when_review_rounds_is_raised
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.88s
+
+error: test failed, to rerun pass `-p heelr --lib`

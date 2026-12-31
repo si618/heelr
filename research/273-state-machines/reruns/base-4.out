@@ -1,0 +1,21 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 43.24s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'pr::tests::open_goes_on_after_the_base_changes_a_file_its_attributes_would_rewrite' (9504) panicked at crates/heelr/src/pr/tests.rs:1016:5:
+assertion `left == right` failed: a push is a round, and nobody touched the checkout
+  left: "`git -c core.hooksPath=/tmp/.tmpCHqrH9/reavr/repos/repo-8071a7acc9/clone/.git/heelr-no-hooks -c core.fsmonitor=false checkout --quiet --detach cf416550791fbe254df23dbda7772a32f06a9bc7` failed in /tmp/.tmpCHqrH9/reavr/prs/pr-c9a15d2e7c/pr-c9a15d2e7c: error: Your local changes to the following files would be overwritten by checkout:\n\tbuild.bat\nPlease commit your changes or stash them before you switch branches.\nAborting"
+ right: "2"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test pr::tests::open_goes_on_after_the_base_changes_a_file_its_attributes_would_rewrite ... FAILED
+
+failures:
+
+failures:
+    pr::tests::open_goes_on_after_the_base_changes_a_file_its_attributes_would_rewrite
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 1.52s
+
+error: test failed, to rerun pass `-p heelr --lib`

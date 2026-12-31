@@ -1,0 +1,36 @@
+diff --git a/crates/heelr/src/pr/tests.rs b/crates/heelr/src/pr/tests.rs
+index 9b4de2b..678df08 100644
+--- a/crates/heelr/src/pr/tests.rs
++++ b/crates/heelr/src/pr/tests.rs
+@@ -987,3 +987,31 @@ fn only_this_module_uses_reavr_and_reavr_uses_nothing_of_heelr() {
+     assert!(users.contains(&own[0]));
+     assert!(!manifest.contains("heelr."), "{manifest}");
+ }
++
++#[test]
++fn open_goes_on_after_the_base_changes_a_file_its_attributes_would_rewrite() {
++    let site = Site::new();
++    let commit_to_main = |name: &str, text: &str| {
++        git_run(&site.author(), &["checkout", "--quiet", "--force", "main"]);
++        commit_file(&site.author(), name, text);
++        git_run(&site.author(), &["checkout", "--quiet", "--force", "fix"]);
++        site.push();
++        site.says(|_| {});
++    };
++    // A repository that took on `.gitattributes` after `build.bat`, and never renormalised it.
++    commit_to_main("build.bat", "one\r\n");
++    commit_to_main(".gitattributes", "*.bat text eol=crlf\n");
++    let first = site.open();
++    git_run(&site.author(), &["checkout", "--quiet", "--force", "main"]);
++    git_run(&site.author(), &["rm", "--quiet", "--force", "build.bat"]);
++    git_run(&site.author(), &["commit", "--quiet", "-m", "gone"]);
++    git_run(&site.author(), &["checkout", "--quiet", "--force", "fix"]);
++    commit_file(&site.author(), "more.txt", "two\n");
++    site.push();
++
++    let second = site.try_open(&site.link);
++
++    let second = second.map_or_else(|error| format!("{error:#}"), |it| it.round.to_string());
++    assert_eq!(first.round, 1);
++    assert_eq!(second, "2", "a push is a round, and nobody touched the checkout");
++}

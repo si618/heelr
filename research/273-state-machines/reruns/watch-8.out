@@ -1,0 +1,21 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.97s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'watch::tests::review::watch_never_calls_a_run_ready_whose_review_an_error_kept_from_starting' (31119) panicked at crates/heelr/src/watch/tests/review.rs:782:5:
+assertion `left == right` failed: the engineer hears that the review couldn't start: [(Ready, None)]
+  left: Ready
+ right: ReviewStopped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test watch::tests::review::watch_never_calls_a_run_ready_whose_review_an_error_kept_from_starting ... FAILED
+
+failures:
+
+failures:
+    watch::tests::review::watch_never_calls_a_run_ready_whose_review_an_error_kept_from_starting
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.25s
+
+error: test failed, to rerun pass `-p heelr --lib`

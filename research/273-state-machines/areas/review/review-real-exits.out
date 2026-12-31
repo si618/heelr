@@ -1,0 +1,23 @@
+== mode: exits
+== news
+{"at":1798669515025,"kind":"reviewing","run":"alpha","address":"t3","detail":null}
+{"at":1798669519231,"kind":"reviewing","run":"beta","address":"t4","detail":null}
+{"at":1798669529430,"kind":"review-stopped","run":"alpha","address":"t3","detail":"round 1 found nothing to fix, 3 findings still open, and no verifier judged F1 and F2"}
+== the watcher's log
+"watching space heelr-demo-fake"}
+"run `alpha` was delivered in terminal t3, and its review starts"}
+"run `alpha`: review of alpha, round 1: started the security reviewer in terminal t5\nreview of alpha, round 1: started the adversarial reviewer in terminal t6\nreview of alpha, round 1: started the standards reviewer in terminal t7"}
+"review of alpha, round 1: the security reviewer found nothing"}
+"run `beta` was delivered in terminal t4, and its review starts"}
+"run `beta`: review of beta, round 1: started the security reviewer in terminal t8\nreview of beta, round 1: started the adversarial reviewer in terminal t9\nreview of beta, round 1: started the standards reviewer in terminal t10"}
+"review of alpha, round 1: started the verifier in terminal t11 for F1, F2, F3"}
+"review of beta, round 1: started the verifier in terminal t12 for F1, F2, F3"}
+"run `alpha` needs you in terminal t3: round 1 found nothing to fix, 3 findings still open, and no verifier judged F1 and F2"}
+"review of alpha, round 1: 3 not verified"}
+== heelr inbox
+space heelr-demo-fake has been running a demo since 2026-12-30 22:24 UTC: `heelr demo end` removes it
+space heelr-demo-fake
+t3     needs you      run alpha, since 2026-12-30 22:25 UTC: round 1 found nothing to fix, 3 findings still open, and no verifier judged F1 and F2
+== verifier terminals
+{"hidden_finished":0,"terminals":[{"address":"t11","agent":"sh","cwd":"/tmp/tmp.bYOAzXX0Qz/heelr/demo/alpha","exit_code":1,"name":"verifier-alpha","parent":"t2","reason":"exited","state":"finished","template":"heelr-fake-verifier","turn":1},{"address":"t12","agent":"sh","cwd":"/tmp/tmp.bYOAzXX0Qz/heelr/demo/beta","exit_code":1,"name":"verifier-beta","parent":"t2","reason":"exited","state":"finished","template":"heelr-fake-verifier","turn":1}]}
+

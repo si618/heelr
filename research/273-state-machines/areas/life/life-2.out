@@ -1,0 +1,25 @@
+$ git apply life-2.patch && cargo test --locked -p heelr --lib a_run_that_reuses_a_name_is_reviewed
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.03s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test run_done::tests::a_run_that_reuses_a_name_is_reviewed_on_its_own_change ... FAILED
+
+failures:
+
+---- run_done::tests::a_run_that_reuses_a_name_is_reviewed_on_its_own_change stdout ----
+
+thread 'run_done::tests::a_run_that_reuses_a_name_is_reviewed_on_its_own_change' (13461) panicked at crates/heelr/src/run_done/tests.rs:945:5:
+assertion `left == right` failed: round Some(Round { n: 2, at: 7, root: "/tmp/.tmpI4oarS/shop-docs", base: "4e08fb0c8f6470d414c8af8e18027f8de3eba41b", base_from: BranchPoint, snapshot: "e61f4e272f49121cc78ded7881e419df754a6d48", reference: "refs/heelr/sp1/shop-docs/round-2", head: Some("3ec4225ffe9ef4c486dec60752b59b80a46ffc27"), merges: [], own_from: None, left_out: [], size: Some(Size { files: 3, added: 3, deleted: 0 }), held_back: [], included: [] })
+  left: ["first.txt", "second.txt", "someone-elses.txt"]
+ right: ["second.txt"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    run_done::tests::a_run_that_reuses_a_name_is_reviewed_on_its_own_change
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 1.93s
+
+error: test failed, to rerun pass `-p heelr --lib`

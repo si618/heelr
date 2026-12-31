@@ -1,0 +1,72 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..e65039b 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,67 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++/// docs/review.md: "A review that can't start for a minute is news, `review-stopped`, which says
++/// why". Here it starts, and its verifier never can, because Heelr refuses its model.
++#[test]
++fn watch_makes_news_of_a_review_whose_verifier_can_never_start() {
++    use crate::findings::{self, Reviewer};
++    use crate::reviewer::fixture::{a_finding, name_of};
++    let folder = tempfile::tempdir().unwrap();
++    let repo = work();
++    std::fs::write(repo.path().join("work.txt"), "alpha\nbeta\n").unwrap();
++    say_delivered(folder.path(), repo.path());
++    let space = Space::new(folder.path(), "sp1").unwrap();
++    let refused = r#"{"models": {"verifier": "contoso/large"}}"#;
++    crate::state::write_whole(&space.dir().join("settings.json"), refused).unwrap();
++    let name = name_of(&repo);
++    let labels = |role: &'static str| {
++        [
++            (SPACE_LABEL, "sp1"),
++            (ROLE_LABEL, role),
++            (crate::hc::REVIEW_LABEL, name.as_str()),
++        ]
++    };
++    let hc = reviewing(a_delivery_with_a_drover());
++    let mut later = vec![
++        Event::Created(terminal("t5", &labels("reviewer"), None, 0)),
++        status("t5", "working"),
++        status("t5", "done"),
++    ];
++    later.extend(vec![Event::Heartbeat; 10]);
++    hc.later_events.borrow_mut().push_back(later);
++    let clock = std::cell::Cell::new(0);
++    let mut out = Vec::new();
++
++    let _ = watch(
++        &hc,
++        folder.path(),
++        None,
++        Some("sp1"),
++        || {
++            clock.set(clock.get() + 60_000);
++            clock.get()
++        },
++        &mut out,
++        false,
++        |_| {
++            // Between the two streams, each reviewer the delivery started finishes, and one finds F1.
++            let first = findings::entries(&space, &name).unwrap().is_empty();
++            if first {
++                findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
++                for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
++                    findings::done(&space, repo.path(), None, reviewer, None, 3).unwrap();
++                }
++            }
++            first
++        },
++    );
++
++    let log = space.news().read::<News>().unwrap().records;
++    let kinds: Vec<Kind> = log.iter().map(|news| news.kind).collect();
++    let out = String::from_utf8(out).unwrap();
++    assert!(out.contains("contoso/large"), "{out}");
++    assert_eq!(hc.launched.borrow().len(), 3);
++    assert_eq!(kinds, [Kind::Reviewing, Kind::ReviewStopped]);
++}

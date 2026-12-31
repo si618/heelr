@@ -1,0 +1,9 @@
+hc: no systemd user manager here: the core ends with whatever started it
+started the space's watcher in terminal t3
+-- news once the worker ended with code 3:
+{"at":1798670501362,"kind":"failed","run":"alpha","address":"t2","detail":"exited with code 3"}
+-- news after a label on its finished terminal, and its removal:
+{"at":1798670501362,"kind":"failed","run":"alpha","address":"t2","detail":"exited with code 3"}
+{"at":1798670504481,"kind":"failed","run":"alpha","address":"t2","detail":"its terminal is gone"}
+FAILED: 2 pieces of failed news for one worker that ended once
+exit 1

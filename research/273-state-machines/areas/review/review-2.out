@@ -1,0 +1,25 @@
+$ cargo test --locked -p heelr --lib watch_makes_news_of_a_reviewer_that_reports_an_error_or_is_blocked
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.43s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::review::watch_makes_news_of_a_reviewer_that_reports_an_error_or_is_blocked ... FAILED
+
+failures:
+
+---- watch::tests::review::watch_makes_news_of_a_reviewer_that_reports_an_error_or_is_blocked stdout ----
+
+thread 'watch::tests::review::watch_makes_news_of_a_reviewer_that_reports_an_error_or_is_blocked' (25218) panicked at crates/heelr/src/watch/tests/review.rs:794:5:
+assertion `left == right` failed
+  left: [Some(Reviewing), Some(Reviewing)]
+ right: [Some(ReviewStopped), Some(ReviewStopped)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::review::watch_makes_news_of_a_reviewer_that_reports_an_error_or_is_blocked
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 1.03s
+
+error: test failed, to rerun pass `-p heelr --lib`

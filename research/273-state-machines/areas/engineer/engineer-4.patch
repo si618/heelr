@@ -1,0 +1,61 @@
+diff --git a/crates/heelr/src/watch/tests/blocked_worker.rs b/crates/heelr/src/watch/tests/blocked_worker.rs
+index 966e4c7..26e9ab7 100644
+--- a/crates/heelr/src/watch/tests/blocked_worker.rs
++++ b/crates/heelr/src/watch/tests/blocked_worker.rs
+@@ -84,3 +84,56 @@ fn watch_sends_nothing_that_waits_on_an_event_that_changes_no_status() {
+ 
+     assert_eq!(sent, []);
+ }
++
++#[test]
++fn watch_never_sends_a_submission_that_waited_after_a_newer_one_that_went() {
++    // S1 asks for the fix of C1, and waits, because the worker is blocked.
++    let (state, repo, space) = crate::waiting::fixture::kept();
++    let paused = space.paused();
++    crate::state::write_whole(&paused, r#"{"at": 10, "agents": []}"#).unwrap();
++    let mut hc = crate::fixes::fixture::with_worker();
++    hc.events = vec![Event::Snapshot(hc.terminals.clone()), Event::Heartbeat];
++    hc.later_events
++        .borrow_mut()
++        .push_back(vec![Event::Heartbeat]);
++    let resumed = std::cell::Cell::new(false);
++    let mut out = Vec::new();
++
++    let _ = watch(
++        &hc,
++        state.path(),
++        None,
++        Some("sp1"),
++        || 20,
++        &mut out,
++        false,
++        |_| {
++            if resumed.replace(true) {
++                return false;
++            }
++            // The worker's question is answered, and the space is still paused. The engineer
++            // leaves C1 as it is after all, and approves the round in S2, which goes at once.
++            let leave = crate::decisions::Action::Leave;
++            crate::threads::fixture::decide(&space, &repo, "C1", leave);
++            let approved = crate::submit::fixture::approve(&hc, &space, repo.path(), 21).unwrap();
++            assert!(approved.sent.is_some(), "{approved:?}");
++            // `heelr resume`.
++            std::fs::remove_file(&paused).unwrap();
++            true
++        },
++    );
++
++    let (group, says) = crate::threads::fixture::stands(&space, &repo);
++    assert_eq!(group, crate::threads::Group::Settled, "{says}");
++    let sent = hc.sent.borrow();
++    let to_worker: Vec<&str> = sent
++        .iter()
++        .filter(|(address, _)| address == "t3")
++        .map(|(_, line)| line.as_str())
++        .collect();
++    let last = to_worker.last().unwrap();
++    assert!(
++        last.contains("--submission S2"),
++        "the engineer's last word on C1 is `{says}`, and the last the worker heard is: {last}"
++    );
++}

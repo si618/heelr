@@ -1,0 +1,58 @@
+diff --git a/crates/heelr/src/demo/tests/start.rs b/crates/heelr/src/demo/tests/start.rs
+index 1714ce0..2a7a720 100644
+--- a/crates/heelr/src/demo/tests/start.rs
++++ b/crates/heelr/src/demo/tests/start.rs
+@@ -502,3 +502,53 @@ fn start_fails_and_removes_the_demo_when_its_drover_ended_before_its_task() {
+     assert!(!root.path().join("demo").exists());
+     assert_eq!(Space::new(root.path(), "heelr-demo").unwrap().demo(), None);
+ }
++
++#[test]
++fn a_demo_that_was_ended_while_it_waited_leaves_the_next_demo_alone() {
++    let root = tempfile::tempdir().unwrap();
++    // The first demo's drover asks whether to trust the repository, so `heelr demo` waits.
++    let at = (DEMO_LABEL, "60000");
++    let space = (SPACE_LABEL, DEMO_SPACE);
++    let hc = FakeHc {
++        first_message: Some(FirstMessage {
++            sent: false,
++            reason: Some("t99 is blocked (permission)".to_string()),
++        }),
++        launched_terminals: vec![
++            terminal("t98", &[space, (ROLE_LABEL, Role::Watch.as_str()), at]),
++            terminal("t99", &[space, (ROLE_LABEL, Role::Drover.as_str()), at]),
++        ],
++        forgets_killed: true,
++        ..hc()
++    };
++
++    let first = start(
++        &hc,
++        root.path(),
++        options(),
++        60_000,
++        fake_repo,
++        |_| {
++            // Between two looks, the engineer ends that demo in another terminal, and
++            // starts the next one.
++            let ended = end_in(&hc, root.path()).unwrap();
++            assert_eq!(ended.stopped, ["t98", "t99"]);
++            start(
++                &super::fixture::hc(),
++                root.path(),
++                options(),
++                90_000,
++                fake_repo,
++                |_| unreachable!(),
++                &mut Vec::new(),
++            )
++            .unwrap();
++            true
++        },
++        &mut Vec::new(),
++    );
++
++    assert!(first.is_err(), "its drover has ended: {first:?}");
++    let running = recorded(root.path()).unwrap().map(|demo| demo.at);
++    assert_eq!(running, Some(90_000), "the next demo still runs");
++}

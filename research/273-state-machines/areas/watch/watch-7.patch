@@ -1,0 +1,80 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..6203666 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,75 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++/// How many deliveries of `fix-anchors` the watcher records, and how many rounds it opens, when
++/// the worker delivers, and later takes a turn that delivers a fix. `dropped` says whether the
++/// events of that turn are among those `hc` drops for a watcher that fell behind, as it does
++/// while it starts an agent. `hc` then sends another snapshot in their place.
++fn deliveries_and_rounds(dropped: bool) -> (usize, usize) {
++    let folder = tempfile::tempdir().unwrap();
++    let repo = work();
++    let space = Space::new(folder.path(), "sp1").unwrap();
++    say_delivered(folder.path(), repo.path());
++    let mut events = a_delivery_with_a_drover();
++    let reported = [(PROGRESS_LABEL, "9")];
++    if dropped {
++        let mut fixed = worker("t2", "fix-anchors", Some("done"), 2);
++        fixed
++            .labels
++            .insert(PROGRESS_LABEL.to_string(), "9".to_string());
++        events.push(Event::Snapshot(vec![drover("t1"), fixed]));
++    } else {
++        events.push(status("t2", "working"));
++        events.push(relabelled("t2", "fix-anchors", &reported));
++        events.push(status("t2", "done"));
++    }
++    events.extend([Event::Heartbeat, Event::Heartbeat]);
++    let hc = reviewing(events);
++    let at = std::cell::Cell::new(5);
++    let fixed = std::cell::Cell::new(false);
++
++    let _ = watch(
++        &hc,
++        folder.path(),
++        None,
++        Some("sp1"),
++        || {
++            at.set(at.get() + 1);
++            // Round 1's reviewers have started, so the next event is after the fix.
++            if hc.launched.borrow().len() == 3 && !fixed.replace(true) {
++                std::fs::write(repo.path().join("work.txt"), "alpha\nbeta\n").unwrap();
++                let again = Progress {
++                    at: at.get(),
++                    ..crate::run::latest_progress(&space)
++                        .unwrap()
++                        .remove("fix-anchors")
++                        .unwrap()
++                };
++                space.progress().append(&again).unwrap();
++            }
++            at.get()
++        },
++        &mut Vec::new(),
++        false,
++        |_| false,
++    );
++
++    let recorded = space.news().read::<News>().unwrap().records;
++    let deliveries = recorded
++        .iter()
++        .filter(|news| news.kind == Kind::Reviewing)
++        .count();
++    let name = crate::reviewer::fixture::name_of(&repo);
++    let rounds = space.review(&name).read::<crate::review::Round>().unwrap();
++    (deliveries, rounds.records.len())
++}
++
++#[test]
++fn watch_reviews_a_fix_whose_whole_turn_was_among_the_events_hc_dropped() {
++    let heard = deliveries_and_rounds(false);
++    let dropped = deliveries_and_rounds(true);
++
++    assert_eq!(heard, (2, 2), "the watcher heard the turn");
++    assert_eq!(dropped, (2, 2), "`hc` sent a snapshot in the turn's place");
++}

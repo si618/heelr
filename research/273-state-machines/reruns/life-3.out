@@ -1,0 +1,22 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 50.14s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'reviewing::delivery::tests::a_new_runs_first_round_does_not_count_the_rounds_a_done_run_had_in_its_folder' (7936) panicked at crates/heelr/src/reviewing/delivery.rs:1149:9:
+assertion `left == right` failed: review of worktree-tmpfVsDjb, round 4: 1 confirmed
+review of worktree-tmpfVsDjb, round 4: kept F3 for the engineer, because run `tidy-docs` has had 3 rounds
+  left: []
+ right: ["t4"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test reviewing::delivery::tests::a_new_runs_first_round_does_not_count_the_rounds_a_done_run_had_in_its_folder ... FAILED
+
+failures:
+
+failures:
+    reviewing::delivery::tests::a_new_runs_first_round_does_not_count_the_rounds_a_done_run_had_in_its_folder
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 5.08s
+
+error: test failed, to rerun pass `-p heelr --lib`

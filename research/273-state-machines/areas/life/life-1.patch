@@ -1,0 +1,48 @@
+diff --git a/crates/heelr/src/reviewing/delivery.rs b/crates/heelr/src/reviewing/delivery.rs
+index ab73a52..d699490 100644
+--- a/crates/heelr/src/reviewing/delivery.rs
++++ b/crates/heelr/src/reviewing/delivery.rs
+@@ -1103,4 +1103,43 @@ mod tests {
+ 
+         assert!(!expected(&space, "fix-anchors"));
+     }
++
++    /// The drover in terminal `t1` of space `sp1`, whom `heelr run done` runs for.
++    fn drover() -> FakeHc {
++        FakeHc {
++            own_address: Some("t1".to_string()),
++            terminals: vec![crate::hc::fake::terminal(
++                "t1",
++                &[
++                    (crate::hc::SPACE_LABEL, "sp1"),
++                    (crate::hc::ROLE_LABEL, "drover"),
++                ],
++            )],
++            ..FakeHc::default()
++        }
++    }
++
++    #[test]
++    fn of_run_sends_a_runs_worker_no_finding_of_a_done_run_that_worked_in_the_folder_before_it() {
++        // `fix-anchors` delivered in the space's folder, and round 1 confirmed F1 against it.
++        let (state, repo, space) = confirmed();
++        run(repo.path(), &["add", "work.txt"]);
++        run(repo.path(), &["commit", "--quiet", "--message", "work"]);
++        // The engineer drops the run while its verifier still judges, so F1 goes to nobody.
++        crate::run_done::done(&drover(), state.path(), None, "fix-anchors", false, 5).unwrap();
++        let hc = with_worker();
++        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 6);
++        assert_eq!(*hc.sent.borrow(), [], "a done run is handed no findings");
++
++        // The next run works in the same folder, on something else, and delivers.
++        crate::run::fixture::started(&space, "tidy-docs", 7);
++        fs::write(repo.path().join("docs.txt"), "tidied\n").unwrap();
++        deliver_as("tidy-docs", &space, &repo, 8);
++        let mut hc = watcher();
++        hc.terminals
++            .push(crate::fixes::fixture::worker("t4", "tidy-docs"));
++        let line = of_run(&hc, &space, "sp1", "tidy-docs", 9).line;
++
++        assert_eq!(*hc.sent.borrow(), [], "{line}");
++    }
+ }

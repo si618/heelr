@@ -1,0 +1,38 @@
+diff --git a/crates/heelr/src/threads.rs b/crates/heelr/src/threads.rs
+index 5f79dd9..b087f51 100644
+--- a/crates/heelr/src/threads.rs
++++ b/crates/heelr/src/threads.rs
+@@ -152,6 +152,7 @@ struct Standing {
+     decision: Option<Made>,
+     /// The worker has it to fix.
+     owed: bool,
++    questions: u32,
+     asking: bool,
+     unopened: bool,
+     /// The engineer has said something in it, so an answer is to them.
+@@ -207,7 +208,8 @@ impl Standing {
+         if !reply.unasked {
+             self.answered_fix(proposes);
+         }
+-        self.asking = false;
++        self.questions = self.questions.saturating_sub(1);
++        self.asking = self.questions > 0;
+         self.unsent = false;
+         self.unopened = self.engaged;
+         self.last = Some((proposes, reply.note.clone()));
+@@ -354,6 +356,7 @@ fn thread(
+             Entry::Question(question) if ids.contains(&question.on) => {
+                 let did = if question.asked {
+                     now.asking = true;
++                        now.questions += 1;
+                     "asked"
+                 } else {
+                     now.unsent = true;
+@@ -437,6 +440,7 @@ fn thread(
+                         (now.owed, now.given_at) = (true, Some(sent.at));
+                     } else {
+                         now.asking = true;
++                        now.questions += 1;
+                     }
+                 }
+                 if names(&sent.agreed) && sent.finish == Finish::Send {

@@ -1,0 +1,22 @@
+$ cargo test --locked -p heelr --lib watch_never_sends_a_submission_that_waited_after
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.39s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::blocked_worker::watch_never_sends_a_submission_that_waited_after_a_newer_one_that_went ... FAILED
+
+failures:
+
+---- watch::tests::blocked_worker::watch_never_sends_a_submission_that_waited_after_a_newer_one_that_went stdout ----
+
+thread 'watch::tests::blocked_worker::watch_never_sends_a_submission_that_waited_after_a_newer_one_that_went' (28073) panicked at crates/heelr/src/watch/tests/blocked_worker.rs:135:5:
+the engineer's last word on C1 is `left as it is`, and the last the worker heard is: The engineer reviewed round 1 of your work and asks for fixes. Run `heelr review read --submission S1` in /tmp/.tmplQmbzE, and follow it.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::blocked_worker::watch_never_sends_a_submission_that_waited_after_a_newer_one_that_went
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 3.39s
+
+error: test failed, to rerun pass `-p heelr --lib`

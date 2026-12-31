@@ -1,0 +1,54 @@
+diff --git a/crates/heelr/src/reviewing/delivery.rs b/crates/heelr/src/reviewing/delivery.rs
+index ab73a52..72c459c 100644
+--- a/crates/heelr/src/reviewing/delivery.rs
++++ b/crates/heelr/src/reviewing/delivery.rs
+@@ -1103,4 +1103,49 @@ mod tests {
+ 
+         assert!(!expected(&space, "fix-anchors"));
+     }
++
++    #[test]
++    fn a_new_runs_first_round_does_not_count_the_rounds_a_done_run_had_in_its_folder() {
++        // `fix-anchors` had its three rounds, and the engineer dropped it.
++        let (state, repo, space) = stopped_with_one_kept();
++        run(repo.path(), &["add", "."]);
++        run(repo.path(), &["commit", "--quiet", "--message", "work"]);
++        let drover = FakeHc {
++            own_address: Some("t1".to_string()),
++            terminals: vec![crate::hc::fake::terminal(
++                "t1",
++                &[
++                    (crate::hc::SPACE_LABEL, "sp1"),
++                    (crate::hc::ROLE_LABEL, "drover"),
++                ],
++            )],
++            ..FakeHc::default()
++        };
++        crate::run_done::done(&drover, state.path(), None, "fix-anchors", false, 10).unwrap();
++
++        // `tidy-docs` delivers in the same folder, and its first round confirms F3.
++        crate::run::fixture::started(&space, "tidy-docs", 11);
++        fs::write(repo.path().join("docs.txt"), "one\ntwo\n").unwrap();
++        deliver_as("tidy-docs", &space, &repo, 12);
++        let mut hc = watcher();
++        hc.terminals
++            .push(crate::fixes::fixture::worker("t4", "tidy-docs"));
++        of_run(&hc, &space, "sp1", "tidy-docs", 13);
++        let of_docs = crate::findings::Report {
++            file: "docs.txt".to_string(),
++            ..a_finding()
++        };
++        findings::record(&space, repo.path(), None, of_docs, 14).unwrap();
++        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 15).unwrap();
++        for reviewer in [Reviewer::Security, Reviewer::Adversary] {
++            findings::done(&space, repo.path(), None, reviewer, None, 15).unwrap();
++        }
++        write_whole(&space.verifier_brief(&name_of(&repo), 4), "brief").unwrap();
++        findings::fixture::vote(&space, repo.path(), "F3", true, "traced it", false, 16).unwrap();
++        hc.sent.borrow_mut().clear();
++        let line = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 17).line;
++
++        let sent: Vec<String> = hc.sent.borrow().iter().map(|(to, _)| to.clone()).collect();
++        assert_eq!(sent, ["t4"], "{line}");
++    }
+ }

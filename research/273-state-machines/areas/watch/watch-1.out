@@ -1,0 +1,24 @@
+$ git apply watch-1.patch && cargo test --locked -p heelr --lib -- watch_calls_a_run_ready_whose_worker_asked
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.90s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::news_records::watch_calls_a_run_ready_whose_worker_asked_something_between_run_deliver_and_its_turns_end ... FAILED
+
+failures:
+
+---- watch::tests::news_records::watch_calls_a_run_ready_whose_worker_asked_something_between_run_deliver_and_its_turns_end stdout ----
+
+thread 'watch::tests::news_records::watch_calls_a_run_ready_whose_worker_asked_something_between_run_deliver_and_its_turns_end' (4134) panicked at crates/heelr/src/watch/tests/news_records.rs:1452:5:
+assertion `left == right` failed: the worker ran `heelr run deliver` in this turn, and nothing after it
+  left: [Some(TurnEnded), Some(TurnEnded)]
+ right: [Some(Ready), Some(Ready)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::news_records::watch_calls_a_run_ready_whose_worker_asked_something_between_run_deliver_and_its_turns_end
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p heelr --lib`

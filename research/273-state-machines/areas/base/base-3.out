@@ -1,0 +1,32 @@
+$ git apply base-3.patch && cargo test --locked -p heelr --lib page_leaves_out_the_news
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 43.86s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test report::tests::page::page_leaves_out_the_news_of_a_setting ... FAILED
+
+failures:
+
+---- report::tests::page::page_leaves_out_the_news_of_a_setting stdout ----
+
+thread 'report::tests::page::page_leaves_out_the_news_of_a_setting' (13268) panicked at crates/heelr/src/report/tests/page.rs:218:5:
+
+<ul>
+<li>
+<div class="row"><span class="name">drover</span><span class="status turn-ended">setting</span></div>
+<div class="when">1970-01-01 00:00 UTC</div>
+</li>
+</ul>
+</main>
+</body>
+</html>
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    report::tests::page::page_leaves_out_the_news_of_a_setting
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p heelr --lib`

@@ -1,0 +1,8 @@
+$ bash watch-10.sh target/debug/heelr   # hc 0.1.23
+hc: no systemd user manager here: the core ends with whatever started it
+started the space's watcher in terminal t2
+-- before: heelr status says nothing of the watcher:
+-- after:
+the space's watcher stopped answering, so heelr started another in terminal t3
+FAILED: a healthy watcher was ended and replaced
+exit 1

@@ -1,0 +1,24 @@
+$ git apply watch-5.patch && cargo test --locked -p heelr --lib -- labels_set_on_a_workers_terminal_after
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.39s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tracker::tests::labels::labels_set_on_a_workers_terminal_after_it_ended_do_not_bring_the_worker_back ... FAILED
+
+failures:
+
+---- watch::tracker::tests::labels::labels_set_on_a_workers_terminal_after_it_ended_do_not_bring_the_worker_back stdout ----
+
+thread 'watch::tracker::tests::labels::labels_set_on_a_workers_terminal_after_it_ended_do_not_bring_the_worker_back' (23234) panicked at crates/heelr/src/watch/tracker/tests/labels.rs:98:5:
+assertion `left == right` failed: the run was ready, and its worker's end is no news
+  left: [News { at: 8, kind: Failed, run: "fix-anchors", address: "t2", detail: Some("its terminal is gone") }]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tracker::tests::labels::labels_set_on_a_workers_terminal_after_it_ended_do_not_bring_the_worker_back
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p heelr --lib`

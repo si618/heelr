@@ -1,0 +1,31 @@
+diff --git a/crates/heelr/src/settings/seen/tests.rs b/crates/heelr/src/settings/seen/tests.rs
+index f501c7d..63be028 100644
+--- a/crates/heelr/src/settings/seen/tests.rs
++++ b/crates/heelr/src/settings/seen/tests.rs
+@@ -315,3 +315,26 @@ fn compare_posts_a_change_to_one_reviewers_model() {
+         ]
+     );
+ }
++
++#[test]
++fn compare_posts_a_change_made_through_a_file_that_was_not_settings_for_a_while() {
++    let root = tempfile::tempdir().unwrap();
++    let space = space_in(&root, "sp1");
++    let session = Place::session(&space);
++    set(&session, Key::ReviewRounds, Some(Value::Count(5)));
++    levels(&space, 1).unwrap();
++    // An agent writes the file by hand, badly at first, and a reader runs in between.
++    fs::write(&session.file, "{").unwrap();
++    let broken = levels(&space, 2).unwrap();
++    fs::write(&session.file, r#"{"review": {"rounds": 1}}"#).unwrap();
++
++    let after = levels(&space, 3).unwrap();
++
++    assert_eq!(broken.news.len(), 1, "the file that isn't settings is news");
++    assert_eq!(after.session.review_rounds, Some(1), "the new value counts");
++    assert_eq!(
++        after.news.len(),
++        1,
++        "`review.rounds` went from 5 to 1 by hand, so it's news at the next read"
++    );
++}

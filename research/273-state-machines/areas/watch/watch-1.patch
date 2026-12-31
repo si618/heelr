@@ -1,0 +1,37 @@
+diff --git a/crates/heelr/src/watch/tests/news_records.rs b/crates/heelr/src/watch/tests/news_records.rs
+index bf31d7a..c73843f 100644
+--- a/crates/heelr/src/watch/tests/news_records.rs
++++ b/crates/heelr/src/watch/tests/news_records.rs
+@@ -1426,3 +1426,32 @@ fn watch_writes_the_drovers_end_and_sends_it_to_the_next_drover() {
+         )]
+     );
+ }
++
++#[test]
++fn watch_calls_a_run_ready_whose_worker_asked_something_between_run_deliver_and_its_turns_end() {
++    let kinds = ["blocked", "error"].map(|between| {
++        let folder = tempfile::tempdir().unwrap();
++        // The turn starts, and `heelr run deliver` runs in it at 5.
++        say_ready(folder.path(), "fix-anchors", 5);
++        let hc = FakeHc {
++            events: vec![
++                Event::Snapshot(vec![drover("t1")]),
++                Event::Created(worker("t2", "fix-anchors", None, 0)),
++                status("t2", "working"),
++                relabelled("t2", "fix-anchors", &[(PROGRESS_LABEL, "5")]),
++                // It asks for a permission, or the model's server fails once. The turn goes on.
++                status("t2", between),
++                status("t2", "working"),
++                status("t2", "done"),
++            ],
++            ..FakeHc::default()
++        };
++        kinds_recorded(folder.path(), &hc).pop()
++    });
++
++    assert_eq!(
++        kinds,
++        [Some(Kind::Ready); 2],
++        "the worker ran `heelr run deliver` in this turn, and nothing after it"
++    );
++}

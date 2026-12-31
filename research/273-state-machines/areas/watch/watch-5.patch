@@ -1,0 +1,27 @@
+diff --git a/crates/heelr/src/watch/tracker/tests/labels.rs b/crates/heelr/src/watch/tracker/tests/labels.rs
+index 62bec6b..f1a08a6 100644
+--- a/crates/heelr/src/watch/tracker/tests/labels.rs
++++ b/crates/heelr/src/watch/tracker/tests/labels.rs
+@@ -82,3 +82,22 @@ fn a_live_worker_labelled_done_is_no_longer_followed() {
+ 
+     assert_eq!(made, []);
+ }
++
++#[test]
++fn labels_set_on_a_workers_terminal_after_it_ended_do_not_bring_the_worker_back() {
++    let mut tracker = working();
++    tracker.hear(relabelled("t2", "fix-anchors", &[(PROGRESS_LABEL, "4")]), 4);
++    let ready = tracker.hear_after_ready(status("t2", "done"), 5, 4);
++    tracker.hear(finished("t2", Some(0)), 6);
++
++    // `hc` sends a `labels` event for a finished terminal too, and `removed` a day later.
++    tracker.hear(relabelled("t2", "fix-anchors", &[("herdr.seen", "3")]), 7);
++    let made = tracker.hear(removed("t2"), 8);
++
++    assert_eq!(ready, [news(Kind::Ready, None)]);
++    assert_eq!(
++        made,
++        [],
++        "the run was ready, and its worker's end is no news"
++    );
++}

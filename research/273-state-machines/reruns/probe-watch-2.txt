@@ -1,0 +1,8 @@
+PROBE restarts=false did=false inbox=[(Failed, Some("fix-anchors"))]
+PROBE restarts=false did=true inbox=[(Failed, Some("fix-anchors"))]
+PROBE restarts=true did=false inbox=[]
+PROBE restarts=true did=true inbox=[]
+assertion `left == right` failed: a watcher that started again
+  left: [WorkSent, ChangesRequested]
+ right: [Failed, Failed]
+error: test failed, to rerun pass `-p heelr --lib`

@@ -1,0 +1,44 @@
+diff --git a/crates/heelr/src/submit/tests/sending.rs b/crates/heelr/src/submit/tests/sending.rs
+index 65b4544..65c183d 100644
+--- a/crates/heelr/src/submit/tests/sending.rs
++++ b/crates/heelr/src/submit/tests/sending.rs
+@@ -283,3 +283,39 @@ fn submit_sends_nothing_to_a_done_runs_worker_that_is_still_live() {
+     assert_eq!(submitted.sent, None);
+     assert_eq!(hc.sent.borrow().len(), 0);
+ }
++
++#[test]
++fn submit_sends_a_done_runs_review_to_no_new_run_that_took_its_name() {
++    let (state, repo, space) = commented();
++    done(&space);
++    // `heelr run start` takes the done run's name for other work, in `t5`.
++    let started = crate::run::Progress {
++        text: "started".to_string(),
++        done: None,
++        ready: false,
++        starts: true,
++        folder: None,
++        ..crate::reviewing::fixture::progress_at(Path::new(""), 11)
++    };
++    space.progress().append(&started).unwrap();
++    let mut hc = crate::reviewer::fixture::shell();
++    hc.terminals
++        .push(crate::fixes::fixture::worker("t5", "fix-anchors"));
++    let ended = crate::watch::News {
++        at: 12,
++        kind: crate::watch::Kind::TurnEnded,
++        run: "fix-anchors".to_string(),
++        address: "t5".to_string(),
++        detail: None,
++    };
++    space.news().append(&ended).unwrap();
++
++    // What the new run's inbox item says, and who the engineer's comment on the done one goes to.
++    let inbox = crate::inbox::inbox(&hc, state.path(), Some("sp1"), 20).unwrap();
++    let mut items = inbox.items.into_iter();
++    let detail = items.find(|item| item.run.is_some()).and_then(|item| item.detail);
++    let submitted = submit_as(&hc, &space, &repo, Finish::Send).unwrap();
++
++    let sent = submitted.sent.map(|sent| sent.address);
++    assert_eq!((detail, sent), (None, None));
++}

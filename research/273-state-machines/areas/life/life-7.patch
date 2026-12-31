@@ -1,0 +1,24 @@
+diff --git a/crates/heelr/src/run_done/tests.rs b/crates/heelr/src/run_done/tests.rs
+index 07a5461..8066454 100644
+--- a/crates/heelr/src/run_done/tests.rs
++++ b/crates/heelr/src/run_done/tests.rs
+@@ -888,3 +888,19 @@ fn listed(root: &Path, at: u64) -> Vec<inbox::Item> {
+     let unopened = inbox::Unopened::of(&space, &[]);
+     inbox::items(&[], &news_in(root), &Default::default(), &unopened, at)
+ }
++
++#[test]
++fn done_with_worktree_refuses_changes_in_a_worktree_the_run_did_not_deliver_from() {
++    let state = tempfile::tempdir().unwrap();
++    let (top, made) = worktree_run(state.path());
++    squash_merged(&made);
++    // The worker's last delivery ran in the clone beside its worktree, which it had `cd`ed to.
++    delivered_in(state.path(), &top.path().join("clone"));
++    fs::write(made.folder.join("notes.txt"), "draft\n").unwrap();
++    let hc = drover_beside(vec![live_worker()]);
++
++    let refused = done(&hc, state.path(), None, "fix-anchors", true, 7);
++
++    assert_matches!(error_of(&refused), Some(Error::RunUncommitted { folder, .. }) if *folder == made.folder, "{refused:?}");
++    assert_eq!(news_in(state.path()), []);
++}

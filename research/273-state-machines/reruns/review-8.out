@@ -1,0 +1,21 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.34s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'watch::tests::review::watch_leaves_a_verifier_to_judge_that_ended_a_turn_before_its_task' (28821) panicked at crates/heelr/src/watch/tests/review.rs:800:5:
+assertion `left == right` failed
+  left: (1, [Reviewing, ReviewStopped])
+ right: (0, [Reviewing])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test watch::tests::review::watch_leaves_a_verifier_to_judge_that_ended_a_turn_before_its_task ... FAILED
+
+failures:
+
+failures:
+    watch::tests::review::watch_leaves_a_verifier_to_judge_that_ended_a_turn_before_its_task
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.67s
+
+error: test failed, to rerun pass `-p heelr --lib`

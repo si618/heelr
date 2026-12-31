@@ -1,0 +1,21 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.86s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'settings::levels::tests::write_changes_the_file_a_settings_link_leads_to_and_keeps_the_link' (17908) panicked at crates/heelr/src/settings/levels/tests.rs:556:5:
+assertion `left == right` failed
+  left: (None, false)
+ right: (Some(14), true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test settings::levels::tests::write_changes_the_file_a_settings_link_leads_to_and_keeps_the_link ... FAILED
+
+failures:
+
+failures:
+    settings::levels::tests::write_changes_the_file_a_settings_link_leads_to_and_keeps_the_link
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p heelr --lib`

@@ -1,0 +1,52 @@
+TAP version 13
+# in the file: {"reflect.on_down":false,"clean.auto":true} · on screen: reflect off · clean on · error: null
+# Subtest: why a change wasn't made still shows after the next change
+not ok 1 - why a change wasn't made still shows after the next change
+  ---
+  duration_ms: 51.278639
+  type: 'test'
+  location: 'areas/mods/mods-6.test.mjs:29:1'
+  failureType: 'testCodeFailure'
+  error: 'docs/settings.md:49: when a change is refused, the mod shows why'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: ~
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-6.test.mjs:39:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# in the file: {"reflect.on_down":false,"clean.auto":false} · on screen: reflect on · error: couldn't run heelr: .local/bin/heelr: not found
+# Subtest: a switch doesn't stay on when nothing turned it on
+not ok 2 - a switch doesn't stay on when nothing turned it on
+  ---
+  duration_ms: 30.485607
+  type: 'test'
+  location: 'areas/mods/mods-6.test.mjs:42:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    the file never held `true`
+    
+    'on' !== 'off'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'off'
+  actual: 'on'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-6.test.mjs:48:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 229.172311

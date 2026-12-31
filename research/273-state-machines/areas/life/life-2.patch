@@ -1,0 +1,64 @@
+diff --git a/crates/heelr/src/run_done/tests.rs b/crates/heelr/src/run_done/tests.rs
+index 07a5461..485b095 100644
+--- a/crates/heelr/src/run_done/tests.rs
++++ b/crates/heelr/src/run_done/tests.rs
+@@ -888,3 +888,59 @@ fn listed(root: &Path, at: u64) -> Vec<inbox::Item> {
+     let unopened = inbox::Unopened::of(&space, &[]);
+     inbox::items(&[], &news_in(root), &Default::default(), &unopened, at)
+ }
++
++/// A checkout whose `main` is pushed to a bare `origin` beside it.
++fn clone_with_origin() -> (tempfile::TempDir, std::path::PathBuf) {
++    use crate::git::fixture::run as git_run;
++
++    let top = tempfile::tempdir().unwrap();
++    let origin = top.path().join("origin.git");
++    let origin = origin.to_str().unwrap();
++    git_run(top.path(), &["init", "--quiet", "--bare", origin]);
++    let source = repository();
++    let clone = top.path().join("shop");
++    let paths = [source.path().to_str().unwrap(), clone.to_str().unwrap()];
++    git_run(top.path(), &["clone", "--quiet", paths[0], paths[1]]);
++    git_run(&clone, &["remote", "set-url", "origin", origin]);
++    git_run(
++        &clone,
++        &["push", "--quiet", "--set-upstream", "origin", "main"],
++    );
++    (top, clone)
++}
++
++#[test]
++fn a_run_that_reuses_a_name_is_reviewed_on_its_own_change() {
++    use crate::git::fixture::run as git_run;
++    use crate::run::fixture::{delivered, started_with_worktree};
++
++    let state = tempfile::tempdir().unwrap();
++    let space = space(state.path());
++    let (_top, clone) = clone_with_origin();
++    let commit = |folder: &Path, file: &str| {
++        fs::write(folder.join(file), "text\n").unwrap();
++        git_run(folder, &["add", file]);
++        git_run(folder, &["commit", "--quiet", "--message", file]);
++    };
++
++    // The first `docs` run is reviewed, merged, and ended with its worktree.
++    let first = started_with_worktree(&space, &clone, "docs", 1);
++    commit(&first.folder, "first.txt");
++    delivered(&space, "docs", &first.folder, 2);
++    crate::review::start(&space, "sp1", &first.folder, None, 3).unwrap();
++    git_run(&clone, &["merge", "--quiet", "docs"]);
++    commit(&clone, "someone-elses.txt");
++    git_run(&clone, &["push", "--quiet", "origin", "main"]);
++    let ended = done(&drover_beside(vec![]), state.path(), None, "docs", true, 4).unwrap();
++    assert_eq!(ended.removed.as_ref(), Some(&first));
++
++    // The second takes the name, in a new worktree that starts at `main` as it is now.
++    let second = started_with_worktree(&space, &clone, "docs", 5);
++    assert_eq!(second.commit, crate::git::head(&clone).unwrap().unwrap());
++    commit(&second.folder, "second.txt");
++    delivered(&space, "docs", &second.folder, 6);
++    let review = crate::review::start(&space, "sp1", &second.folder, None, 7).unwrap();
++
++    let files: Vec<&str> = review.files.iter().map(|file| file.path.as_str()).collect();
++    assert_eq!(files, ["second.txt"], "round {:?}", review.round);
++}

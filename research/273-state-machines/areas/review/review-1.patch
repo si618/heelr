@@ -1,0 +1,79 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..4076f18 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,74 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++/// docs/review.md: "A review also stops when nobody carries it on", and "A review stops while a
++/// `should` or a `must` that no verifier judged waits for you". The verifier's program crashes, or
++/// someone closes its terminal, before it votes.
++#[test]
++fn watch_stops_the_review_whose_verifier_ends_before_its_turn_does() {
++    use crate::findings::{self, Reviewer};
++    use crate::reviewer::fixture::{a_finding, name_of};
++    let folder = tempfile::tempdir().unwrap();
++    let repo = work();
++    std::fs::write(repo.path().join("work.txt"), "alpha\nbeta\n").unwrap();
++    say_delivered(folder.path(), repo.path());
++    let space = Space::new(folder.path(), "sp1").unwrap();
++    let name = name_of(&repo);
++    let labels = |role: &'static str| {
++        [
++            (SPACE_LABEL, "sp1"),
++            (ROLE_LABEL, role),
++            (crate::hc::REVIEW_LABEL, name.as_str()),
++        ]
++    };
++    let hc = reviewing(a_delivery_with_a_drover());
++    let mut later = vec![
++        Event::Created(terminal("t5", &labels("reviewer"), None, 0)),
++        status("t5", "working"),
++        status("t5", "done"),
++    ];
++    // The verifier starts in `t99`, which `hc` lists no more once it has ended.
++    later.extend([
++        Event::Created(terminal("t99", &labels("verifier"), None, 0)),
++        status("t99", "working"),
++        Event::Status {
++            address: "t99".to_string(),
++            status: None,
++        },
++        finished("t99", Some(1)),
++    ]);
++    later.extend(vec![Event::Heartbeat; 10]);
++    hc.later_events.borrow_mut().push_back(later);
++    let clock = std::cell::Cell::new(0);
++
++    let _ = watch(
++        &hc,
++        folder.path(),
++        None,
++        Some("sp1"),
++        || {
++            clock.set(clock.get() + 60_000);
++            clock.get()
++        },
++        &mut Vec::new(),
++        false,
++        |_| {
++            // Between the two streams, each reviewer the delivery started finishes, and one finds F1.
++            let first = findings::entries(&space, &name).unwrap().is_empty();
++            if first {
++                findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
++                for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
++                    findings::done(&space, repo.path(), None, reviewer, None, 3).unwrap();
++                }
++            }
++            first
++        },
++    );
++
++    let log = space.news().read::<News>().unwrap().records;
++    let kinds: Vec<Kind> = log.iter().map(|news| news.kind).collect();
++    let launched = hc.launched.borrow();
++    assert_eq!(launched.last().unwrap().template, "heelr-verifier");
++    assert_eq!(kinds, [Kind::Reviewing, Kind::ReviewStopped]);
++}

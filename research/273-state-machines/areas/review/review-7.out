@@ -1,0 +1,25 @@
+$ cargo test --locked -p heelr --lib start_judges_no_finding_again
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.30s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test verifier::tests::start_judges_no_finding_again_when_more_verifiers_are_asked_for_the_rest ... FAILED
+
+failures:
+
+---- verifier::tests::start_judges_no_finding_again_when_more_verifiers_are_asked_for_the_rest stdout ----
+
+thread 'verifier::tests::start_judges_no_finding_again_when_more_verifiers_are_asked_for_the_rest' (28098) panicked at crates/heelr/src/verifier.rs:1207:9:
+assertion `left == right` failed
+  left: Unverified
+ right: Confirmed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    verifier::tests::start_judges_no_finding_again_when_more_verifiers_are_asked_for_the_rest
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.39s
+
+error: test failed, to rerun pass `-p heelr --lib`

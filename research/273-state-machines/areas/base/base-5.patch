@@ -1,0 +1,38 @@
+diff --git a/crates/heelr/src/pr/tests.rs b/crates/heelr/src/pr/tests.rs
+index 9b4de2b..bd7db03 100644
+--- a/crates/heelr/src/pr/tests.rs
++++ b/crates/heelr/src/pr/tests.rs
+@@ -987,3 +987,33 @@ fn only_this_module_uses_reavr_and_reavr_uses_nothing_of_heelr() {
+     assert!(users.contains(&own[0]));
+     assert!(!manifest.contains("heelr."), "{manifest}");
+ }
++
++#[test]
++fn the_list_has_a_pull_request_once_after_its_review_starts_again() {
++    let site = Site::new();
++    let first = site.open();
++    // As in `open_starts_a_new_review_when_a_new_clone_lacks_the_earlier_rounds`: a force-push,
++    // and a clone that was deleted.
++    git_run(
++        &site.author(),
++        &["commit", "--quiet", "--amend", "-m", "again"],
++    );
++    site.push();
++    fs::remove_dir_all(site.clone()).unwrap();
++    let second = site.open();
++    assert_ne!(second.record.key, first.record.key);
++
++    let listed = records(&site.reavr()).unwrap();
++
++    // The folder the list still gives for the first review is one that no command can read.
++    let old = diff::of_round(
++        &kept(&first),
++        SPACE_ID,
++        &first.record.folder,
++        None,
++        &[],
++    );
++    assert!(old.is_err(), "the first review's folder has no clone now");
++    let folders: Vec<&PathBuf> = listed.iter().map(|it| &it.folder).collect();
++    assert_eq!(folders, [&second.record.folder]);
++}

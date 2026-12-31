@@ -1,0 +1,30 @@
+TAP version 13
+# a click on the match marks: t4 | fix\\-anchors | failed | 20833 d | cargo test failed
+# after the next refresh, it marks: t4 | add\\-search | ready | 20833 d | ready for you
+# Subtest: the news a match opened stays marked when more news arrives
+not ok 1 - the news a match opened stays marked when more news arrives
+  ---
+  duration_ms: 53.054832
+  type: 'test'
+  location: 'areas/mods/mods-8.test.mjs:9:1'
+  failureType: 'testCodeFailure'
+  error: 'docs/debug.md:49: a click on a match opens its section at that item, marked'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 't4 | add\\-search | ready | 20833 d | ready for you'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-8.test.mjs:30:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 198.808204

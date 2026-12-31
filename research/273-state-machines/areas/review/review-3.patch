@@ -1,0 +1,61 @@
+diff --git a/crates/heelr/src/reviewing/advance.rs b/crates/heelr/src/reviewing/advance.rs
+index 02d7e75..2165e74 100644
+--- a/crates/heelr/src/reviewing/advance.rs
++++ b/crates/heelr/src/reviewing/advance.rs
+@@ -2081,4 +2081,56 @@ mod tests {
+         assert_eq!(hc.sent.borrow().len(), 1);
+         assert_eq!(threads[0].group, Group::Waiting);
+     }
++
++    /// docs/review.md: the third round's findings are written "and sends the worker nothing", and
++    /// "Findings a stopped review kept for the engineer don't count, because no worker has them".
++    /// The engineer then raises `review.rounds`, which the news of the stop names.
++    #[test]
++    fn findings_kept_for_the_engineer_stay_theirs_when_review_rounds_is_raised() {
++        let (state, repo, space) = confirmed();
++        let settings = state.path().join("settings.json");
++        let space = space.with_settings(Some(settings.clone()));
++        let (name, hc) = (name_of(&repo), with_worker());
++        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
++        // The worker delivers twice more, and each round finds another defect, which is confirmed.
++        for (n, line) in [(2, 1), (3, 1)] {
++            let at = 10 * u64::from(n);
++            next_round(&space, &repo, at);
++            deliver_tree(&space, &repo, at);
++            let id = format!("F{n}");
++            let other = Report {
++                file: if n == 2 { "work.txt" } else { "more.txt" }.into(),
++                ..on_line(line)
++            };
++            findings::record(&space, repo.path(), None, other, at + 1).unwrap();
++            findings::done(&space, repo.path(), None, Reviewer::Standards, None, at + 2).unwrap();
++            write_whole(&space.verifier_brief(&name, n), "brief").unwrap();
++            findings::fixture::vote(&space, repo.path(), &id, true, "traced it", false, at + 3)
++                .unwrap();
++            turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, at + 4);
++        }
++        let of_f3 = || {
++            let threads = threads_of(&space, &name, &rounds_of(&space, &repo)).unwrap();
++            let f3 = threads.into_iter().find(|it| it.id == "F3").unwrap();
++            (f3.group, f3.state)
++        };
++        let sent = || {
++            let sent = hc.sent.borrow();
++            sent.iter()
++                .filter(|(_, line)| line.contains("Round 3"))
++                .count()
++        };
++        let stopped = of_f3();
++
++        crate::settings::fixture::recorded(&settings, r#"{"review": {"rounds": 5}}"#);
++        // The watcher looks again, as it does at a heartbeat.
++        retry(&hc, &space, "sp1", &owed_of(&repo), 40);
++
++        assert_eq!(stopped, (Group::Decide, "to decide".to_string()));
++        assert_eq!(
++            (of_f3(), sent()),
++            (stopped, 0),
++            "F3's state, and its lines to the worker"
++        );
++    }
+ }

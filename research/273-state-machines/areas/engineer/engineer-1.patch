@@ -1,0 +1,38 @@
+diff --git a/crates/heelr/src/reviewing/debt.rs b/crates/heelr/src/reviewing/debt.rs
+index aef2e87..a767feb 100644
+--- a/crates/heelr/src/reviewing/debt.rs
++++ b/crates/heelr/src/reviewing/debt.rs
+@@ -718,6 +718,33 @@ mod tests {
+         assert_eq!(ends[0], Some(Close::Ready));
+     }
+ 
++    /// Whether an approval is refused, and how a clean round ends the review, when the worker was
++    /// sent a change, answered `questions` about it, and has changed and delivered nothing.
++    fn after_answers_about_a_change(questions: u64) -> (bool, Option<Close>) {
++        let answered = || {
++            let (state, repo, space, hc) = commented();
++            submit::fixture::send(&hc, &space, repo.path(), 6).unwrap();
++            for _ in 0..questions {
++                ask(&hc, &space, "sp1", repo.path(), Some(On::from("C1")), words(), 7).unwrap();
++            }
++            for at in 0..questions {
++                let answers = Proposal::Answered;
++                reply_as_asked(&space, repo.path(), "C1", answers, "it counts", 8 + at).unwrap();
++            }
++            (state, repo, space, hc)
++        };
++        let (_state, repo, space, hc) = answered();
++        let refused = submit::fixture::approve(&hc, &space, repo.path(), 10).is_err();
++        let (_state, repo, space, hc) = answered();
++        (refused, ends_by_hand(&hc, &space, &repo)[0])
++    }
++
++    #[test]
++    fn a_change_is_still_owed_however_many_questions_about_it_the_worker_answered() {
++        assert_eq!(after_answers_about_a_change(1), (true, None));
++        assert_eq!(after_answers_about_a_change(2), (true, None));
++    }
++
+     /// The review of a comment whose submission, made at 6, went to a blocked worker at 9, after
+     /// the worker did what `meanwhile` does.
+     fn held(meanwhile: impl Fn(&Space, &TempDir)) -> Debt {

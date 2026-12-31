@@ -1,0 +1,45 @@
+$ base-8.sh target/debug/heelr INT
+== the first open
+Fix the header by ada, into `main`
+  https://github.com/contoso/site/pull/1
+  round 1 is new
+  <lab>/reavr/prs/pr-18c906d39b/pr-18c906d39b
+to read it, run `heelr review diff` in that folder
+== main moved on; open again, and stop it with SIGINT while git writes the checkout
+stopped with -2
+== nothing of it runs now; open it again
+Error: `git -c core.hooksPath=<lab>/reavr/repos/repo-9b6e352170/clone/.git/heelr-no-hooks -c core.fsmonitor=false checkout --quiet --detach 98f1039dd3aed42055a92f0501a96166192c02a5` failed in <lab>/reavr/prs/pr-18c906d39b/pr-18c906d39b: error: Your local changes to the following files would be overwritten by checkout:
+refused
+== and again
+refused
+== a forced checkout is enough unless a lock is left (tried on a copy)
+forced checkout left 0 old files of 4000
+== delete the checkout, as docs/pull-requests.md allows, and open it again
+opened
+exit 1
+$ base-8.sh target/debug/heelr KILL
+== the first open
+Fix the header by ada, into `main`
+  https://github.com/contoso/site/pull/1
+  round 1 is new
+  <lab>/reavr/prs/pr-af49479daa/pr-af49479daa
+to read it, run `heelr review diff` in that folder
+== main moved on; open again, and stop it with SIGKILL while git writes the checkout
+stopped with -9
+== nothing of it runs now; open it again
+Error: `git -c core.hooksPath=<lab>/reavr/repos/repo-5d5ceccb69/clone/.git/heelr-no-hooks -c core.fsmonitor=false checkout --quiet --detach b0cd5ec25c3c31d206761ee4cf583111cbff0918` failed in <lab>/reavr/prs/pr-af49479daa/pr-af49479daa: fatal: Unable to create '<lab>/reavr/repos/repo-5d5ceccb69/clone/.git/worktrees/pr-af49479daa/index.lock': File exists.
+
+Another git process seems to be running in this repository, e.g.
+an editor opened by 'git commit'. Please make sure all processes
+are terminated then try again. If it still fails, a git process
+may have crashed in this repository earlier:
+remove the file manually to continue.
+refused
+== and again
+refused
+== a forced checkout is enough unless a lock is left (tried on a copy)
+fatal: Unable to create '<lab>/copy/repos/repo-5d5ceccb69/clone/.git/worktrees/pr-af49479daa/index.lock': File exists.
+forced checkout left 3757 old files of 4000
+== delete the checkout, as docs/pull-requests.md allows, and open it again
+opened
+exit 1

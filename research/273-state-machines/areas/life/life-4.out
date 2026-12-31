@@ -1,0 +1,25 @@
+$ git apply life-4.patch && cargo test --locked -p heelr --lib a_demo_that_was_ended_while
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.62s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test demo::tests::start::a_demo_that_was_ended_while_it_waited_leaves_the_next_demo_alone ... FAILED
+
+failures:
+
+---- demo::tests::start::a_demo_that_was_ended_while_it_waited_leaves_the_next_demo_alone stdout ----
+
+thread 'demo::tests::start::a_demo_that_was_ended_while_it_waited_leaves_the_next_demo_alone' (20362) panicked at crates/heelr/src/demo/tests/start.rs:553:5:
+assertion `left == right` failed: the next demo still runs
+  left: None
+ right: Some(90000)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    demo::tests::start::a_demo_that_was_ended_while_it_waited_leaves_the_next_demo_alone
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p heelr --lib`

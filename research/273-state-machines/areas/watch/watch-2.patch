@@ -1,0 +1,94 @@
+diff --git a/crates/heelr/src/watch/tests/verdict.rs b/crates/heelr/src/watch/tests/verdict.rs
+index d1b22d1..c2cb044 100644
+--- a/crates/heelr/src/watch/tests/verdict.rs
++++ b/crates/heelr/src/watch/tests/verdict.rs
+@@ -684,3 +684,89 @@ fn watch_names_the_terminal_a_late_findings_worker_was_started_again_in() {
+         (Kind::ConfirmedLate, "t7")
+     );
+ }
++
++/// The last news of `fix-anchors` once `hc server stop` ended its worker, in the middle of its
++/// turn on what the engineer sent as `did` says. `restarts` says whether the watcher ended too,
++/// so that another started after it.
++fn last_news_of_a_worker_that_ended_on_sent_work(did: Did, restarts: bool) -> Kind {
++    let (state, repo, space) = found(Severity::Must);
++    let ready = News {
++        at: 3,
++        address: "t3".to_string(),
++        ..news(Kind::Ready, None)
++    };
++    space.news().append(&ready).unwrap();
++    let action = if did == Did::Send {
++        Action::Fix
++    } else {
++        Action::Leave
++    };
++    decide(&space, &repo, "F1", action);
++    let watched = |events: Vec<Event>, sends_at: usize| {
++        let hc = FakeHc {
++            events,
++            terminals: vec![shell("t9")],
++            ..FakeHc::default()
++        };
++        let calls = std::cell::Cell::new(0);
++        let _ = watch(
++            &hc,
++            state.path(),
++            None,
++            Some("sp1"),
++            || {
++                calls.set(calls.get() + 1);
++                if calls.get() == sends_at {
++                    finish(&with_worker(), &space, repo.path(), did != Did::Send, 4).unwrap();
++                }
++                5
++            },
++            &mut Vec::new(),
++            false,
++            |_| false,
++        );
++    };
++    let mut events = vec![
++        Event::Snapshot(vec![
++            drover("t1"),
++            worker("t3", "fix-anchors", Some("idle"), 1),
++        ]),
++        // `heelr review send` records the submission and types its line, so the worker's own
++        // status is the event at which the watcher tells the drover what was sent.
++        status("t3", "working"),
++        drover_relabelled("t1", &[(VERDICT_LABEL, "4")]),
++    ];
++    let killed = Detail {
++        reason: Some("server_stop".to_string()),
++        ..finished_terminal(worker("t3", "fix-anchors", None, 1), None)
++    };
++    // Once the core is back, `hc` still lists the worker's terminal, as finished.
++    let after = vec![
++        Event::Snapshot(vec![drover("t8"), killed]),
++        Event::Heartbeat,
++        Event::Heartbeat,
++    ];
++    // The second event is the watcher's third look at the clock.
++    if restarts {
++        watched(events, 3);
++        watched(after, 0);
++    } else {
++        events.extend(after);
++        watched(events, 3);
++    }
++    let mut of_run = recorded(&space);
++    of_run.retain(|news| news.run == "fix-anchors");
++    assert!(of_run.len() > 1, "{of_run:?}");
++    of_run.pop().unwrap().kind
++}
++
++#[test]
++fn watch_says_a_worker_failed_that_ended_on_work_the_engineer_sent_whether_or_not_it_restarted() {
++    let sent = [Did::ApproveLeaving, Did::Send];
++
++    let live = sent.map(|did| last_news_of_a_worker_that_ended_on_sent_work(did, false));
++    let restarted = sent.map(|did| last_news_of_a_worker_that_ended_on_sent_work(did, true));
++
++    assert_eq!(live, [Kind::Failed; 2], "a watcher that kept running");
++    assert_eq!(restarted, [Kind::Failed; 2], "a watcher that started again");
++}

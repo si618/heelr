@@ -1,0 +1,25 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on shared package cache
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 44.49s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'reviewing::debt::tests::a_change_is_still_owed_however_many_questions_about_it_the_worker_answered' (30858) panicked at crates/heelr/src/reviewing/debt.rs:745:9:
+assertion `left == right` failed
+  left: (false, Some(Ready))
+ right: (true, None)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test reviewing::debt::tests::a_change_is_still_owed_however_many_questions_about_it_the_worker_answered ... FAILED
+
+failures:
+
+failures:
+    reviewing::debt::tests::a_change_is_still_owed_however_many_questions_about_it_the_worker_answered
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 7.46s
+
+error: test failed, to rerun pass `-p heelr --lib`

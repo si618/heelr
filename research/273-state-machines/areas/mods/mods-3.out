@@ -1,0 +1,77 @@
+$ cd areas/mods && MODS=<heelr>/mods node --test mods-3.test.mjs   # node v22.24.0, heelr c223404
+TAP version 13
+# back in contoso, the panel says: contoso | Nothing to do | No live terminals | Status in 20 ms
+# Subtest: why `heelr up` failed shows once you're back in its space
+not ok 1 - why `heelr up` failed shows once you're back in its space
+  ---
+  duration_ms: 47.315576
+  type: 'test'
+  location: 'areas/mods/mods-3.test.mjs:29:1'
+  failureType: 'testCodeFailure'
+  error: 'docs/dock.md:168: a command that failed shows why'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'contoso | Nothing to do | No live terminals | Status in 20 ms'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-3.test.mjs:37:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# in fabrikam, the label says: fabrikam heelr up…
+# Subtest: another space's label isn't busy, and keeps its menu
+not ok 2 - another space's label isn't busy, and keeps its menu
+  ---
+  duration_ms: 10.093604
+  type: 'test'
+  location: 'areas/mods/mods-3.test.mjs:40:1'
+  failureType: 'testCodeFailure'
+  error: 'DESIGN.md:16: a busy view says so where the action was taken'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'fabrikam | heelr up… | Nothing to do | No live terminals | Status in 20 ms'
+  operator: 'doesNotMatch'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-3.test.mjs:45:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: another space never shows contoso's failure as its own
+not ok 3 - another space never shows contoso's failure as its own
+  ---
+  duration_ms: 79.829404
+  type: 'test'
+  location: 'areas/mods/mods-3.test.mjs:49:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    docs/dock.md:169: it says nothing of that one
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-3.test.mjs:59:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: with the same space shown throughout, the failure shows
+ok 4 - with the same space shown throughout, the failure shows
+  ---
+  duration_ms: 9.253168
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 1
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 210.121245

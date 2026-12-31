@@ -1,0 +1,81 @@
+== mode: control
+== news
+{"at":1798669514994,"kind":"reviewing","run":"alpha","address":"t3","detail":null}
+{"at":1798669519123,"kind":"reviewing","run":"beta","address":"t4","detail":null}
+{"at":1798669526235,"kind":"unsettled","run":"alpha","address":"t3","detail":"1 finding waits for the engineer in the review of alpha, because a verifier couldn't tell: F2"}
+{"at":1798669526708,"kind":"working-again","run":"alpha","address":"t3","detail":null}
+{"at":1798669526848,"kind":"reviewing","run":"alpha","address":"t3","detail":null}
+{"at":1798669530565,"kind":"unsettled","run":"beta","address":"t4","detail":"1 finding waits for the engineer in the review of beta, because a verifier couldn't tell: F2"}
+{"at":1798669531086,"kind":"working-again","run":"beta","address":"t4","detail":null}
+{"at":1798669531162,"kind":"reviewing","run":"beta","address":"t4","detail":null}
+{"at":1798669534926,"kind":"ready","run":"alpha","address":"t3","detail":"round 2 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+{"at":1798669536857,"kind":"ready","run":"beta","address":"t4","detail":"round 2 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+{"at":1798669537526,"kind":"changes-requested","run":"alpha","address":"t3","detail":"the engineer sent back C1 and C2, on round 2 of its review, in submission S1"}
+{"at":1798669537761,"kind":"working-again","run":"alpha","address":"t3","detail":null}
+{"at":1798669537958,"kind":"reviewing","run":"alpha","address":"t3","detail":null}
+{"at":1798669537958,"kind":"changes-requested","run":"beta","address":"t4","detail":"the engineer sent back C1 and C2, on round 2 of its review, in submission S1"}
+{"at":1798669541934,"kind":"working-again","run":"beta","address":"t4","detail":null}
+{"at":1798669542183,"kind":"reviewing","run":"beta","address":"t4","detail":null}
+{"at":1798669545999,"kind":"ready","run":"alpha","address":"t3","detail":"round 3 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+{"at":1798669547963,"kind":"ready","run":"beta","address":"t4","detail":"round 3 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+{"at":1798669548429,"kind":"approved","run":"alpha","address":"t3","detail":"the engineer approved round 3 of its review, in submission S2"}
+{"at":1798669548637,"kind":"approved","run":"beta","address":"t4","detail":"the engineer approved round 3 of its review, in submission S2"}
+{"at":1798669548648,"kind":"done","run":"alpha","address":"t3","detail":null}
+== the watcher's log
+"watching space heelr-demo-fake"}
+"run `alpha` was delivered in terminal t3, and its review starts"}
+"run `alpha`: review of alpha, round 1: started the security reviewer in terminal t5\nreview of alpha, round 1: started the adversarial reviewer in terminal t6\nreview of alpha, round 1: started the standards reviewer in terminal t7"}
+"review of alpha, round 1: the security reviewer found nothing"}
+"run `beta` was delivered in terminal t4, and its review starts"}
+"run `beta`: review of beta, round 1: started the security reviewer in terminal t8\nreview of beta, round 1: started the adversarial reviewer in terminal t9\nreview of beta, round 1: started the standards reviewer in terminal t10"}
+"review of alpha, round 1: started the verifier in terminal t11 for F1, F2, F3"}
+"review of beta, round 1: the security reviewer found nothing"}
+"review of beta, round 1: the adversarial reviewer found nothing"}
+"review of beta, round 1: the security reviewer found nothing"}
+"review of beta, round 1: the adversarial reviewer found nothing"}
+"review of beta, round 1: started the verifier in terminal t12 for F1, F2, F3"}
+"review of alpha, round 1: 2 confirmed, 1 can't tell\nreview of alpha, round 1: handed F1 back to run `alpha` in terminal t3"}
+"run `alpha` needs you in terminal t3: 1 finding waits for the engineer in the review of alpha, because a verifier couldn't tell: F2"}
+"run `alpha` is working again in terminal t3"}
+"run `alpha` was delivered in terminal t3, and its review starts"}
+"run `alpha`: review of alpha, round 2: started the security reviewer in terminal t13\nreview of alpha, round 2: started the adversarial reviewer in terminal t14\nreview of alpha, round 2: started the standards reviewer in terminal t15"}
+"review of alpha, round 2: the security reviewer found nothing"}
+"review of beta, round 1: 2 confirmed, 1 can't tell\nreview of beta, round 1: handed F1 back to run `beta` in terminal t4"}
+"run `beta` needs you in terminal t4: 1 finding waits for the engineer in the review of beta, because a verifier couldn't tell: F2"}
+"run `beta` is working again in terminal t4"}
+"run `beta` was delivered in terminal t4, and its review starts"}
+"run `beta`: review of beta, round 2: started the security reviewer in terminal t16\nreview of beta, round 2: started the adversarial reviewer in terminal t17\nreview of beta, round 2: started the standards reviewer in terminal t18"}
+"review of alpha, round 2: the adversarial reviewer found nothing"}
+"review of beta, round 2: the security reviewer found nothing"}
+"review of alpha, round 2: the standards reviewer found nothing"}
+"run `alpha` is ready in terminal t3: round 2 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+"review of beta, round 2: the adversarial reviewer found nothing"}
+"review of beta, round 2: the standards reviewer found nothing"}
+"run `beta` is ready in terminal t4: round 2 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+"run `alpha` has changes to make in terminal t3: the engineer sent back C1 and C2, on round 2 of its review, in submission S1"}
+"run `alpha` is working again in terminal t3"}
+"run `alpha` was delivered in terminal t3, and its review starts"}
+"run `alpha`: review of alpha, round 3: started the security reviewer in terminal t19\nreview of alpha, round 3: started the adversarial reviewer in terminal t1b\nreview of alpha, round 3: started the standards reviewer in terminal t1c"}
+"run `beta` has changes to make in terminal t4: the engineer sent back C1 and C2, on round 2 of its review, in submission S1"}
+"run `beta` is working again in terminal t4"}
+"review of alpha, round 3: the security reviewer found nothing"}
+"run `beta` was delivered in terminal t4, and its review starts"}
+"run `beta`: review of beta, round 3: started the security reviewer in terminal t1d\nreview of beta, round 3: started the adversarial reviewer in terminal t1f\nreview of beta, round 3: started the standards reviewer in terminal t1g"}
+"review of alpha, round 3: the adversarial reviewer found nothing"}
+"review of alpha, round 3: the standards reviewer found nothing"}
+"run `alpha` is ready in terminal t3: round 3 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+"review of alpha, round 3: the security reviewer found nothing"}
+"review of alpha, round 3: the adversarial reviewer found nothing"}
+"review of beta, round 3: the security reviewer found nothing"}
+"review of alpha, round 3: the standards reviewer found nothing"}
+"review of beta, round 3: the adversarial reviewer found nothing"}
+"review of beta, round 3: the standards reviewer found nothing"}
+"run `beta` is ready in terminal t4: round 3 found nothing to fix, 1 finding still open, for the engineer to decide because a verifier couldn't tell, 1 finding marked fixed by its worker"}
+"run `alpha` was approved in terminal t3: the engineer approved round 3 of its review, in submission S2"}
+"run `beta` was approved in terminal t4: the engineer approved round 3 of its review, in submission S2"}
+== heelr inbox
+space heelr-demo-fake has been running a demo since 2026-12-30 22:24 UTC: `heelr demo end` removes it
+nothing to do in space heelr-demo-fake
+== verifier terminals
+{"hidden_finished":0,"terminals":[{"address":"t11","agent":"sh","cwd":"/tmp/tmp.8gL8iFfu1G/heelr/demo/alpha","name":"verifier-alpha","parent":"t2","reason":"killed","signal":1,"state":"finished","template":"heelr-fake-verifier","turn":1},{"address":"t12","agent":"sh","cwd":"/tmp/tmp.8gL8iFfu1G/heelr/demo/beta","name":"verifier-beta","parent":"t2","reason":"killed","signal":1,"state":"finished","template":"heelr-fake-verifier","turn":1}]}
+

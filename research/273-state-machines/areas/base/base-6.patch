@@ -1,0 +1,26 @@
+diff --git a/crates/heelr/src/settings/levels/tests.rs b/crates/heelr/src/settings/levels/tests.rs
+index f977197..40f336c 100644
+--- a/crates/heelr/src/settings/levels/tests.rs
++++ b/crates/heelr/src/settings/levels/tests.rs
+@@ -537,3 +537,21 @@ fn write_drops_no_key_that_a_later_change_in_the_same_call_sets() {
+         "{records:?}"
+     );
+ }
++
++/// `docs/drover.md` takes a `settings.json` that's a link, as a folder of dotfiles gives one.
++#[cfg(unix)]
++#[test]
++fn write_changes_the_file_a_settings_link_leads_to_and_keeps_the_link() {
++    let folder = tempfile::tempdir().unwrap();
++    let kept = folder.path().join("dotfiles.json");
++    std::fs::write(&kept, "{}\n").unwrap();
++    let file = folder.path().join("settings.json");
++    std::os::unix::fs::symlink(&kept, &file).unwrap();
++    let place = Place::user(&file);
++    let days = [(Key::NewsDays, Some(Value::Count(14)))];
++
++    write(&FakeHc::default(), Command::SettingsSet, &place, &days, 1).unwrap();
++
++    let set = read(Some(&kept)).unwrap().news_days;
++    assert_eq!((set, file.is_symlink()), (Some(14), true));
++}

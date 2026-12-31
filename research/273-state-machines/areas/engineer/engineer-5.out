@@ -1,0 +1,16 @@
+$ engineer-5.sh <repo>/target/debug <repo>, after: cargo build --locked -p heelr -p heelr-fake-agent
+hc: no systemd user manager here: the core ends with whatever started it
+`Fix it`, and goes when you finish: C1 at change.txt:1: add two
+--- a half-typed draft is in the worker's terminal t3, and the engineer sends the fix
+--- the send still waits for the draft: 1 hc send
+heelr review show, which only reads: no answer in 12 s
+heelr inbox: no answer in 12 s
+heelr status: no answer in 12 s
+the engineer's next comment: no answer in 12 s
+the worker's reply: no answer in 12 s
+another run ended its turn 35 seconds ago, and the watcher has made 0 news of it
+--- the draft is cleared
+8 seconds later the watcher has made 1 news of that run
+the send: submission S1 asked for fixes on round 1, with C1
+the engineer's next comment, now: answered in 0 s: `Fix it`, and goes when you finish: C2 at change.txt:1: and three
+FAILED: commands of the review and the space, and the watcher, waited for the draft

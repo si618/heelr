@@ -1,0 +1,18 @@
+diff --git a/crates/heelr/src/watch/tracker.rs b/crates/heelr/src/watch/tracker.rs
+index d5d4c42..130826e 100644
+--- a/crates/heelr/src/watch/tracker.rs
++++ b/crates/heelr/src/watch/tracker.rs
+@@ -1204,9 +1204,12 @@ impl Tracker {
+         }
+         let last = self.recorded.get(&run);
+         let phase = known.unwrap_or_else(|| last.map(|last| last.phase));
+-        if phase.is_some_and(Phase::is_over) {
++        let on_sent = known.is_none()
++            && last.is_some_and(|last| matches!(last.kind, Kind::ChangesRequested | Kind::WorkSent));
++        if phase.is_some_and(Phase::is_over) && !on_sent {
+             return None;
+         }
++        let phase = if on_sent { Some(Phase::Working) } else { phase };
+         let last_news = last.map(|last| last.at);
+         if declared_ready(&run, Progressed::Unknown, last_news, &mut *latest) {
+             return Some(News {

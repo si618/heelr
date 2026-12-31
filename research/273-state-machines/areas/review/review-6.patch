@@ -1,0 +1,38 @@
+diff --git a/crates/heelr/src/reviewing/turn.rs b/crates/heelr/src/reviewing/turn.rs
+index c56b750..e8c446a 100644
+--- a/crates/heelr/src/reviewing/turn.rs
++++ b/crates/heelr/src/reviewing/turn.rs
+@@ -1779,4 +1779,33 @@ mod tests {
+         assert_eq!(hc.sent.borrow().len(), 1);
+         assert_eq!(said.closed, None);
+     }
++
++    /// docs/review.md: "What a review owes is tried again", at each heartbeat, and "Confirmed
++    /// findings go back to the run's worker". `hc kill` fails once, and the verifier's terminal
++    /// stays, idle at its prompt.
++    #[test]
++    fn turn_ended_owes_the_findings_when_the_verifiers_terminal_could_not_be_ended() {
++        let (_state, repo, space) = confirmed();
++        let mut hc = with_worker();
++        let mut verifier = agent("t6", "verifier", Some("idle"), 1);
++        let name = name_of(&repo);
++        verifier.labels.insert(REVIEW_LABEL.to_string(), name);
++        hc.terminals.push(verifier);
++        hc.forgets_killed = true;
++        hc.refuse_kill.set(true);
++
++        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
++        hc.refuse_kill.set(false);
++        // The watcher tries again only what it still owes.
++        for owed in said.owed.iter() {
++            retry(&hc, &space, "sp1", owed, 24);
++        }
++
++        assert!(
++            said.owed.is_some(),
++            "nothing tries again after: {}",
++            said.line
++        );
++        assert_eq!(hc.sent.borrow().len(), 1);
++    }
+ }

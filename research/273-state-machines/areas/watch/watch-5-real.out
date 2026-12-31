@@ -1,0 +1,20 @@
+$ bash watch-5-real.sh target/debug/heelr   # hc 0.1.23
+hc: no systemd user manager here: the core ends with whatever started it
+started the space's watcher in terminal t3
+-- news once the worker ended with code 3:
+{"at":1798668784290,"kind":"failed","run":"alpha","address":"t2","detail":"exited with code 3"}
+-- news after a label on its finished terminal, and its removal:
+{"at":1798668784290,"kind":"failed","run":"alpha","address":"t2","detail":"exited with code 3"}
+{"at":1798668787360,"kind":"failed","run":"alpha","address":"t2","detail":"its terminal is gone"}
+FAILED: 2 pieces of failed news for one worker that ended once
+exit 1
+
+Control: the same script without its hc label line
+hc: no systemd user manager here: the core ends with whatever started it
+started the space's watcher in terminal t3
+-- news once the worker ended with code 3:
+{"at":1798668793430,"kind":"failed","run":"alpha","address":"t2","detail":"exited with code 3"}
+-- news after a label on its finished terminal, and its removal:
+{"at":1798668793430,"kind":"failed","run":"alpha","address":"t2","detail":"exited with code 3"}
+ok
+exit 0

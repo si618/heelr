@@ -1,0 +1,36 @@
+TAP version 13
+# while Prism works, the storage's slow files: {"src/site.py":"modified::src/site.py@1"}
+# closed. The storage's slow files: {"src/site.py":"modified::src/site.py@1"} · coloured runs in the next tab: 0
+# Subtest: a tab that closed as its file was coloured leaves the file's colours to the next tab
+not ok 1 - a tab that closed as its file was coloured leaves the file's colours to the next tab
+  ---
+  duration_ms: 98.845353
+  type: 'test'
+  location: 'areas/mods/mods-5.test.mjs:25:1'
+  failureType: 'testCodeFailure'
+  error: 'docs/review-surface.md:85-86: the mod leaves to its lexer a file after a job that took over 250 ms or that the app stopped. No job of this file ran'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://areas/mods/mods-5.test.mjs:38:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: a tab that stays open colours the file, and so does the next
+ok 2 - a tab that stays open colours the file, and so does the next
+  ---
+  duration_ms: 55.569343
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 322.970134

@@ -1,0 +1,86 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..7e107ec 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,81 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++/// docs/review.md: a reviewer that ends its turn without `heelr review done` stops the review, "so
++/// the inbox lists the run as `needs you`". The worker then delivers again, which that reviewer's
++/// open terminal holds up.
++#[test]
++fn watch_still_says_a_review_is_stopped_when_its_worker_delivers_again() {
++    use crate::hc::REVIEWER_LABEL;
++    use crate::reviewer::fixture::name_of;
++    let folder = tempfile::tempdir().unwrap();
++    let repo = crate::git::fixture::repository();
++    let alone = r#"{"review": {"security": false, "adversary": false}}"#;
++    crate::git::fixture::commit_file(repo.path(), ".heelr.json", alone);
++    std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
++    say_delivered(folder.path(), repo.path());
++    let name = name_of(&repo);
++    let labels = [
++        (SPACE_LABEL, "sp1"),
++        (ROLE_LABEL, "reviewer"),
++        (REVIEWER_LABEL, "standards"),
++        (crate::hc::REVIEW_LABEL, name.as_str()),
++        (crate::hc::ROUND_LABEL, "1"),
++    ];
++    let mut events = a_delivery_with_a_drover();
++    events.push(Event::Created(terminal("t99", &labels, None, 0)));
++    events.push(status("t99", "working"));
++    events.push(status("t99", "done"));
++    let mut hc = reviewing(events);
++    hc.launched_terminals = vec![terminal("t99", &labels, Some("idle"), 1)];
++    let mut again = vec![
++        status("t2", "working"),
++        relabelled("t2", "fix-anchors", &[(PROGRESS_LABEL, "700000")]),
++        status("t2", "done"),
++    ];
++    again.extend(vec![Event::Heartbeat; 10]);
++    hc.later_events.borrow_mut().push_back(again);
++    let clock = std::cell::Cell::new(0);
++    let kinds = || -> Vec<Kind> {
++        let log = Space::new(folder.path(), "sp1").unwrap().news();
++        let news = log.read::<News>().unwrap().records;
++        news.into_iter().map(|it| it.kind).collect()
++    };
++    let before = std::cell::RefCell::new(Vec::new());
++
++    let _ = watch(
++        &hc,
++        folder.path(),
++        None,
++        Some("sp1"),
++        || {
++            clock.set(clock.get() + 60_000);
++            clock.get()
++        },
++        &mut Vec::new(),
++        false,
++        |_| {
++            let first = before.borrow().is_empty();
++            if first {
++                // The engineer hears of the reviewer, and the worker changes the work and delivers.
++                before.replace(kinds());
++                std::fs::write(repo.path().join("work.txt"), "beta\n").unwrap();
++                let space = Space::new(folder.path(), "sp1").unwrap();
++                let mut record = space
++                    .progress()
++                    .read::<crate::run::Progress>()
++                    .unwrap()
++                    .records;
++                let mut record = record.remove(0);
++                record.at = 700_000;
++                space.progress().append(&record).unwrap();
++            }
++            first
++        },
++    );
++
++    assert_eq!(before.into_inner(), [Kind::Reviewing, Kind::ReviewStopped]);
++    assert_eq!(hc.launched.borrow().len(), 1);
++    assert_eq!(kinds().last(), Some(&Kind::ReviewStopped));
++}

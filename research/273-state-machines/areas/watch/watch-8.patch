@@ -1,0 +1,31 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..a05d780 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,26 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++#[test]
++fn watch_never_calls_a_run_ready_whose_review_an_error_kept_from_starting() {
++    let folder = tempfile::tempdir().unwrap();
++    let repo = crate::git::fixture::repository();
++    // The base holds a `.heelr.json` with a mistake, and the run fixes it.
++    crate::git::fixture::commit_file(repo.path(), ".heelr.json", "{\"review\": true,}");
++    std::fs::write(repo.path().join(".heelr.json"), "{\"review\": true}").unwrap();
++    say_delivered(folder.path(), repo.path());
++    let mut events = a_delivery_with_a_drover();
++    events.extend([Event::Heartbeat, Event::Heartbeat, Event::Heartbeat]);
++    let hc = reviewing(events);
++
++    let told = kinds_a_minute_apart(folder.path(), &hc);
++
++    let last = told.last().unwrap();
++    assert_eq!(hc.launched.borrow().len(), 0);
++    assert_eq!(
++        last.0,
++        Kind::ReviewStopped,
++        "the engineer hears that the review couldn't start: {told:?}"
++    );
++}

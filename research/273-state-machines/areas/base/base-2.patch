@@ -1,0 +1,31 @@
+diff --git a/crates/heelr/src/settings/seen/tests.rs b/crates/heelr/src/settings/seen/tests.rs
+index f501c7d..0a6f9cd 100644
+--- a/crates/heelr/src/settings/seen/tests.rs
++++ b/crates/heelr/src/settings/seen/tests.rs
+@@ -315,3 +315,26 @@ fn compare_posts_a_change_to_one_reviewers_model() {
+         ]
+     );
+ }
++
++#[test]
++fn compare_says_a_value_put_back_by_hand_was_changed_outside_heelr() {
++    let root = tempfile::tempdir().unwrap();
++    let space = space_in(&root, "sp1");
++    let session = Place::session(&space);
++    set(&session, Key::ReviewRounds, Some(Value::Count(5)));
++    read_news(&space);
++    let hand_edit = |text: &str| {
++        fs::write(&session.file, text).unwrap();
++        read_news(&space)
++    };
++
++    let changed = hand_edit(r#"{"review": {"rounds": 1}}"#);
++    let put_back = hand_edit(r#"{"review": {"rounds": 5}}"#);
++
++    let is_outside = |news: &[String]| news[0].contains("outside `heelr`");
++    assert!(is_outside(&changed), "{changed:?}");
++    assert!(
++        is_outside(&put_back),
++        "the change log records no change from 1 to 5: {put_back:?}"
++    );
++}

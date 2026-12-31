@@ -1,0 +1,30 @@
+$ git apply watch-6.patch && cargo test --locked -p heelr --lib -- watch_nudges_the_live_drover_after_a_label
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.80s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::news_records::watch_nudges_the_live_drover_after_a_label_is_set_on_the_last_ones_finished_terminal ... FAILED
+
+failures:
+
+---- watch::tests::news_records::watch_nudges_the_live_drover_after_a_label_is_set_on_the_last_ones_finished_terminal stdout ----
+
+thread 'watch::tests::news_records::watch_nudges_the_live_drover_after_a_label_is_set_on_the_last_ones_finished_terminal' (23789) panicked at crates/heelr/src/watch/tests/news_records.rs:1478:5:
+assertion `left == right` failed: the terminals nudged, for t1's end and for t2's question, and how often t1 ended:
+watching space sp1
+the drover in terminal t1 ended: exited with code 0
+run `fix-anchors` needs you in terminal t2
+holding the nudge for drover t1 until it has its task
+the drover in terminal t1 ended: its terminal is gone
+
+  left: (["t9"], 2)
+ right: (["t9", "t9"], 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::news_records::watch_nudges_the_live_drover_after_a_label_is_set_on_the_last_ones_finished_terminal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p heelr --lib`

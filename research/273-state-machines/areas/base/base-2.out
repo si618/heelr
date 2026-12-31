@@ -1,0 +1,22 @@
+$ git apply base-2.patch && cargo test --locked -p heelr --lib compare_says_a_value_put_back
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.28s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test settings::seen::tests::compare_says_a_value_put_back_by_hand_was_changed_outside_heelr ... FAILED
+
+failures:
+
+---- settings::seen::tests::compare_says_a_value_put_back_by_hand_was_changed_outside_heelr stdout ----
+
+thread 'settings::seen::tests::compare_says_a_value_put_back_by_hand_was_changed_outside_heelr' (3229) panicked at crates/heelr/src/settings/seen/tests.rs:336:5:
+the change log records no change from 1 to 5: ["`review.rounds` changed at the session level from 1 to 5, over any repository's `.heelr.json`"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    settings::seen::tests::compare_says_a_value_put_back_by_hand_was_changed_outside_heelr
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p heelr --lib`

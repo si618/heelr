@@ -1,0 +1,28 @@
+diff --git a/crates/heelr/src/watch/tests/caught.rs b/crates/heelr/src/watch/tests/caught.rs
+index abb19d6..c5d1722 100644
+--- a/crates/heelr/src/watch/tests/caught.rs
++++ b/crates/heelr/src/watch/tests/caught.rs
+@@ -148,3 +148,23 @@ fn watch_cancels_the_nudge_held_for_a_drover_that_goes() {
+     // The run's news, then the news that the drover ended, which names no run.
+     assert_eq!(taken, ["fix-anchors", ""], "{out}");
+ }
++
++#[test]
++fn watch_types_a_nudge_that_hc_held_for_over_ten_minutes_only_once() {
++    let folder = tempfile::tempdir().unwrap();
++    say_ready(folder.path(), "fix-anchors", 4);
++    // The engineer leaves a draft in the drover's terminal for twelve minutes, then clears it.
++    // `hc` types the held nudge, and the drover starts its turn on it.
++    let mut hc = delivered_then_heartbeats(12);
++    hc.events.push(status("t1", "working"));
++    // Held when it's sent and at each heartbeat, and typed by the drover's status.
++    hc.hold_sends.borrow_mut().push_back(13);
++
++    let (out, _) = watched(folder.path(), &hc, Drover::Ignores, 60_000);
++
++    assert_eq!(
++        sent_without_ids(&hc),
++        [("t1".to_string(), "run `heelr news read`".to_string())],
++        "{out}"
++    );
++}

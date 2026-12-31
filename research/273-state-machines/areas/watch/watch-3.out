@@ -1,0 +1,24 @@
+$ git apply watch-3.patch && cargo test --locked -p heelr --lib -- watch_leaves_a_run_done_whose_review
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.56s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::review::watch_leaves_a_run_done_whose_review_could_not_start_before_run_done ... FAILED
+
+failures:
+
+---- watch::tests::review::watch_leaves_a_run_done_whose_review_could_not_start_before_run_done stdout ----
+
+thread 'watch::tests::review::watch_leaves_a_run_done_whose_review_could_not_start_before_run_done' (15718) panicked at crates/heelr/src/watch/tests/review.rs:825:5:
+assertion `left == right` failed: `heelr run done` is the last word on a run, and Heelr then takes it as done at None
+  left: [Reviewing, ReviewStopped, Done, Reviewing]
+ right: [Reviewing, ReviewStopped, Done]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::review::watch_leaves_a_run_done_whose_review_could_not_start_before_run_done
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 1.31s
+
+error: test failed, to rerun pass `-p heelr --lib`

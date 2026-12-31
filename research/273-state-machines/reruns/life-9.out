@@ -1,0 +1,26 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 40.88s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'pause::tests::resume_that_ended_partway_leaves_the_next_one_only_the_agents_it_did_not_reach' (27312) panicked at crates/heelr/src/hc/fake.rs:194:9:
+assertion `left != right` failed: the program ended
+  left: "after send"
+ right: "after send"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'pause::tests::resume_that_ended_partway_leaves_the_next_one_only_the_agents_it_did_not_reach' (27312) panicked at crates/heelr/src/pause.rs:1107:9:
+assertion `left == right` failed
+  left: ["t1", "t1", "t2"]
+ right: ["t1", "t2"]
+test pause::tests::resume_that_ended_partway_leaves_the_next_one_only_the_agents_it_did_not_reach ... FAILED
+
+failures:
+
+failures:
+    pause::tests::resume_that_ended_partway_leaves_the_next_one_only_the_agents_it_did_not_reach
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p heelr --lib`

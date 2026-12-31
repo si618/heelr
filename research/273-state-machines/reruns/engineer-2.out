@@ -1,0 +1,21 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 52.64s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'watch::tests::late::a_review_ends_as_news_when_the_worker_asked_for_a_permission_as_it_answered_a_question' (4243) panicked at crates/heelr/src/watch/tests/late.rs:493:5:
+assertion `left == right` failed: after a permission prompt
+  left: [TurnEnded]
+ right: [Ready]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test watch::tests::late::a_review_ends_as_news_when_the_worker_asked_for_a_permission_as_it_answered_a_question ... FAILED
+
+failures:
+
+failures:
+    watch::tests::late::a_review_ends_as_news_when_the_worker_asked_for_a_permission_as_it_answered_a_question
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 3.02s
+
+error: test failed, to rerun pass `-p heelr --lib`

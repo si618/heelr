@@ -1,0 +1,28 @@
+diff --git a/crates/heelr/src/verdicts/tests.rs b/crates/heelr/src/verdicts/tests.rs
+index 3197a52..6953cd8 100644
+--- a/crates/heelr/src/verdicts/tests.rs
++++ b/crates/heelr/src/verdicts/tests.rs
+@@ -219,3 +219,23 @@ fn announce_makes_an_approval_news_again_once_a_finding_was_confirmed_since_the_
+     );
+     assert_eq!(second.len(), 2);
+ }
++
++#[test]
++fn a_verdict_told_as_no_news_leaves_a_later_one_that_took_its_id_untold() {
++    let (_state, repo, space) = delivered();
++    comment(&space, &repo, "name this");
++    let hc = with_worker();
++    // The worker can't be reached, so S1 is taken out of the review's log again.
++    hc.refuse_sends.set(1);
++    send(&hc, &space, repo.path(), 9).unwrap_err();
++    // The watcher reads what it hasn't told, as `tell_verdicts` does at a heartbeat.
++    let read = untold(&space).unwrap();
++    // The engineer sends the round again, which takes the id S1, before the watcher records it.
++    send(&hc, &space, repo.path(), 10).unwrap();
++    assert_matches!(announce(&space, &read[0]).unwrap()[..], [Announced::Nothing(_)]);
++    told(&space, &read[0], 11, false).unwrap();
++
++    let left: Vec<u64> = untold(&space).unwrap().iter().map(|it| it.at).collect();
++
++    assert_eq!(left, [10], "the drover never hears of the round that was sent");
++}

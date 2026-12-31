@@ -1,0 +1,63 @@
+diff --git a/crates/heelr/src/watch/tests/news_records.rs b/crates/heelr/src/watch/tests/news_records.rs
+index bf31d7a..a7428d8 100644
+--- a/crates/heelr/src/watch/tests/news_records.rs
++++ b/crates/heelr/src/watch/tests/news_records.rs
+@@ -1426,3 +1426,58 @@ fn watch_writes_the_drovers_end_and_sends_it_to_the_next_drover() {
+         )]
+     );
+ }
++
++#[test]
++fn watch_nudges_the_live_drover_after_a_label_is_set_on_the_last_ones_finished_terminal() {
++    let folder = tempfile::tempdir().unwrap();
++    let hc = FakeHc {
++        events: vec![
++            Event::Snapshot(vec![
++                drover("t1"),
++                worker("t2", "fix-anchors", Some("working"), 0),
++            ]),
++            finished("t1", Some(0)),
++            // `heelr up` started another drover, which has its task.
++            Event::Created(drover("t9")),
++            // `hc` sends a `labels` event for a finished terminal too.
++            drover_relabelled("t1", &[("herdr.seen", "3")]),
++            status("t2", "blocked"),
++            Event::Heartbeat,
++            Event::Heartbeat,
++            // `hc` drops the finished terminal a day later.
++            removed("t1"),
++        ],
++        ..FakeHc::default()
++    };
++    let clock = std::cell::Cell::new(0);
++    let mut out = Vec::new();
++
++    let _ = watch(
++        &hc,
++        folder.path(),
++        None,
++        Some("sp1"),
++        || {
++            clock.set(clock.get() + 1);
++            // The drover reads on the nudge for the last one's end.
++            if clock.get() == 5 {
++                let space = Space::new(folder.path(), "sp1").unwrap();
++                let log = space.news().read::<News>().unwrap().records;
++                read_now(&space, &log, 5).unwrap();
++            }
++            clock.get()
++        },
++        &mut out,
++        false,
++        |_| false,
++    );
++
++    let out = String::from_utf8(out).unwrap();
++    let to: Vec<String> = hc.sent.borrow().iter().map(|(to, _)| to.clone()).collect();
++    let ends = out.matches("the drover in terminal t1 ended").count();
++    assert_eq!(
++        (to, ends),
++        (vec!["t9".to_string(); 2], 1),
++        "the terminals nudged, for t1's end and for t2's question, and how often t1 ended:\n{out}"
++    );
++}

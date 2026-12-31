@@ -1,0 +1,7 @@
+$ base-7.sh target/debug/heelr 300
+of 300 tries: 'off' lost in 8, the URL lost in 15
+one that lost 'off':
+{"at":1798668675383,"on":true,"url":null}
+{"at":1798668675386,"on":false,"url":null}
+{"at":1798668675386,"on":true,"url":"https://claude.ai/artifact/abc"}
+exit 1

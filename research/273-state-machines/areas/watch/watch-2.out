@@ -1,0 +1,24 @@
+$ git apply watch-2.patch && cargo test --locked -p heelr --lib -- watch_says_a_worker_failed_that_ended_on_work
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.14s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::verdict::watch_says_a_worker_failed_that_ended_on_work_the_engineer_sent_whether_or_not_it_restarted ... FAILED
+
+failures:
+
+---- watch::tests::verdict::watch_says_a_worker_failed_that_ended_on_work_the_engineer_sent_whether_or_not_it_restarted stdout ----
+
+thread 'watch::tests::verdict::watch_says_a_worker_failed_that_ended_on_work_the_engineer_sent_whether_or_not_it_restarted' (6207) panicked at crates/heelr/src/watch/tests/verdict.rs:771:5:
+assertion `left == right` failed: a watcher that started again
+  left: [WorkSent, ChangesRequested]
+ right: [Failed, Failed]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::verdict::watch_says_a_worker_failed_that_ended_on_work_the_engineer_sent_whether_or_not_it_restarted
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 1.07s
+
+error: test failed, to rerun pass `-p heelr --lib`

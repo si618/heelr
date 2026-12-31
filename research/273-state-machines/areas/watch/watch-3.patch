@@ -1,0 +1,75 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..bd2f95a 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,70 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++#[test]
++fn watch_leaves_a_run_done_whose_review_could_not_start_before_run_done() {
++    let folder = tempfile::tempdir().unwrap();
++    let repo = crate::git::fixture::repository();
++    crate::git::fixture::run(repo.path(), &["switch", "--quiet", "--create", "fix"]);
++    crate::git::fixture::commit_file(repo.path(), "work.txt", "alpha\n");
++    say_delivered(folder.path(), repo.path());
++    let mut events = a_delivery_with_a_drover();
++    // The review can't start for three minutes, which is news.
++    events.extend([Event::Heartbeat, Event::Heartbeat, Event::Heartbeat]);
++    // `heelr run done` labels the worker and ends it, and the watcher carries on.
++    events.extend([
++        relabelled("t2", "fix-anchors", &[(crate::hc::DONE_LABEL, "1")]),
++        finished("t2", None),
++        Event::Heartbeat,
++        Event::Heartbeat,
++    ]);
++    let hc = FakeHc {
++        own_address: Some("t1".to_string()),
++        terminals: vec![drover("t1"), worker("t2", "fix-anchors", Some("done"), 1)],
++        forgets_killed: true,
++        ..reviewing(events)
++    };
++    hc.refuse_start.set(true);
++    let space = Space::new(folder.path(), "sp1").unwrap();
++    let clock = std::cell::Cell::new(0);
++
++    let _ = watch(
++        &hc,
++        folder.path(),
++        None,
++        Some("sp1"),
++        || {
++            let at = clock.get() + 60_000;
++            clock.set(at);
++            let stopped = || {
++                let recorded = space.news().read::<News>().unwrap().records;
++                recorded
++                    .last()
++                    .is_some_and(|last| last.kind == Kind::ReviewStopped)
++            };
++            // The engineer says to merge it without a review, so the drover ends the run, and
++            // then whatever kept the reviewers from starting is over.
++            if hc.refuse_start.get() && hc.killed.borrow().is_empty() && stopped() {
++                let done =
++                    crate::run_done::done(&hc, folder.path(), None, "fix-anchors", false, at);
++                assert_eq!(done.unwrap().ended.as_deref(), Some("t2"));
++                hc.refuse_start.set(false);
++            }
++            at
++        },
++        &mut Vec::new(),
++        false,
++        |_| false,
++    );
++
++    let recorded = space.news().read::<News>().unwrap().records;
++    let kinds: Vec<Kind> = recorded.iter().map(|news| news.kind).collect();
++    assert_eq!(*hc.killed.borrow(), ["t2"]);
++    assert_eq!(
++        kinds,
++        [Kind::Reviewing, Kind::ReviewStopped, Kind::Done],
++        "`heelr run done` is the last word on a run, and Heelr then takes it as done at {:?}",
++        crate::run::done_at(&space, "fix-anchors").unwrap()
++    );
++}

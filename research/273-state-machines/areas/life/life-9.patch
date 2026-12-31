@@ -1,0 +1,29 @@
+diff --git a/crates/heelr/src/pause.rs b/crates/heelr/src/pause.rs
+index 2d58654..ec3f865 100644
+--- a/crates/heelr/src/pause.rs
++++ b/crates/heelr/src/pause.rs
+@@ -1086,4 +1086,24 @@ mod tests {
+ 
+         assert_eq!(states, [State::Paused, State::Up, State::Down, State::Down]);
+     }
++
++    #[test]
++    fn resume_that_ended_partway_leaves_the_next_one_only_the_agents_it_did_not_reach() {
++        let state = tempfile::tempdir().unwrap();
++        let hc = hc();
++        pause(&hc, state.path(), Some("sp1"), 7).unwrap();
++        // The panel ends a `heelr resume` that takes 10 seconds. This one had told the drover
++        // in t1, and was still to tell the worker in t2.
++        hc.ends_at.set("after send");
++        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++            resume(&hc, state.path(), Some("sp1"))
++        }));
++        assert!(ended.is_err());
++        hc.ends_at.set("");
++
++        resume(&hc, state.path(), Some("sp1")).unwrap();
++
++        let told: Vec<String> = hc.sent.borrow().iter().map(|(to, _)| to.clone()).collect();
++        assert_eq!(told, ["t1", "t2"]);
++    }
+ }

@@ -1,0 +1,76 @@
+diff --git a/crates/heelr/src/clean/tests/over_runs.rs b/crates/heelr/src/clean/tests/over_runs.rs
+index e352d60..7a6d278 100644
+--- a/crates/heelr/src/clean/tests/over_runs.rs
++++ b/crates/heelr/src/clean/tests/over_runs.rs
+@@ -266,3 +266,71 @@ fn clean_hidden_keeps_a_brief_written_within_its_days_that_no_log_names_a_run_fo
+     assert_eq!(cleaned.runs, ["never-started", "old", "older"]);
+     assert_eq!(names(&space.briefs()).unwrap(), ["live.md", "starting.md"]);
+ }
++
++#[test]
++fn clean_while_a_runs_reviewers_read_leaves_its_worker_to_get_what_they_find() {
++    use crate::findings::{self, Reviewer};
++    use crate::reviewing::{Ended, ReviewRole, turn_ended};
++    use crate::run::fixture::{delivered, started};
++
++    let state = tempfile::tempdir().unwrap();
++    let space = Space::new(state.path(), "sp1").unwrap();
++    let work = repository();
++    fs::write(work.path().join("work.txt"), "alpha\nbeta\n").unwrap();
++    // `heelr run start`, `heelr run deliver`, and what the watcher does with a delivery.
++    fs::create_dir_all(space.briefs()).unwrap();
++    fs::write(space.brief("fix-anchors"), "do it").unwrap();
++    started(&space, "fix-anchors", NOW - 20);
++    delivered(&space, "fix-anchors", work.path(), NOW - 10);
++    let reviewing = News {
++        at: NOW - 9,
++        kind: Kind::Reviewing,
++        run: "fix-anchors".to_string(),
++        address: "t3".to_string(),
++        detail: None,
++    };
++    space.news().append(&reviewing).unwrap();
++    let mut hc = crate::reviewer::fixture::shell();
++    hc.templates.push(crate::hc::WORKER_TEMPLATE.to_string());
++    hc.templates.push(crate::hc::VERIFIER_TEMPLATE.to_string());
++    crate::reviewing::of_run(&hc, &space, "sp1", "fix-anchors", NOW - 8);
++    assert!(!hc.launched.borrow().is_empty(), "its reviewers started");
++    // They read, the watcher watches, and the engineer has closed the idle worker's tab.
++    let name = crate::review::worktree_name(work.path());
++    let round = [
++        (SPACE_LABEL, "sp1"),
++        (crate::hc::REVIEW_LABEL, name.as_str()),
++    ];
++    let reviewer = [round[0], round[1], (ROLE_LABEL, "reviewer")];
++    hc.terminals
++        .push(reporting("t5", "working", None, &reviewer));
++    let watcher = [(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")];
++    hc.terminals
++        .push(reporting("t6", "working", None, &watcher));
++
++    clean(&hc, state.path(), Some("sp1"), true, NOW).unwrap();
++
++    // The round goes on, and a finding of it is confirmed.
++    let finding = crate::reviewer::fixture::a_finding();
++    findings::record(&space, work.path(), None, finding, NOW + 1).unwrap();
++    for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
++        findings::done(&space, work.path(), None, reviewer, None, NOW + 2).unwrap();
++    }
++    crate::state::write_whole(&space.verifier_brief(&name, 1), "brief").unwrap();
++    findings::fixture::vote(&space, work.path(), "F1", true, "traced it", false, NOW + 3).unwrap();
++    hc.launched.borrow_mut().clear();
++    let judged = Ended {
++        role: ReviewRole::Verifier,
++        address: "t7".to_string(),
++        worktree: name.clone(),
++        round: None,
++    };
++    let said = turn_ended(&hc, &space, "sp1", &judged, None, NOW + 4);
++
++    let run = (RUN_LABEL.to_string(), "fix-anchors".to_string());
++    let launched = hc.launched.borrow();
++    assert!(
++        launched.iter().any(|launch| launch.labels.contains(&run)),
++        "the worker wasn't started again to take F1: {said:?}"
++    );
++}

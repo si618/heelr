@@ -1,0 +1,58 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..bf3d0cd 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,53 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++#[test]
++fn watch_starts_no_review_of_a_delivery_it_hears_of_after_run_done() {
++    let folder = tempfile::tempdir().unwrap();
++    let repo = crate::git::fixture::repository();
++    crate::git::fixture::run(repo.path(), &["switch", "--quiet", "--create", "fix"]);
++    crate::git::fixture::commit_file(repo.path(), "work.txt", "alpha\n");
++    let mut events = a_delivery_with_a_drover();
++    events.extend([
++        relabelled("t2", "fix-anchors", &[(crate::hc::DONE_LABEL, "1")]),
++        finished("t2", None),
++        Event::Heartbeat,
++    ]);
++    let hc = FakeHc {
++        own_address: Some("t1".to_string()),
++        terminals: vec![drover("t1"), worker("t2", "fix-anchors", Some("done"), 1)],
++        forgets_killed: true,
++        ..reviewing(events)
++    };
++    let space = Space::new(folder.path(), "sp1").unwrap();
++    let event = std::cell::Cell::new(0);
++
++    let _ = watch(
++        &hc,
++        folder.path(),
++        None,
++        Some("sp1"),
++        || {
++            event.set(event.get() + 1);
++            // The worker delivers and ends its turn while the watcher waits on a slow call, and
++            // the drover ends the run before the watcher reads the event of the turn's end.
++            if event.get() == 6 {
++                say_delivered(folder.path(), repo.path());
++                crate::run_done::done(&hc, folder.path(), None, "fix-anchors", false, 6).unwrap();
++            }
++            event.get()
++        },
++        &mut Vec::new(),
++        false,
++        |_| false,
++    );
++
++    let recorded = space.news().read::<News>().unwrap().records;
++    let kinds: Vec<Kind> = recorded.iter().map(|news| news.kind).collect();
++    assert_eq!(
++        (kinds, hc.launched.borrow().len()),
++        (vec![Kind::Done], 0),
++        "the run's news, and the agents Heelr started"
++    );
++}

@@ -1,0 +1,17 @@
+test watch::tests::news_records::watch_nudges_the_drover_for_news_once_a_log_that_refused_it_takes_it ... FAILED
+test watch::tests::news_records::watch_records_every_piece_of_news_in_the_spaces_log ... ok
+test watch::tests::news_records::watch_records_that_it_works_after_a_follow_that_failed ... ok
+test watch::tests::news_records::watch_records_that_it_works_at_an_event_that_makes_no_call ... ok
+test watch::tests::news_records::watch_refuses_to_start_beside_a_watcher_that_has_no_tab ... ok
+test watch::tests::news_records::watch_refuses_to_start_beside_another_watcher ... ok
+--
+thread 'watch::tests::news_records::watch_nudges_the_drover_for_news_once_a_log_that_refused_it_takes_it' (23130) panicked at crates/heelr/src/watch/tests/news_records.rs:990:5:
+watching space sp1
+run `fix-anchors` is ready in terminal t2
+no review of run `fix-anchors`: its delivery doesn't say where the work is
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+test result: FAILED. 470 passed; 1 failed; 0 ignored; 0 measured; 2778 filtered out; finished in 20.36s
+
+error: test failed, to rerun pass `-p heelr --lib`

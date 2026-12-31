@@ -1,0 +1,24 @@
+$ git apply watch-4.patch && cargo test --locked -p heelr --lib -- watch_starts_no_review_of_a_delivery_it_hears_of_after
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.86s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::review::watch_starts_no_review_of_a_delivery_it_hears_of_after_run_done ... FAILED
+
+failures:
+
+---- watch::tests::review::watch_starts_no_review_of_a_delivery_it_hears_of_after_run_done stdout ----
+
+thread 'watch::tests::review::watch_starts_no_review_of_a_delivery_it_hears_of_after_run_done' (22294) panicked at crates/heelr/src/watch/tests/review.rs:809:5:
+assertion `left == right` failed: the run's news, and the agents Heelr started
+  left: ([Done, Reviewing], 3)
+ right: ([Done], 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::review::watch_starts_no_review_of_a_delivery_it_hears_of_after_run_done
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.70s
+
+error: test failed, to rerun pass `-p heelr --lib`

@@ -1,0 +1,25 @@
+$ cargo test --locked -p heelr --lib watch_still_says_a_review_is_stopped_when_its_worker_delivers_again
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.71s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::review::watch_still_says_a_review_is_stopped_when_its_worker_delivers_again ... FAILED
+
+failures:
+
+---- watch::tests::review::watch_still_says_a_review_is_stopped_when_its_worker_delivers_again stdout ----
+
+thread 'watch::tests::review::watch_still_says_a_review_is_stopped_when_its_worker_delivers_again' (23242) panicked at crates/heelr/src/watch/tests/review.rs:841:5:
+assertion `left == right` failed
+  left: Some(Reviewing)
+ right: Some(ReviewStopped)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::review::watch_still_says_a_review_is_stopped_when_its_worker_delivers_again
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.51s
+
+error: test failed, to rerun pass `-p heelr --lib`

@@ -1,0 +1,24 @@
+$ cargo test --locked -p heelr --lib turn_ended_owes_the_findings_when
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.56s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test reviewing::turn::tests::turn_ended_owes_the_findings_when_the_verifiers_terminal_could_not_be_ended ... FAILED
+
+failures:
+
+---- reviewing::turn::tests::turn_ended_owes_the_findings_when_the_verifiers_terminal_could_not_be_ended stdout ----
+
+thread 'reviewing::turn::tests::turn_ended_owes_the_findings_when_the_verifiers_terminal_could_not_be_ended' (23916) panicked at crates/heelr/src/reviewing/turn.rs:1804:9:
+nothing tries again after: review of worktree-tmp9gylVw, round 1: 1 confirmed
+couldn't end terminal t6: `hc kill` failed: the core stopped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    reviewing::turn::tests::turn_ended_owes_the_findings_when_the_verifiers_terminal_could_not_be_ended
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.30s
+
+error: test failed, to rerun pass `-p heelr --lib`

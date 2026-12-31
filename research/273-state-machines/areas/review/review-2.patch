@@ -1,0 +1,39 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..6e89708 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,34 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++/// `reviewing/stuck.rs`: "A reviewer whose agent is blocked or reports an error does neither, and
++/// the news of it is the engineer's." The reviewer here is each in turn.
++#[test]
++fn watch_makes_news_of_a_reviewer_that_reports_an_error_or_is_blocked() {
++    use crate::reviewer::fixture::name_of;
++    let news_when = |state: &str| {
++        let folder = tempfile::tempdir().unwrap();
++        let repo = work();
++        say_delivered(folder.path(), repo.path());
++        let name = name_of(&repo);
++        let labels = [
++            (SPACE_LABEL, "sp1"),
++            (ROLE_LABEL, "reviewer"),
++            (crate::hc::REVIEW_LABEL, name.as_str()),
++        ];
++        let mut events = a_delivery_with_a_drover();
++        events.push(Event::Created(terminal("t99", &labels, None, 0)));
++        events.push(status("t99", "working"));
++        events.push(status("t99", state));
++        events.extend(vec![Event::Heartbeat; 10]);
++        let mut hc = reviewing(events);
++        hc.launched_terminals = vec![terminal("t99", &labels, Some(state), 0)];
++        let told = kinds_a_minute_apart(folder.path(), &hc);
++        told.last().map(|(kind, _)| *kind)
++    };
++
++    let told = ["error", "blocked"].map(news_when);
++
++    assert_eq!(told, [Some(Kind::ReviewStopped); 2]);
++}

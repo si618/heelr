@@ -1,0 +1,24 @@
+$ git apply base-5.patch && cargo test --locked -p heelr --lib the_list_has_a_pull
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.20s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test pr::tests::the_list_has_a_pull_request_once_after_its_review_starts_again ... FAILED
+
+failures:
+
+---- pr::tests::the_list_has_a_pull_request_once_after_its_review_starts_again stdout ----
+
+thread 'pr::tests::the_list_has_a_pull_request_once_after_its_review_starts_again' (8788) panicked at crates/heelr/src/pr/tests.rs:1018:5:
+assertion `left == right` failed
+  left: ["/tmp/.tmpCghzXg/reavr/prs/pr-023212964b/pr-023212964b", "/tmp/.tmpCghzXg/reavr/prs/pr-0582c69456/pr-0582c69456"]
+ right: ["/tmp/.tmpCghzXg/reavr/prs/pr-023212964b/pr-023212964b"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pr::tests::the_list_has_a_pull_request_once_after_its_review_starts_again
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.41s
+
+error: test failed, to rerun pass `-p heelr --lib`

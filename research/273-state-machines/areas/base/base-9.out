@@ -1,0 +1,12 @@
+$ base-9.sh target/debug/heelr
+== the route
+1 of 2 steps done.
+- [DONE] `one`: First
+- `two`: Second
+== a later command repairs nothing
+== the journal of step one
+2026-12-30 22:12 UTC engineer added `one`
+  title: First
+  place: 1
+no line says that step one was marked done
+exit 1

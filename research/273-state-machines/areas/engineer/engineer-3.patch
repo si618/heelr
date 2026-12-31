@@ -1,0 +1,116 @@
+diff --git a/crates/heelr/src/watch/tests/late.rs b/crates/heelr/src/watch/tests/late.rs
+index 9d60065..8109f4b 100644
+--- a/crates/heelr/src/watch/tests/late.rs
++++ b/crates/heelr/src/watch/tests/late.rs
+@@ -444,3 +444,111 @@ fn what_a_verifier_cant_tell_is_no_news_of_its_own_in_a_round_that_sends_nothing
+         assert_eq!((kinds(&space), written), ends);
+     }
+ }
++
++/// Runs one watcher over `phases`. Before the events of each, its step runs and the clock moves
++/// to its time.
++fn follow_in_phases(state: &TempDir, live: Vec<Detail>, phases: &[(u64, &dyn Fn(), Vec<Event>)]) {
++    let mut events = phases.iter().map(|(.., events)| events.clone());
++    let hc = FakeHc {
++        events: vec![Event::Snapshot(live.clone())],
++        terminals: live,
++        later_events: std::cell::RefCell::new(events.by_ref().collect()),
++        templates: vec![
++            crate::hc::REVIEWER_TEMPLATE.to_string(),
++            crate::hc::VERIFIER_TEMPLATE.to_string(),
++        ],
++        first_message: Some(crate::hc::FirstMessage {
++            sent: true,
++            reason: None,
++        }),
++        ..FakeHc::default()
++    };
++    let (at, next) = (std::cell::Cell::new(10), std::cell::Cell::new(0));
++    let again = |_| {
++        let Some((time, step, _)) = phases.get(next.replace(next.get() + 1)) else {
++            return false;
++        };
++        at.set(*time);
++        step();
++        true
++    };
++
++    let _ = watch(
++        &hc,
++        state.path(),
++        None,
++        Some("sp1"),
++        || at.get(),
++        &mut Vec::new(),
++        false,
++        again,
++    );
++}
++
++/// The last news of a run, and how the inbox lists it, once round 2 of its review found nothing.
++/// Its worker delivered at 12 what round 2 reads, and the engineer had round 1 open and might have
++/// approved it at 13, before the worker's turn ended.
++fn listed_after_round_2(approves: bool) -> (Option<Kind>, Vec<Why>) {
++    let (state, repo, space) = crate::reviewer::fixture::reviewed();
++    crate::reviewing::fixture::deliver_tree(&space, &repo, 1);
++    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 2).unwrap();
++    let ready = News {
++        at: 3,
++        address: "t3".to_string(),
++        ..news(Kind::Ready, Some("round 1 found nothing to fix"))
++    };
++    space.news().append(&ready).unwrap();
++    let labels = [
++        (SPACE_LABEL, "sp1"),
++        (ROLE_LABEL, "reviewer"),
++        (crate::hc::REVIEWER_LABEL, "standards"),
++        (REVIEW_LABEL, &name_of(&repo)),
++        (ROUND_LABEL, "2"),
++    ];
++    let reviewer = terminal("t5", &labels, Some("working"), 0);
++    let live = vec![drover("t1"), worker("t3", "fix-anchors")];
++    // The list the engineer reads before the worker delivers.
++    let seen = crate::finish::of(&space, repo.path()).unwrap().stamp;
++    let delivers = || {
++        std::fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
++        crate::reviewing::fixture::deliver_tree(&space, &repo, 12);
++    };
++    let approves = || {
++        if approves {
++            let (hc, approve) = (with_worker(), crate::submit::Verdict::Approve);
++            crate::submit::submit(&hc, &space, "sp1", repo.path(), approve, &seen, 13).unwrap();
++        }
++    };
++    let reads_clean = || {
++        for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
++            findings::done(&space, repo.path(), None, reviewer, None, 16).unwrap();
++        }
++    };
++    let delivered = relabelled("t3", "fix-anchors", &[(PROGRESS_LABEL, "12")]);
++
++    follow_in_phases(
++        &state,
++        live,
++        &[
++            (11, NOTHING, vec![status("t3", "working")]),
++            (12, &delivers, vec![delivered]),
++            (13, &approves, vec![Event::Heartbeat]),
++            (14, NOTHING, vec![status("t3", "done")]),
++            (15, NOTHING, vec![Event::Created(reviewer)]),
++            (16, &reads_clean, vec![status("t5", "done")]),
++        ],
++    );
++
++    let rounds: Vec<crate::review::Round> = space.review(&name_of(&repo)).read().unwrap().records;
++    assert_eq!(rounds.len(), 2);
++    let whys = listed(&state).into_iter().map(|(why, _)| why).collect();
++    (kinds(&space).last().copied(), whys)
++}
++
++#[test]
++fn an_approval_of_round_1_does_not_hide_how_round_2_ended() {
++    let ready = (Some(Kind::Ready), vec![Why::Ready]);
++
++    assert_eq!(listed_after_round_2(false), ready);
++    assert_eq!(listed_after_round_2(true), ready, "round 1 was approved");
++}

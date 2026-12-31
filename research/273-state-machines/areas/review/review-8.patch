@@ -1,0 +1,45 @@
+diff --git a/crates/heelr/src/watch/tests/review.rs b/crates/heelr/src/watch/tests/review.rs
+index cf611e6..b5a3667 100644
+--- a/crates/heelr/src/watch/tests/review.rs
++++ b/crates/heelr/src/watch/tests/review.rs
+@@ -762,3 +762,40 @@ fn watch_reviews_a_fix_once_whose_terminal_ended_while_none_ran_however_many_hc_
+         [(); 3].map(|()| vec![Kind::ReviewStopped, Kind::Reviewing])
+     );
+ }
++
++/// `reviewing/stuck.rs`: "an agent can end a turn before its task arrives". This verifier does, then
++/// gets its task and works on it, as `hc` says when it's asked. docs/review.md: "A verifier that
++/// ends its turn is ended", and this one hasn't ended the turn on its task.
++#[test]
++fn watch_leaves_a_verifier_to_judge_that_ended_a_turn_before_its_task() {
++    use crate::findings::{self, Reviewer};
++    use crate::reviewer::fixture::{a_finding, name_of, reviewed};
++    let (state, repo, space) = reviewed();
++    findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
++    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
++    say_delivered(state.path(), repo.path());
++    let name = name_of(&repo);
++    let labels = [
++        (SPACE_LABEL, "sp1"),
++        (ROLE_LABEL, "verifier"),
++        (crate::hc::REVIEW_LABEL, name.as_str()),
++    ];
++    // The delivery starts the verifier in `t99`. The watcher reads the events that came meanwhile
++    // once `hc` has sent the task.
++    let mut events = a_delivery_with_a_drover();
++    events.push(Event::Created(terminal("t99", &labels, None, 0)));
++    events.push(status("t99", "working"));
++    events.push(status("t99", "idle"));
++    events.push(status("t99", "working"));
++    events.push(Event::Heartbeat);
++    let mut hc = reviewing(events);
++    hc.launched_terminals = vec![terminal("t99", &labels, Some("working"), 1)];
++    hc.forgets_killed = true;
++
++    let kinds = kinds_recorded(state.path(), &hc);
++
++    let launched = hc.launched.borrow();
++    assert_eq!(launched.last().unwrap().template, "heelr-verifier");
++    let killed = hc.killed.borrow();
++    assert_eq!((killed.len(), kinds), (0, vec![Kind::Reviewing]));
++}

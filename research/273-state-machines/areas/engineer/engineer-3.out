@@ -1,0 +1,24 @@
+$ cargo test --locked -p heelr --lib an_approval_of_round_1_does_not_hide
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.09s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test watch::tests::late::an_approval_of_round_1_does_not_hide_how_round_2_ended ... FAILED
+
+failures:
+
+---- watch::tests::late::an_approval_of_round_1_does_not_hide_how_round_2_ended stdout ----
+
+thread 'watch::tests::late::an_approval_of_round_1_does_not_hide_how_round_2_ended' (22288) panicked at crates/heelr/src/watch/tests/late.rs:553:5:
+assertion `left == right` failed: round 1 was approved
+  left: (Some(Ready), [])
+ right: (Some(Ready), [Ready])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    watch::tests::late::an_approval_of_round_1_does_not_hide_how_round_2_ended
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p heelr --lib`

@@ -1,0 +1,35 @@
+diff --git a/crates/heelr/src/run_done/tests.rs b/crates/heelr/src/run_done/tests.rs
+index 07a5461..010dce9 100644
+--- a/crates/heelr/src/run_done/tests.rs
++++ b/crates/heelr/src/run_done/tests.rs
+@@ -888,3 +888,30 @@ fn listed(root: &Path, at: u64) -> Vec<inbox::Item> {
+     let unopened = inbox::Unopened::of(&space, &[]);
+     inbox::items(&[], &news_in(root), &Default::default(), &unopened, at)
+ }
++
++#[test]
++fn done_with_worktree_refuses_a_commit_that_only_a_detached_head_holds() {
++    use crate::git::fixture::run as git_run;
++
++    let state = tempfile::tempdir().unwrap();
++    let (_top, made) = worktree_run(state.path());
++    squash_merged(&made);
++    // The worker checks out what merged, and commits a follow-up there with no branch.
++    git_run(&made.folder, &["checkout", "--quiet", "origin/main"]);
++    fs::write(made.folder.join("follow-up.txt"), "more\n").unwrap();
++    git_run(&made.folder, &["add", "follow-up.txt"]);
++    git_run(
++        &made.folder,
++        &["commit", "--quiet", "--message", "follow up"],
++    );
++    let commit = crate::git::head(&made.folder).unwrap().unwrap();
++    let hc = drover_beside(vec![live_worker()]);
++
++    let _ = done(&hc, state.path(), None, "fix-anchors", true, 7);
++
++    let holds = git_run(&made.repository, &["for-each-ref", "--contains", &commit]);
++    assert!(
++        made.folder.is_dir() || !holds.is_empty(),
++        "the worktree went, and nothing names its commit {commit}"
++    );
++}

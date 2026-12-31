@@ -1,0 +1,24 @@
+$ cargo test --locked -p heelr --lib a_verdict_told_as_no_news_leaves
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.84s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+test verdicts::tests::a_verdict_told_as_no_news_leaves_a_later_one_that_took_its_id_untold ... FAILED
+
+failures:
+
+---- verdicts::tests::a_verdict_told_as_no_news_leaves_a_later_one_that_took_its_id_untold stdout ----
+
+thread 'verdicts::tests::a_verdict_told_as_no_news_leaves_a_later_one_that_took_its_id_untold' (24114) panicked at crates/heelr/src/verdicts/tests.rs:240:5:
+assertion `left == right` failed: the drover never hears of the round that was sent
+  left: []
+ right: [10]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    verdicts::tests::a_verdict_told_as_no_news_leaves_a_later_one_that_took_its_id_untold
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 0.35s
+
+error: test failed, to rerun pass `-p heelr --lib`

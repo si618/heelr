@@ -1,0 +1,19 @@
+   Compiling heelr v0.0.0 (<heelr>/crates/heelr)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 40.09s
+     Running unittests src/lib.rs (target/debug/build/heelr/d8cce9cf3a29ccdc/out/heelr-d8cce9cf3a29ccdc)
+
+running 1 test
+
+thread 'run_done::tests::done_with_worktree_refuses_a_commit_that_only_a_detached_head_holds' (19691) panicked at crates/heelr/src/run_done/tests.rs:913:5:
+the worktree went, and nothing names its commit 645f6cf4ca11f6d720a399edb4e3d8f3bdd59873
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test run_done::tests::done_with_worktree_refuses_a_commit_that_only_a_detached_head_holds ... FAILED
+
+failures:
+
+failures:
+    run_done::tests::done_with_worktree_refuses_a_commit_that_only_a_detached_head_holds
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3248 filtered out; finished in 1.85s
+
+error: test failed, to rerun pass `-p heelr --lib`

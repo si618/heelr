@@ -1,0 +1,28 @@
+diff --git a/crates/heelr/src/verifier.rs b/crates/heelr/src/verifier.rs
+index 22069b9..af972db 100644
+--- a/crates/heelr/src/verifier.rs
++++ b/crates/heelr/src/verifier.rs
+@@ -1188,4 +1188,23 @@ mod tests {
+              check its screen with `hc read t99`"
+         );
+     }
++
++    /// `findings.rs`: "A verdict counts its votes against this, so a setting that changes later
++    /// doesn't judge the round again." F1 was confirmed with one verifier asked, and F2 got no
++    /// vote. `review.verifiers` is then raised to 3, and the engineer runs `heelr review verify`.
++    #[test]
++    fn start_judges_no_finding_again_when_more_verifiers_are_asked_for_the_rest() {
++        let (_state, repo, space) = found();
++        findings::record(&space, repo.path(), None, on_line(1), 3).unwrap();
++        findings::ask(&space, &name_of(&repo), 1, 1).unwrap();
++        findings::fixture::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
++        let verdict = || findings::threads(&space, &name_of(&repo), 1).unwrap().0[0].verdict;
++        let before = verdict();
++
++        let verifying = start(&shell(), &space, "sp1", repo.path(), 3).unwrap();
++
++        assert_eq!(before, Verdict::Confirmed);
++        assert_eq!(verdict(), Verdict::Confirmed);
++        assert_eq!(verifying.findings, ["F2"]);
++    }
+ }

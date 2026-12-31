@@ -1,0 +1,29 @@
+== the first open
+Fix the header by ada, into `main`
+  https://github.com/contoso/site/pull/1
+  round 1 is new
+  <lab>/reavr/prs/pr-7d4f61ca9a/pr-7d4f61ca9a
+to read it, run `heelr review diff` in that folder
+== main moved on; open again, and stop it with SIGINT while git writes the checkout
+stopped with -2
+== nothing of it runs now; open it again
+Error: `git -c core.hooksPath=<lab>/reavr/repos/repo-a62ea77e42/clone/.git/heelr-no-hooks -c core.fsmonitor=false checkout --quiet --detach 9e781a766cd4b9ce9c77a05e9740f67910e92fc6` failed in <lab>/reavr/prs/pr-7d4f61ca9a/pr-7d4f61ca9a: error: Your local changes to the following files would be overwritten by checkout:
+	src/1.txt
+	src/10.txt
+	src/100.txt
+	src/1000.txt
+	src/1001.txt
+	src/1002.txt
+	src/1003.txt
+	src/1004.txt
+	src/1005.txt
+	src/1006.txt
+	src/1007.txt
+refused
+== and again
+refused
+== a forced checkout is enough unless a lock is left (tried on a copy)
+forced checkout left 0 old files of 4000
+== delete the checkout, as docs/pull-requests.md allows, and open it again
+opened
+exit 1
