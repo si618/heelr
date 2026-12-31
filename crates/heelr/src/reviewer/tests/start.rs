@@ -16,7 +16,7 @@ fn start_launches_the_reviewer_template_in_the_worktree() {
     let launched = hc.launched.borrow();
     assert_eq!(launched.len(), 1);
     assert_eq!(launched[0].template, "heelr-reviewer");
-    assert_eq!(launched[0].cwd, Some(git::root(repo.path()).unwrap()));
+    assert_eq!(launched[0].cwd, Some(repo.path().to_path_buf()));
     assert_eq!(launched[0].parent, Parent::Outliving);
     assert_eq!(reading.address, "t99");
     assert_eq!(reading.round, 1);
@@ -329,9 +329,7 @@ fn start_briefs_a_later_round_on_the_change_since_the_last_round_read_in_full() 
 
 /// Opens the next round over the same work, and gives the brief of its `standards` reviewer.
 fn brief_again(space: &Space, repo: &TempDir, at: u64) -> String {
-    // Git can spell the temporary folder another way, and a round records git's spelling.
-    let root = git::root(repo.path()).unwrap();
-    let opened = review::again(space, "sp1", &root, at).unwrap();
+    let opened = review::again(space, "sp1", repo.path(), at).unwrap();
     assert!(opened.is_some());
     let reading = start(&shell(), space, "sp1", repo.path()).unwrap();
     fs::read_to_string(reading.brief).unwrap()
@@ -839,7 +837,7 @@ fn start_adds_standards_to_a_round_whose_kept_reviewers_leave_it_out() {
     write_whole(&space.playbook(), "---\nreviewers: spec\n---\n").unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 1).unwrap();
-    let worktree = review::worktree_name(&git::root(repo.path()).unwrap());
+    let worktree = review::worktree_name(repo.path());
     let kept = crate::reviewers::starting(&space, &worktree, 1).unwrap();
 
     start(&shell(), &space, "sp1", repo.path()).unwrap();

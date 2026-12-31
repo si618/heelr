@@ -1039,12 +1039,11 @@ pub fn watch(
         }
         .into());
     }
-    // The build goes on the watcher's own terminal, for `heelr doctor`, and the reviewers a
-    // watcher of an older build started get the labels this one reads, before the events
-    // that follow them.
-    let unrecorded_build = build::record(hc, crate::stamp::own().as_ref())
+    // Before the events that follow them, the build is recorded, and the reviewers a watcher
+    // of an older build started get the labels this one reads.
+    let unrecorded_build = build::record(hc, &folder, crate::stamp::own().as_ref())
         .err()
-        .map(|error| format!("couldn't label this watcher's terminal with its build: {error:#}"));
+        .map(|error| format!("couldn't record this watcher's build: {error:#}"));
     let adopted = build::adopt(hc, &terminals);
     let recorded = log.read::<News>()?.records;
     let mut tracker = Tracker::new(&recorded);

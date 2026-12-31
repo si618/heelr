@@ -971,6 +971,15 @@ mod tests {
     }
 
     #[test]
+    fn a_test_repository_is_at_the_path_git_gives_for_it() {
+        let (checkout, clone) = (repository(), bare_clone());
+        let main = clone.path().join("main");
+
+        assert_eq!(root(checkout.path()).unwrap(), checkout.path());
+        assert_eq!(root(&main).unwrap(), main);
+    }
+
+    #[test]
     fn locate_finds_the_top_and_the_folders_place_in_it() {
         let repo = repository();
         let inside = repo.path().join("deep/er");
@@ -979,10 +988,7 @@ mod tests {
         let (top, prefix) = locate(&inside).unwrap();
         let (_, at_top) = locate(repo.path()).unwrap();
 
-        assert_eq!(
-            fs::canonicalize(top).unwrap(),
-            fs::canonicalize(repo.path()).unwrap()
-        );
+        assert_eq!(top, repo.path());
         assert_eq!(prefix, "deep/er/");
         assert_eq!(at_top, "");
     }
@@ -1135,10 +1141,7 @@ mod tests {
 
         let top = root(&inside).unwrap();
 
-        assert_eq!(
-            fs::canonicalize(top).unwrap(),
-            fs::canonicalize(repo.path()).unwrap()
-        );
+        assert_eq!(top, repo.path());
     }
 
     #[test]

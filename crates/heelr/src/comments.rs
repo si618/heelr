@@ -489,7 +489,7 @@ mod tests {
     }
 
     fn worktree(repo: &TempDir) -> String {
-        review::worktree_name(&git::root(repo.path()).unwrap())
+        review::worktree_name(repo.path())
     }
 
     #[test]

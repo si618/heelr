@@ -217,7 +217,7 @@ fn submit_keeps_a_round_for_a_blocked_worker_and_sends_nothing() {
     assert_eq!(logged(&space, &repo).len(), 1);
     let kept = Waiting {
         worktree: name_of(&repo),
-        root: crate::git::root(repo.path()).unwrap(),
+        root: repo.path().to_path_buf(),
         submission: "S1".to_string(),
         round: 1,
         run: "fix-anchors".to_string(),

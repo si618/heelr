@@ -67,6 +67,29 @@ fn status_starts_the_watcher_again_after_it_was_killed() {
 }
 
 #[test]
+fn status_starts_no_watcher_where_the_last_one_was_an_installed_heelr_and_up_does() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let first = the_watcher(&herd);
+    let build = Space::new(&herd.state(), SPACE).unwrap().watcher_build();
+    herd.wait_for("the watcher recording its build", |_| {
+        fs::read_to_string(&build).is_ok_and(|build| build == "none")
+    });
+    herd.hc(&["kill", &first]);
+    wait_ended(&herd, &first);
+    fs::write(&build, "d5ce8154a1b2c3d4e5f60718293a4b5c6d7e8f90").unwrap();
+
+    let status = herd.status();
+    herd.heelr(&["up", "--space", SPACE]);
+
+    assert!(status["watcher"]["address"].is_null(), "{status:#}");
+    let line = status["watcher"]["line"].as_str().unwrap();
+    assert!(line.contains("with the installed heelr"), "{line}");
+    assert!(with_role(&status, "watch").is_empty(), "{status:#}");
+    the_watcher(&herd);
+}
+
+#[test]
 fn status_leaves_the_watcher_down_after_heelr_down_until_heelr_up() {
     let herd = Herd::start();
     herd.heelr(&["up", "--space", SPACE]);

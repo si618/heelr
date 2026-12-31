@@ -524,10 +524,10 @@ fn space_left(id: &str, space: &Space) -> anyhow::Result<SpaceLeft> {
     })
 }
 
-/// Whether the file at `path` in a space's state folder holds nothing to read: a lock, or
-/// the time a watcher writes over and over. One of these changes while nothing else does.
+/// Whether the file at `path` in a space's state folder holds nothing to read: a lock, a
+/// watcher's build, or the time it writes over and over. Some change while nothing else does.
 fn is_signal(path: &str) -> bool {
-    matches!(path, "watcher-heartbeat" | "watcher-down")
+    matches!(path, "watcher-heartbeat" | "watcher-down" | "watcher-build")
         || Path::new(path)
             .extension()
             .is_some_and(|extension| extension == "lock")

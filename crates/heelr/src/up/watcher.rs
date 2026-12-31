@@ -14,7 +14,9 @@ use crate::hc::{
     DEMO_LABEL, Detail, Hc, Program, ROLE_LABEL, Role, WATCHED_LABEL, is_name_taken,
     live_terminals, space_of,
 };
+use crate::stamp::{self, Stamp};
 use crate::state::{Space, lock_file, write_whole};
+use crate::watch::build;
 
 /// The name of the watcher's terminal for the space with the id `space`: `w` and the id's
 /// last 31 characters. `hc` takes 1 to 32 of `a-z`, `0-9`, `-`, `_`, and `.` for a name, and
@@ -168,7 +170,8 @@ fn stuck(watcher: &Detail, beat: Option<u64>, at: u64) -> bool {
 /// starts another.
 /// `None` when the space needs neither, when `heelr down` ended the last watcher, or when
 /// this runs in no space. `heelr` is the program the watcher runs. A start that fails is
-/// returned with the reason, and the next command that calls this tries again.
+/// returned with the reason, and the next command that calls this tries again. A build with no
+/// stamp starts none, and ends none, when the space's last watcher had one.
 pub fn revive(
     hc: &impl Hc,
     root: &Path,
@@ -202,6 +205,20 @@ pub fn revive_from(
     heelr: &Path,
     at: u64,
 ) -> Revival {
+    let own = stamp::own();
+    revive_as(own.as_ref(), hc, root, space, terminals, heelr, at)
+}
+
+/// [`revive_from`], for a `heelr` whose stamp is `own`.
+fn revive_as(
+    own: Option<&Stamp>,
+    hc: &impl Hc,
+    root: &Path,
+    space: &str,
+    terminals: &[Detail],
+    heelr: &Path,
+    at: u64,
+) -> Revival {
     let mut replacing = false;
     let mut checked = false;
     let started = (|| {
@@ -218,16 +235,20 @@ pub fn revive_from(
             return Ok(None);
         }
         // Asked again, because another command can have started or replaced it meanwhile.
-        match need(hc, space, &folder, at)? {
-            None => return Ok(None),
-            Some(Need::Start) => {}
-            Some(Need::Replace(stuck)) => {
-                replacing = true;
-                // `hc kill` returns once the program has ended, which frees the name the
-                // new watcher takes.
-                for address in &stuck {
-                    hc.kill(address)?;
-                }
+        let Some(need) = need(hc, space, &folder, at)? else {
+            return Ok(None);
+        };
+        replacing = matches!(need, Need::Replace(_));
+        if own.is_none()
+            && let Some(last) = build::last(&folder)?
+        {
+            return Err(Error::Unstamped { last }.into());
+        }
+        if let Need::Replace(stuck) = need {
+            // `hc kill` returns once the program has ended, which frees the name the
+            // new watcher takes.
+            for address in &stuck {
+                hc.kill(address)?;
             }
         }
         // The command that got here can run in a worker's worktree, which the engineer
@@ -263,7 +284,8 @@ fn not_checked(error: &impl fmt::Display) -> Revived {
 }
 
 /// What [`revive_from`] says it did, when `started` is what its start gave, `checked` says
-/// it found the space needs a watcher, and `replacing` that it ended a stuck one.
+/// it found the space needs a watcher, and `replacing` that each live one is stuck, whether or
+/// not it was ended.
 fn revived(
     started: anyhow::Result<Option<Watcher>>,
     checked: bool,
@@ -588,6 +610,52 @@ mod tests {
             revived.line,
             "couldn't start the space's watcher: `hc run` failed: the core stopped"
         );
+    }
+
+    /// What a `heelr` with the stamp `own` does about space `sp1` under `root`, long after
+    /// anything in it started, when the space's last watcher recorded `last`.
+    fn revived_by(own: Option<&str>, last: &str, hc: &FakeHc, root: &Path) -> Option<Revived> {
+        let folder = Space::new(root, "sp1").unwrap();
+        write_whole(&folder.watcher_build(), last).unwrap();
+        let own = own.map(|own| Stamp::parse(own).unwrap());
+        let terminals = live_terminals(hc, "sp1").unwrap();
+        let heelr = Path::new("/bin/heelr");
+        revive_as(own.as_ref(), hc, root, "sp1", &terminals, heelr, 9_999_999).revived
+    }
+
+    #[test]
+    fn revive_from_a_build_without_a_stamp_says_an_installed_heelr_starts_the_watcher() {
+        let state = tempfile::tempdir().unwrap();
+
+        let revived = revived_by(None, "d5ce815-dirty", &without_watcher(), state.path()).unwrap();
+
+        assert_eq!(revived.address, None);
+        assert_eq!(
+            revived.line,
+            "couldn't start the space's watcher: the last one ran an installed heelr (d5ce815, dirty), and this heelr isn't an installed build. Run `heelr status` with the installed heelr to start it"
+        );
+    }
+
+    #[test]
+    fn revive_starts_and_ends_a_watcher_unless_only_the_last_one_was_an_installed_build() {
+        for (own, last, revives) in [
+            (None, build::NO_STAMP, true),
+            (None, "d5ce815", false),
+            (Some("abcdef0"), "d5ce815", true),
+            (Some("abcdef0"), build::NO_STAMP, true),
+        ] {
+            let state = tempfile::tempdir().unwrap();
+            let missing = without_watcher();
+            let stuck = stuck_with_a_watcher(state.path(), Some(0));
+
+            revived_by(own, last, &missing, state.path());
+            revived_by(own, last, &stuck, state.path());
+
+            let started = [&missing, &stuck].map(|hc| hc.programs.borrow().len());
+            let ended = stuck.killed.borrow().len();
+            let each = usize::from(revives);
+            assert_eq!((started, ended), ([each; 2], each), "{own:?}, {last}");
+        }
     }
 
     /// When the space's watcher in `stuck_with_a_watcher` started.

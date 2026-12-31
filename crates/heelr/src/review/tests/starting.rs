@@ -24,7 +24,7 @@ fn start_opens_round_one_with_uncommitted_and_untracked_work_since_the_base() {
     assert_eq!(round.head, Some(head));
     assert_eq!(paths(&review.files), ["kept.txt", "new.txt"]);
     assert_eq!(review.since_last, None);
-    let worktree = worktree_name(&git::root(repo.path()).unwrap());
+    let worktree = worktree_name(repo.path());
     assert_eq!(review.worktree, worktree);
     assert_eq!(
         round.reference,
@@ -43,7 +43,7 @@ fn start_opens_no_round_when_nothing_differs_from_the_base() {
 
     assert_eq!(review.outcome, Outcome::NoChanges);
     assert_eq!(review.round, None);
-    let worktree = worktree_name(&git::root(repo.path()).unwrap());
+    let worktree = worktree_name(repo.path());
     let logged: Vec<Round> = space.review(&worktree).read().unwrap().records;
     assert_eq!(logged, []);
     let refs = run(repo.path(), &["for-each-ref", "refs/heelr"]);

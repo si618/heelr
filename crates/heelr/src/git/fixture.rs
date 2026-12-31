@@ -24,14 +24,19 @@ pub(crate) fn run(folder: &Path, args: &[&str]) -> String {
 /// The files and folders of a repository that git made once, for each test to have a copy of.
 /// They're kept in memory, because a static is never dropped and would leave its folder behind.
 struct Template {
+    /// The folder each copy goes in: the temporary folder, spelled as git spells it.
+    within: PathBuf,
     folders: Vec<PathBuf>,
     files: Vec<(PathBuf, Vec<u8>)>,
 }
 
 impl Template {
-    /// Reads all that `folder` holds, without the sample hooks, which git never runs.
-    fn of(folder: &Path) -> Self {
+    /// Reads all that `folder` holds, without the sample hooks, which git never runs. Each copy
+    /// goes in the parent of `sibling`, a folder spelled as git spells it.
+    fn of(folder: &Path, sibling: &Path) -> Self {
         let mut template = Self {
+            // Git separates with `/` on Windows too, and `components` gives the platform's own.
+            within: sibling.parent().unwrap().components().collect(),
             folders: Vec::new(),
             files: Vec::new(),
         };
@@ -53,7 +58,7 @@ impl Template {
 
     /// A new folder that holds a copy.
     fn copy(&self) -> TempDir {
-        let copy = TempDir::new().unwrap();
+        let copy = TempDir::new_in(&self.within).unwrap();
         for folder in &self.folders {
             fs::create_dir_all(copy.path().join(folder)).unwrap();
         }
@@ -81,7 +86,7 @@ pub(crate) fn repository() -> TempDir {
         fs::write(folder.path().join("kept.txt"), "one\ntwo\n").unwrap();
         run(folder.path(), &["add", "kept.txt"]);
         run(folder.path(), &["commit", "--quiet", "--message", "first"]);
-        Template::of(folder.path())
+        Template::of(folder.path(), &root(folder.path()).unwrap())
     });
     MADE.copy()
 }
@@ -107,7 +112,7 @@ pub(crate) fn bare_clone() -> TempDir {
         );
         fs::write(folder.path().join(".git"), "gitdir: ./.bare\n").unwrap();
         run(folder.path(), &["config", "core.autocrlf", "false"]);
-        Template::of(folder.path())
+        Template::of(folder.path(), source.path())
     });
     let folder = MADE.copy();
     // Git makes the worktree in each copy, because it writes the folder's own path in two files.

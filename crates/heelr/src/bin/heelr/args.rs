@@ -116,7 +116,7 @@ pub(crate) enum Command {
         demo: Option<u64>,
         /// Find a text in the names and the lines of the files in the space's state folder
         /// instead, ignoring case. Prints the first 200 matches
-        #[arg(long, value_name = "TEXT")]
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
         search: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
@@ -188,7 +188,7 @@ pub(crate) enum Command {
         playbook: Option<String>,
         /// The engineer's first request to the drover, which its task ends with. A drover
         /// that's already running has its task, so it isn't sent
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         prompt: Option<String>,
         /// Set a setting for this space alone, as `heelr settings set --space` does. Give it
         /// once for each setting. Refused in a terminal that carries `heelr.role`
@@ -271,10 +271,10 @@ pub(crate) enum Command {
     /// Record a surprise or a correction in the space's learnings, with who met it and where
     Learn {
         /// What happened
-        #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        #[arg(allow_hyphen_values = true, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         happened: String,
         /// What would have helped
-        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        #[arg(long, allow_hyphen_values = true, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         helped: String,
         /// Where the fix would go: Heelr itself, a prompt, the repository, or the work
         #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(learn::About::NAMES))]
@@ -342,7 +342,7 @@ pub(crate) enum Command {
         set: Vec<(settings::Key, settings::Value)>,
         /// What a worker does in the sample repository, in one line. Give it once for each run,
         /// up to three. Defaults to the demo's own two tasks. Refused with `--fake`
-        #[arg(long = "task", value_name = "TEXT")]
+        #[arg(long = "task", value_name = "TEXT", allow_hyphen_values = true)]
         tasks: Vec<String>,
         /// Start the watcher with `--debug`
         #[arg(long)]
@@ -534,10 +534,10 @@ pub(crate) enum ReflectCommand {
         #[arg(long = "where", value_name = "FILE OR COMMAND", value_parser = clap::builder::NonEmptyStringValueParser::new())]
         place: String,
         /// What's wrong, in one sentence
-        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        #[arg(long, allow_hyphen_values = true, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         summary: String,
         /// What to add or change
-        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        #[arg(long, allow_hyphen_values = true, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         change: String,
         /// A learning it rests on, such as L2. Repeat it for each
         #[arg(long = "learning", value_name = "ID")]
@@ -593,7 +593,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Severity::NAMES))]
         severity: String,
         /// One sentence on what's wrong
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         summary: String,
         /// The steps to what goes wrong, for whom, from the code as written
         #[arg(long, allow_hyphen_values = true)]
@@ -665,7 +665,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
         reviewer: Option<String>,
         /// Why you couldn't read what you were given. The round then isn't clean
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         not_reviewed: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in.
         /// Ignored in a pull request's folder, whose review is in no space
@@ -734,7 +734,7 @@ pub(crate) enum ReviewCommand {
     /// gone. Only the engineer runs this: it refuses an agent's terminal
     Comment {
         /// What you want changed
-        #[arg(long, required_unless_present = "remove")]
+        #[arg(long, required_unless_present = "remove", allow_hyphen_values = true)]
         body: Option<String>,
         /// Give a pending comment, such as C1, the new `--body`, in place of adding
         /// another
@@ -747,7 +747,12 @@ pub(crate) enum ReviewCommand {
         #[arg(long, conflicts_with_all = ["edit", "remove"])]
         leave: bool,
         /// With `--leave`, what not to raise again in this run, in your words
-        #[arg(long, value_name = "TEXT", requires = "leave")]
+        #[arg(
+            long,
+            value_name = "TEXT",
+            requires = "leave",
+            allow_hyphen_values = true
+        )]
         kind: Option<String>,
         /// The file, as a path from the top of the worktree. Without one, the comment is on
         /// the overview
@@ -791,7 +796,7 @@ pub(crate) enum ReviewCommand {
         answer: Option<u64>,
         /// What you want to know. Without it, the worker is asked to explain and to suggest a
         /// fix. A question on the overview needs it
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         body: Option<String>,
         /// The file, as a path from the top of the worktree. Without one, the question is on
         /// the overview
@@ -839,14 +844,14 @@ pub(crate) enum ReviewCommand {
         #[arg(long, group = "choice")]
         undo: bool,
         /// What you add to it
-        #[arg(long, conflicts_with = "undo")]
+        #[arg(long, conflicts_with = "undo", allow_hyphen_values = true)]
         note: Option<String>,
         /// Say that you give the worker the decision yourself, so the review doesn't send it.
         /// Only for the drover
         #[arg(long, conflicts_with = "undo")]
         passed_on: bool,
         /// With `--leave`, what not to raise again in this run, in your words
-        #[arg(long, value_name = "TEXT", conflicts_with_all = ["fix", "undo"])]
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["fix", "undo"], allow_hyphen_values = true)]
         kind: Option<String>,
         /// When the latest answer you read in it was made, in milliseconds since the Unix
         /// epoch, or 0 when you read none. A newer answer stays unread. Defaults to the latest
@@ -1077,6 +1082,7 @@ pub(crate) enum RunCommand {
     /// Report how far this terminal's run has got. It runs only in a worker's terminal
     Status {
         /// One short line on what the worker is doing
+        #[arg(allow_hyphen_values = true)]
         text: String,
         /// How much of the run is done, from 0 to 100
         #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
@@ -1088,6 +1094,7 @@ pub(crate) enum RunCommand {
     /// Hand in this terminal's run: it is ready once the checks in the repository's `.heelr.json` pass. It lists each new file a review would hold back. It runs only in a worker's terminal
     Deliver {
         /// One short line on what the run did
+        #[arg(allow_hyphen_values = true)]
         text: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]

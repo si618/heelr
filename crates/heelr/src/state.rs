@@ -447,6 +447,12 @@ impl Space {
         self.dir.join("watcher-debug")
     }
 
+    /// The build of the space's last watcher, as its `heelr.build` label had it. A build with no
+    /// stamp reads it before it starts a watcher on its own.
+    pub fn watcher_build(&self) -> PathBuf {
+        self.dir.join("watcher-build")
+    }
+
     /// The file `heelr clean --yes` locks while it removes, and that says why the last
     /// removal failed, when it did.
     pub fn clean_lock(&self) -> PathBuf {

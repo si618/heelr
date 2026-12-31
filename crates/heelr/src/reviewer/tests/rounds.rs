@@ -265,10 +265,7 @@ fn start_works_from_a_folder_under_the_worktrees_root() {
 
     start(&hc, &space, "sp1", &deep).unwrap();
 
-    assert_eq!(
-        hc.launched.borrow()[0].cwd,
-        Some(git::root(repo.path()).unwrap())
-    );
+    assert_eq!(hc.launched.borrow()[0].cwd, Some(repo.path().to_path_buf()));
 }
 
 #[test]

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use clap::parser::ValueSource;
 use clap::{CommandFactory, Parser};
 use heelr::{findings, playbook};
 
@@ -173,6 +174,99 @@ fn route_commands_take_text_that_starts_with_a_dash() {
         panic!("{noted:?}");
     };
     assert_eq!((text.as_str(), step.as_deref()), (title, Some("a")));
+}
+
+/// What takes a string that's an id, a name, a path, a link, or a commit, and no free text.
+const NO_TEXT: &str = "after ask base commit digest edit expand file finding id instances \
+    layout learnings listed name not_same on place playbook remove reviewer rows same_as seen \
+    space step submission url";
+
+/// Each argument under `command` that takes any string, by its id, with the words that lead to
+/// it and whether it takes one that starts with a dash.
+fn strings(command: &clap::Command, words: &str) -> Vec<(String, String, bool)> {
+    let own = command
+        .get_arguments()
+        .filter(|arg| arg.get_action().takes_values())
+        .filter(|arg| arg.get_value_parser().type_id() == std::any::TypeId::of::<String>())
+        .filter(|arg| arg.get_possible_values().is_empty())
+        .map(|arg| {
+            let id = arg.get_id().to_string();
+            (words.to_string(), id, arg.is_allow_hyphen_values_set())
+        });
+    let under = command
+        .get_subcommands()
+        .flat_map(|next| strings(next, &format!("{words} {}", next.get_name())));
+    own.chain(under).collect()
+}
+
+#[test]
+fn every_string_takes_a_leading_dash_or_is_no_text() {
+    let strings = strings(&Cli::command(), "heelr");
+    let no_text: Vec<&str> = NO_TEXT.split_whitespace().collect();
+
+    let undecided: Vec<_> = strings
+        .iter()
+        .filter(|(_, id, dash)| *dash == no_text.contains(&id.as_str()))
+        .collect();
+    let unknown: Vec<&&str> = no_text
+        .iter()
+        .filter(|name| !strings.iter().any(|(_, id, _)| id == **name))
+        .collect();
+
+    assert!(
+        undecided.is_empty(),
+        "each needs `allow_hyphen_values = true` or a place in NO_TEXT, and not both: {undecided:?}"
+    );
+    assert_eq!(unknown, Vec::<&&str>::new(), "NO_TEXT names no argument");
+}
+
+#[test]
+fn an_option_after_a_text_that_starts_with_a_dash_is_still_an_option() {
+    const TEXT: &str = "- fixed it";
+    for (text, typed) in [
+        ("text", "run status TEXT --done 20"),
+        ("text", "run deliver TEXT --json"),
+        ("happened", "learn TEXT --helped it"),
+        ("helped", "learn it --helped TEXT --json"),
+        ("search", "state --search TEXT --json"),
+        ("prompt", "up --prompt TEXT --json"),
+        ("tasks", "demo --task TEXT --json"),
+        ("not_reviewed", "review done --not-reviewed TEXT --json"),
+        ("body", "review comment --body TEXT --leave"),
+        ("kind", "review comment --body b --kind TEXT --leave"),
+        ("body", "review ask --body TEXT --json"),
+        ("note", "review decide F1 --note TEXT --fix"),
+        ("kind", "review decide F1 --kind TEXT --leave"),
+        (
+            "summary",
+            "review finding --file a --line 1 --severity must --summary TEXT --scenario s",
+        ),
+        (
+            "summary",
+            "reflect suggest --target work --where a --summary TEXT --change c",
+        ),
+        (
+            "change",
+            "reflect suggest --target work --where a --summary s --change TEXT --json",
+        ),
+    ] {
+        let (_, last) = typed.rsplit_once("--").unwrap();
+        let option = last.split(' ').next().unwrap();
+        let words = typed.split(' ');
+        let words = words.map(|word| if word == "TEXT" { TEXT } else { word });
+
+        let matches = Cli::command().try_get_matches_from(["heelr"].into_iter().chain(words));
+
+        let matches = matches.unwrap_or_else(|error| panic!("{typed}: {error}"));
+        let mut leaf = &matches;
+        while let Some((_, next)) = leaf.subcommand() {
+            leaf = next;
+        }
+        let read = leaf.get_one::<String>(text).map(String::as_str);
+        let given = leaf.value_source(option);
+        assert_eq!(read, Some(TEXT), "{typed}");
+        assert_eq!(given, Some(ValueSource::CommandLine), "{typed}");
+    }
 }
 
 #[test]
