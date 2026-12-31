@@ -71,6 +71,7 @@ import {
   composerLine,
   KEY_OPACITY,
   answersOn,
+  heldRow,
   briefArgs,
   briefShown,
   helpOverlay,
@@ -1645,21 +1646,44 @@ test("frontRowsOn is the rows on screen, those cut off at its edges too", () => 
   assert.deepEqual(on(900), [4, 4]);
 });
 
-test("answersOn is the new answers of the open boxes on screen, each once", () => {
-  const said = [{ who: "worker", at: 9, text: "done" }];
-  const threads = [
-    thread("F1", { unopened: true, said }),
-    thread("F2", { said }),
-    thread("F3", { unopened: true, said }),
-  ];
-  const keys = ["F1", "F2"].map((id) => `parts|${noteKey(null, id)}`);
+test("answersOn is the answers its rows were drawn with that aren't told yet", () => {
+  /** @type {{ answer?: [string, number] }[]} */
+  const rows = [{ answer: ["F1", 9] }, {}, { answer: ["F3", 5] }];
   const on = (/** @type {[string, number][]} */ ...told) =>
-    answersOn(diff([], threads), keys, new Map(told));
+    answersOn(rows, new Map(told));
 
-  assert.deepEqual(on(), [["F1", 9]]);
-  assert.deepEqual(on(["F1", 9]), []);
-  assert.deepEqual(on(["F1", 4]), [["F1", 9]]);
-  assert.deepEqual(answersOn(diff([], threads), [], new Map()), []);
+  assert.deepEqual(on(["F3", 5]), [["F1", 9]]);
+  assert.deepEqual(on(["F1", 4], ["F3", 5]), [["F1", 9]]);
+  assert.deepEqual(on(["F1", 9], ["F3", 5]), []);
+});
+
+test("heldRow is the row a place was at, else the nearest left under it, then above", () => {
+  const keys = ["a", "b", "c", "d"];
+  const back = (/** @type {string[]} */ ...left) =>
+    heldRow(
+      { keys, row: 2, from: 80 },
+      left.map((key) => ({ key })),
+      300,
+    );
+
+  assert.deepEqual(back("a", "b", "c", "d"), {
+    row: 2,
+    at: "center",
+    from: 80,
+  });
+  assert.equal(back("a", "b", "d")?.row, 2);
+  assert.equal(back("a", "b", "new")?.row, 1);
+  assert.equal(back("new"), null);
+});
+
+test("heldRow keeps the share of the text that was above the screen, at any height", () => {
+  const from = (/** @type {number} */ share, /** @type {number} */ above) =>
+    heldRow({ keys: ["a"], row: 0, share }, [{ key: "a" }], above)?.from;
+
+  assert.deepEqual(
+    [from(0, 400), from(0.25, 400), from(0.25, 800)],
+    [400, 300, 600],
+  );
 });
 
 test("rowAtOffset is the row that holds an offset, and the last row past the end", () => {

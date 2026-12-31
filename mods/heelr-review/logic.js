@@ -4707,20 +4707,15 @@ export function frontRowsOn(heights, above, { offset, viewport }) {
 }
 
 /**
- * The answers you've now read on the overview: those of the open boxes on screen, with when each
- * was made, without the ones in `told`.
- * @param {ReviewDiff} diff
- * @param {string[]} keys The keys of the rows on screen.
+ * The answers you've now read on the overview: those that its rows on screen were drawn with, each
+ * with its thread's id and when it was made, without the ones in `told`.
+ * @param {{ answer?: [string, number] }[]} rows
  * @param {Map<string, number>} told
- * @returns {[string, number][]}
  */
-export const answersOn = (diff, keys, told) =>
-  diff.threads
-    .filter(({ id }) => keys.includes(`parts|${noteKey(null, id)}`))
-    .filter(
-      (thread) => thread.unopened && told.get(thread.id) !== lastAnswer(thread),
-    )
-    .map((thread) => [thread.id, lastAnswer(thread)]);
+export const answersOn = (rows, told) =>
+  rows.flatMap(({ answer }) =>
+    answer && told.get(answer[0]) !== answer[1] ? [answer] : [],
+  );
 
 /**
  * What holds your place on the overview: the first of its rows that starts on the screen, and how
@@ -4735,6 +4730,21 @@ export function frontPlace(heights, above, { offset, viewport }) {
   let row = 0;
   while (top < offset && row < heights.length - 1) top += heights[row++];
   return { row, from: top - offset };
+}
+
+/**
+ * The row to show, and how far down the screen, to go back to a held place: the row it was at, or
+ * the nearest left under it, or above. A place in the text over the rows is a `share` of its height.
+ * @param {{ keys: string[], row: number, from?: number, share?: number }} held
+ * @param {{ key: string }[]} rows
+ * @param {number} above As [`frontRowAt`] has it.
+ */
+export function heldRow({ keys, row, from, share = 0 }, rows, above) {
+  const all = rows.map(({ key }) => key);
+  const near = [...keys.slice(row), ...keys.slice(0, row).reverse()];
+  const back = all.indexOf(near.find((key) => all.includes(key)) ?? "");
+  const at = /** @type {const} */ ("center");
+  return back < 0 ? null : { row: back, at, from: from ?? above * (1 - share) };
 }
 
 /**

@@ -207,6 +207,7 @@ import {
   linkShown,
   frontMark,
   frontPlace,
+  heldRow,
   frontRowAt,
   frontRowsOn,
   OVERVIEW,
@@ -261,7 +262,7 @@ import {
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
  * `holds` names the items of the page a row draws, so another layout can find the row, and
  * `lines` the lines it holds on each side, for a drag.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines, mark?: import("./logic.js").PageMark }} Line
+ * @typedef {{ key: string, answer?: [string, number], draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines, mark?: import("./logic.js").PageMark }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -674,7 +675,7 @@ export default class HeelrReview extends View {
     /** @type {{ row: number, at: "top" | "center", from?: number, when: number } | null} */
     this.frontAt = null;
     // The row that holds your place on the overview while the list or the brief shows or hides.
-    /** @type {{ key: string, from: number, when: number } | null} */
+    /** @type {{ keys: string[], row: number, from?: number, share?: number, when: number } | null} */
     this.held = null;
     /** @type {{ from: string, shown: ReturnType<typeof descriptionOf> } | null} */
     this.described = null;
@@ -1227,8 +1228,8 @@ export default class HeelrReview extends View {
         ? frontPlace(this.heights, this.describedTall, this.frontOn())
         : null;
     this.held = place && {
-      key: this.rows[place.row].key,
-      from: place.from,
+      keys: this.rows.map(({ key }) => key),
+      ...place,
       when: Date.now(),
     };
   }
@@ -1888,10 +1889,10 @@ export default class HeelrReview extends View {
    */
   tellRead(cx) {
     const where = target(props(), spaces());
-    if (this.diff && this.fronted && this.describedTall && !this.sending) {
+    if (this.fronted && this.describedTall && !this.sending) {
       const on = frontRowsOn(this.heights, this.describedTall, this.frontOn());
-      const keys = this.rows.slice(...on).map(({ key }) => key);
-      for (const [id, answer] of answersOn(this.diff, keys, this.told)) {
+      // The diff might be newer than the rows, because a tab that isn't shown draws nothing.
+      for (const [id, answer] of answersOn(this.rows.slice(...on), this.told)) {
         this.told.set(id, answer);
         this.seen.set(id, answer);
       }
@@ -3007,14 +3008,16 @@ export default class HeelrReview extends View {
     const buttons = threadButtons(thread, this.removing === id);
     const tick = kindRow(thread);
     const stands = standsAt(thread, diff.pull);
+    /** @type {[string, number] | undefined} */
+    const answer = thread.unopened ? [id, lastAnswer(thread)] : undefined;
     rows.push(
       {
         key: `parts|${key}`,
+        answer,
         height: detailHeight(body),
         draw: () => {
           // The overview draws each of its rows, and `tellRead` finds those on screen.
-          if (thread.unopened && !this.fronted)
-            this.seen.set(id, lastAnswer(thread));
+          if (answer && !this.fronted) this.seen.set(...answer);
           return this.boxRow(
             `parts|${key}`,
             detailHeight(body),
@@ -4139,8 +4142,7 @@ export default class HeelrReview extends View {
     // Another width gives the overview's rows other heights, over a few frames.
     const { held } = this;
     if (held && front && Date.now() - held.when < SETTLES_MS) {
-      const row = rows.findIndex(({ key }) => key === held.key);
-      if (row >= 0) this.reveal = { row, at: "center", from: held.from };
+      this.reveal = heldRow(held, rows, this.describedTall ?? 0) ?? this.reveal;
     }
     // A held file has no such row until its rows arrive, so the choice is kept for then.
     if (!awaits) this.want = null;
@@ -4686,8 +4688,12 @@ export default class HeelrReview extends View {
       this.held = preview.held && { ...preview.held, when: Date.now() };
       return;
     }
-    const from = (this.describedTall ?? 0) - this.frontOn().offset;
-    const held = this.fronted ? { key: this.rows[0].key, from, when: 0 } : null;
+    this.hold();
+    // At the top, or inside the brief, no comment holds the place.
+    const share = this.frontOn().offset / (this.describedTall || 1);
+    const keys = this.rows.map(({ key }) => key);
+    const inText = { keys, row: 0, share, when: 0 };
+    const held = this.fronted ? (this.held ?? inText) : null;
     this.reading = null;
     this.retryBrief(cx);
     this.show(null, cx);
