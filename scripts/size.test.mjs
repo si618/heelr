@@ -123,6 +123,7 @@ test("the program counts a named commit from its merge base, whatever is checked
   commit();
 
   assert.deepEqual(run("main", "work").numbers, [1, 0, 0]);
+  assert.deepEqual(run("work", "work").numbers, [0, 0, 0]);
 });
 
 test("the program ignores the user's own colours and prefixes", (t) => {

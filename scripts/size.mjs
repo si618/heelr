@@ -1,9 +1,10 @@
 // `just size`: counts the lines a branch adds, as code, as tests, and as lines moved
 // unchanged. docs/testing.md: The size of a change says what counts.
 
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
+
+import { git, mergeBase } from "./git.mjs";
 
 /** The files that count: Rust and JavaScript, apart from the copy of Prism. */
 const COUNTED = [
@@ -60,25 +61,6 @@ function countDiff(diff, read) {
   return size;
 }
 
-/** Runs git, and returns what it prints. @param {string[]} args */
-function git(...args) {
-  return execFileSync("git", args, {
-    encoding: "utf8",
-    maxBuffer: 1 << 30,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-
-/** Whether a revision names a commit here. @param {string} rev */
-function hasCommit(rev) {
-  try {
-    git("rev-parse", "--verify", "--quiet", `${rev}^{commit}`);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The coloured diff between two commits, or from one to the working tree. @param {string[]} commits */
 function diffOf(...commits) {
   return git(
@@ -106,10 +88,7 @@ export function main(args) {
   const onDisk = (/** @type {string} */ path) => readFileSync(path, "utf8");
   try {
     process.chdir(git("rev-parse", "--show-toplevel").trim());
-    // Both, because a local main can be behind the origin/main a branch started from.
-    const bases = base ? [base] : ["main", "origin/main"].filter(hasCommit);
-    if (bases.length === 0) throw new Error("no main or origin/main here");
-    const from = git("merge-base", commit ?? "HEAD", ...bases).trim();
+    const from = mergeBase(commit, base);
     let size;
     if (commit) {
       const inCommit = (/** @type {string} */ path) =>
