@@ -5284,12 +5284,12 @@ test("sideButtons names each side's line, and can cancel", () => {
   ]);
 });
 
-test("heldAt takes the lines of the first row at or under the top that holds any", () => {
-  const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
+test("heldAt takes the lines of each row from the top down, without a pair's empty side", () => {
+  const rows = [{ holds: ["row-0"] }, {}, { holds: ["", "row-2"] }];
 
   const held = [0, 1].map((top) => heldAt(rows, top));
 
-  assert.deepEqual(held, [["row-0"], ["row-1", "row-2"]]);
+  assert.deepEqual(held, [["row-0", "row-2"], ["row-2"]]);
 });
 
 test("heldAt is empty under the last row that holds a line", () => {
@@ -5298,12 +5298,14 @@ test("heldAt is empty under the last row that holds a line", () => {
   assert.deepEqual(held, []);
 });
 
-test("rowHolding finds the first row that holds any of the lines", () => {
+test("rowHolding finds the first of the lines that a row still holds", () => {
   const rows = [{ holds: ["row-0"] }, {}, { holds: ["row-1", "row-2"] }];
 
-  const found = [["row-2"], ["row-9"]].map((keys) => rowHolding(rows, keys));
+  const found = [["row-9", "row-2", "row-0"], ["row-9"], []].map((keys) =>
+    rowHolding(rows, keys),
+  );
 
-  assert.deepEqual(found, [2, -1]);
+  assert.deepEqual(found, [2, -1, -1]);
 });
 
 test("keyAction gives layout for s", () => {

@@ -3680,21 +3680,24 @@ export function markRuns(rows, spans) {
 }
 
 /**
- * The lines the row at the top of the screen holds, or the first row under it that holds
- * any, so another layout can put them back there.
+ * The lines that the row at the top of the screen and those under it hold, in order, so another
+ * layout can put the first that's still there back at the top.
  * @param {{ holds?: string[] }[]} rows
  * @param {number} top
  */
 export const heldAt = (rows, top) =>
-  rows.slice(top).find((row) => row.holds?.length)?.holds ?? [];
+  rows.slice(top).flatMap((row) => row.holds?.filter(Boolean) ?? []);
 
 /**
- * The first row that holds any of `keys`, or -1.
+ * The row that holds the first of `keys` that any row holds, or -1.
  * @param {{ holds?: string[] }[]} rows
  * @param {string[]} keys
  */
-export const rowHolding = (rows, keys) =>
-  rows.findIndex((row) => row.holds?.some((key) => keys.includes(key)));
+export const rowHolding = (rows, keys) => {
+  const all = new Set(rows.flatMap((row) => row.holds ?? []));
+  const first = keys.find((key) => all.has(key)) ?? "";
+  return first ? rows.findIndex((row) => row.holds?.includes(first)) : -1;
+};
 
 // The rows of a diff that hold a line of the file.
 const CODE_ROWS = new Set(["context", "added", "removed"]);

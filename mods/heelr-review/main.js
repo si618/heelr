@@ -187,7 +187,6 @@ import {
   withinBox,
   openedLayout,
   restoredRow,
-  rowHolding,
   stillWaits,
   grownSuggestion,
   linesOf,
@@ -4152,9 +4151,7 @@ export default class HeelrReview extends View {
     this.showSides = false;
     // The list scrolls only as far as it takes to show a row, so it goes to its foot
     // first, and the row kept is then above it and lands at the top.
-    // Once the row's own comment is removed, the list stays where it is.
-    const holds = rowHolding(rows, kept) >= 0;
-    if (holds && (turned || resized(before, this.heights, top))) {
+    if (kept.length > 0 && (turned || resized(before, this.heights, top))) {
       const restore = { keys: kept, on, due: false };
       this.restore = restore;
       this.scroll.scroll_to_bottom();
