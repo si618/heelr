@@ -685,7 +685,7 @@ export default class HeelrReview extends View {
     /** @type {boolean | null} */
     this.textOpen = null;
     // What a click on the name left, to go back to. While it's set, that text shows.
-    /** @type {{ path: string | null, at: string | null, reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
+    /** @type {{ path: string | null, at: string | null, rows: Line[], heights: number[], reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
     this.preview = null;
     // The link of a description or a brief that was clicked, until you open it or say no.
     /** @type {(ReturnType<typeof linkAsked> & { round: number }) | null} */
@@ -694,6 +694,9 @@ export default class HeelrReview extends View {
     // The page's own list says no less than the pane's height.
     /** @type {VirtualListScrollHandle} */
     this.measure = VirtualListScrollHandle.new();
+    // The overview has its own, so a preview leaves how high the file's rows are.
+    /** @type {VirtualListScrollHandle} */
+    this.frontMeasure = VirtualListScrollHandle.new();
     // How high each row of the page was last drawn, and how wide the page is.
     /** @type {number[]} */
     this.heights = [];
@@ -3997,7 +4000,12 @@ export default class HeelrReview extends View {
     }
     // heelr leaves the largest files' rows out of a large round, and sends a file's when
     // it's asked for by name.
-    const rowsOf = rowsWanted(shown, this.rowsOf, refused);
+    // A preview keeps the rows of the file it goes back to.
+    const { preview } = this;
+    const reads = preview
+      ? diff.files.find((file) => file.path === preview.path)
+      : shown;
+    const rowsOf = rowsWanted(reads, this.rowsOf, refused);
     if (rowsOf !== this.rowsOf) {
       this.rowsOf = rowsOf;
       this.refresh(cx, true);
@@ -4447,7 +4455,9 @@ export default class HeelrReview extends View {
                                   .left(0)
                                   .w(1)
                                   .h(1)
-                                  .track_scroll(this.measure),
+                                  .track_scroll(
+                                    front ? this.frontMeasure : this.measure,
+                                  ),
                               )
                               .when(!front, (el) =>
                                 el.child(
@@ -4663,13 +4673,17 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   glance(cx) {
-    const { preview, reading, at, file: path } = this;
+    const { preview, reading, at, rows, heights, file: path } = this;
     if (preview) {
       this.preview = null;
       this.show(preview.path, cx);
       // A file's list and a document kept their places, and `held` puts the overview's back.
       this.reveal = null;
       this.at = preview.at;
+      // The next render finds the file's place in these, in case its layout or width changed.
+      this.rows = preview.rows;
+      this.heights = preview.heights;
+      this.refit = true;
       this.reading = preview.reading;
       this.held = preview.held && { ...preview.held, when: Date.now() };
       return;
@@ -4679,7 +4693,7 @@ export default class HeelrReview extends View {
     this.reading = null;
     this.retryBrief(cx);
     this.show(null, cx);
-    this.preview = { path, at, reading, held };
+    this.preview = { path, at, rows, heights, reading, held };
   }
 
   /**
