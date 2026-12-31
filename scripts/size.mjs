@@ -18,7 +18,7 @@ const COUNTED = [
 const TESTS = /(?:^|\/)(?:tests\/.*|tests\.rs|fixture\.rs|[^/]+\.test\.m?js)$/;
 
 /** Where a Rust file's own tests start. `mod tests;` names another file, so it's no match. */
-const INLINE_TESTS = /^#\[cfg\(test\)\]\s+(?:#\[.*\]\s+)*mod tests \{/m;
+const INLINE_TESTS = /^#\[cfg\(test\)\]\r?\n(?:#\[.*\r?\n)*mod tests \{/m;
 
 /** How git starts a new line and a moved one, with the colours `diffOf` sets. */
 const NEW = "\x1b[32m+";

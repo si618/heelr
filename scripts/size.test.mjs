@@ -4,21 +4,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import { testsStart } from "./size.mjs";
 
 test("testsStart counts a whole file of tests, by its name or its folder", () => {
-  const files = [
-    "crates/contoso/src/tests.rs",
-    "crates/contoso/fixture.rs",
-    "crates/contoso/src/watch/tests/news.rs",
-    "crates/contoso/tests/it/main.rs",
-    "mods/contoso/logic.test.js",
-    "scripts/size.test.mjs",
-  ];
+  const rust = ["tests.rs", "a/fixture.rs", "a/tests/b.rs", "tests/it/a.rs"];
+  const scripts = ["mods/contoso/logic.test.js", "scripts/size.test.mjs"];
 
-  for (const path of files) assert.equal(testsStart(path, "a\n"), 1, path);
+  for (const path of [...rust, ...scripts])
+    assert.equal(testsStart(path, "a\n"), 1, path);
 });
 
 test("testsStart finds no test in the fake agent or a name that resembles one", () => {
@@ -36,11 +30,18 @@ test("testsStart finds a Rust file's own tests, and not the name of a file of th
   assert.equal(testsStart("a.rs", named), Infinity);
 });
 
+test("testsStart answers at once for a long line of attributes", () => {
+  const started = performance.now();
+
+  testsStart("a.rs", `#[cfg(test)]\n${"#[a] ".repeat(30)}`);
+
+  assert.ok(performance.now() - started < 1000);
+});
+
 // The script as a program, in a repository of its own.
 
-const SCRIPT = fileURLToPath(new URL("./size.mjs", import.meta.url));
-const MOVED =
-  "fn moved_with_its_words() {\n    contoso();\n    fabrikam();\n}\n";
+const SCRIPT = join(import.meta.dirname, "size.mjs");
+const MOVED = "fn moved_with_its_words() {\n    contoso();\n    b();\n}\n";
 
 /** A repository whose `main` has one Rust file, and a branch `work` checked out. */
 function repository(t) {
@@ -66,8 +67,7 @@ function repository(t) {
     return { ...result, numbers: numbers?.map(Number) };
   };
   git("init", "--quiet", "--initial-branch=main");
-  git("config", "user.name", "Ada Example");
-  git("config", "user.email", "ada@example.com");
+  write("gitconfig", "[user]\nname = Ada Example\nemail = ada@example.com\n");
   write("old.rs", `fn a() {}\n${MOVED}`);
   commit();
   git("checkout", "--quiet", "-b", "work");
