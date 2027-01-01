@@ -11,12 +11,6 @@
 #
 # Within now, next, and later, the order here is the planned order.
 
-- id: follow-pushes
-  title: An open review tells you when its pull request has new commits
-  why: You can finish reading a change that its author has already replaced.
-  when: next
-  done-when: A push to an open pull request is offered as a new round, without opening the link again.
-
 - id: github-checks-and-comments
   title: GitHub's checks and comments show in the review
   why: You have to go to GitHub to see what failed and what others have said.
@@ -270,4 +264,11 @@
   why: Only a terminal command lists them, so a closed tab is hard to find again.
   when: done
   done-when: A Reavr button in the tab bar opens a panel, and a click on a pull request there opens its review.
+  finished: 2027-01-01
+
+- id: follow-pushes
+  title: An open review tells you when its pull request has new commits
+  why: You can finish reading a change that its author has already replaced.
+  when: done
+  done-when: A push to an open pull request is offered as a new round, without opening the link again.
   finished: 2027-01-01

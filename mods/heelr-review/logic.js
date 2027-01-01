@@ -796,6 +796,97 @@ export const footText = (notice, diff) =>
   diff?.settings_error ??
   ([diff?.held_back_note, diff?.merged_note].filter(Boolean).join(" ") || null);
 
+/** How long fetching a push may take, in ms: the longest the app lets a program run. */
+export const FETCH_MS = 600000;
+
+/** How long asking GitHub may take, in ms: `ANSWERS_WITHIN` in the CLI's `pushes.rs`. */
+export const CHECK_MS = 60000;
+
+/**
+ * Whether to have `heelr` ask GitHub at `now` if the pull request was pushed to. `heelr` decides
+ * too, because another window might have asked since this diff.
+ * @param {Pick<ReviewDiff, "pushes"> | null} diff
+ * @param {number} now
+ */
+export function asksPushes(diff, now) {
+  const { next = null, asked = 0 } = diff?.pushes ?? {};
+  return next !== null && (now >= next || now < asked);
+}
+
+/**
+ * The arguments that ask GitHub about the pull request whose checkout is `folder`.
+ * @param {string} folder
+ */
+export const pushedArgs = (folder) => ["pr", "pushed", "--folder", folder];
+
+/**
+ * Why a check ended with nothing kept of it, such as a state folder that can't be written, or
+ * null. heelr itself keeps what GitHub said, and that it gave no answer in time.
+ * @param {{ code: number | null, stderr: string } | null} result
+ * @param {number} at When the check ended.
+ * @param {string} review The review it was for, as the pane names it.
+ */
+export const checkError = (result, at, review) =>
+  result && result.code !== 0
+    ? { why: result.stderr.trim(), at, review }
+    : null;
+
+/**
+ * The arguments that fetch what was pushed, as opening the link again does.
+ * @param {string} url
+ */
+export const fetchArgs = (url) => ["pr", "review", "--json", url];
+
+/**
+ * What to say when that started a new review in another folder, as it does when commits of this
+ * one are gone, or null when this review goes on.
+ * @param {string} stdout
+ * @param {string | null} folder The folder of the review shown.
+ * @param {string} url
+ */
+export function startedAnew(stdout, folder, url) {
+  let opened;
+  try {
+    opened = JSON.parse(stdout).folder;
+  } catch {
+    return null;
+  }
+  if (opened === folder) return null;
+  return `Commits of this review are gone, so Heelr started a new one. To read it, choose Review a pull request in the Heelr menu, and open ${url}`;
+}
+
+/**
+ * What the line over the foot says of a push that isn't a round yet, or of a check that didn't
+ * work, and whether there's a push to show. Null when there's nothing to say.
+ * @param {Pick<ReviewDiff, "pushes">} diff
+ * @param {ReturnType<typeof checkError>} [failed] What `checkError` gave for the last check.
+ * It's out of date once GitHub was asked later, as opening the link again does.
+ * @param {string | null} [review] The review shown. Another's error says nothing of it.
+ */
+export function pushesLine({ pushes }, failed = null, review = null) {
+  if (!pushes) return null;
+  const { new: pushed, next } = pushes;
+  const stands = failed?.review === review && pushes.asked <= failed.at;
+  const why = pushes.why ?? (stands ? failed.why : null);
+  const count = pushed?.commits ?? null;
+  const says = [
+    ...(!pushed
+      ? []
+      : count !== null
+        ? [`${count} new commit${count === 1 ? "" : "s"}`]
+        : [`New commits${pushed.forced ? ", after a force-push" : ""}`]),
+    ...(why && next === null
+      ? [`Heelr no longer looks for new commits: ${why}`]
+      : // A check that fails is no news while there's a push to show.
+        why && !pushed
+        ? [`Can't look for new commits, and tries again later: ${why}`]
+        : []),
+  ];
+  return says.length === 0
+    ? null
+    : { text: says.join(" · "), shows: pushed !== null };
+}
+
 /**
  * What follows when the command a box sent has run. `same` is whether that box is still
  * open, `left` what it goes on with, and `says` what the command did. An error shows in
@@ -1393,6 +1484,27 @@ export const threadKey = (id) => `${THREAD}${id}`;
 export const noteKey = (path, id) => `thread|${path ?? ""}|${threadKey(id)}`;
 
 /**
+ * Whether the composer is open in the thread `id`, and not on a new comment.
+ * @param {Mode | null} mode
+ * @param {string} id
+ */
+export const writesIn = (mode, id) =>
+  mode !== null && "id" in mode && mode.id === id;
+
+/**
+ * What the page keeps of its boxes or their folds, without those of a removed comment.
+ * heelr can give the next comment the same id.
+ * @param {Record<string, boolean>} kept By a thread's id, or by a name ending in `noteKey`.
+ * @param {string} id
+ */
+export const withoutThread = (kept, id) =>
+  Object.fromEntries(
+    Object.entries(kept).filter(
+      ([key]) => key !== id && !key.endsWith(`|${threadKey(id)}`),
+    ),
+  );
+
+/**
  * The threads a page lists above its rows, because they sit on no row the diff shows: one
  * on the file as a whole, or on a line of it too far from a change. With no `path`,
  * they're the ones on the overview.
@@ -1831,9 +1943,11 @@ function nothingSaid(diff) {
 export function headline(diff) {
   const files = diff.files.length;
   const { pull } = diff;
+  const over = diff.pushes?.over;
   const line = pull
     ? [
         `${pull.repository}#${pull.number}`,
+        ...(over ? [over] : []),
         `by ${pull.author}`,
         `${pull.head} → ${pull.base}`,
         ...(pull.fork ? ["from a fork"] : []),
@@ -1848,7 +1962,12 @@ export function headline(diff) {
     stillReading(diff),
     endedEarly(diff),
   ];
-  return { line, tooltip: tooltip.filter(Boolean).join(" · ") };
+  return {
+    line,
+    // What decides the header's rows, so a pull request that's merged moves no page.
+    steady: over ? line.replace(` · ${over}`, "") : line,
+    tooltip: tooltip.filter(Boolean).join(" · "),
+  };
 }
 
 /**

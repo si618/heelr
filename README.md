@@ -181,7 +181,7 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 
 ## Privacy
 
-Heelr has no account and no usage telemetry, and it keeps what it stores in plain files on your machine. The programs it starts do send data: your coding agents send what they read to their provider, and `heelr pr review` asks GitHub. [docs/privacy.md](docs/privacy.md) says what's stored, what leaves your machine, and how to remove it.
+Heelr has no account and no usage telemetry, and it keeps what it stores in plain files on your machine. The programs it starts do send data: your coding agents send what they read to their provider, and `heelr pr review` asks GitHub, as an open review of a pull request does every 2 minutes. [docs/privacy.md](docs/privacy.md) says what's stored, what leaves your machine, and how to remove it.
 
 ## Repository layout
 

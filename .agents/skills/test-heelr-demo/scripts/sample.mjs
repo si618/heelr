@@ -27,6 +27,10 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
   pr [--files <n>] [--sections <n>]
                              open a pull request of a stand-in for GitHub: number 1, or with
                              --sections, number 2, whose description is that long
+  push [more|force|merged|closed|private|fails|works]
+                             change what the stand-in says of number 1: push a commit to it,
+                             or replace its latest one, end it, hide its repository, or have
+                             each answer fail, or work again. The sample checks every 5 s
   look light|dark            change the app's colours
   links                      print each link the app opened
   end                        end the demo, the window, and every terminal of the sample`;
@@ -501,11 +505,56 @@ const commands = {
         user: { login: "ada" },
         base: { ref: "main", sha: base, repo },
         head: { ref: "fix", sha: head, repo },
+        commits: 1,
+        state: "open",
+        merged_at: null,
       };
+      // Only a stand-in can shorten the 2 minutes between two checks.
+      fs.writeFileSync(join(sample.env.REAVR_FAKE, "wait"), "5000");
       fs.writeFileSync(answered, JSON.stringify(answer));
     }
     const link = `https://github.com/contoso/${name}/pull/${number}`;
     console.log(sample.heelr("pr", "review", link).trim());
+  },
+
+  async push(sample) {
+    const how = rest[0] ?? "more";
+    const work = join(sample.root, "stand-in-site");
+    const owner = join(sample.env.REAVR_FAKE, "contoso");
+    const answered = join(owner, "site/1.json");
+    // The last answer that worked, for `works` after `fails`.
+    const kept = join(sample.root, "stand-in-site.json");
+    if (!fs.existsSync(answered)) stopWith("run `pr` first");
+    if (!fs.existsSync(kept)) fs.copyFileSync(answered, kept);
+    const answer = JSON.parse(fs.readFileSync(kept, "utf8"));
+    if (how === "fails") return fs.writeFileSync(answered, "{");
+    if (how === "more" || how === "force") {
+      const git = (...args) => sample.run("git", args, { cwd: work }).trim();
+      const base = git("rev-parse", "HEAD");
+      git("reset", "--quiet", "--hard", answer.head.sha);
+      if (how === "more") {
+        answer.commits += 1;
+        const name = `push-${answer.commits}`;
+        fs.writeFileSync(join(work, `${name}.md`), `# ${name}\n`);
+        answer.head.sha = sample.commit(work, `docs: add ${name}`);
+      } else {
+        git("commit", "--quiet", "--amend", "--message", `fix: ${Date.now()}`);
+        answer.head.sha = git("rev-parse", "HEAD");
+      }
+      const to = "+HEAD:refs/pull/1/head";
+      git("push", "--quiet", join(owner, "site.git"), to);
+      git("reset", "--quiet", "--hard", base);
+    } else if (how === "merged" || how === "closed") {
+      answer.state = "closed";
+      answer.merged_at = how === "merged" ? "2027-01-01T00:00:00Z" : null;
+    } else if (how === "private") answer.base.repo.private = true;
+    else if (how === "works") {
+      answer.base.repo.private = false;
+      answer.state = "open";
+      answer.merged_at = null;
+    } else stopWith(USAGE);
+    fs.writeFileSync(kept, JSON.stringify(answer));
+    fs.writeFileSync(answered, JSON.stringify(answer));
   },
 
   async look(sample) {

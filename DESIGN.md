@@ -24,6 +24,7 @@ This is the first version. It records what's decided and what's built, and [Not 
   | `Heelr Debug`, in the panel     | The inbox holds the news you act on. Its dialog's news, log, and state answer why something happened |
   | `Heelr Clean up`, in the panel  | It opens what's left of runs that are over, which only the news in `Heelr Debug` tells of            |
   | How long `heelr status` took    | It's read when the panel seems slow, and was at the header's right until 2026-12-20                  |
+  | New commits, in a pull request  | A line under the header would move what you're reading. `Show them` is beside it                     |
   | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row  |
 
 - **`Heelr Clean up` and `Heelr Debug` are 80% of the window each way,** no taller than 4:3, with a floor of 480 high. The list on the left keeps its width, and the content takes the rest. Decided by the engineer on 2026-12-15. Until then `Heelr Debug` was 880 by 620.

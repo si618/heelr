@@ -1172,6 +1172,13 @@ pub(crate) enum PrCommand {
         #[arg(long)]
         folder: Option<PathBuf>,
     },
+    /// Ask GitHub whether an opened pull request was pushed to, for the app's review pane. It asks at most once in 2 minutes, and prints JSON
+    #[command(hide = true)]
+    Pushed {
+        /// The folder `heelr pr review` named
+        #[arg(long)]
+        folder: PathBuf,
+    },
     /// List the pull requests you opened, the latest first
     List {
         /// Print JSON instead of text

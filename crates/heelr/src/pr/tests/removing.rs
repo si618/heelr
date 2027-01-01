@@ -24,9 +24,9 @@ fn under(folder: &Path) -> Vec<PathBuf> {
 
 /// Opens pull request 2 of the same repository, which has the first one's commits.
 fn open_second(site: &Site) -> Opened {
-    site.says_of(2, |_| {});
     let head = ["update-ref", "refs/pull/2/head", "refs/pull/1/head"];
     git_run(&site.bare(), &head);
+    site.says_of(2, |_| {});
     let link = "https://github.com/contoso/site/pull/2".parse().unwrap();
     site.try_open(&link).unwrap()
 }
