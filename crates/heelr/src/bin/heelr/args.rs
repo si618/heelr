@@ -147,7 +147,9 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Put Heelr's panel, Reavr's, and the signal into a layout of the Herdr app
+    /// Put Heelr's panel and its signal into a layout of the Herdr app
+    ///
+    /// Reavr's panel goes under Heelr's when the app home has the mod `reavr`
     Dock {
         /// The layout to dock into. Defaults to the one the app shows. A layout the app
         /// ships is copied to `heelr` first, because the app replaces its own on every start

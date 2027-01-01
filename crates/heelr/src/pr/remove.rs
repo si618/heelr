@@ -1,7 +1,10 @@
 //! `heelr pr remove`: takes a pull request off this machine, with what the engineer wrote on
 //! it. Each path it deletes is joined from Reavr's state folder and a key that's a folder
-//! there, and never read from a record. `pr.json` goes last, so a removal that failed
-//! part-way is still listed, and a second one finishes it.
+//! there, and never read from a record. A pull request's `pr.json` goes last of its folder, so
+//! a removal that failed before then is still listed, and a second one finishes it. The
+//! repository's `repo.json` goes after that, so a review finds the lock until then. When it
+//! alone is left, nothing is listed, a second removal finds no pull request, and the next
+//! review of the repository uses it.
 
 use std::env;
 use std::path::{Path, PathBuf};

@@ -134,7 +134,7 @@ heelr learn '<what happened>' --helped '<what would have helped>'
 - **`heelr settings show`:** the engineer's settings. `--folder <folder>` gives what a new space there would start with.
 - **`heelr report render`:** writes a page that shows the space's progress, and prints its path.
 - **`heelr clean`:** lists what a space still holds about runs that are over, and what's kept of closed spaces and ended demos.
-- **`heelr dock` and `heelr undock`:** put Heelr's and Reavr's panels into the Herdr app's layout, and take them out.
+- **`heelr dock` and `heelr undock`:** put Heelr's panel into the Herdr app's layout, with Reavr's under it when the app home has the mod `reavr`, and take them out.
 - **`heelr demo --fake`:** shows the features with no model, and `--playbook <name>` chooses its playbook. `heelr demo end` removes it, keeps what its agents learned, and starts a reflector on that unless you give `--no-reflect`. The reflector's terminal stays: end it with `hc kill <address>` once it's done.
 - **`heelr news` and `heelr watch`:** the drover's and the watcher's own.
 - **`heelr start`:** the command of the template a terminal starts from, so don't run it.

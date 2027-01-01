@@ -280,6 +280,8 @@ pub struct Docked {
     pub copied_from: Option<String>,
     /// Whether the app shows this layout, as far as its shared state says.
     pub shown: bool,
+    /// Whether the layout has Reavr's panel, which is left out until its mod is installed.
+    pub reavr: bool,
 }
 
 impl Docked {
@@ -298,6 +300,11 @@ impl Docked {
             ),
             (None, false) => format!("the layout {} already has Heelr's blocks", self.layout),
         };
+        if !self.reavr {
+            text.push_str(
+                "\nit has no Reavr panel, because the mod reavr isn't in the Herdr app home",
+            );
+        }
         if !self.shown {
             text.push_str(&format!(
                 "\nto show it, run `herdr-app do layout.switch --name {}`",
@@ -373,7 +380,7 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Docked> {
         }.into());
     }
 
-    let dragged = dragged_width(home, layout);
+    let dragged = dragged_width(home, layout, &tree);
     let installed = home.join("mods").join(REAVR).join("mod.json").exists();
     let added = add(&mut tree, installed, dragged).map_err(|missing| Error::Layout {
         path: source.clone(),
@@ -390,6 +397,7 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Docked> {
         file,
         changed,
         copied_from,
+        reavr: find(&tree, REAVR).is_some(),
     })
 }
 
@@ -433,14 +441,25 @@ fn layout_file(home: &Path, name: &str) -> PathBuf {
     home.join("layouts").join(format!("{name}.json"))
 }
 
-/// The width the engineer dragged Heelr's panel to, which the app keeps beside the layout. A
-/// size that's a weight is a share of a height, from a drag in the column.
-fn dragged_width(home: &Path, layout: &str) -> Option<Value> {
+/// The width the engineer dragged Heelr's panel to, which the app keeps beside the layout. As
+/// the app does, it drops one from before the size in the file, which `tree` holds, changed.
+fn dragged_width(home: &Path, layout: &str, tree: &Value) -> Option<Value> {
     let kept = home
         .join("layouts")
         .join(".state")
         .join(format!("{layout}.json"));
     let kept: Value = serde_json::from_str(&fs::read_to_string(kept).ok()?).ok()?;
+    // The app keeps the file with each size as an `f32`, so `400` there is `400.0`.
+    let in_file = |tree| {
+        let size = find(tree, PANEL)?.get("size");
+        let number = |unit| Some(size?.get(unit)?.as_f64()? as f32);
+        Some([number("px"), number("weight")])
+    };
+    let then = kept.get("file").and_then(in_file);
+    if then.is_some() && then != in_file(tree) {
+        return None;
+    }
+    // A weight is a share of a height, from a drag in the column.
     let size = kept.pointer("/nodes/heelr/size")?;
     size.get("px").is_some().then(|| size.clone())
 }
@@ -660,12 +679,14 @@ mod tests {
         );
     }
 
-    /// `heelr dock` of a layout whose app keeps the size `kept` for the node `heelr`.
+    /// `heelr dock` of a layout whose app keeps the size `kept` for the node `heelr`, from
+    /// when that node had 400 pixels in the file.
     fn docked_with_size(layout: &Value, kept: &str) -> Value {
         let home = home_with("mine", layout);
         let state = home.path().join("layouts").join(".state");
         fs::create_dir(&state).unwrap();
-        let kept = format!(r#"{{"nodes":{{"heelr":{{"size":{kept}}}}}}}"#);
+        let file = r#"{"children":[{"id":"heelr","size":{"px":400.0}}]}"#;
+        let kept = format!(r#"{{"nodes":{{"heelr":{{"size":{kept}}}}},"file":{file}}}"#);
         fs::write(state.join("mine.json"), kept).unwrap();
         dock(Some(home.path()), Some("mine")).unwrap();
         layout_in(home.path(), "mine")
@@ -699,16 +720,29 @@ mod tests {
     }
 
     #[test]
+    fn dock_keeps_a_width_set_in_the_file_since_the_panel_was_dragged() {
+        let mut alone = main_layout();
+        add(&mut alone, false, None).unwrap();
+        find_mut(&mut alone, &is_panel).unwrap()["size"] = json!({ "px": 600 });
+
+        let layout = docked_with_size(&alone, r#"{"px":520.0}"#);
+
+        assert_eq!(find(&layout, COLUMN).unwrap()["size"], json!({ "px": 600 }));
+    }
+
+    #[test]
     fn dock_leaves_reavr_out_until_its_mod_is_in_the_app_home() {
         let home = home_with("mine", &main_layout());
         let installed = home.path().join("mods").join(REAVR);
         fs::rename(&installed, home.path().join("later")).unwrap();
 
-        dock(Some(home.path()), Some("mine")).unwrap();
+        let without = dock(Some(home.path()), Some("mine")).unwrap();
         let before = layout_in(home.path(), "mine");
         fs::rename(home.path().join("later"), &installed).unwrap();
         dock(Some(home.path()), Some("mine")).unwrap();
 
+        let said = without.to_text();
+        assert!(said.contains("\nit has no Reavr panel, because"), "{said}");
         assert_eq!(find(&before, PANEL).unwrap()["size"], json!({ "px": 400 }));
         assert!(find(&before, COLUMN).is_none());
         assert!(!names_mod(&before, REAVR));
@@ -912,6 +946,7 @@ mod tests {
                 changed: true,
                 copied_from: None,
                 shown: true,
+                reavr: true,
             }
         );
         let text = fs::read_to_string(file).unwrap();
@@ -965,6 +1000,7 @@ mod tests {
                 changed: true,
                 copied_from: Some("main".to_string()),
                 shown: false,
+                reavr: true,
             }
         );
         assert_eq!(layout_in(home.path(), "main"), main_layout());
@@ -1245,6 +1281,7 @@ mod tests {
             changed: true,
             copied_from: Some("main".to_string()),
             shown: false,
+            reavr: true,
         };
 
         let text = docked.to_text();
@@ -1265,6 +1302,7 @@ mod tests {
             changed,
             copied_from: None,
             shown: true,
+            reavr: true,
         };
         let undocked = |changed| Undocked {
             layout: "mine".to_string(),
