@@ -4,6 +4,7 @@ import Prism from "./prism.js";
 
 // The types of what `heelr review diff --json` prints, which `just types` writes from the
 // CLI's own. They're read by `just typecheck` alone: the installed mod has no such file.
+/** @typedef {import("../types/heelr").RunBrief} RunBrief */
 /** @typedef {import("../types/heelr").ReviewDiff} ReviewDiff */
 /** @typedef {import("../types/heelr").DiffFile} DiffFile */
 /** @typedef {import("../types/heelr").DiffRow} DiffRow */
@@ -100,6 +101,7 @@ const RUN_SAYS = {
   choose: "Choose a thread first: n goes to the next one",
   onFile: "Comment on file",
   onChange: "Add comment",
+  above: "Brief",
   none: "No comments yet",
   mine: "In your review",
   stands: "Sent when you finish the review",
@@ -113,6 +115,7 @@ const PULL_SAYS = {
   keep: "Save what you're writing first, or cancel it",
   choose: "Choose a comment first: n goes to the next one",
   mine: "Your comments",
+  above: "Description",
   stands: "Only you see it",
 };
 
@@ -1610,10 +1613,16 @@ export function receiptCloses({ result }, diff) {
 }
 
 /**
+ * What the overview shows above the comments: Markdown that's safe to draw, or a line that says
+ * why there's none. A run's brief has a heading, and a line under it.
+ * @typedef {{ heading?: string } & ({ markdown: string, line?: string } | { says: string })} Above
+ */
+
+/**
  * What the overview shows above the comments: a pull request's description as Markdown that's
  * safe to draw, or a line that says why there's none. Null for a run.
  * @param {ReviewDiff} diff
- * @returns {{ markdown: string } | { says: string } | null}
+ * @returns {Above | null}
  */
 export function descriptionOf({ pull, description, round, rounds }) {
   if (!pull) return null;
@@ -1628,6 +1637,69 @@ export function descriptionOf({ pull, description, round, rounds }) {
       : "Heelr kept no description for this round",
   };
 }
+
+/** The schema of `heelr state --json` this mod reads. */
+export const STATE_SCHEMA = 1;
+
+/**
+ * The arguments that print a run's brief, by the path the review's diff gave.
+ * @param {string} space
+ * @param {string} path
+ */
+export function briefArgs(space, path) {
+  return ["state", "--file", path, "--json", "--space", space];
+}
+
+/** A brief as it's drawn, and what part of it that is, or why it can't be read. */
+/** @typedef {{ markdown: string, cut: string | null } | { error: string }} BriefText */
+
+/**
+ * Reads a brief as `heelr state --file` printed it.
+ * @param {string} stdout
+ * @returns {BriefText}
+ */
+export function parseBrief(stdout) {
+  /** @type {import("../types/heelr").StateFile} */
+  let file;
+  try {
+    file = JSON.parse(stdout);
+  } catch {
+    return { error: "heelr printed something that isn't JSON" };
+  }
+  return file?.schema === STATE_SCHEMA && typeof file.text === "string"
+    ? { markdown: markdownShown(file.text), cut: file.cut ?? null }
+    : {
+        error: `this mod reads state schema ${STATE_SCHEMA}, and heelr printed schema ${file?.schema}`,
+      };
+}
+
+/**
+ * What the overview of a run shows above its threads: its brief under a line that says when the
+ * run started, because what it was sent after that isn't there, or why there's none.
+ * @param {RunBrief | null | undefined} brief
+ * @param {BriefText | null} read Null until heelr has printed it.
+ * @returns {Above}
+ */
+export function briefShown(brief, read) {
+  const heading = "Brief";
+  if (!brief) return { heading, says: "Heelr kept no brief for this round" };
+  if (!read) return { heading, says: "Loading the brief" };
+  if ("error" in read)
+    return { heading, says: `Heelr couldn't read the brief: ${read.error}` };
+  const at = brief.started
+    ? ` at ${new Date(brief.started).toISOString().slice(0, 16).replace("T", " ")} UTC`
+    : "";
+  const cut = read.cut ? ` This is ${read.cut}.` : "";
+  const line = `The run started with this${at}. What it was sent later isn't here.${cut}`;
+  return { heading, line, markdown: read.markdown };
+}
+
+/**
+ * Whether a review starts with the text over the overview's comments open: only while no finding
+ * or comment is under it.
+ * @param {ReviewDiff} diff
+ */
+export const startsOpen = (diff) => outside(diff, null).length === 0;
 
 // A link's label as one text for each way to write it: any case, and across lines of a quote.
 const labelKey = (/** @type {string} */ label) =>
@@ -1780,7 +1852,7 @@ export function headline(diff) {
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
  * @param {Pull} [pull] A pull request has no worker to decide for, and no document.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "above" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false, pull = null) {
   if (pull && ["f", "l", "a", "u", "m"].includes(key)) return null;
@@ -1794,6 +1866,7 @@ export function keyAction(key, held, again = false, pull = null) {
   if (key === "m") return "markdown";
   if (key === "s") return "layout";
   if (key === "h") return "list";
+  if (key === "b") return "above";
   if (key === "o") return "rounds";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
@@ -1824,6 +1897,7 @@ export const KEYS = [
   ["m", "A Markdown file as its source, or as a document again"],
   ["s", "The next layout of the diff: unified, split, or auto"],
   ["h", "Hide the list on the left, or show it again"],
+  ["b", "On Overview, show the run's brief, or hide it"],
   ["o", "The list of rounds, where Up, Down, and Enter choose one"],
   [
     "Space / Page Down",
@@ -1850,6 +1924,7 @@ const PULL_KEYS = {
   "e / u": null,
   "e / r": "Edit or remove the marked comment",
   m: null,
+  b: "On Overview, show the description, or hide it",
   "Ctrl+Enter": "Add or save the comment you're writing",
   Esc: "Close a link's address, the comment you're writing, or an open list, or leave the filter",
 };
@@ -2173,13 +2248,15 @@ export function wrapped(things, room, gap = BUTTON_GAP) {
 
 /**
  * A button's label in three parts, so the letter that presses it can be drawn bolder: what's
- * before it, such as a tick, the letter, and the rest. Null when no letter presses it.
+ * before it, such as a tick, the letter, and the rest. Null when its first letter isn't the key.
  * @param {string} label
  * @param {string} [key]
  */
 export function letterOf(label, key) {
-  const at = key?.length === 1 ? label.search(/[A-Z]/) : -1;
-  return at < 0 ? null : [label.slice(0, at), label[at], label.slice(at + 1)];
+  const at = label.search(/[A-Z]/);
+  return key && label[at]?.toLowerCase() === key
+    ? [label.slice(0, at), label[at], label.slice(at + 1)]
+    : null;
 }
 
 /**
@@ -3603,21 +3680,24 @@ export function markRuns(rows, spans) {
 }
 
 /**
- * The lines the row at the top of the screen holds, or the first row under it that holds
- * any, so another layout can put them back there.
+ * The lines that the row at the top of the screen and those under it hold, in order, so another
+ * layout can put the first that's still there back at the top.
  * @param {{ holds?: string[] }[]} rows
  * @param {number} top
  */
 export const heldAt = (rows, top) =>
-  rows.slice(top).find((row) => row.holds?.length)?.holds ?? [];
+  rows.slice(top).flatMap((row) => row.holds?.filter(Boolean) ?? []);
 
 /**
- * The first row that holds any of `keys`, or -1.
+ * The row that holds the first of `keys` that any row holds, or -1.
  * @param {{ holds?: string[] }[]} rows
  * @param {string[]} keys
  */
-export const rowHolding = (rows, keys) =>
-  rows.findIndex((row) => row.holds?.some((key) => keys.includes(key)));
+export const rowHolding = (rows, keys) => {
+  const all = new Set(rows.flatMap((row) => row.holds ?? []));
+  const first = keys.find((key) => all.has(key)) ?? "";
+  return first ? rows.findIndex((row) => row.holds?.includes(first)) : -1;
+};
 
 // The rows of a diff that hold a line of the file.
 const CODE_ROWS = new Set(["context", "added", "removed"]);
@@ -4611,18 +4691,84 @@ export function frontRowAt(heights, above, offset) {
 }
 
 /**
- * Where to put the mark that shows a row of the overview, a third of the way down, or its top.
- * It counts the page's height from its rows, because the app's own is from before a box opened.
- * @param {{ row: number, at: "top" | "center" }} reveal
+ * The rows of the overview that are on screen, in part or whole: the first, and the one after
+ * the last.
+ * @param {number[]} heights
+ * @param {number} above As [`frontRowAt`] has it.
+ * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
+ * @returns {[number, number]}
+ */
+export function frontRowsOn(heights, above, { offset, viewport }) {
+  let bottom = above;
+  const ends = heights.map((height) => (bottom += height));
+  const from = ends.filter((end) => end <= offset).length;
+  const to = ends.filter((end, row) => end - heights[row] < offset + viewport);
+  return [from, to.length];
+}
+
+/**
+ * The answers you've now read on the overview: those that its rows on screen were drawn with, each
+ * with its thread's id and when it was made, without the ones in `told`.
+ * @param {{ answer?: [string, number] }[]} rows
+ * @param {Map<string, number>} told
+ */
+export const answersOn = (rows, told) =>
+  rows.flatMap(({ answer }) =>
+    answer && told.get(answer[0]) !== answer[1] ? [answer] : [],
+  );
+
+/**
+ * What holds your place on the overview: the first of its rows that starts on the screen, and how
+ * far down it starts. Null at the page's top, and while only the text over the rows is on screen.
  * @param {number[]} heights
  * @param {number} above As [`frontRowAt`] has it.
  * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
  */
-export function frontMark({ row, at }, heights, above, { offset, viewport }) {
+export function frontPlace(heights, above, { offset, viewport }) {
+  if (offset <= 0 || above >= offset + viewport) return null;
+  let top = above;
+  let row = 0;
+  while (top < offset && row < heights.length - 1) top += heights[row++];
+  return { row, from: top - offset };
+}
+
+/**
+ * The row to show, and how far down the screen, to go back to a held place: the row it was at, or
+ * the nearest left under it, or above. A place in the text over the rows is a `share` of its height.
+ * @param {{ was: { key: string }[], row: number, from?: number, share?: number }} held
+ * @param {{ key: string }[]} rows
+ * @param {number} above As [`frontRowAt`] has it.
+ */
+export function heldRow({ was, row, from, share = 0 }, rows, above) {
+  const all = rows.map(({ key }) => key);
+  const near = [...was.slice(row), ...was.slice(0, row).reverse()];
+  const back = all.indexOf(
+    near.find(({ key }) => all.includes(key))?.key ?? "",
+  );
+  const at = /** @type {const} */ ("center");
+  return back < 0 ? null : { row: back, at, from: from ?? above * (1 - share) };
+}
+
+/**
+ * Where to put the mark that shows a row of the overview `from` below the screen's top. The page's
+ * height is counted from its rows, because the app's own is from before a box opened.
+ * @param {{ row: number, at: "top" | "center", from?: number }} reveal
+ * @param {number[]} heights
+ * @param {number} above As [`frontRowAt`] has it.
+ * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
+ */
+export function frontMark(
+  { row, at, from },
+  heights,
+  above,
+  { offset, viewport },
+) {
   const sum = (/** @type {number[]} */ all) =>
     all.reduce((total, height) => total + height, above);
   const wanted =
-    row === 0 && at === "top" ? 0 : sum(heights.slice(0, row)) - viewport / 3;
+    row === 0 && at === "top"
+      ? 0
+      : sum(heights.slice(0, row)) - (from ?? viewport / 3);
   return markFor(wanted, { offset, viewport, content: sum(heights) });
 }
 
@@ -5011,8 +5157,6 @@ export function composerLine(mode, label, place, stale = false, pull = null) {
 // and 4.5 to 1 on the accent in each theme the app ships.
 export const KEY_OPACITY = { solid: 0.7, accent: 0.85 };
 
-/** @typedef {import("../types/heelr").RunBrief} RunBrief */
-
 /** A dialog of `heelr-menu`, as the app's `openOverlay` takes it. @param {Record<string, unknown>} props */
 const dialog = (props) => ({
   mod: "heelr-menu",
@@ -5022,14 +5166,6 @@ const dialog = (props) => ({
   height: 1,
   frame: /** @type {const} */ ("none"),
 });
-
-/**
- * The dialog that shows a run's brief, which it reads where the space lives.
- * @param {{ space: string | null, machine: string | null }} where
- * @param {RunBrief} brief
- */
-export const briefOverlay = ({ space, machine }, brief) =>
-  dialog({ view: "brief", space, machine, ...brief });
 
 /** Heelr Help, at its keys. @param {{ machine: string | null } | null} where @param {Pull} [pull] */
 export const helpOverlay = (where, pull) =>

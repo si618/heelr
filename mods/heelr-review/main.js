@@ -97,6 +97,7 @@ import {
   threadAfter,
   toUndo,
   noteKey,
+  parseBrief,
   parseDiff,
   placeLabel,
   placeOfFile,
@@ -196,13 +197,19 @@ import {
   BUTTON_GAP,
   KEY_OPACITY,
   boxOf,
-  briefOverlay,
+  startsOpen,
+  answersOn,
+  briefArgs,
+  briefShown,
   helpOverlay,
   descriptionOf,
   linkAsked,
   linkShown,
   frontMark,
+  frontPlace,
+  heldRow,
   frontRowAt,
+  frontRowsOn,
   OVERVIEW,
   changeArgs,
   chipsOf,
@@ -255,7 +262,7 @@ import {
  * `note` names the thread whose box a row starts, for the key that jumps to the next.
  * `holds` names the items of the page a row draws, so another layout can find the row, and
  * `lines` the lines it holds on each side, for a drag.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines, mark?: import("./logic.js").PageMark }} Line
+ * @typedef {{ key: string, answer?: [string, number], draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string, holds?: string[], lines?: import("./logic.js").Lines, mark?: import("./logic.js").PageMark }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -488,8 +495,8 @@ export default class HeelrReview extends View {
     // The scroll a new layout waits to do.
     /** @type {import("./logic.js").Restore | null} */
     this.restore = null;
-    // The file and the layout last drawn, so a change of layout can keep the top row.
-    /** @type {{ file: string | null, split: boolean } | null} */
+    // The file whose rows were last drawn, with its layout, so the top row can be kept.
+    /** @type {{ file: string | null, split: boolean, rows: Line[], heights: number[] } | null} */
     this.drew = null;
     // The row of the split view that's asking which side a comment is on, or null.
     /** @type {{ path: string, old: Place, new: Place, round: number } | null} */
@@ -570,6 +577,9 @@ export default class HeelrReview extends View {
     // The threads whose new answer was drawn, and when it was made, until heelr is told that you read it.
     /** @type {Map<string, number>} */
     this.seen = new Map();
+    // The ones the overview told heelr of. One that heelr didn't take is dropped, to try again.
+    /** @type {Map<string, number>} */
+    this.told = new Map();
     // The text the composer opened with, which you didn't type.
     /** @type {string} */
     this.filled = "";
@@ -655,24 +665,39 @@ export default class HeelrReview extends View {
     // Where a key scrolls the document to at the next render, or null.
     /** @type {number | null} */
     this.docMark = null;
-    // The overview of a pull request: its scroll position, whether it's on screen, how high its
-    // description is once it's laid out, and that text with what's drawn for it.
+    // The overview: its scroll position, whether it's on screen, how high what's over its
+    // comments is once it's laid out, and a description with what's drawn for it.
     /** @type {ScrollHandle} */
     this.front = ScrollHandle.new();
     this.fronted = false;
-    this.describedTall = 0;
+    this.above = { open: false, tall: 0 };
     // What the overview last scrolled to, and when: a long description grows for a few frames.
-    /** @type {{ row: number, at: "top" | "center", when: number } | null} */
+    /** @type {{ row: number, at: "top" | "center", from?: number, when: number } | null} */
     this.frontAt = null;
+    // The row that holds your place on the overview while the list or the brief shows or hides.
+    /** @type {{ was: Line[], row: number, from?: number, share?: number, when: number } | null} */
+    this.held = null;
     /** @type {{ from: string, shown: ReturnType<typeof descriptionOf> } | null} */
     this.described = null;
-    // The link of a description that was clicked, until you open it or say no.
+    // The brief of the run on screen, by what it was asked for with: null until it's read.
+    /** @type {{ key: string, read: import("./logic.js").BriefText | null } | null} */
+    this.brief = null;
+    // Whether the text over the comments shows, or null until the review's first diff says.
+    /** @type {boolean | null} */
+    this.textOpen = null;
+    // What a click on the name left, to go back to. While it's set, that text shows.
+    /** @type {{ path: string | null, at: string | null, reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
+    this.preview = null;
+    // The link of a description or a brief that was clicked, until you open it or say no.
     /** @type {(ReturnType<typeof linkAsked> & { round: number }) | null} */
     this.linked = null;
     // The page's rows again in a list one pixel high, which says how high they are in all.
     // The page's own list says no less than the pane's height.
     /** @type {VirtualListScrollHandle} */
     this.measure = VirtualListScrollHandle.new();
+    // The overview has its own, so a preview leaves how high the file's rows are.
+    /** @type {VirtualListScrollHandle} */
+    this.frontMeasure = VirtualListScrollHandle.new();
     // How high each row of the page was last drawn, and how wide the page is.
     /** @type {number[]} */
     this.heights = [];
@@ -682,7 +707,7 @@ export default class HeelrReview extends View {
     /** @type {string | null} */
     this.at = null;
     // The row to scroll to at the next render, and where on the screen to put it.
-    /** @type {{ row: number, at: "top" | "center" } | null} */
+    /** @type {{ row: number, at: "top" | "center", from?: number } | null} */
     this.reveal = null;
     /** @type {number} */
     this.width = WIDTH;
@@ -827,6 +852,7 @@ export default class HeelrReview extends View {
     if (key !== this.asked) {
       this.asked = key;
       this.printed = null;
+      this.endPreview();
       // The diff of another space or round isn't this one's, so no click lands on it.
       this.diff = null;
       this.error = null;
@@ -843,6 +869,7 @@ export default class HeelrReview extends View {
         this.closed = {};
         this.follows = null;
         this.anew = true;
+        this.textOpen = null;
         this.decided = [];
         this.picked = null;
         this.general = false;
@@ -904,7 +931,11 @@ export default class HeelrReview extends View {
       this.diff = parsed.ok === true ? parsed.diff : null;
       // An older heelr lists no rounds.
       if (this.diff) this.rounds = this.diff.rounds ?? [];
-      if (this.diff) this.about(this.diff);
+      if (this.diff) {
+        this.about(this.diff);
+        this.textOpen ??= startsOpen(this.diff);
+      }
+      this.readBrief(where, cx);
       this.opened = openedLayout(this.opened, this.diff);
       this.drag = dragAfter(this.drag, before, this.diff);
       this.error = parsed.ok === false ? parsed.error : null;
@@ -915,6 +946,42 @@ export default class HeelrReview extends View {
       // A list being sent stays the one you pressed the button of.
       if (this.finish && adopt && this.diff && !this.sending)
         this.finish = this.diff.finish;
+      cx.notify();
+    });
+  }
+
+  /**
+   * Reads the brief of the run on screen where its space lives, once for each brief, or `again`.
+   * @param {Where} where
+   * @param {Context} cx
+   * @param {boolean} [again]
+   */
+  readBrief(where, cx, again = false) {
+    const brief = this.diff?.brief;
+    const { space } = where;
+    if (!brief || !space) return;
+    const key = JSON.stringify([where, brief]);
+    if (this.brief?.key === key && !again) return;
+    /** @type {NonNullable<typeof this.brief>} */
+    const asked = { key, read: null };
+    this.brief = asked;
+    cx.spawn(async (cx) => {
+      const { result, failure } = await this.heelr(
+        where,
+        briefArgs(space, brief.path),
+      );
+      // It's made ready to draw here, because a long one can take the 50 ms a render has.
+      // The app stops a task that runs over its time, and this is then what the page says.
+      asked.read = { error: "it takes too long to draw" };
+      asked.read = !result
+        ? { error: `couldn't run heelr: ${failure?.message ?? failure}` }
+        : result.code === 0
+          ? parseBrief(result.stdout)
+          : { error: result.stderr.trim() };
+      // A place that's still settling goes on from here, and any other is where you are now.
+      const on = this.held ?? this.frontAt;
+      if (on && Date.now() - on.when < SETTLES_MS) on.when = Date.now();
+      else this.hold();
       cx.notify();
     });
   }
@@ -961,9 +1028,9 @@ export default class HeelrReview extends View {
   }
 
   // Each row's height as the list draws it, which the scroll position counts in.
-  drawn() {
+  drawn(heights = this.heights) {
     return snapped(
-      this.heights,
+      heights,
       this.measure.content_size().height,
       /** @type {number | undefined} */ (settings().zoom) ?? 1,
     );
@@ -1104,11 +1171,13 @@ export default class HeelrReview extends View {
       this.closed = closed;
       this.follows = row;
     }
+    this.endPreview();
     this.sides = null;
     this.linked = null;
     this.picked = path;
     this.general = path === null;
     this.at = null;
+    this.held = this.frontAt = null;
     this.reveal = { row: 0, at: "top" };
     this.lay(cx);
     cx.notify();
@@ -1124,6 +1193,15 @@ export default class HeelrReview extends View {
     if (to !== null) this.show(to, cx);
   }
 
+  // How far the overview has scrolled, and how much of it is on screen.
+  frontOn() {
+    const front = /** @type {ScrollHandle} */ (this.front);
+    return {
+      offset: front.offset().y,
+      viewport: front.viewport_size().height,
+    };
+  }
+
   // The files the keys go to: those the filter keeps, or all while the list is hidden.
   listed() {
     const filter = this.hidden ? "" : this.filter.value();
@@ -1137,9 +1215,18 @@ export default class HeelrReview extends View {
   hide(cx) {
     this.hidden = !this.hidden;
     this.widens = true;
+    this.hold();
     // A hidden filter can't keep the keys.
     if (this.typing === this.filter) this.handle.focus();
     cx.notify();
+  }
+
+  // Keeps the comments that are on the overview's screen where they are, as its height changes.
+  hold() {
+    if (!this.describedTall) return;
+    const place = frontPlace(this.heights, this.describedTall, this.frontOn());
+    this.frontAt = null;
+    this.held = place && { was: this.rows, ...place, when: Date.now() };
   }
 
   /**
@@ -1797,15 +1884,34 @@ export default class HeelrReview extends View {
    */
   tellRead(cx) {
     const where = target(props(), spaces());
+    // A page that's still to scroll shows other rows for a frame or two.
+    const when = (this.frontAt ?? this.held)?.when ?? 0;
+    const still = !this.reveal && Date.now() - when >= SETTLES_MS;
+    if (still && this.describedTall && !this.sending) {
+      const on = frontRowsOn(this.heights, this.describedTall, this.frontOn());
+      // The diff might be newer than the rows, because a tab that isn't shown draws nothing.
+      for (const [id, answer] of answersOn(this.rows.slice(...on), this.told)) {
+        this.told.set(id, answer);
+        this.seen.set(id, answer);
+      }
+    }
     if (!where || this.seen.size === 0 || this.sending) return;
     const seen = [...this.seen];
     this.seen.clear();
     cx.spawn(async (cx) => {
+      const failed = [];
       for (const [id, answer] of seen) {
         this.shut[id] = false;
-        await this.heelr(where, openArgs(where, id, answer));
+        const args = openArgs(where, id, answer);
+        const { result } = await this.heelr(where, args);
+        if (result?.code !== 0) failed.push({ id, answer });
       }
       this.refresh(cx, true);
+      if (failed.length === 0) return;
+      // The overview tells heelr again after a while, unless a newer answer was told since.
+      await cx.sleep(REFRESH_MS);
+      for (const { id, answer } of failed)
+        if (this.told.get(id) === answer) this.told.delete(id);
     });
   }
 
@@ -2900,12 +3006,16 @@ export default class HeelrReview extends View {
     const buttons = threadButtons(thread, this.removing === id);
     const tick = kindRow(thread);
     const stands = standsAt(thread, diff.pull);
+    /** @type {[string, number] | undefined} */
+    const answer = thread.unopened ? [id, lastAnswer(thread)] : undefined;
     rows.push(
       {
         key: `parts|${key}`,
+        answer,
         height: detailHeight(body),
         draw: () => {
-          if (thread.unopened) this.seen.set(id, lastAnswer(thread));
+          // The overview draws each of its rows, and `tellRead` finds those on screen.
+          if (answer && !this.fronted) this.seen.set(...answer);
           return this.boxRow(
             `parts|${key}`,
             detailHeight(body),
@@ -3581,6 +3691,14 @@ export default class HeelrReview extends View {
         .child(div().flex_1().font_semibold().child(OVERVIEW))
         .child(
           this.push(
+            this.says().above,
+            t,
+            (_event, cx) => this.toggleAbove(cx),
+            { on: this.showsAbove(), key: "b" },
+          ),
+        )
+        .child(
+          this.push(
             this.says().onChange,
             t,
             (_event, cx) => this.compose(placeOfFile(null), cx),
@@ -3761,6 +3879,7 @@ export default class HeelrReview extends View {
           if (mark !== null) {
             this.docMark = mark;
             this.frontAt = null;
+            this.held = null;
             // The mark is the second child of a document, and of the overview.
             scroll.scroll_to_item(1);
             cx.stop_propagation();
@@ -3808,6 +3927,7 @@ export default class HeelrReview extends View {
           cx.notify();
         } else if (action === "viewed") this.setViewed(cx);
         else if (action === "list") this.hide(cx);
+        else if (action === "above") this.toggleAbove(cx);
         else if (action === "rounds") this.chooseRound(cx);
         else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
@@ -3881,7 +4001,10 @@ export default class HeelrReview extends View {
     }
     // heelr leaves the largest files' rows out of a large round, and sends a file's when
     // it's asked for by name.
-    const rowsOf = rowsWanted(shown, this.rowsOf, refused);
+    // A preview keeps the rows of the file it goes back to.
+    const from = this.preview?.path ?? this.file;
+    const reads = diff.files.find((file) => file.path === from);
+    const rowsOf = rowsWanted(reads, this.rowsOf, refused);
     if (rowsOf !== this.rowsOf) {
       this.rowsOf = rowsOf;
       this.refresh(cx, true);
@@ -3929,12 +4052,15 @@ export default class HeelrReview extends View {
       !rendered &&
       shown !== undefined &&
       isSplit(this.layout(), shown.status, this.width, gutter, this.mono);
-    // Another layout of the same file keeps the row at the top where it was. The rows and
-    // their heights are still the last render's here.
-    const same = this.drew?.file === this.file;
-    const turned = same && this.drew?.split !== split;
+    // Another layout of the same file keeps the row at the top where it was, also after the
+    // overview or the file's document showed in between.
+    const drew = this.drew ?? { file: null, split, rows: [], heights: [] };
+    const same = !rendered && drew.file === this.file;
+    const turned = same && drew.split !== split;
     const front = this.file === null ? this.about(diff) : null;
-    const moved = !front && (turned || (same && this.refit));
+    const moved =
+      !front &&
+      (turned || (same && (this.refit || drew.heights !== this.heights)));
     this.refit = false;
     /** @type {import("./logic.js").Showing} */
     const on = {
@@ -3946,10 +4072,9 @@ export default class HeelrReview extends View {
     this.restore = stillWaits(this.restore, on);
     // A pixel of slack, because a row put at the top can start a fraction above it.
     const top = moved
-      ? rowAtOffset(this.drawn(), this.scroll.offset().y + 1)
+      ? rowAtOffset(this.drawn(drew.heights), this.scroll.offset().y + 1)
       : 0;
-    const kept = moved ? (this.restore?.keys ?? heldAt(this.rows, top)) : [];
-    if (shown && !rendered) this.drew = { file: this.file, split };
+    const kept = moved ? (this.restore?.keys ?? heldAt(drew.rows, top)) : [];
     if (!split || this.sides?.round !== diff.round) this.sides = null;
     const items = split ? pairRows(this.items) : this.items;
     // Unfolding the file can push the row asked about past the most rows a page draws.
@@ -3987,16 +4112,17 @@ export default class HeelrReview extends View {
     const clicks = new Map(rows.map((row) => [row.key, row.click]));
     const line = rowHeight(size);
     this.rows = rows;
-    const before = this.heights;
     const zoom = /** @type {number | undefined} */ (settings().zoom) ?? 1;
     const laid = this.measure.content_size().height;
-    this.density = densityOf(before, laid, zoom, this.density);
+    this.density = densityOf(drew.heights, laid, zoom, this.density);
     this.heights = rows.map(
       (row) =>
         row.height ??
         HEIGHTS.find(([start]) => row.key.startsWith(start))?.[1] ??
         line,
     );
+    if (shown && !rendered)
+      this.drew = { file: this.file, split, rows, heights: this.heights };
     // A held file's rows have arrived, so its page starts at its top, wherever the page
     // before it was scrolled to.
     if (shown && awaits) this.awaited = shown.path;
@@ -4011,6 +4137,11 @@ export default class HeelrReview extends View {
         ? -1
         : this.rows.findIndex((row) => row.key === this.want);
     if (wanted >= 0) this.reveal = { row: wanted, at: "center" };
+    // Another width gives the overview's rows other heights, over a few frames.
+    const { held } = this;
+    if (held && front && Date.now() - held.when < SETTLES_MS) {
+      this.reveal = heldRow(held, rows, this.describedTall) ?? this.reveal;
+    }
     // A held file has no such row until its rows arrive, so the choice is kept for then.
     if (!awaits) this.want = null;
     // The list scrolls only as far as it takes to show the row it's asked for.
@@ -4023,7 +4154,8 @@ export default class HeelrReview extends View {
     this.showSides = false;
     // The list scrolls only as far as it takes to show a row, so it goes to its foot
     // first, and the row kept is then above it and lands at the top.
-    if (kept.length > 0 && (turned || resized(before, this.heights, top))) {
+    const resizes = resized(drew.heights, this.heights, top);
+    if (!this.reveal && kept.length > 0 && (turned || resizes)) {
       const restore = { keys: kept, on, due: false };
       this.restore = restore;
       this.scroll.scroll_to_bottom();
@@ -4041,7 +4173,7 @@ export default class HeelrReview extends View {
     // row the list didn't have when the click came.
     this.fronted = front !== null;
     if (!this.fronted) {
-      this.describedTall = 0;
+      this.above = { open: false, tall: 0 };
       this.frontAt = null;
     }
     const waits = this.fronted && this.describedTall === 0;
@@ -4325,7 +4457,9 @@ export default class HeelrReview extends View {
                                   .left(0)
                                   .w(1)
                                   .h(1)
-                                  .track_scroll(this.measure),
+                                  .track_scroll(
+                                    front ? this.frontMeasure : this.measure,
+                                  ),
                               )
                               .when(!front, (el) =>
                                 el.child(
@@ -4372,24 +4506,22 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The name in the header. A pull request's title shows the overview, and a run's name opens
-   * its brief when Heelr has one.
+   * The name in the header, which previews the overview's text, and goes back at a second click.
    * @param {string} name
    * @param {Theme} t
    */
   runName(name, t) {
-    const where = target(props(), spaces());
-    const brief = this.diff?.brief;
     const label = div()
       .id("review-name")
       .flex_none()
       .text_size(15)
       .font_semibold()
       .child(name);
-    const opens = (
-      /** @type {string} */ says,
-      /** @type {(event: unknown, cx: Context) => void} */ action,
-    ) =>
+    if (!this.diff) return label;
+    const says = this.preview
+      ? "Go back"
+      : `Show the ${this.says().above.toLowerCase()}`;
+    return (
       label
         // The highlight is wider than the name, which stays where a plain one is.
         .px(6)
@@ -4400,27 +4532,21 @@ export default class HeelrReview extends View {
         .hover((el) => el.bg(t.hover))
         .tooltip(says)
         .accessibility_label(`${name}, ${says.toLowerCase()}`)
-        .on_click(action);
-    // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
-    if (this.diff?.pull)
-      return opens("Show the overview", (_event, cx) => {
-        if (!(this.finish && this.sending)) this.show(null, cx);
-      })
-        .max_w_full()
-        .min_w(0)
-        .truncate();
-    if (!where || !brief) return label;
-    return opens("Show the brief", () =>
-      openOverlay(briefOverlay(where, brief)),
+        .on_click((_event, cx) => {
+          if (!(this.finish && this.sending)) this.glance(cx);
+        })
+        // A title can be as long as a stranger likes, so it's cut and never pushes a button out.
+        .when(!!this.diff.pull, (el) => el.max_w_full().min_w(0).truncate())
     );
   }
 
   /**
-   * What the overview shows above the comments, made once for each description. That's as the
-   * diff arrives, because a long one can take the 50 ms a render has.
+   * What the overview shows above the comments. A description is made ready once, as the diff
+   * arrives, because a long one can take the 50 ms a render has.
    * @param {import("../types/heelr").ReviewDiff} diff
    */
   about(diff) {
+    if (!diff.pull) return briefShown(diff.brief, this.brief?.read ?? null);
     const from = diff.description;
     // A heelr older than descriptions prints no such field.
     if (typeof from !== "string") return descriptionOf(diff);
@@ -4431,27 +4557,23 @@ export default class HeelrReview extends View {
 
   /**
    * Scrolls the overview to a row of its comments, a third of the way down, or to its top.
-   * @param {{ row: number, at: "top" | "center" }} reveal
+   * @param {{ row: number, at: "top" | "center", from?: number }} reveal
    */
-  showFront({ row, at }) {
-    const front = /** @type {ScrollHandle} */ (this.front);
+  showFront({ row, at, from }) {
     const when = this.frontAt?.row === row ? this.frontAt.when : Date.now();
-    this.frontAt = { row, at, when };
+    this.frontAt = { row, at, from, when };
     this.docMark = frontMark(
-      { row, at },
+      { row, at, from },
       this.heights,
       this.describedTall ?? 0,
-      {
-        offset: front.offset().y,
-        viewport: front.viewport_size().height,
-      },
+      this.frontOn(),
     );
-    front.scroll_to_item(1);
+    /** @type {ScrollHandle} */ (this.front).scroll_to_item(1);
   }
 
   /**
-   * The overview of a pull request: its description, then the comments. They scroll as one page,
-   * outside the list of rows, because a row there can't hear a click on a link.
+   * The overview: a description or a brief, then the comments. They scroll as one page, outside
+   * the list of rows, because a row there can't hear a click on a link.
    * @param {NonNullable<ReturnType<typeof descriptionOf>>} shown
    * @param {Line[]} rows
    * @param {number} round
@@ -4460,28 +4582,44 @@ export default class HeelrReview extends View {
   overview(shown, rows, round, t) {
     const mark = this.docMark;
     this.docMark = null;
+    const open = this.showsAbove();
+    const says = ("says" in shown ? shown.says : shown.line) ?? "";
+    // Your own scroll ends whatever keeps the page in place.
     return div()
       .id("review-overview")
       .size_full()
       .overflow_y_scrollbar()
       .track_scroll(this.front)
+      .on_scroll_wheel(() => void (this.held = this.frontAt = null))
       .child(
         div()
           .id("review-description")
           .px(24)
-          .py(16)
-          .border_b(1)
+          // Closed, it's a gap over the comments: the page counts from a height that isn't 0.
+          .py(open ? 16 : 4)
+          .border_b(open ? 1 : 0)
           .border_color(t.border)
           .on_size_change((box, cx) => {
-            this.describedTall = box.height / zoomOf();
+            this.above = { open, tall: box.height / zoomOf() };
             if (this.frontAt && Date.now() - this.frontAt.when < SETTLES_MS)
               this.reveal ??= this.frontAt;
             cx.notify();
           })
+          .flex()
+          .flex_col()
+          .gap(8)
+          .children(
+            open && shown.heading
+              ? [div().font_semibold().child(shown.heading)]
+              : [],
+          )
+          .when(open && says !== "", (el) =>
+            el.child(div().whitespace_normal().text_color(t.muted).child(says)),
+          )
           .child(
-            "says" in shown
-              ? div().text_color(t.muted).child(shown.says)
-              : TextView.markdown(`description-${round}`, shown.markdown)
+            !open || "says" in shown
+              ? div()
+              : TextView.markdown(`overview-${round}`, shown.markdown)
                   .selectable(true)
                   .raw_html(false)
                   .on_link_click((url, cx) => {
@@ -4510,6 +4648,71 @@ export default class HeelrReview extends View {
             .child(row.draw()),
         ),
       );
+  }
+
+  /** Reads a brief again that couldn't be read. @param {Context} cx */
+  retryBrief(cx) {
+    const where = target(props(), spaces());
+    const failed = this.brief?.read && "error" in this.brief.read;
+    if (where && failed) this.readBrief(where, cx, true);
+  }
+
+  // How high the text over the comments is, or 0 until the app has laid it out as it shows now.
+  get describedTall() {
+    return this.above?.open === this.showsAbove() ? this.above.tall : 0;
+  }
+
+  // Whether the text over the comments shows: always in a preview.
+  showsAbove() {
+    return this.preview !== null || this.textOpen === true;
+  }
+
+  // Forgets the page a preview left, and lets go of a document's scroll position there.
+  endPreview() {
+    this.preview?.reading?.scroll.release();
+    this.preview = null;
+  }
+
+  /**
+   * Shows the overview from its top with its text open, or goes back to where that was asked.
+   * @param {Context} cx
+   */
+  glance(cx) {
+    const { preview, reading, at, file: path } = this;
+    if (preview) {
+      this.preview = null;
+      this.show(preview.path, cx);
+      // A file's list and a document kept their places, and `held` puts the overview's back.
+      this.reveal = null;
+      this.at = preview.at;
+      this.reading = preview.reading;
+      this.held = preview.held && { ...preview.held, when: Date.now() };
+      return;
+    }
+    this.hold();
+    // At the top, or inside the brief, no comment holds the place.
+    const share = this.frontOn().offset / (this.describedTall || Infinity);
+    const inText = { was: this.rows, row: 0, share, when: 0 };
+    const held = this.fronted ? (this.held ?? inText) : null;
+    this.reading = null;
+    this.retryBrief(cx);
+    this.show(null, cx);
+    this.preview = { path, at, reading, held };
+  }
+
+  /**
+   * Shows the text over the comments, or hides it, and keeps the comments on screen where they are.
+   * @param {Context} cx
+   */
+  toggleAbove(cx) {
+    if (!this.fronted) return;
+    this.hold();
+    if (!this.held) this.reveal = { row: 0, at: "top" };
+    this.linked = null;
+    this.textOpen = !this.showsAbove();
+    this.endPreview();
+    if (this.textOpen) this.retryBrief(cx);
+    cx.notify();
   }
 
   // The clicked link whose bar is on screen, or null.
@@ -4786,7 +4989,7 @@ export default class HeelrReview extends View {
    * A button with a border. With `go`, it's filled, as the one that does what the bar
    * it's in is for. With `next` too, it takes the accent. With
    * `on`, it's the one chosen. `key` is the key that does
-   * the same: a letter is the label's first, drawn bolder, and any other follows the label.
+   * the same: the label's first letter is drawn bolder, and any other key follows the label.
    * With no `action`, it's only drawn: a row of the page's list takes one click for the
    * whole row, and the app refuses a handler registered inside one. There it has the
    * `width` [`buttonAt`] counts with. `id` tells it from others with its label.
@@ -4827,7 +5030,7 @@ export default class HeelrReview extends View {
           /** @type {(event: unknown, cx: Context) => void} */ (action),
         ),
       )
-      .when(letter !== null, (el) =>
+      .when(key !== undefined, (el) =>
         el.accessibility_label(`${label}, key ${key}`),
       )
       .child(

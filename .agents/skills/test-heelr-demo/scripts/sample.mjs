@@ -18,10 +18,15 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
                              run a command in the sample, as a space's drover, or in the
                              folder of a demo's run or of a lab
   lab <space> [--finds] [--unverified] [--rounds <n>] [--files <n>] [--lines <n>]
+      [--sections <n>] [--no-brief]
                              start a space with one run, and play its review. In round 1,
                              --finds adds a finding to fix, and --unverified one that no
-                             verifier judges. Each later round finds nothing
-  pr [--files <n>]           open a pull request of a stand-in for GitHub
+                             verifier judges. Each later round finds nothing. The run's
+                             brief has two lines and <n> sections, 0 by default, and with
+                             --no-brief it's gone after the review
+  pr [--files <n>] [--sections <n>]
+                             open a pull request of a stand-in for GitHub: number 1, or with
+                             --sections, number 2, whose description is that long
   look light|dark            change the app's colours
   links                      print each link the app opened
   end                        end the demo, the window, and every terminal of the sample`;
@@ -57,6 +62,31 @@ let sizes = vec![1, 2];
 - [x] The header is 44 high.
 - [ ] A pointer over it is\u202e reversed.
 `;
+
+/** A long text's section, with a table, a list, and code. */
+const section = (n) => `## Part ${n}
+
+The header of \`<run>\` is 44 high, and [its page](https://example.com/part-${n}) says why. A reader who opens it sees the title, the author, and the branches on one line, and the rest wraps under them.
+
+| Part | Height | Why |
+| --- | --- | --- |
+| Title | 20 | It's one line |
+| Author | 16 | It's under the title |
+
+1. Measure the header at each width.
+2. Move the title, and leave the author where it is:
+   - at 900 pixels
+   - at 1,600 pixels
+
+\`\`\`rust
+let heights = vec![20, 16];
+assert_eq!(heights.iter().sum::<u32>(), 36);
+\`\`\`
+
+![The header](https://example.com/header-${n}.png)
+`;
+const sections = (count) =>
+  Array.from({ length: count }, (_, n) => section(n + 1)).join("\n");
 
 const CHECKOUT = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -400,7 +430,10 @@ const commands = {
       deliver,
     ];
     const steps = [{ title: "work" }, deliver, ...(finds ? fix : [])];
-    const brief = scenario(space, steps);
+    // The fake worker plays the .json file its brief names.
+    const brief = join(sample.root, "work", `${space}.md`);
+    const task = `# Correct the header\n\nThe steps are in ${scenario(space, steps)}.\n`;
+    fs.writeFileSync(brief, `${task}\n${sections(option("sections", 0))}`);
     const start = ["run", "start", "work", "--brief", brief, "--space", space];
     sample.run("heelr", start, { cwd: work });
     const played = new Set();
@@ -428,41 +461,49 @@ const commands = {
       }
       return sample.settled(space, ["work"]);
     });
+    if (rest.includes("--no-brief"))
+      fs.rmSync(
+        join(sample.env.HEELR_STATE, "spaces", space, "briefs/work.md"),
+      );
     console.log(`${space}: ${news.kind}, ${news.detail ?? "no detail"}`);
   },
 
   async pr(sample) {
+    const parts = option("sections", 0);
+    // Each is in a repository of its own, so that one leaves the other as it is.
+    const [name, number] = parts > 0 ? ["docs", 2] : ["site", 1];
     const owner = join(sample.env.REAVR_FAKE, "contoso");
-    const work = join(sample.root, "stand-in");
+    const work = join(sample.root, `stand-in-${name}`);
+    const mirror = join(owner, `${name}.git`);
     // The answer is written last, so without it an earlier try didn't finish.
-    const answered = join(owner, "site/1.json");
+    const answered = join(owner, `${name}/${number}.json`);
     if (!fs.existsSync(answered)) {
-      for (const path of [work, owner])
+      for (const path of [work, mirror, join(owner, name)])
         fs.rmSync(path, { recursive: true, force: true });
       sample.repository(work);
       const git = (...args) => sample.run("git", args, { cwd: work }).trim();
       const base = git("rev-parse", "HEAD");
       sample.change(work, option("files", 3), 20);
       const head = sample.commit(work, "fix: correct the header");
-      git("update-ref", "refs/pull/1/head", head);
+      git("update-ref", `refs/pull/${number}/head`, head);
       git("reset", "--quiet", "--hard", base);
-      fs.mkdirSync(join(owner, "site"), { recursive: true });
-      git("clone", "--quiet", "--mirror", ".", join(owner, "site.git"));
+      fs.mkdirSync(join(owner, name), { recursive: true });
+      git("clone", "--quiet", "--mirror", ".", mirror);
       const repo = {
-        full_name: "contoso/site",
+        full_name: `contoso/${name}`,
         private: false,
         visibility: "public",
       };
       const answer = {
         title: "Correct the header",
-        body: DESCRIPTION,
+        body: parts > 0 ? sections(parts) : DESCRIPTION,
         user: { login: "ada" },
         base: { ref: "main", sha: base, repo },
         head: { ref: "fix", sha: head, repo },
       };
       fs.writeFileSync(answered, JSON.stringify(answer));
     }
-    const link = "https://github.com/contoso/site/pull/1";
+    const link = `https://github.com/contoso/${name}/pull/${number}`;
     console.log(sample.heelr("pr", "review", link).trim());
   },
 

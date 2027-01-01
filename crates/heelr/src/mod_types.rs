@@ -206,10 +206,13 @@ fn the_panel_reads_the_status_schema_the_cli_prints() {
 }
 
 #[test]
-fn the_review_mod_reads_the_review_schema_the_cli_prints() {
+fn the_review_mod_reads_the_review_and_state_schemas_the_cli_prints() {
     let reads = mod_schema(REVIEW);
 
+    let state_reads = constant(REVIEW, "STATE_SCHEMA");
+
     assert_eq!(reads, Some(review::SCHEMA));
+    assert_eq!(state_reads, Some(space_state::SCHEMA));
 }
 
 #[test]
@@ -259,7 +262,6 @@ fn the_menu_reads_the_schemas_the_cli_prints() {
         Some(crate::settings::SCHEMA)
     );
     assert_eq!(constant(MENU, "DEMO_SCHEMA"), Some(crate::demo::SCHEMA));
-    assert_eq!(constant(MENU, "STATE_SCHEMA"), Some(space_state::SCHEMA));
 }
 
 #[test]
