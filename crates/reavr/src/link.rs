@@ -131,9 +131,15 @@ impl Link {
             .split_once("://")
             .map_or(remote, |(_scheme, rest)| rest);
         let rest = rest.split_once('@').map_or(rest, |(_user, rest)| rest);
-        let path = ["github.com/", "github.com:22/", "github.com:"]
-            .iter()
-            .find_map(|host| rest.strip_prefix(host))?;
+        // The last is GitHub's own address for SSH over the HTTPS port, and takes that port alone.
+        let path = [
+            "github.com/",
+            "github.com:22/",
+            "github.com:",
+            "ssh.github.com:443/",
+        ]
+        .iter()
+        .find_map(|host| rest.strip_prefix(host))?;
         let path = path.trim_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
         let link: Self = format!("https://github.com/{path}/pull/1").parse().ok()?;
@@ -205,12 +211,17 @@ mod tests {
             "https://ada@github.com/contoso/site",
             "git@github.com:contoso/site.git",
             "ssh://git@github.com/contoso/site.git",
+            "ssh://git@github.com:22/contoso/site.git",
+            "ssh://git@ssh.github.com:443/contoso/site.git",
         ] {
             assert!(link.is_at(remote), "{remote}");
         }
         for remote in [
             "https://github.com/fabrikam/site.git",
             "https://example.com/contoso/site.git",
+            "ssh://git@ssh.github.com/contoso/site.git",
+            "ssh://git@ssh.github.com:22/contoso/site.git",
+            "git@ssh.github.com:contoso/site.git",
             "https://example.com/github.com/contoso/site.git",
         ] {
             assert!(!link.is_at(remote), "{remote}");
