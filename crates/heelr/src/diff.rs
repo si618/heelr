@@ -337,7 +337,8 @@ fn read(
         summary.found_nothing = !summary.has_findings()
             && reviewing::read_clean(space, &worktree, round).unwrap_or(false);
     }
-    commits::list(&root, &rounds, found.n, &mut summaries)?;
+    let each = summaries.iter_mut().map(|it| &mut it.commits).collect();
+    commits::list(&root, &rounds, found.n, each)?;
     threads.retain(|thread| threads::shown_in(thread, found.n));
     let unplaced = place(&mut files, &threads, found.n);
     // After the threads are placed, so a held file's aren't listed as

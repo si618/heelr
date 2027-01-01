@@ -216,15 +216,15 @@ fn list_stops_at_each_limit_over_all_rounds_and_keeps_each_title() {
         ..round.clone()
     };
     let rounds = [round, second];
-    let mut summaries = crate::review::summary::of(&rounds, &[]);
+    let mut each = [0, 1].map(|at| rounds[at].commits.as_ref().map(Commits::from));
 
-    list(&fix, &rounds, 2, &mut summaries).unwrap();
+    list(&fix, &rounds, 2, each.iter_mut().collect()).unwrap();
 
-    let [first, second] = [0, 1].map(|at| summaries[at].commits.as_ref().unwrap());
+    let [first, second] = each.map(Option::unwrap);
     assert_eq!((first.count, first.listed.len(), first.gone), (150, 50, 0));
     assert_eq!((second.count, second.listed.len()), (150, 150));
-    assert_eq!(messages_of(second)[0], message);
-    assert_eq!(messages_of(first), ["title"; 50]);
+    assert_eq!(messages_of(&second)[0], message);
+    assert_eq!(messages_of(&first), ["title"; 50]);
 }
 
 #[test]

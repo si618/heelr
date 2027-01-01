@@ -6,7 +6,6 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::merged::recorded_branch;
-use super::summary::Summary;
 use super::{BaseFrom, Round};
 use crate::change::Change as Kind;
 use crate::git::{self, commits, merges};
@@ -124,18 +123,18 @@ pub(super) fn brought(
     })
 }
 
-/// Lists in `summaries`, one for each of `rounds`, the commits of round `shown` and of each
+/// Lists in `each`, which has one for each of `rounds`, the commits of round `shown` and of each
 /// before it, the newest first until there are [`COMMITS_MOST`]. It starts git once at most.
 pub(crate) fn list(
     root: &Path,
     rounds: &[Round],
     shown: u32,
-    summaries: &mut [Summary],
+    each: Vec<&mut Option<Commits>>,
 ) -> anyhow::Result<()> {
     let mut room = COMMITS_MOST;
     let mut wanted: Vec<(&mut Commits, &[String])> = Vec::new();
-    for (round, summary) in rounds.iter().zip(summaries).rev() {
-        let (Some(brought), Some(commits)) = (&round.commits, &mut summary.commits) else {
+    for (round, commits) in rounds.iter().zip(each).rev() {
+        let (Some(brought), Some(commits)) = (&round.commits, commits) else {
             continue;
         };
         if round.n <= shown {
