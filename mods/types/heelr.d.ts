@@ -1132,7 +1132,39 @@ new: Pushed | null,
 /**
  * Why the last check failed, or why there are no more. Null when it went well.
  */
-why: string | null, };
+why: string | null, 
+/**
+ * When GitHub last answered. Null for a review opened before Heelr kept it.
+ */
+answered: number | null, 
+/**
+ * The checks of the latest round's commit. Null until they're read, and when they can't be.
+ */
+checks: Checks | null, 
+/**
+ * Why the checks couldn't be read, when the pull request could.
+ */
+checks_why: string | null, };
+
+export type Checks = { list: Array<Check>, 
+/**
+ * Whether GitHub has more than the 100 that Heelr reads.
+ */
+more: boolean, };
+
+export type Check = { name: string, 
+/**
+ * Its workflow and the event that started it, such as `CI (push)`.
+ */
+workflow: string | null, state: "failed" | "running" | "unknown" | "passed" | "skipped", 
+/**
+ * The state in words, or as GitHub names one that Heelr doesn't know.
+ */
+says: string, 
+/**
+ * The address of its page, as a stranger gave it.
+ */
+url: string | null, };
 
 export type Pushed = { 
 /**

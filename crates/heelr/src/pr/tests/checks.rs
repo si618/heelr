@@ -8,7 +8,7 @@ use std::time::Duration;
 use reavr::Over;
 
 use super::*;
-use crate::pr::pushes::check;
+use crate::pr::pushes::{Asks, check};
 
 const MINUTE: u64 = 60_000;
 
@@ -34,20 +34,79 @@ impl Site {
 
     /// Checks it at `now`, and runs `during` once GitHub has answered and before that's kept.
     fn check_while(&self, opened: &Opened, now: u64, during: impl FnOnce()) -> bool {
+        self.ask(opened, Asks::WhenDue, now, during, || {})
+    }
+
+    /// Presses `Refresh` at `now`, and gives whether GitHub was asked.
+    fn refresh(&self, opened: &Opened, now: u64) -> bool {
+        self.ask(opened, Asks::AtOnce, now, || {}, || {})
+    }
+
+    /// Checks it, and runs `during` before the pull request's answer is kept, and `after` before
+    /// the checks' answer is.
+    fn ask(
+        &self,
+        opened: &Opened,
+        asks: Asks,
+        now: u64,
+        during: impl FnOnce(),
+        after: impl FnOnce(),
+    ) -> bool {
         let fake = Provider::Fake(self.folder.path().to_path_buf());
-        let kept = opened.record.folder.parent().unwrap();
         let checked = check(
-            kept,
+            opened.record.folder.parent().unwrap(),
             2 * MINUTE,
+            asks,
             || now,
             |link| {
                 let said = fake.pull_request(link);
                 during();
                 said
             },
+            |link, commit| {
+                let read = fake.checks(link, commit);
+                after();
+                read
+            },
         );
         checked.unwrap().asked
     }
+
+    /// Writes GitHub's answer for the checks of the pull request's commit: one for each
+    /// conclusion, or one that can't be read for `None`.
+    fn gives_checks(&self, conclusions: Option<&[&str]>) {
+        let head = git::commit(&self.bare(), "refs/pull/1/head").unwrap();
+        let file = format!("contoso/site/checks/{}.json", head.unwrap());
+        let nodes = conclusions.map(|all| {
+            let run = |(n, it): (usize, &&str)| {
+                json!({
+                    "__typename": "CheckRun", "name": format!("check {n}"), "status": "COMPLETED",
+                    "conclusion": it, "checkSuite": {"workflowRun": null},
+                })
+            };
+            all.iter().enumerate().map(run).collect::<Vec<_>>()
+        });
+        let text = nodes.map_or_else(
+            || "{".to_string(),
+            |nodes| {
+                let contexts = json!({"pageInfo": {"hasNextPage": false}, "nodes": nodes});
+                let object = json!({"statusCheckRollup": {"contexts": contexts}});
+                let repository = json!({"visibility": "PUBLIC", "object": object});
+                json!({"data": {"repository": repository}}).to_string()
+            },
+        );
+        state::write_whole(&self.folder.path().join(file), &text).unwrap();
+    }
+}
+
+/// What each check kept for `opened` came to, or `None` when none are.
+fn said_checks(opened: &Opened) -> Option<Vec<String>> {
+    let checks = pushes_of(opened).checks?;
+    Some(checks.list.into_iter().map(|check| check.says).collect())
+}
+
+fn said(all: &[&str]) -> Option<Vec<String>> {
+    Some(all.iter().map(ToString::to_string).collect())
 }
 
 fn pushes_of(opened: &Opened) -> Pushes {
@@ -100,21 +159,44 @@ fn checks_at_once_ask_once() {
     // The first to read the clock is the last to go on, so its time is older than another's.
     let clock = || {
         let tick = ticks.fetch_add(1, Ordering::Relaxed);
-        thread::sleep(Duration::from_millis(10 * (8 - tick)));
+        thread::sleep(Duration::from_millis(10 * 8_u64.saturating_sub(tick)));
         5 * MINUTE + tick
     };
 
-    let asked: Vec<bool> = thread::scope(|scope| {
-        let ask = || {
-            barrier.wait();
-            let checked = check(kept, 2 * MINUTE, clock, |link| fake.pull_request(link));
-            checked.unwrap().asked
-        };
-        let all: Vec<_> = (0..8).map(|_| scope.spawn(ask)).collect();
-        all.into_iter().map(|it| it.join().unwrap()).collect()
-    });
+    for asks in [Asks::WhenDue, Asks::AtOnce] {
+        forget(&opened);
+        ticks.store(0, Ordering::Relaxed);
+        let requests = AtomicU64::new(0);
+        let asked: Vec<bool> = thread::scope(|scope| {
+            let ask = || {
+                barrier.wait();
+                let pull = |link: &Link| {
+                    requests.fetch_add(1, Ordering::Relaxed);
+                    fake.pull_request(link)
+                };
+                let checks = |link: &Link, commit: &str| {
+                    requests.fetch_add(1, Ordering::Relaxed);
+                    thread::sleep(Duration::from_millis(200));
+                    fake.checks(link, commit)
+                };
+                let checked = check(kept, 2 * MINUTE, asks, clock, pull, checks);
+                // A press that waited has the other's answer, with the checks in it.
+                let read = said_checks(&opened).is_some();
+                (checked.unwrap().asked, read)
+            };
+            let all: Vec<_> = (0..8).map(|_| scope.spawn(ask)).collect();
+            all.into_iter()
+                .map(|it| it.join().unwrap())
+                .map(|(asked, read)| {
+                    assert!(read || asks == Asks::WhenDue);
+                    asked
+                })
+                .collect()
+        });
 
-    assert_eq!(asked.iter().filter(|it| **it).count(), 1);
+        assert_eq!(asked.iter().filter(|it| **it).count(), 1, "{asks:?}");
+        assert_eq!(requests.into_inner(), 2, "{asks:?}");
+    }
 }
 
 #[test]
@@ -352,4 +434,199 @@ fn a_review_from_before_the_checks_says_there_is_a_push_and_not_its_count() {
     assert!(site.check(&opened, 1));
 
     assert_eq!(pushes_of(&opened).new, pushed(None, false));
+}
+
+#[test]
+fn opening_reads_the_checks_and_opens_without_them_when_they_cant_be_read() {
+    let site = Site::new();
+    site.gives_checks(None);
+
+    let opened = site.open_at(0, 1);
+    let unread = pushes_of(&opened);
+    site.gives_checks(Some(&["FAILURE"]));
+    site.open_at(1, 1);
+
+    let why = unread.checks_why.unwrap();
+    assert!(why.starts_with("can't read what GitHub said"), "{why}");
+    assert_eq!((unread.checks, unread.why), (None, None));
+    assert_eq!(said_checks(&opened), said(&["failed"]));
+    assert_eq!(pushes_of(&opened).checks_why, None);
+}
+
+#[test]
+fn a_check_reads_the_checks_of_the_latest_round_and_not_of_a_push_that_waits() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    let before = said_checks(&opened);
+    site.gives_checks(Some(&["SUCCESS"]));
+    site.push_another(2);
+    site.gives_checks(Some(&["FAILURE"]));
+
+    site.check(&opened, 2 * MINUTE);
+    let waiting = (said_checks(&opened), pushes_of(&opened).new);
+    site.open_at(3 * MINUTE, 2);
+
+    assert_eq!(before, said(&[]));
+    assert_eq!(waiting, (said(&["passed"]), pushed(Some(1), false)));
+    assert_eq!(said_checks(&opened), said(&["failed"]));
+}
+
+#[test]
+fn checks_of_another_commit_are_never_given() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+
+    let of_another = pushes(&opened.record.folder, "another", 0);
+
+    assert_eq!(said_checks(&opened), said(&[]));
+    assert_eq!(of_another.checks, None);
+}
+
+#[test]
+fn a_push_is_reported_when_the_checks_cant_be_read_and_the_old_ones_go() {
+    let site = Site::new();
+    site.gives_checks(Some(&["SUCCESS"]));
+    let opened = site.open_at(0, 1);
+    site.gives_checks(None);
+    site.push_another(2);
+
+    site.check(&opened, 2 * MINUTE);
+
+    let pushes = pushes_of(&opened);
+    assert_eq!((pushes.new, pushes.why), (pushed(Some(1), false), None));
+    assert_eq!(pushes.checks, None);
+    assert!(pushes.checks_why.is_some());
+    assert_eq!(waits(&opened), Some(2));
+}
+
+#[test]
+fn a_check_that_fails_keeps_the_checks_with_the_time_they_were_read() {
+    let site = Site::new();
+    site.gives_checks(Some(&["SUCCESS"]));
+    let opened = site.open_at(7, 1);
+    fs::write(site.folder.path().join("contoso/site/1.json"), "{").unwrap();
+
+    site.check(&opened, 2 * MINUTE + 7);
+
+    let pushes = pushes_of(&opened);
+    assert_eq!((pushes.asked, pushes.answered), (2 * MINUTE + 7, Some(7)));
+    assert_eq!(said_checks(&opened), said(&["passed"]));
+}
+
+#[test]
+fn a_check_stopped_before_the_checks_answer_keeps_the_push_and_drops_the_old_checks() {
+    let site = Site::new();
+    site.gives_checks(Some(&["SUCCESS"]));
+    let opened = site.open_at(0, 1);
+    site.push_another(2);
+    let pushes_file = opened.record.folder.with_file_name("pushes.json");
+    let mut left = String::new();
+    let asks = Asks::WhenDue;
+    site.ask(
+        &opened,
+        asks,
+        2 * MINUTE,
+        || {},
+        || {
+            left = fs::read_to_string(&pushes_file).unwrap();
+        },
+    );
+    fs::write(&pushes_file, left).unwrap();
+    let head = diff_of(&opened).snapshot;
+    let at = |now| pushes(&opened.record.folder, &head, now);
+
+    let running = at(3 * MINUTE - 1);
+    let stopped = at(3 * MINUTE);
+
+    assert_eq!(running.new, pushed(Some(1), false));
+    assert!(running.checks.is_some());
+    assert_eq!((stopped.checks, stopped.why), (None, None));
+    let late = Some("GitHub didn't answer in time");
+    assert_eq!(stopped.checks_why.as_deref(), late);
+}
+
+#[test]
+fn a_pull_request_removed_while_its_checks_are_read_is_not_written_again() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    let kept = opened.record.folder.parent().unwrap();
+    let remove = || fs::remove_dir_all(kept).unwrap();
+
+    site.ask(&opened, Asks::WhenDue, 2 * MINUTE, || {}, remove);
+
+    assert!(!kept.exists());
+    assert!(!site.refresh(&opened, 9 * MINUTE));
+    assert!(!kept.exists());
+}
+
+#[test]
+fn a_refresh_asks_at_once_unless_an_answer_is_under_ten_seconds_old() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+
+    assert!(!site.refresh(&opened, 9_999));
+    assert!(site.refresh(&opened, 10_000));
+    assert!(!site.refresh(&opened, 19_999));
+    assert_eq!(pushes_of(&opened).next, Some(10_000 + 2 * MINUTE));
+}
+
+#[test]
+fn a_refresh_works_once_it_is_over_and_starts_the_checks_again_only_if_it_reopened() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    let answer = site.folder.path().join("contoso/site/1.json");
+    site.says(|it| it["state"] = json!("closed"));
+    site.check(&opened, 2 * MINUTE);
+    site.gives_checks(Some(&["FAILURE"]));
+
+    assert!(site.refresh(&opened, 3 * MINUTE));
+    let closed = (pushes_of(&opened).next, said_checks(&opened));
+    fs::write(&answer, "{").unwrap();
+    assert!(site.refresh(&opened, 4 * MINUTE));
+    let failed = pushes_of(&opened).next;
+    site.says(|_| {});
+    assert!(site.refresh(&opened, 5 * MINUTE));
+
+    assert_eq!(closed, (None, said(&["failed"])));
+    assert_eq!(failed, None);
+    assert_eq!(pushes_of(&opened).over, None);
+    assert_eq!(waits(&opened), Some(2));
+}
+
+#[test]
+fn a_refresh_that_fails_waits_as_after_a_first_failure() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    fs::write(site.folder.path().join("contoso/site/1.json"), "{").unwrap();
+    for now in [2, 6, 14] {
+        assert!(site.check(&opened, now * MINUTE));
+    }
+    let long = waits(&opened);
+
+    // A failure is no answer, so the next press asks again at once.
+    assert!(site.refresh(&opened, 15 * MINUTE));
+    assert!(site.refresh(&opened, 15 * MINUTE + 1));
+
+    assert_eq!((long, waits(&opened)), (Some(16), Some(4)));
+}
+
+#[test]
+fn what_an_earlier_heelr_kept_still_counts_a_push_and_gets_its_checks() {
+    let site = Site::new();
+    site.gives_checks(Some(&["SUCCESS"]));
+    let opened = site.open_at(0, 1);
+    let file = opened.record.folder.with_file_name("pushes.json");
+    let mut old: serde_json::Value = state::read_record(&file).unwrap().unwrap();
+    for field in ["answered", "checks", "checks_why", "checks_unanswered"] {
+        old.as_object_mut().unwrap().remove(field).unwrap();
+    }
+    fs::write(&file, old.to_string()).unwrap();
+    let before = pushes_of(&opened);
+    site.push_another(2);
+
+    site.check(&opened, 2 * MINUTE);
+
+    assert_eq!((before.checks, before.checks_why), (None, None));
+    assert_eq!(pushes_of(&opened).new, pushed(Some(1), false));
+    assert_eq!(said_checks(&opened), said(&["passed"]));
 }

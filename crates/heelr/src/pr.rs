@@ -29,7 +29,7 @@ mod pushes;
 mod remove;
 
 pub(crate) use pushes::pushes;
-pub use pushes::{Checked, Pushed, Pushes};
+pub use pushes::{Asks, Check, Checked, Checks, Pushed, Pushes};
 pub use remove::{Removal, remove};
 
 /// The version of the JSON that `heelr pr` prints.
@@ -351,22 +351,27 @@ pub fn review(hc: &impl Hc, folder: Option<&Path>, text: &str, now: u64) -> anyh
     })
 }
 
-/// Asks GitHub whether the pull request whose checkout `folder` is in was pushed to, unless it
-/// was asked too recently by `clock`, or the pull request is over. The review's diff has the answer.
+/// Asks GitHub whether the pull request whose checkout `folder` is in was pushed to, and how its
+/// checks stand, when `asks` may by `clock`. The review's diff has the answer.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NoReview`] when `folder` is in no pull request's checkout, and
 /// [`Error::State`] when its files can't be read or written. What GitHub refuses isn't an error.
-pub fn pushed(folder: &Path, clock: impl FnOnce() -> u64) -> anyhow::Result<Checked> {
+pub fn pushed(folder: &Path, asks: Asks, clock: impl Fn() -> u64) -> anyhow::Result<Checked> {
     let Some(kept) = kept_of(folder)? else {
         let worktree = folder.display().to_string();
         return Err(Error::NoReview { worktree }.into());
     };
     let provider = Provider::from_env(|name| env::var_os(name));
-    pushes::check(&kept, pushes::wait(&provider), clock, |link| {
-        provider.pull_request(link)
-    })
+    pushes::check(
+        &kept,
+        pushes::wait(&provider),
+        asks,
+        clock,
+        |link| provider.pull_request(link),
+        |link, commit| provider.checks(link, commit),
+    )
 }
 
 /// A new key that starts with `prefix`. It's random, so a path names nothing of the work.
@@ -507,7 +512,9 @@ fn open(
         review::start_pull(&state, SPACE_ID, &folder, base, head.clone(), now)?;
     // An earlier round keeps the one that was read last before this round opened.
     state::write_whole(&description_file(&kept, round), &said.description)?;
-    pushes::opened(&kept, provider, &said, head, now)?;
+    // A pull request opens without its checks when they can't be read.
+    let checks = provider.checks(link, &head);
+    pushes::opened(&kept, provider, &said, head, checks, now)?;
     Ok(Opened {
         schema: SCHEMA,
         round,

@@ -247,12 +247,16 @@ fn make_due(folder: &Path) {
 }
 
 #[test]
-fn a_check_makes_one_get_request_however_many_ask_at_once() {
+fn a_check_makes_two_requests_however_many_ask_at_once() {
     let (home, folder) = opened();
     let answer = home.path().join("github/contoso/site/1.json");
     let bin = gh(
         home.path(),
-        &format!("sleep 0.3; cat '{}'", answer.display()),
+        &format!(
+            "case \"$*\" in *graphql*) echo 'gh: Something went wrong' >&2; exit 1;; esac
+            sleep 0.3; cat '{}'",
+            answer.display()
+        ),
     );
     let check = || pushed(home.path(), &folder, &bin);
     let asked = |output: &Output| -> bool {
@@ -280,10 +284,37 @@ fn a_check_makes_one_get_request_however_many_ask_at_once() {
     assert!(!asked(&early));
     assert_eq!(all.iter().filter(|it| asked(it)).count(), 1);
     assert!(!asked(&late));
-    assert_eq!(
-        fs::read_to_string(home.path().join("calls")).unwrap(),
-        "api --method GET --hostname github.com repos/contoso/site/pulls/1\n"
-    );
+    let calls = fs::read_to_string(home.path().join("calls")).unwrap();
+    let (first, second) = calls.split_once('\n').unwrap();
+    let get = "api --hostname github.com --method GET repos/contoso/site/pulls/1";
+    assert_eq!(first, get);
+    let post = "api --hostname github.com graphql --method POST -f query=query(";
+    assert!(second.starts_with(post), "{second}");
+    let diff = json(home.path(), &folder, &["review", "diff"]);
+    let commit = diff["snapshot"].as_str().unwrap();
+    let named = format!("}} -f owner=contoso -f name=site -f commit={commit}\n");
+    assert!(second.ends_with(&named), "{second}");
+    let why = "GitHub gave none: gh: Something went wrong";
+    assert_eq!(diff["pushes"]["checks_why"], why);
+    assert_eq!(calls.matches("api --hostname").count(), 2);
+}
+
+#[test]
+fn a_refresh_asks_before_a_check_is_due() {
+    let (home, folder) = opened();
+    let bin = gh(home.path(), "exit 1");
+    let file = folder.with_file_name("pushes.json");
+    let mut kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    kept["answered"] = json!(0);
+    fs::write(&file, kept.to_string()).unwrap();
+
+    let due = pushed(home.path(), &folder, &bin).output().unwrap();
+    let mut refresh = pushed(home.path(), &folder, &bin);
+    let now = refresh.arg("--now").output().unwrap();
+
+    let asked = |output: Output| serde_json::from_slice::<Value>(&output.stdout).unwrap();
+    assert_eq!(asked(due)["asked"], false);
+    assert_eq!(asked(now)["asked"], true);
 }
 
 #[test]
@@ -310,7 +341,7 @@ fn a_check_is_refused_in_an_agents_terminal_and_asks_nothing() {
     let folder = PathBuf::from(opened["folder"].as_str().unwrap());
     make_due(&folder);
 
-    for role in ["drover", "worker"] {
+    for (role, more) in [("drover", &[][..]), ("worker", &[]), ("drover", &["--now"])] {
         let agent = herd.terminal(&[("herdr.space", SPACE), ("heelr.role", role)]);
         let output = herd
             .command(HEELR)
@@ -318,6 +349,7 @@ fn a_check_is_refused_in_an_agents_terminal_and_asks_nothing() {
             .env("REAVR_FAKE", home.join("github"))
             .env("HC_TERMINAL_ID", &agent)
             .args(["pr", "pushed", "--folder", folder.to_str().unwrap()])
+            .args(more)
             .output()
             .unwrap();
 

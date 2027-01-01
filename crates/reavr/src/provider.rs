@@ -3,13 +3,17 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use std::{io, thread};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::Repr;
-use crate::{Error, Link};
+use crate::{Checks, Error, Link, checks};
 
 /// The variable that names the `fake` provider's folder, and uses it in place of `gh`.
 pub const FAKE_VARIABLE: &str = "REAVR_FAKE";
@@ -20,9 +24,13 @@ pub enum Provider {
     /// GitHub, through `gh`.
     Gh,
     /// A folder with `<owner>/<repository>/<number>.json`, GitHub's answer, and the bare
-    /// repository `<owner>/<repository>.git`.
+    /// repository `<owner>/<repository>.git`. The checks of a commit are GitHub's answer in
+    /// `<owner>/<repository>/checks/<commit>.json`, and one with no such file has none.
     Fake(PathBuf),
 }
+
+/// How long `gh` may take to answer. Heelr's check for a push makes two requests within a minute.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(25);
 
 /// The most characters of a description that are kept, which is the most GitHub takes.
 const DESCRIPTION_MOST: usize = 65_536;
@@ -114,7 +122,7 @@ const fn is_unseen(c: char) -> bool {
 
 /// `text` as one line that a terminal and a pane show as it reads: no control character,
 /// and none that's unseen or turns the text around it.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let shown: String = text
         .chars()
         .map(|c| match c {
@@ -210,22 +218,94 @@ impl Provider {
             let pull = format!("{repository}#{number}");
             return Ok(fs::read(file).map_err(|source| Repr::Fake(pull, source))?);
         }
-        let output = Command::new("gh")
-            .args(["api", "--method", "GET", "--hostname", "github.com"])
-            .arg(format!("repos/{repository}/pulls/{number}"))
-            .env("NO_COLOR", "1")
-            // The engineer didn't run this, so `gh` sends GitHub no usage data for it.
-            .env("GH_TELEMETRY", "false")
-            .env_remove("CLICOLOR_FORCE")
-            .env_remove("GH_FORCE_TTY")
-            .output()
-            .map_err(|source| Repr::NotStarted { source })?;
-        if !output.status.success() {
-            let why = plain(&String::from_utf8_lossy(&output.stderr));
-            return Err(refusal(why).into());
-        }
-        Ok(output.stdout)
+        let asked = [
+            "--method",
+            "GET",
+            &format!("repos/{repository}/pulls/{number}"),
+        ];
+        Ok(ask_gh(&asked, refusal)?)
     }
+
+    /// How the checks of `commit` stand, in the repository of the pull request `link` names.
+    ///
+    /// # Errors
+    ///
+    /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Refused` when
+    /// GitHub gives no checks, `Private` for a repository that isn't public, and `Answer` for an
+    /// answer that can't be used.
+    pub fn checks(&self, link: &Link, commit: &str) -> Result<Checks, Error> {
+        let (owner, name) = link.parts();
+        let answer = if let Self::Fake(folder) = self {
+            let kept = folder.join(owner).join(name).join("checks");
+            match fs::read(kept.join(format!("{commit}.json"))) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Ok(Checks::default());
+                }
+                read => read.map_err(|source| Repr::Fake(link.repository(), source))?,
+            }
+        } else {
+            let query = format!("query={}", checks::QUERY);
+            let (owner, name) = (format!("owner={owner}"), format!("name={name}"));
+            let commit = format!("commit={commit}");
+            // `-f` sends each value as text, so none is read as a file or a number.
+            let asked = ["graphql", "--method", "POST", "-f", &query, "-f", &owner];
+            let asked = [&asked[..], &["-f", &name, "-f", &commit]].concat();
+            ask_gh(&asked, |why| Repr::NoChecks { why })?
+        };
+        checks::read(link.repository(), &answer)
+    }
+}
+
+/// What `gh api` prints for `asked`, or what `refused` makes of its error.
+fn ask_gh(asked: &[&str], refused: impl FnOnce(String) -> Repr) -> Result<Vec<u8>, Repr> {
+    let mut gh = Command::new("gh");
+    gh.args(["api", "--hostname", "github.com"])
+        .args(asked)
+        .env("NO_COLOR", "1")
+        // The engineer didn't run this, so `gh` sends GitHub no usage data for it.
+        .env("GH_TELEMETRY", "false")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("GH_FORCE_TTY");
+    let output = output_within(&mut gh, ANSWERS_WITHIN)
+        .map_err(|source| Repr::NotStarted { source })?
+        .ok_or(Repr::Late)?;
+    if !output.status.success() {
+        return Err(refused(plain(&String::from_utf8_lossy(&output.stderr))));
+    }
+    Ok(output.stdout)
+}
+
+/// What `command` prints, or `None` when it took longer than `limit` and was ended.
+fn output_within(command: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
+    let started = Instant::now();
+    let pipes = command.stdin(Stdio::null()).stdout(Stdio::piped());
+    let mut child = pipes.stderr(Stdio::piped()).spawn()?;
+    // Both pipes are read at once, because a program stops while one is full.
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let mut text = Vec::new();
+            let read = pipe.map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut text));
+            let _ = sender.send(read.map(|_| text));
+        });
+        receiver
+    };
+    let stdout = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
+    let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
+    let text = |from: mpsc::Receiver<io::Result<Vec<u8>>>| {
+        let left = limit.saturating_sub(started.elapsed());
+        from.recv_timeout(left).ok().transpose()
+    };
+    let (Some(stdout), Some(stderr)) = (text(stdout)?, text(stderr)?) else {
+        let _ = child.kill();
+        child.wait()?;
+        return Ok(None);
+    };
+    Ok(Some(Output {
+        status: child.wait()?,
+        stdout,
+        stderr,
+    }))
 }
 
 /// Why `gh` gave no pull request, from what it printed. It ends GitHub's message with the status:
@@ -530,6 +610,44 @@ mod tests {
             "can't read pull request contoso/site#1 from the stand-in for GitHub that `REAVR_FAKE` names"
         );
         assert!(std::error::Error::source(&unread).is_some());
+    }
+
+    #[test]
+    fn checks_says_when_the_stand_ins_answer_cant_be_read_and_gives_none_without_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let fake = Provider::Fake(folder.path().into());
+        let kept = folder.path().join("contoso/site/checks");
+        fs::create_dir_all(&kept).unwrap();
+        fs::write(kept.join("b.json"), "{").unwrap();
+
+        let none = fake.checks(&link(), "a").unwrap();
+        let unread = fake.checks(&link(), "b").unwrap_err();
+
+        assert_eq!(none, Checks::default());
+        assert_eq!(unread.kind(), ErrorKind::Answer);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_within_ends_a_program_that_is_late_and_reads_one_that_prints_a_lot() {
+        let sh = |script: &str, limit| {
+            let mut command = Command::new("sh");
+            output_within(command.args(["-c", script]), limit).unwrap()
+        };
+        let started = Instant::now();
+
+        let late = sh("exec sleep 20", Duration::from_millis(50));
+        let took = started.elapsed();
+        let long = "head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero; exit 3";
+        let printed = sh(long, Duration::from_secs(20)).unwrap();
+
+        assert!(late.is_none());
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        let sizes = (printed.stdout.len(), printed.stderr.len());
+        assert_eq!(
+            (sizes, printed.status.code()),
+            ((300_000, 300_000), Some(3))
+        );
     }
 
     #[test]

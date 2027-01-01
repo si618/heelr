@@ -26,9 +26,14 @@ pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> 
             let removal = pr::remove(folder.as_deref(), &pull, yes)?;
             Ok(render(&removal, json, pr::Removal::to_text))
         }
-        PrCommand::Pushed { folder } => {
+        PrCommand::Pushed { folder, now } => {
             roles::check(hc, roles::Command::PrPushed, None)?;
-            let checked = pr::pushed(&folder, run::now)?;
+            let asks = if now {
+                pr::Asks::AtOnce
+            } else {
+                pr::Asks::WhenDue
+            };
+            let checked = pr::pushed(&folder, asks, run::now)?;
             Ok(render(&checked, true, |_| String::new()))
         }
         PrCommand::Which { pull, folder } => {
