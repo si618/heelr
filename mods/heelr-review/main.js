@@ -828,7 +828,7 @@ export default class HeelrReview extends View {
       const args = pushedArgs(folder);
       const { result } = await this.heelr(where, args, CHECK_MS);
       const failed = checkError(result, Date.now());
-      if (failed?.why !== this.checkFailed?.why) cx.notify();
+      if (failed !== this.checkFailed) cx.notify();
       this.checkFailed = failed;
       this.checking = false;
       this.refresh(cx, true);
