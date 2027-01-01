@@ -3,9 +3,10 @@
 //! while its work is read. [`worktree`] makes a run's worktree.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write as _;
+use std::io::{self, BufReader, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{ChildStdout, Command, Output, Stdio};
+use std::thread;
 
 use serde::{Deserialize, Serialize};
 
@@ -100,18 +101,9 @@ fn run_with(folder: &Path, args: &[&str], variables: &[(&str, &str)]) -> anyhow:
 }
 
 /// [`git`] that reads `input` on its standard input.
-fn git_fed(
-    folder: &Path,
-    args: &[&str],
-    index: Option<&Path>,
-    input: &[u8],
-) -> anyhow::Result<String> {
+fn git_fed(folder: &Path, args: &[&str], index: &Path, input: &[u8]) -> anyhow::Result<String> {
     let not_started = |source| Error::GitNotStarted { source };
-    let mut command = command(folder, args);
-    if let Some(index) = index {
-        use_index(&mut command, index);
-    }
-    let mut child = command
+    let mut child = use_index(&mut command(folder, args), index)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -122,6 +114,28 @@ fn git_fed(
         let _ = stdin.write_all(input);
     }
     printed(folder, args, child.wait_with_output().map_err(not_started)?)
+}
+
+/// What `read` makes of what `git <args>` prints in `folder`, as git prints it.
+fn git_read<T>(
+    folder: &Path,
+    args: &[&str],
+    read: impl FnOnce(BufReader<ChildStdout>) -> io::Result<T>,
+) -> anyhow::Result<T> {
+    let not_started = |source| Error::GitNotStarted { source };
+    let mut command = command(folder, args);
+    let piped = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = piped.spawn().map_err(not_started)?;
+    let stdout = child.stdout.take().expect("stdout should be piped");
+    let (read, output) = thread::scope(|scope| {
+        // It reads the errors, so git never waits for room to print one.
+        let output = scope.spawn(|| child.wait_with_output());
+        // `read` drops its end, so a git it leaves early ends too.
+        (read(BufReader::new(stdout)), output.join())
+    });
+    let output = output.expect("the wait should not panic");
+    printed_bytes(folder, args, output.map_err(not_started)?)?;
+    Ok(read?)
 }
 
 fn printed(folder: &Path, args: &[&str], output: Output) -> anyhow::Result<String> {
@@ -467,7 +481,7 @@ fn add_found(root: &Path, index: &Path, found: &held_back::Found) -> anyhow::Res
     // The paths go through standard input, because Windows limits a command's length. Each is
     // a name and no pattern, and `--remove` passes over one that's gone since.
     let args = ["update-index", "--add", "--remove", "-z", "--stdin"];
-    git_fed(root, &args, Some(index), &found.new)?;
+    git_fed(root, &args, index, &found.new)?;
     Ok(())
 }
 

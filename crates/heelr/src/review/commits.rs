@@ -148,7 +148,7 @@ pub(crate) fn list(
         .iter()
         .flat_map(|(_, ids)| ids.iter().map(String::as_str))
         .collect();
-    let messages = commits::messages(root, &ids)?;
+    let messages = commits::messages(root, &ids, MESSAGE_MOST)?;
     let mut left = MESSAGES_MOST;
     for (commits, ids) in wanted {
         for id in ids {
