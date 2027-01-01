@@ -670,12 +670,12 @@ export default class HeelrReview extends View {
     /** @type {ScrollHandle} */
     this.front = ScrollHandle.new();
     this.fronted = false;
-    this.describedTall = 0;
+    this.above = { open: false, tall: 0 };
     // What the overview last scrolled to, and when: a long description grows for a few frames.
     /** @type {{ row: number, at: "top" | "center", from?: number, when: number } | null} */
     this.frontAt = null;
     // The row that holds your place on the overview while the list or the brief shows or hides.
-    /** @type {{ keys: string[], row: number, from?: number, share?: number, when: number } | null} */
+    /** @type {{ was: Line[], row: number, from?: number, share?: number, when: number } | null} */
     this.held = null;
     /** @type {{ from: string, shown: ReturnType<typeof descriptionOf> } | null} */
     this.described = null;
@@ -1177,7 +1177,7 @@ export default class HeelrReview extends View {
     this.picked = path;
     this.general = path === null;
     this.at = null;
-    this.held = null;
+    this.held = this.frontAt = null;
     this.reveal = { row: 0, at: "top" };
     this.lay(cx);
     cx.notify();
@@ -1223,15 +1223,10 @@ export default class HeelrReview extends View {
 
   // Keeps the comments that are on the overview's screen where they are, as its height changes.
   hold() {
-    const place =
-      this.fronted && this.describedTall
-        ? frontPlace(this.heights, this.describedTall, this.frontOn())
-        : null;
-    this.held = place && {
-      keys: this.rows.map(({ key }) => key),
-      ...place,
-      when: Date.now(),
-    };
+    if (!this.describedTall) return;
+    const place = frontPlace(this.heights, this.describedTall, this.frontOn());
+    this.frontAt = null;
+    this.held = place && { was: this.rows, ...place, when: Date.now() };
   }
 
   /**
@@ -1889,7 +1884,10 @@ export default class HeelrReview extends View {
    */
   tellRead(cx) {
     const where = target(props(), spaces());
-    if (this.fronted && this.describedTall && !this.sending) {
+    // A page that's still to scroll shows other rows for a frame or two.
+    const when = (this.frontAt ?? this.held)?.when ?? 0;
+    const still = !this.reveal && Date.now() - when >= SETTLES_MS;
+    if (still && this.describedTall && !this.sending) {
       const on = frontRowsOn(this.heights, this.describedTall, this.frontOn());
       // The diff might be newer than the rows, because a tab that isn't shown draws nothing.
       for (const [id, answer] of answersOn(this.rows.slice(...on), this.told)) {
@@ -4142,7 +4140,7 @@ export default class HeelrReview extends View {
     // Another width gives the overview's rows other heights, over a few frames.
     const { held } = this;
     if (held && front && Date.now() - held.when < SETTLES_MS) {
-      this.reveal = heldRow(held, rows, this.describedTall ?? 0) ?? this.reveal;
+      this.reveal = heldRow(held, rows, this.describedTall) ?? this.reveal;
     }
     // A held file has no such row until its rows arrive, so the choice is kept for then.
     if (!awaits) this.want = null;
@@ -4175,7 +4173,7 @@ export default class HeelrReview extends View {
     // row the list didn't have when the click came.
     this.fronted = front !== null;
     if (!this.fronted) {
-      this.describedTall = 0;
+      this.above = { open: false, tall: 0 };
       this.frontAt = null;
     }
     const waits = this.fronted && this.describedTall === 0;
@@ -4602,7 +4600,7 @@ export default class HeelrReview extends View {
           .border_b(open ? 1 : 0)
           .border_color(t.border)
           .on_size_change((box, cx) => {
-            this.describedTall = box.height / zoomOf();
+            this.above = { open, tall: box.height / zoomOf() };
             if (this.frontAt && Date.now() - this.frontAt.when < SETTLES_MS)
               this.reveal ??= this.frontAt;
             cx.notify();
@@ -4659,6 +4657,11 @@ export default class HeelrReview extends View {
     if (where && failed) this.readBrief(where, cx, true);
   }
 
+  // How high the text over the comments is, or 0 until the app has laid it out as it shows now.
+  get describedTall() {
+    return this.above?.open === this.showsAbove() ? this.above.tall : 0;
+  }
+
   // Whether the text over the comments shows: always in a preview.
   showsAbove() {
     return this.preview !== null || this.textOpen === true;
@@ -4667,8 +4670,6 @@ export default class HeelrReview extends View {
   // Forgets the page a preview left, and lets go of a document's scroll position there.
   endPreview() {
     this.preview?.reading?.scroll.release();
-    // The page waits for its new height before it scrolls.
-    if (this.preview && !this.textOpen) this.describedTall = 0;
     this.preview = null;
   }
 
@@ -4690,9 +4691,8 @@ export default class HeelrReview extends View {
     }
     this.hold();
     // At the top, or inside the brief, no comment holds the place.
-    const share = this.frontOn().offset / (this.describedTall || 1);
-    const keys = this.rows.map(({ key }) => key);
-    const inText = { keys, row: 0, share, when: 0 };
+    const share = this.frontOn().offset / (this.describedTall || Infinity);
+    const inText = { was: this.rows, row: 0, share, when: 0 };
     const held = this.fronted ? (this.held ?? inText) : null;
     this.reading = null;
     this.retryBrief(cx);
@@ -4707,7 +4707,6 @@ export default class HeelrReview extends View {
   toggleAbove(cx) {
     if (!this.fronted) return;
     this.hold();
-    this.frontAt = null;
     if (!this.held) this.reveal = { row: 0, at: "top" };
     this.linked = null;
     this.textOpen = !this.showsAbove();

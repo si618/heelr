@@ -4735,14 +4735,16 @@ export function frontPlace(heights, above, { offset, viewport }) {
 /**
  * The row to show, and how far down the screen, to go back to a held place: the row it was at, or
  * the nearest left under it, or above. A place in the text over the rows is a `share` of its height.
- * @param {{ keys: string[], row: number, from?: number, share?: number }} held
+ * @param {{ was: { key: string }[], row: number, from?: number, share?: number }} held
  * @param {{ key: string }[]} rows
  * @param {number} above As [`frontRowAt`] has it.
  */
-export function heldRow({ keys, row, from, share = 0 }, rows, above) {
+export function heldRow({ was, row, from, share = 0 }, rows, above) {
   const all = rows.map(({ key }) => key);
-  const near = [...keys.slice(row), ...keys.slice(0, row).reverse()];
-  const back = all.indexOf(near.find((key) => all.includes(key)) ?? "");
+  const near = [...was.slice(row), ...was.slice(0, row).reverse()];
+  const back = all.indexOf(
+    near.find(({ key }) => all.includes(key))?.key ?? "",
+  );
   const at = /** @type {const} */ ("center");
   return back < 0 ? null : { row: back, at, from: from ?? above * (1 - share) };
 }

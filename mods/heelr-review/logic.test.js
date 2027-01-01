@@ -1658,10 +1658,10 @@ test("answersOn is the answers its rows were drawn with that aren't told yet", (
 });
 
 test("heldRow is the row a place was at, else the nearest left under it, then above", () => {
-  const keys = ["a", "b", "c", "d"];
+  const was = ["a", "b", "c", "d"].map((key) => ({ key }));
   const back = (/** @type {string[]} */ ...left) =>
     heldRow(
-      { keys, row: 2, from: 80 },
+      { was, row: 2, from: 80 },
       left.map((key) => ({ key })),
       300,
     );
@@ -1678,7 +1678,8 @@ test("heldRow is the row a place was at, else the nearest left under it, then ab
 
 test("heldRow keeps the share of the text that was above the screen, at any height", () => {
   const from = (/** @type {number} */ share, /** @type {number} */ above) =>
-    heldRow({ keys: ["a"], row: 0, share }, [{ key: "a" }], above)?.from;
+    heldRow({ was: [{ key: "a" }], row: 0, share }, [{ key: "a" }], above)
+      ?.from;
 
   assert.deepEqual(
     [from(0, 400), from(0.25, 400), from(0.25, 800)],
