@@ -210,6 +210,66 @@ fn a_drover_records_no_decision_in_a_pull_requests_review() {
     }
 }
 
+/// A clone under `home` of a fork of `contoso/site`, whose `upstream` has a password in it.
+fn fork(home: &Path) -> PathBuf {
+    let clone = home.join("clone");
+    fs::create_dir(&clone).unwrap();
+    let upstream = "https://ada:s3cret!@github.com/contoso/site";
+    for args in [
+        &["init", "--quiet"][..],
+        &["remote", "add", "origin", "git@github.com:ada/site.git"],
+        &["remote", "add", "upstream", upstream],
+    ] {
+        let output = command(home, "git", &clone).args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+    }
+    clone
+}
+
+#[test]
+fn a_number_opens_what_its_link_does_in_a_clone() {
+    let (home, folder) = opened();
+    let clone = fork(home.path());
+
+    let by_number = json(home.path(), &clone, &["pr", "review", "1"]);
+
+    assert_eq!(by_number["folder"], folder.to_str().unwrap());
+    assert_eq!(by_number["new_round"], false);
+}
+
+#[test]
+fn a_number_is_refused_outside_a_clone() {
+    let home = TempDir::new().unwrap();
+
+    let output = heelr(home.path(), home.path(), &["pr", "review", "1"]);
+
+    let refused = String::from_utf8(output.stderr).unwrap();
+    assert!(refused.contains("<owner>/<repository>#1"), "{refused}");
+}
+
+#[test]
+fn a_number_with_a_dash_is_refused_as_an_option() {
+    let home = TempDir::new().unwrap();
+
+    let output = heelr(home.path(), home.path(), &["pr", "review", "-5"]);
+
+    let refused = String::from_utf8(output.stderr).unwrap();
+    assert!(refused.contains("unexpected argument '-5'"), "{refused}");
+}
+
+#[test]
+fn which_names_the_repository_and_not_the_password_in_its_address() {
+    let home = TempDir::new().unwrap();
+    let clone = fork(home.path());
+    let which = ["pr", "which", "--folder", clone.to_str().unwrap()];
+
+    let output = heelr(home.path(), home.path(), &which);
+
+    let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(said["repository"], "contoso/site");
+    assert!(!said.to_string().contains("ada"), "{said}");
+}
+
 /// On Linux alone, whose `/proc` gives a way into a folder that was removed. On Windows, a
 /// program's own folder can't be removed.
 #[cfg(target_os = "linux")]

@@ -14,6 +14,7 @@ import {
 import {
   closeOverlay,
   exec,
+  home,
   pickFolder,
   props,
   run,
@@ -59,8 +60,10 @@ import {
   SIGNAL_KEY,
   formKey,
   formLayout,
-  NO_LINK,
-  pullAsk,
+  parseWhich,
+  pullFolder,
+  pullHint,
+  pullNamed,
   listKey,
   lateSpace,
   madeSpace,
@@ -74,6 +77,7 @@ import {
   parsePlaybooks,
   playbookChoices,
   pullSays,
+  whichPull,
   columnWidth,
   playbookWidth,
   ABOUT_LINES,
@@ -1603,12 +1607,25 @@ function demoRows(view, t, size, live) {
   ];
 }
 
-/** @param {Menu} view */
-export function openPull(view) {
-  const placeholder = "https://github.com/contoso/site/pull/1";
+/** Asks the `heelr` on this machine, which runs the review. @param {Menu} view @param {string | null} typed */
+const askWhich = async (view, typed) =>
+  answerOf(
+    await view.heelr(whichPull(view.pullFolder, typed), ASK_MS, null),
+    parseWhich,
+  );
+
+/** @param {Menu} view @param {Context} cx */
+export function openPull(view, cx) {
+  const placeholder = "271, or https://github.com/contoso/site/pull/271";
   const link = InputState.new({ placeholder });
   view.link = link;
-  // Another link is another question, so what's said of the last one goes.
+  view.pullFolder = pullFolder(spaces(), home());
+  cx.spawn(async (cx) => {
+    const answer = await askWhich(view, null);
+    if (answer.ok === true) view.repository = answer.value.repository;
+    cx.notify();
+  });
+  // Other text is another question, so what's said of the last one goes.
   link.on("change", (_event, cx) => {
     view.pull = null;
     setShared(PULL_ASK_KEY, null);
@@ -1622,16 +1639,23 @@ export function openPull(view) {
 export function pullPage(view, t, size) {
   const input = /** @type {InputState} */ (view.link);
   const link = input.value();
-  const { busy, error, said } = pullSays(shared(PULLS_KEY), view.pull);
-  view.error = error;
-  view.said = said;
+  const { busy, ...says } = pullSays(shared(PULLS_KEY), view.pull);
+  Object.assign(view, says);
   // The signal does the work, because this dialog can close before it ends.
   const start = (/** @type {Context} */ cx) => {
     const { overlay } = props();
-    const ask = pullAsk(link);
-    view.pull = ask?.key ?? NO_LINK;
-    if (ask) setShared(PULL_ASK_KEY, { ...ask, overlay, at: Date.now() });
+    view.pull = "naming";
     cx.notify();
+    cx.spawn(async (cx) => {
+      const read = await askWhich(view, link);
+      // The text changed meanwhile, so the answer is to an older question.
+      if (view.pull !== "naming" || input.value() !== link) return;
+      const { asked, ask } = pullNamed(read, view.repository);
+      if (read.ok === true) view.repository = read.value.repository;
+      view.pull = asked;
+      if (ask) setShared(PULL_ASK_KEY, { ...ask, overlay, at: Date.now() });
+      cx.notify();
+    });
   };
   const act = busy || link.trim() === "" ? null : start;
   view.submit = act;
@@ -1641,13 +1665,21 @@ export function pullPage(view, t, size) {
     buttons: [
       ...(busy ? [view.spinner(t)] : []),
       keyed(t, "pull-close", "Close", "Esc", false, () => close()),
-      keyed(t, "pull-open", "Open", "Enter", true, act, "Paste a link first"),
+      keyed(
+        t,
+        "pull-open",
+        "Open",
+        "Enter",
+        true,
+        act,
+        "Type a number or link",
+      ),
     ],
     content: [
       card(t, [
         rowIn(t, { ...formLayout(size), stacked: true })(
           "pull-link",
-          "Link",
+          "Number or link",
           ["A public pull request on GitHub"],
           [
             boxed(t)
@@ -1660,6 +1692,7 @@ export function pullPage(view, t, size) {
               .child(
                 Input.new(input).flex_1().min_w(0).text_color(t.foreground),
               ),
+            said(t, pullHint(view.repository), "muted").w_full(),
           ],
         ),
       ])

@@ -87,6 +87,19 @@ pub struct Opened {
     pub record: Record,
 }
 
+/// What `heelr pr which` prints, for the app's dialog.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Which {
+    pub schema: u32,
+    /// The repository a number alone is in, as `owner/repository`.
+    pub repository: Option<String>,
+    /// The page of the pull request that was typed, when one was.
+    pub url: Option<String>,
+    /// Whether what was typed names no owner, so `repository` decides what it opens.
+    pub needs_repository: bool,
+}
+
 /// What `heelr pr list` prints: each pull request that was opened, the latest first.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Listed {
@@ -138,7 +151,7 @@ impl Listed {
     /// The list as the engineer reads it in a terminal.
     pub fn to_text(&self) -> String {
         if self.pulls.is_empty() {
-            return "no pull request was opened: `heelr pr review <url>` opens one".to_string();
+            return "no pull request was opened: `heelr pr review <number>` opens one".to_string();
         }
         let mut text = String::new();
         for record in &self.pulls {
@@ -245,18 +258,57 @@ fn records(root: &Path) -> anyhow::Result<Vec<Record>> {
     Ok(records)
 }
 
-/// Opens the pull request `link` names, or fetches what was pushed to it. Its repository's first
+/// The GitHub repository a number alone is in, by the remotes of the clone `folder` is in.
+fn here(folder: Option<&Path>) -> anyhow::Result<Option<String>> {
+    let remotes = folder.filter(|it| it.is_dir()).map(pull::remotes);
+    Ok(remotes.transpose()?.and_then(|remotes| pick(&remotes)))
+}
+
+/// The repository of `upstream`, because a fork's pull requests are on the one it's from, else of
+/// `origin`, else the only one the other remotes name.
+fn pick(remotes: &[(String, String)]) -> Option<String> {
+    let first = |wanted: &str| {
+        let mut named = remotes.iter().filter(|(name, _)| name == wanted);
+        named.find_map(|(_, at)| Link::repository_at(at))
+    };
+    first("upstream").or_else(|| first("origin")).or_else(|| {
+        let mut others = remotes.iter().filter_map(|(_, at)| Link::repository_at(at));
+        let one = others.next()?;
+        let same = others.all(|it| it.eq_ignore_ascii_case(&one));
+        same.then_some(one)
+    })
+}
+
+/// Says which repository a number is in for `folder`, and which pull request `typed` names. It
+/// asks GitHub nothing.
+///
+/// # Errors
+///
+/// Returns an error of [`reavr::Error`] when `typed` names no pull request, and
+/// [`Error::GitNotStarted`] when git can't start.
+pub fn which(folder: Option<&Path>, typed: Option<&str>) -> anyhow::Result<Which> {
+    let here = here(folder)?;
+    let link = typed.map(|typed| Link::read(typed, here.as_deref()));
+    Ok(Which {
+        schema: SCHEMA,
+        repository: here,
+        url: link.transpose()?.map(|link| link.url()),
+        needs_repository: typed.is_some_and(|typed| Link::read(typed, None).is_err()),
+    })
+}
+
+/// Opens the pull request `text` names, or fetches what was pushed to it. Its repository's first
 /// one starts the clone from one that `folder` or a live terminal is in, when there is one.
 ///
 /// # Errors
 ///
-/// Returns an error of [`reavr::Error`] when `link` names no public pull request, or GitHub can't
+/// Returns an error of [`reavr::Error`] when `text` names no public pull request, or GitHub can't
 /// be asked, and [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures
 /// of git and the state folder.
-pub fn review(hc: &impl Hc, folder: Option<&Path>, link: &str, now: u64) -> anyhow::Result<Opened> {
+pub fn review(hc: &impl Hc, folder: Option<&Path>, text: &str, now: u64) -> anyhow::Result<Opened> {
     let var = |name: &str| env::var_os(name);
     let reavr = root(Platform::current(), var)?;
-    let link: Link = link.parse()?;
+    let link = Link::read(text, here(folder)?.as_deref())?;
     let provider = Provider::from_env(var);
     open(&reavr, &provider, &link, now, |said, clone| {
         lend(hc, folder, said, clone)

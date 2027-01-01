@@ -42,7 +42,7 @@ export const KEYS = [
   ],
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
   ["Up / Down", "Move in an open list"],
-  ["Enter", "Pick from an open list, or open the pull request you linked"],
+  ["Enter", "Pick from an open list, or open the pull request you typed"],
   ["Esc", "Close an open list, or the dialog"],
 ];
 
@@ -123,7 +123,7 @@ export const MOD_KEYS = [
       ],
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
       ["Up / Down", "Move in an open list"],
-      ["Enter", "Pick from an open list, or open the pull request you linked"],
+      ["Enter", "Pick from an open list, or open the pull request you typed"],
       ["Esc", "Close an open list, or the dialog"],
     ],
   },
@@ -168,37 +168,81 @@ export function keySections(pull) {
 export const PULL_ASK_KEY = "heelr-pull";
 export const PULLS_KEY = "heelr-pulls";
 
-// Every link that `heelr` takes, and some that it refuses. `\s` leaves out `\x85`, which it trims.
-const PULL_LINK =
-  /^[\s\x85]*(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/0*(\d+))(?:[/?#]|[\s\x85]*$)/;
-
 /**
- * The pull request's link in what's typed, without what follows its number, and a key that's
- * the same however it's typed. Null when it holds none, so nothing else typed is shared.
- * @param {string} typed
+ * The folder whose repository a typed number is in: the shown space's, or null for a space on
+ * another machine, because `heelr pr review` runs on this one.
+ * @param {{ folder: string, machine: string | null, active: boolean }[]} spaces
+ * @param {string} home The home folder, where a space with an empty folder is.
  */
-export function pullAsk(typed) {
-  const at = PULL_LINK.exec(typed);
-  return at && { link: at[1], key: `${at[2]}#${at[3]}`.toLowerCase() };
+export function pullFolder(spaces, home) {
+  const shown = spaces.find((space) => space.active);
+  return shown && shown.machine === null ? shown.folder || home : null;
 }
 
-/** What stands for the key of text that holds no pull request's link. */
-export const NO_LINK = "";
+/** The command that says what `typed` names, and where a number is. @param {string | null} folder @param {string | null} typed */
+export const whichPull = (folder, typed) => [
+  "pr",
+  "which",
+  ...(folder === null ? [] : [`--folder=${folder}`]),
+  ...(typed === null ? [] : ["--", typed]),
+];
 
 /**
- * What the dialog says of the link it asked for: that heelr reads it, or why it failed.
- * `NO_LINK` was never asked for.
+ * Reads the output of `heelr pr which`.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: import("../types/heelr.d.ts").Which } | { ok: false, error: string }}
+ */
+export function parseWhich(stdout) {
+  try {
+    const value = JSON.parse(stdout);
+    if (value?.schema === 1) return { ok: true, value };
+  } catch {
+    // It's told the same way as a schema this mod doesn't read.
+  }
+  return { ok: false, error: "This mod can't read what heelr printed" };
+}
+
+/** What the dialog last asked for, or why not. @typedef {null | "naming" | { key: string } | { error: string }} PullAsked */
+
+/**
+ * What the dialog last asked for once heelr has read its text, and what it shares, if anything.
+ * @param {ReturnType<typeof parseWhich>} read
+ * @param {string | null | undefined} shown The repository the line under the box named.
+ * @returns {{ asked: PullAsked, ask: { link: string, key: string } | null }}
+ */
+export function pullNamed(read, shown) {
+  if (read.ok !== true)
+    return { asked: { error: read.error.replace(/^Error: /, "") }, ask: null };
+  const { repository, needs_repository, url } = read.value;
+  if (needs_repository && repository !== shown) {
+    const error = `A number opens in ${repository}. Press Enter again to open it there`;
+    return { asked: { error }, ask: null };
+  }
+  const link = url ?? "";
+  // GitHub ignores letter case, so one pull request has one key however it's typed.
+  const key = link.toLowerCase();
+  return { asked: { key }, ask: { link, key } };
+}
+
+/** Where a number opens, or what it needs. @param {string | null | undefined} repository Undefined until heelr has said. */
+export const pullHint = (repository) =>
+  repository === undefined
+    ? " "
+    : repository === null
+      ? "A number needs a space in a clone of a GitHub repository. A link works anywhere"
+      : `271 or #271 opens it in ${repository}`;
+
+/**
+ * What the dialog says of what it asked for: that heelr reads it, or why it failed.
  * @param {any} states What `PULLS_KEY` holds.
- * @param {string | null} key
+ * @param {PullAsked} asked
  * @returns {{ busy: boolean, error: string | null, said: string[] }}
  */
-export function pullSays(states, key) {
-  const state =
-    key === NO_LINK
-      ? "That isn't a link to a GitHub pull request. One looks like https://github.com/contoso/site/pull/1"
-      : key === null
-        ? undefined
-        : states?.[key];
+export function pullSays(states, asked) {
+  if (asked === null || asked === "naming")
+    return { busy: asked !== null, error: null, said: [] };
+  if ("error" in asked) return { busy: false, error: asked.error, said: [] };
+  const state = states?.[asked.key];
   const busy = state === null;
   return {
     busy,

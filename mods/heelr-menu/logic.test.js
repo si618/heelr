@@ -5,8 +5,11 @@ import { test } from "node:test";
 import {
   PULLS_KEY,
   PULL_ASK_KEY,
-  NO_LINK,
-  pullAsk,
+  parseWhich,
+  pullFolder,
+  pullHint,
+  pullNamed,
+  whichPull,
   pullSays,
   CHECKING_FLOOR_MS,
   COMMANDS_SCHEMA,
@@ -2040,56 +2043,84 @@ test("a pull request's keys are names the heelr mod reads, and its dialog is mod
   assert.equal(heelr.overlay("pull").modal, true);
 });
 
-test("pullAsk is one key and no more than the link, for each way to write it", () => {
-  for (const typed of [
-    "https://github.com/Contoso/Site.js/pull/12",
-    " https://github.com/Contoso/Site.js/pull/12/files?w=1#top\n",
-    "\u0085https://github.com/Contoso/Site.js/pull/12\u0085",
-    "https://github.com/Contoso/Site.js/pull/12?token=secret words",
-  ])
-    assert.deepEqual(pullAsk(typed), {
-      link: "https://github.com/Contoso/Site.js/pull/12",
-      key: "contoso/site.js#12",
-    });
+test("pullFolder is the shown space's folder, and none for one on another machine", () => {
+  const space = { folder: "/work/site", machine: null, active: true };
+  const other = { folder: "/work/docs", machine: null, active: false };
+
+  assert.equal(pullFolder([other, space], "/home"), "/work/site");
+  assert.equal(pullFolder([{ ...space, folder: "" }], "/home"), "/home");
+  assert.equal(pullFolder([{ ...space, machine: "wsl" }], "/home"), null);
+  assert.equal(pullFolder([other], "/home"), null);
 });
 
-test("pullAsk is one key for a number with zeros before it, which heelr takes too", () => {
-  const keyOf = (number) =>
-    pullAsk(`https://github.com/contoso/site/pull/${number}`)?.key;
-
-  assert.equal(keyOf("01"), "contoso/site#1");
-  assert.equal(keyOf("1"), keyOf("01"));
-  assert.equal(keyOf("100"), "contoso/site#100");
+test("whichPull hands over the text as typed, which can't be read as an option", () => {
+  assert.deepEqual(whichPull("/work/site", "--folder=x"), [
+    "pr",
+    "which",
+    "--folder=/work/site",
+    "--",
+    "--folder=x",
+  ]);
+  assert.deepEqual(whichPull(null, null), ["pr", "which"]);
 });
 
-test("pullAsk is null for what holds no pull request's link, which the dialog then says", () => {
-  for (const typed of [
-    "",
-    "a password",
-    "github.com/contoso/site/pull/1",
-    "https://github.com/contoso/site/issues/1",
-    "https://github.com/contoso/site/pull/1 a password",
-    "a password https://github.com/contoso/site/pull/1",
-    "https://github.com/a password/site/pull/1",
-  ])
-    assert.equal(pullAsk(typed), null, typed);
+test("parseWhich reads schema 1, and says when it can't read what heelr printed", () => {
+  const value = { schema: 1, repository: "contoso/site", url: null };
 
-  const { busy, error } = pullSays({}, NO_LINK);
-  assert.equal(busy, false);
-  assert.match(error ?? "", /^That isn't a link to a GitHub pull request/);
+  assert.deepEqual(parseWhich(JSON.stringify(value)), { ok: true, value });
+  for (const printed of ["no", "null", '{"schema":2}'])
+    assert.equal(parseWhich(printed).ok, false, printed);
+});
+
+test("pullNamed is one key for each letter case, and shares nothing of text heelr refuses", () => {
+  const link = "https://github.com/Contoso/Site/pull/12";
+  const key = "https://github.com/contoso/site/pull/12";
+  const value = { repository: null, url: link, needs_repository: false };
+
+  assert.deepEqual(pullNamed({ ok: true, value }, "contoso/site"), {
+    asked: { key },
+    ask: { link, key },
+  });
+  assert.deepEqual(pullNamed({ ok: false, error: "Error: no" }, null), {
+    asked: { error: "no" },
+    ask: null,
+  });
+});
+
+test("pullNamed opens nothing when a number's repository isn't the one shown", () => {
+  const value = { repository: "b/b", url: "x", needs_repository: true };
+  const { asked, ask } = pullNamed({ ok: true, value }, "a/a");
+
+  assert.match(asked.error, /^A number opens in b\/b\. Press Enter again/);
+  assert.equal(ask, null);
+  assert.equal(pullNamed({ ok: true, value }, "b/b").ask?.link, "x");
+});
+
+test("pullHint names the repository a number opens in, or says what a number needs", () => {
+  assert.match(pullHint("contoso/site"), /^271 or #271 .* contoso\/site$/);
+  assert.match(pullHint(null), /^A number needs a space .* A link works/);
+  assert.equal(pullHint(undefined), " ");
+});
+
+test("pullSays is busy while heelr reads the text, and says why it was refused", () => {
+  const nothing = { busy: false, error: null, said: [] };
+
+  assert.deepEqual(pullSays({}, null), nothing);
+  assert.deepEqual(pullSays({}, "naming"), { ...nothing, busy: true });
+  assert.deepEqual(pullSays({}, { error: "no" }), { ...nothing, error: "no" });
 });
 
 test("pullSays tells a link that's being read from one that failed, or wasn't asked for", () => {
   const states = { a: null, b: "not found" };
 
-  assert.equal(pullSays(states, "a").busy, true);
-  assert.equal(pullSays(states, "a").said.length, 1);
-  assert.deepEqual(pullSays(states, "b"), {
+  assert.equal(pullSays(states, { key: "a" }).busy, true);
+  assert.equal(pullSays(states, { key: "a" }).said.length, 1);
+  assert.deepEqual(pullSays(states, { key: "b" }), {
     busy: false,
     error: "not found",
     said: [],
   });
-  for (const none of [pullSays(states, null), pullSays(null, "a")])
+  for (const none of [pullSays(states, null), pullSays(null, { key: "a" })])
     assert.deepEqual(none, { busy: false, error: null, said: [] });
 });
 
