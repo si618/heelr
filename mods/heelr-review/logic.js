@@ -796,6 +796,62 @@ export const footText = (notice, diff) =>
   diff?.settings_error ??
   ([diff?.held_back_note, diff?.merged_note].filter(Boolean).join(" ") || null);
 
+/** How long fetching a push may take, in ms: the longest the app lets a program run. */
+export const FETCH_MS = 600000;
+
+/** How long asking GitHub may take, in ms. */
+export const CHECK_MS = 60000;
+
+/**
+ * Whether to have `heelr` ask GitHub at `now` if the pull request was pushed to. `heelr` decides
+ * too, because another window might have asked since this diff.
+ * @param {Pick<ReviewDiff, "pushes"> | null} diff
+ * @param {number} now
+ */
+export function asksPushes(diff, now) {
+  const { next = null, asked = 0 } = diff?.pushes ?? {};
+  return next !== null && (now >= next || now < asked);
+}
+
+/**
+ * The arguments that ask GitHub about the pull request whose checkout is `folder`.
+ * @param {string} folder
+ */
+export const pushedArgs = (folder) => ["pr", "pushed", "--folder", folder];
+
+/**
+ * The arguments that fetch what was pushed, as opening the link again does.
+ * @param {string} url
+ */
+export const fetchArgs = (url) => ["pr", "review", url];
+
+/**
+ * What the line over the foot says of a push that isn't a round yet, or of a check that didn't
+ * work, and whether there's a push to show. Null when there's nothing to say.
+ * @param {Pick<ReviewDiff, "pushes">} diff
+ */
+export function pushesLine({ pushes }) {
+  if (!pushes) return null;
+  const { new: pushed, next, why } = pushes;
+  const count = pushed?.commits ?? null;
+  const says = [
+    ...(!pushed
+      ? []
+      : count !== null
+        ? [`${count} new commit${count === 1 ? "" : "s"}`]
+        : [`New commits${pushed.forced ? ", after a force-push" : ""}`]),
+    ...(why && next === null
+      ? [`Heelr no longer looks for new commits: ${why}`]
+      : // A check that fails is no news while there's a push to show.
+        why && !pushed
+        ? [`Can't look for new commits, and tries again later: ${why}`]
+        : []),
+  ];
+  return says.length === 0
+    ? null
+    : { text: says.join(" · "), shows: pushed !== null };
+}
+
 /**
  * What follows when the command a box sent has run. `same` is whether that box is still
  * open, `left` what it goes on with, and `says` what the command did. An error shows in
@@ -1834,6 +1890,7 @@ export function headline(diff) {
   const line = pull
     ? [
         `${pull.repository}#${pull.number}`,
+        ...(diff.pushes?.over ? [diff.pushes.over] : []),
         `by ${pull.author}`,
         `${pull.head} → ${pull.base}`,
         ...(pull.fork ? ["from a fork"] : []),

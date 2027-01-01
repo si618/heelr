@@ -197,6 +197,10 @@ import {
   decideArgs,
   afterSend,
   footText,
+  asksPushes,
+  fetchArgs,
+  pushedArgs,
+  pushesLine,
   undoArgs,
   finishArgs,
   lastAnswer,
@@ -7120,4 +7124,87 @@ test("a \\r at the end is dropped from a pull request's line, and shown in a fil
 test("linesShown keeps a text's lines, and a run's text as it is", () => {
   assert.equal(linesShown(pull, `a\n${RLO}b`), "a\n\ufffdb");
   assert.equal(linesShown(null, `a\n${RLO}b`), `a\n${RLO}b`);
+});
+
+/** What heelr gives of a pull request's pushes, changed by `some`. */
+const pushes = (some = {}) =>
+  pulled([changed], {
+    pushes: {
+      asked: 1000,
+      next: 5000,
+      over: null,
+      new: null,
+      why: null,
+      ...some,
+    },
+  });
+
+test("asksPushes asks once the time heelr gave has come, or the clock was set back", () => {
+  assert.equal(asksPushes(pushes(), 4999), false);
+  assert.equal(asksPushes(pushes(), 5000), true);
+  assert.equal(asksPushes(pushes(), 999), true);
+});
+
+test("asksPushes asks nothing of a run, of one that's over, or before the first diff", () => {
+  assert.equal(asksPushes(pushes({ next: null }), 9000), false);
+  assert.equal(asksPushes(diff([changed]), 9000), false);
+  assert.equal(asksPushes(null, 9000), false);
+});
+
+test("pushedArgs and fetchArgs name the folder to check and the link to open again", () => {
+  assert.deepEqual(pushedArgs("/r/pr-1/pr-1"), [
+    "pr",
+    "pushed",
+    "--folder",
+    "/r/pr-1/pr-1",
+  ]);
+  assert.deepEqual(fetchArgs(pull.url), ["pr", "review", pull.url]);
+});
+
+test("pushesLine counts new commits, and names a force-push, whose count isn't known", () => {
+  const says = (commits, forced = false) =>
+    pushesLine(pushes({ new: { commits, forced } }));
+
+  assert.deepEqual(says(3), { text: "3 new commits", shows: true });
+  assert.equal(says(1).text, "1 new commit");
+  assert.equal(says(null).text, "New commits");
+  assert.equal(says(null, true).text, "New commits, after a force-push");
+});
+
+test("pushesLine says why a check failed once, and never over a push to show", () => {
+  const why = "gh is signed out";
+  const pushed = { commits: 2, forced: false };
+
+  assert.deepEqual(pushesLine(pushes({ why })), {
+    text: "Can't look for new commits, and tries again later: gh is signed out",
+    shows: false,
+  });
+  assert.equal(pushesLine(pushes({ why, new: pushed })).text, "2 new commits");
+});
+
+test("pushesLine says why the checks stopped, beside a push to show", () => {
+  const why = "contoso/site is private";
+  const stopped = `Heelr no longer looks for new commits: ${why}`;
+  const pushed = { commits: 2, forced: false };
+
+  assert.deepEqual(pushesLine(pushes({ why, next: null })), {
+    text: stopped,
+    shows: false,
+  });
+  assert.equal(
+    pushesLine(pushes({ why, next: null, new: pushed })).text,
+    `2 new commits · ${stopped}`,
+  );
+});
+
+test("pushesLine says nothing with no news, and nothing for a run", () => {
+  assert.equal(pushesLine(pushes()), null);
+  assert.equal(pushesLine(pushes({ next: null, over: "merged" })), null);
+  assert.equal(pushesLine(diff([changed])), null);
+});
+
+test("headline says that a pull request is over, after its number", () => {
+  const { line } = headline(pushes({ over: "merged", next: null }));
+
+  assert.equal(line, "contoso/site#1 · merged · by ada · fix → main");
 });

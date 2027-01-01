@@ -157,6 +157,12 @@ import {
   roundToShow,
   stamps,
   footText,
+  asksPushes,
+  CHECK_MS,
+  FETCH_MS,
+  fetchArgs,
+  pushedArgs,
+  pushesLine,
   stretches,
   STRIP,
   suggests,
@@ -405,6 +411,8 @@ const SETTLES_MS = 1000;
 
 // What opens a pull request in the browser.
 const OPEN_PULL = "Open on GitHub";
+// What shows the commits that were pushed since.
+const SHOW_PUSH = "Show them";
 
 // The page's width until the app says what it is.
 const WIDTH = 900;
@@ -428,6 +436,9 @@ export default class HeelrReview extends View {
     // How many times this copy has asked for the diff. Only the latest answer is drawn.
     /** @type {number} */
     this.calls = 0;
+    // Whether GitHub is being asked about a push, and whether one is being fetched.
+    this.checking = false;
+    this.fetching = false;
     // The round to show. null is the latest.
     /** @type {number | null} */
     this.round = null;
@@ -790,8 +801,93 @@ export default class HeelrReview extends View {
     });
     // A window you can see keeps up, even while another program has the keyboard.
     cx.timer.every(REFRESH_MS, (cx) => {
-      if (visible()) this.refresh(cx);
+      if (!visible()) return;
+      this.refresh(cx);
+      this.checkPushes(cx);
     });
+  }
+
+  /**
+   * Has heelr ask GitHub whether the pull request was pushed to, when that's due. It runs apart
+   * from the refresh, so a slow answer holds nothing up.
+   * @param {Context} cx
+   */
+  checkPushes(cx) {
+    const where = target(props(), spaces());
+    const { folder } = where ?? {};
+    if (!where || !folder || this.checking || this.fetching) return;
+    if (!asksPushes(this.diff, Date.now())) return;
+    this.checking = true;
+    cx.spawn(async (cx) => {
+      // What it found, or why it failed, is in the next diff.
+      await this.heelr(where, pushedArgs(folder), CHECK_MS);
+      this.checking = false;
+      this.refresh(cx, true);
+    });
+  }
+
+  /**
+   * Fetches what was pushed, as opening the link again does, and shows the round it opens.
+   * @param {string} url
+   * @param {Context} cx
+   */
+  fetchPush(url, cx) {
+    const where = target(props(), spaces());
+    if (!where || this.fetching) return;
+    this.fetching = true;
+    this.notice = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const { result, failure } = await this.heelr(
+        where,
+        fetchArgs(url),
+        FETCH_MS,
+      );
+      this.fetching = false;
+      if (result?.code !== 0)
+        this.notice = result
+          ? result.stderr.trim()
+          : `couldn't run heelr: ${failure?.message ?? failure}`;
+      // The tab might show another review by now.
+      else if (JSON.stringify(where) === this.marked) this.round = null;
+      this.refresh(cx, true);
+      cx.notify();
+    });
+  }
+
+  /**
+   * The line that says the pull request was pushed to. It's at the foot, because a line over the
+   * page would move what you're reading.
+   * @param {NonNullable<ReturnType<typeof pushesLine>>} line
+   * @param {string} url
+   * @param {Theme} t
+   */
+  pushesRow({ text, shows }, url, t) {
+    return h_flex()
+      .id("review-pushes")
+      .flex_none()
+      .px(14)
+      .py(6)
+      .gap(10)
+      .items_center()
+      .border_t(1)
+      .border_color(t.border)
+      .child(
+        div()
+          .id("review-pushes-text")
+          .min_w(0)
+          .truncate()
+          .text_size(shows ? 12 : 11)
+          .text_color(shows ? t.foreground : t.muted)
+          .tooltip(text)
+          .child(text),
+      )
+      .when(shows && this.fetching, (el) => el.child(spinner(t)))
+      .when(shows && !this.fetching, (el) =>
+        el.child(
+          this.push(SHOW_PUSH, t, (_event, cx) => this.fetchPush(url, cx)),
+        ),
+      );
   }
 
   // What this copy shows, as one string: a change of it makes every earlier answer stale.
@@ -4224,6 +4320,7 @@ export default class HeelrReview extends View {
     }
     const foot = footText(this.notice, diff);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
+    const pushes = pushesLine(diff);
     const stands = headline(diff);
     const finishing = finishControl(diff);
     const { pull } = diff;
@@ -4495,6 +4592,9 @@ export default class HeelrReview extends View {
                   ),
                 ),
             ),
+        )
+        .when(pushes !== null && pull !== null, (el) =>
+          pushes && pull ? el.child(this.pushesRow(pushes, pull.url, t)) : el,
         )
         .when(foot !== null, (el) =>
           el.child(
