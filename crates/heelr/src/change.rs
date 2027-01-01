@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::finish::Destination;
-use crate::pr::{self, Pull};
+use crate::pr::{self, Pull, Pushes};
 use crate::record::Action;
 use crate::review::BaseFrom;
 use crate::threads::{Group, Thread};
@@ -101,6 +101,15 @@ impl Change {
         match self {
             Self::Run => Ok(None),
             Self::Pull => pr::description(root, n),
+        }
+    }
+
+    /// What GitHub said since of the pull request at `root`, whose latest round is at `head`. A run
+    /// has none.
+    pub(crate) fn pushes(self, root: &Path, head: &str) -> Option<Pushes> {
+        match self {
+            Self::Run => None,
+            Self::Pull => Some(pr::pushes(root, head)),
         }
     }
 

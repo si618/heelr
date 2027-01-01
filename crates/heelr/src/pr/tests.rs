@@ -12,6 +12,8 @@ use crate::git::fixture::{commit_file, repository, run as git_run};
 use crate::hc::fake::{FakeHc, terminal};
 use crate::text::is_unseen;
 
+mod checks;
+
 /// GitHub's stand-in, a folder the `fake` provider reads, with a folder where the pull
 /// request's author works, and Reavr's state folder.
 struct Site {
@@ -76,10 +78,13 @@ impl Site {
     fn says_of(&self, number: u32, change: impl FnOnce(&mut serde_json::Value)) {
         let repo = json!({"full_name": "contoso/site", "private": false, "visibility": "public"});
         let main = git::commit(&self.bare(), "main").unwrap().unwrap();
+        let pushed = format!("refs/pull/{number}/head");
+        let head = git::commit(&self.bare(), &pushed).unwrap();
         let mut answer = json!({
             "title": "Fix the header", "user": {"login": "ada"},
             "base": {"ref": "main", "sha": main, "repo": repo},
-            "head": {"ref": "fix", "sha": "b".repeat(40), "repo": repo},
+            "head": {"ref": "fix", "sha": head, "repo": repo},
+            "state": "open", "merged_at": null,
         });
         change(&mut answer);
         let folder = self.folder.path().join("contoso").join("site");
@@ -1069,8 +1074,9 @@ fn only_this_module_uses_reavr_and_reavr_uses_nothing_of_heelr() {
         .collect();
     let manifest = fs::read_to_string(heelr.join("../reavr/Cargo.toml")).unwrap();
 
-    let own = [heelr.join("src/pr.rs"), heelr.join("src/pr/tests.rs")];
-    assert!(users.iter().all(|path| own.contains(path)), "{users:?}");
-    assert!(users.contains(&own[0]));
+    let (module, folder) = (heelr.join("src/pr.rs"), heelr.join("src/pr"));
+    let is_own = |path: &PathBuf| *path == module || path.starts_with(&folder);
+    assert!(users.iter().all(is_own), "{users:?}");
+    assert!(users.contains(&module));
     assert!(!manifest.contains("heelr."), "{manifest}");
 }

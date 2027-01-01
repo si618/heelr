@@ -16,7 +16,10 @@ pub enum ErrorKind {
     Repository,
     /// `gh` can't start.
     NotStarted,
-    /// GitHub gave no pull request, or the `fake` provider's folder has none or can't be read.
+    /// The provider has no such pull request, or doesn't show it to you because it's private.
+    Gone,
+    /// GitHub gave no pull request for another reason, or the `fake` provider's folder can't be
+    /// read.
     Refused,
     /// The provider's answer isn't a pull request that Reavr can use.
     Answer,
@@ -37,6 +40,9 @@ pub(crate) enum Repr {
     },
     /// The `fake` provider's folder gave no answer for the pull request.
     Fake(String, io::Error),
+    Gone {
+        why: String,
+    },
     Refused {
         why: String,
     },
@@ -57,6 +63,8 @@ impl Error {
             Repr::Link => ErrorKind::Link,
             Repr::Repository(_) => ErrorKind::Repository,
             Repr::NotStarted { .. } => ErrorKind::NotStarted,
+            Repr::Gone { .. } => ErrorKind::Gone,
+            Repr::Fake(_, ref source) if is_missing(source) => ErrorKind::Gone,
             Repr::Refused { .. } | Repr::Fake(..) => ErrorKind::Refused,
             Repr::Answer { .. } => ErrorKind::Answer,
             Repr::Branch => ErrorKind::Branch,
@@ -97,6 +105,10 @@ impl fmt::Display for Error {
                 f,
                 "can't read pull request {pull} from the stand-in for GitHub that `REAVR_FAKE` names"
             ),
+            Repr::Gone { why } => write!(
+                f,
+                "GitHub shows no such pull request, so it's gone, or its repository is private: {why}"
+            ),
             Repr::Refused { why } => write!(f, "GitHub gave no pull request: {why}"),
             Repr::Answer { .. } => f.write_str("can't read what GitHub said of the pull request"),
             Repr::Branch => f.write_str("the pull request's base branch has a name git refuses, or one that hides text"),
@@ -117,6 +129,7 @@ impl std::error::Error for Error {
             Repr::Link
             | Repr::Repository(_)
             | Repr::Fake(..)
+            | Repr::Gone { .. }
             | Repr::Refused { .. }
             | Repr::Branch
             | Repr::Private { .. } => None,

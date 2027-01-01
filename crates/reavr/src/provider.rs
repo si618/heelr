@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Repr;
 use crate::{Error, Link};
@@ -27,6 +27,14 @@ pub enum Provider {
 /// The most characters of a description that are kept, which is the most GitHub takes.
 const DESCRIPTION_MOST: usize = 65_536;
 
+/// How a pull request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Over {
+    Merged,
+    Closed,
+}
+
 /// What a provider says of a pull request. Each text but the description is one plain line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequest {
@@ -43,6 +51,14 @@ pub struct PullRequest {
     pub base_commit: String,
     /// The branch it comes from, which might be deleted.
     pub head: String,
+    /// Its latest commit, when the provider gives a whole id.
+    pub head_commit: Option<String>,
+    /// How many commits it has that its base branch lacks.
+    pub commits: Option<u32>,
+    /// How it ended. `None` while it's open.
+    pub over: Option<Over>,
+    /// The repository's name now, when it's no longer the link's.
+    pub renamed: Option<String>,
     /// Whether it comes from another repository, or from one that's gone.
     pub fork: bool,
 }
@@ -57,6 +73,9 @@ struct Answer {
     user: Option<User>,
     base: Side,
     head: Side,
+    commits: Option<u32>,
+    state: Option<String>,
+    merged_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -160,13 +179,27 @@ impl Provider {
         }
     }
 
+    /// How long a trial waits between two checks for a push, in milliseconds: what the file `wait`
+    /// in the `fake` provider's folder holds. `None` for `gh`, whatever is set.
+    #[must_use]
+    pub fn trial_wait(&self) -> Option<u64> {
+        match self {
+            Self::Gh => None,
+            Self::Fake(folder) => {
+                let text = fs::read_to_string(folder.join("wait")).ok()?;
+                text.trim().parse().ok()
+            }
+        }
+    }
+
     /// What the provider says of the pull request `link` names.
     ///
     /// # Errors
     ///
-    /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Refused` when
-    /// GitHub or the `fake` provider's folder gives no pull request, and `Private` for a repository that isn't public. It's
-    /// `Answer` or `Branch` for an answer that can't be used.
+    /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Gone` when
+    /// the provider has no such pull request, and `Refused` when it gives none for another reason.
+    /// It's `Private` for a repository that isn't public, and `Answer` or `Branch` for an answer
+    /// that can't be used.
     pub fn pull_request(&self, link: &Link) -> Result<PullRequest, Error> {
         read(link, &self.answer(link)?)
     }
@@ -191,9 +224,22 @@ impl Provider {
             .map_err(|source| Repr::NotStarted { source })?;
         if !output.status.success() {
             let why = plain(&String::from_utf8_lossy(&output.stderr));
-            return Err(Repr::Refused { why }.into());
+            return Err(refusal(why).into());
         }
         Ok(output.stdout)
+    }
+}
+
+/// Why `gh` gave no pull request, from what it printed. It ends GitHub's message with the status:
+/// 404 for one that's private too, 410 for one that was deleted, and 451 for one taken down.
+fn refusal(why: String) -> Repr {
+    let gone = ["404", "410", "451"]
+        .iter()
+        .any(|status| why.contains(&format!("(HTTP {status})")));
+    if gone {
+        Repr::Gone { why }
+    } else {
+        Repr::Refused { why }
     }
 }
 
@@ -205,6 +251,9 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
         user,
         base,
         head,
+        commits,
+        state,
+        merged_at,
     } = serde_json::from_slice(answer).map_err(|source| Repr::Answer { source })?;
     let public = base.repo.as_ref().is_some_and(|repo| {
         !repo.private && repo.visibility.as_deref().is_none_or(|it| it == "public")
@@ -219,7 +268,18 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
         return Err(Repr::Branch.into());
     }
     let name = |side: &Side| side.repo.as_ref().map(|repo| repo.full_name.clone());
+    let over = match (merged_at, state.as_deref()) {
+        (Some(_), _) => Some(Over::Merged),
+        (None, Some("closed")) => Some(Over::Closed),
+        (None, _) => None,
+    };
     Ok(PullRequest {
+        renamed: name(&base)
+            .filter(|name| !name.eq_ignore_ascii_case(&link.repository()))
+            .map(|name| plain(&name)),
+        head_commit: Some(head.sha.clone()).filter(|sha| is_commit(sha)),
+        commits,
+        over,
         link: name(&base).map_or_else(|| link.clone(), |name| link.written_as(&name)),
         title: plain(&title),
         description: description(&body.unwrap_or_default()),
@@ -328,6 +388,82 @@ mod tests {
     }
 
     #[test]
+    fn read_says_how_a_pull_request_ended() {
+        let over = |state: &str, merged_at: Value| {
+            let read = read_changed(|it| {
+                it["state"] = json!(state);
+                it["merged_at"] = merged_at;
+            });
+            read.unwrap().over
+        };
+
+        assert_eq!(over("open", Value::Null), None);
+        assert_eq!(over("closed", Value::Null), Some(Over::Closed));
+        assert_eq!(
+            over("closed", json!("2027-01-01T00:00:00Z")),
+            Some(Over::Merged)
+        );
+    }
+
+    #[test]
+    fn read_gives_the_latest_commit_and_the_count_when_they_can_be_used() {
+        let counted = read_changed(|it| it["commits"] = json!(3)).unwrap();
+        let bad = read_changed(|it| it["head"]["sha"] = json!("--all")).unwrap();
+
+        assert_eq!(counted.head_commit, Some("b".repeat(40)));
+        assert_eq!(counted.commits, Some(3));
+        assert_eq!((bad.head_commit, bad.commits), (None, None));
+    }
+
+    #[test]
+    fn read_gives_a_renamed_repositorys_name_in_plain_text() {
+        let named = |name: &str| {
+            let read = read_changed(|it| it["base"]["repo"]["full_name"] = json!(name));
+            read.unwrap().renamed
+        };
+
+        assert_eq!(named("Contoso/Site"), None);
+        assert_eq!(
+            named("contoso/\u{202e}shop"),
+            Some("contoso/shop".to_string())
+        );
+    }
+
+    /// Each text is what gh 2.108.0 printed for a server that gave the status.
+    #[test]
+    fn refusal_tells_a_pull_request_that_is_gone_from_one_to_ask_for_again() {
+        let kind = |why: &str| Error::from(refusal(why.to_string())).kind();
+
+        for gone in [
+            "gh: Not Found (HTTP 404)",
+            "gh: This was deleted (HTTP 410)",
+            "gh: Repository access blocked (HTTP 451)",
+        ] {
+            assert_eq!(kind(gone), ErrorKind::Gone, "{gone}");
+        }
+        for again in [
+            "gh: API rate limit exceeded for 192.0.2.1. (HTTP 403)",
+            "gh: Server Error (HTTP 500)",
+            "To get started with GitHub CLI, please run: gh auth login",
+        ] {
+            assert_eq!(kind(again), ErrorKind::Refused, "{again}");
+        }
+    }
+
+    #[test]
+    fn trial_wait_is_the_stand_ins_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let fake = Provider::Fake(folder.path().into());
+
+        let unset = fake.trial_wait();
+        fs::write(folder.path().join("wait"), "3000\n").unwrap();
+
+        assert_eq!(unset, None);
+        assert_eq!(fake.trial_wait(), Some(3000));
+        assert_eq!(Provider::Gh.trial_wait(), None);
+    }
+
+    #[test]
     fn read_leaves_a_space_for_each_line_separator() {
         let pull = read_changed(|it| it["title"] = json!("Fix\u{2028}the\u{2029}header"));
 
@@ -401,7 +537,8 @@ mod tests {
         fs::create_dir_all(folder.path().join("contoso/site/1.json")).unwrap();
         let unread = fake.pull_request(&link()).unwrap_err();
 
-        assert_eq!(missing.kind(), ErrorKind::Refused);
+        assert_eq!(missing.kind(), ErrorKind::Gone);
+        assert_eq!(unread.kind(), ErrorKind::Refused);
         assert_eq!(
             missing.to_string(),
             "the stand-in for GitHub that `REAVR_FAKE` names has no pull request contoso/site#1"
