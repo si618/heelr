@@ -201,13 +201,15 @@ pub(crate) fn pushes(root: &Path, head: &str, now: u64) -> Pushes {
     }
 }
 
-/// Takes the turn to ask at `now`, when it's due. It counts as a failure until GitHub answers, so
-/// a check that's stopped midway makes the next one wait longer too.
-fn claim(kept: &Path, wait: u64, now: u64) -> anyhow::Result<bool> {
+/// Takes the turn to ask, when it's due, and gives its time. It counts as a failure until GitHub
+/// answers, so a check that's stopped midway makes the next one wait longer too.
+fn claim(kept: &Path, wait: u64, clock: impl FnOnce() -> u64) -> anyhow::Result<Option<u64>> {
     let _lock = lock(kept)?;
+    // A time from before the lock could be older than another check's, as if the clock went back.
+    let now = clock();
     let mut record = Kept::read(kept);
     if !record.is_due(now) {
-        return Ok(false);
+        return Ok(None);
     }
     // What the last check came to still shows while this one runs.
     record.why = record.why(now);
@@ -217,27 +219,25 @@ fn claim(kept: &Path, wait: u64, now: u64) -> anyhow::Result<bool> {
     record.asked = now;
     record.next = Some(now.saturating_add(wait.saturating_mul(times)));
     record.write(kept)?;
-    Ok(true)
+    Ok(Some(now))
 }
 
-/// Asks about the pull request kept in the folder `kept` with `ask`, when it's due at `now`.
+/// Asks about the pull request kept in the folder `kept` with `ask`, when it's due by `clock`.
 pub(super) fn check(
     kept: &Path,
     wait: u64,
-    now: u64,
+    clock: impl FnOnce() -> u64,
     ask: impl FnOnce(&Link) -> Result<PullRequest, reavr::Error>,
 ) -> anyhow::Result<Checked> {
     let pull = kept.join("pr.json");
     let record = state::read_record::<Record>(&pull)?;
-    let asks = match &record {
-        Some(_) => claim(kept, wait, now)?,
-        None => false,
-    };
+    let claimed = record.as_ref().map(|_| claim(kept, wait, clock));
+    let asks = claimed.transpose()?.flatten();
     let checked = Checked {
         schema: SCHEMA,
-        asked: asks,
+        asked: asks.is_some(),
     };
-    let Some(record) = record.filter(|_| asks) else {
+    let Some((record, now)) = record.zip(asks) else {
         return Ok(checked);
     };
     let link: Link = record.pull.url.parse()?;

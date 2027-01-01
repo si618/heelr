@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::sync::Barrier;
 use std::thread;
+use std::time::Duration;
 
 use reavr::Over;
 
@@ -35,11 +36,16 @@ impl Site {
     fn check_while(&self, opened: &Opened, now: u64, during: impl FnOnce()) -> bool {
         let fake = Provider::Fake(self.folder.path().to_path_buf());
         let kept = opened.record.folder.parent().unwrap();
-        let checked = check(kept, 2 * MINUTE, now, |link| {
-            let said = fake.pull_request(link);
-            during();
-            said
-        });
+        let checked = check(
+            kept,
+            2 * MINUTE,
+            || now,
+            |link| {
+                let said = fake.pull_request(link);
+                during();
+                said
+            },
+        );
         checked.unwrap().asked
     }
 }
@@ -87,12 +93,22 @@ fn a_clock_that_was_set_back_makes_a_check_due() {
 fn checks_at_once_ask_once() {
     let site = Site::new();
     let opened = site.open_at(0, 1);
+    let kept = opened.record.folder.parent().unwrap();
+    let fake = Provider::Fake(site.folder.path().to_path_buf());
     let barrier = Barrier::new(8);
+    let ticks = AtomicU64::new(0);
+    // The first to read the clock is the last to go on, so its time is older than another's.
+    let clock = || {
+        let tick = ticks.fetch_add(1, Ordering::Relaxed);
+        thread::sleep(Duration::from_millis(10 * (8 - tick)));
+        5 * MINUTE + tick
+    };
 
     let asked: Vec<bool> = thread::scope(|scope| {
         let ask = || {
             barrier.wait();
-            site.check(&opened, 5 * MINUTE)
+            let checked = check(kept, 2 * MINUTE, clock, |link| fake.pull_request(link));
+            checked.unwrap().asked
         };
         let all: Vec<_> = (0..8).map(|_| scope.spawn(ask)).collect();
         all.into_iter().map(|it| it.join().unwrap()).collect()

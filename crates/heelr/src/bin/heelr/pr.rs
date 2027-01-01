@@ -22,7 +22,7 @@ pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> 
         }
         PrCommand::Pushed { folder } => {
             roles::check(hc, roles::Command::PrPushed, None)?;
-            let checked = pr::pushed(&folder, run::now())?;
+            let checked = pr::pushed(&folder, run::now)?;
             Ok(render(&checked, true, |_| String::new()))
         }
         PrCommand::Which { pull, folder } => {
