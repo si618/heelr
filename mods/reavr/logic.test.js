@@ -94,13 +94,21 @@ test("question names the comments, and the clone that no other pull request uses
   const elsewhere = pull(3, { repository: "contoso/docs" });
 
   assert.equal(
-    question([one, elsewhere], one),
+    question([one, elsewhere], one, []),
     "Delete your 2 comments, the viewed marks, Heelr's copy of it, and the clone of contoso/site? Nothing brings them back.",
   );
   assert.equal(
-    question([one, other], other),
+    question([one, other], other, []),
     "Delete the viewed marks and Heelr's copy of it? Nothing brings them back.",
   );
+});
+
+test("question names the clone once each other pull request that uses it is being removed", () => {
+  const [one, two, three] = [pull(1), pull(2), pull(3)];
+  const removing = new Set([two.url.toUpperCase()]);
+
+  assert.match(question([one, two], one, removing), /the clone of contoso/);
+  assert.doesNotMatch(question([one, two, three], one, removing), /clone/);
 });
 
 test("question and closing take each review of one pull request", () => {
@@ -113,7 +121,7 @@ test("question and closing take each review of one pull request", () => {
 
   const { close, record: kept } = closing(record, [one, older, pull(2)], one);
 
-  assert.match(question([one, older], one), /your 3 comments.*clone/);
+  assert.match(question([one, older], one, []), /your 3 comments.*clone/);
   assert.deepEqual(close, ["t1", "t2"]);
   assert.deepEqual(kept, { space: "s1", tabs: { "/reavr/2": "t3" } });
   assert.deepEqual(closing(null, [one], one), { close: [], record: null });

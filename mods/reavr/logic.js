@@ -85,15 +85,20 @@ const takenWith = (pulls, pull) =>
   pulls.filter((one) => sameText(one.url, pull.url));
 
 /**
- * What the panel asks before it removes a pull request.
+ * What the panel asks before it removes a pull request. One that's being removed doesn't keep
+ * the clone, because this removal waits for it and then deletes the clone.
  * @param {ListedPull[]} pulls
  * @param {ListedPull} pull
+ * @param {Iterable<string>} removing The URL of each pull request whose removal runs.
  */
-export function question(pulls, pull) {
+export function question(pulls, pull, removing) {
   const taken = takenWith(pulls, pull);
   const comments = taken.reduce((sum, one) => sum + one.comments, 0);
+  const going = [pull.url, ...removing];
   const shared = pulls.some(
-    (one) => !taken.includes(one) && sameText(one.repository, pull.repository),
+    (one) =>
+      sameText(one.repository, pull.repository) &&
+      !going.some((url) => sameText(one.url, url)),
   );
   const goes = [
     ...(comments > 0 ? [`your ${counted(comments)}`] : []),

@@ -256,7 +256,7 @@ export default class Reavr extends View {
           .gap(6)
           .rounded(6)
           .bg(t.chrome)
-          .child(question(pulls, pull))
+          .child(question(pulls, pull, this.removing))
           .child(
             h_flex()
               .gap(6)
