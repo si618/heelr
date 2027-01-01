@@ -1061,7 +1061,7 @@ fn sources(folder: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn only_this_module_uses_reavr_and_reavr_uses_nothing_of_heelr() {
+fn only_pr_and_its_pushes_use_reavr_and_reavr_uses_nothing_of_heelr() {
     let heelr = Path::new(env!("CARGO_MANIFEST_DIR"));
     let uses = |path: &PathBuf| {
         let text = fs::read_to_string(path).unwrap();
@@ -1074,9 +1074,11 @@ fn only_this_module_uses_reavr_and_reavr_uses_nothing_of_heelr() {
         .collect();
     let manifest = fs::read_to_string(heelr.join("../reavr/Cargo.toml")).unwrap();
 
-    let (module, folder) = (heelr.join("src/pr.rs"), heelr.join("src/pr"));
-    let is_own = |path: &PathBuf| *path == module || path.starts_with(&folder);
-    assert!(users.iter().all(is_own), "{users:?}");
-    assert!(users.contains(&module));
+    let [module, pushes, tests, checks] =
+        ["pr.rs", "pr/pushes.rs", "pr/tests.rs", "pr/tests/checks.rs"]
+            .map(|path| heelr.join("src").join(path));
+    let own = [&module, &pushes, &tests, &checks];
+    assert!(users.iter().all(|path| own.contains(&path)), "{users:?}");
+    assert!(users.contains(&module) && users.contains(&pushes));
     assert!(!manifest.contains("heelr."), "{manifest}");
 }

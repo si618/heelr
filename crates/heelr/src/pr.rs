@@ -1,5 +1,5 @@
-//! `heelr pr`: a pull request, opened to read as a review. This module alone uses `reavr`,
-//! which reads GitHub. Git gives the diff, and the review engine reads it as it reads a run's.
+//! `heelr pr`: a pull request, opened to read as a review. This module and
+//! its `pushes.rs` alone use `reavr`, which reads GitHub. Git gives the diff, and the review engine reads it as it reads a run's.
 //!
 //! Everything is in Reavr's state folder, and no Heelr space is needed. Each repository has one
 //! clone, `repos/<key>/clone/`, which all its pull requests share. Each pull request has a
