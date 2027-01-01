@@ -196,7 +196,11 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
 `Overview` lists the commits that each round brought, over the findings and comments, for a run and for a pull request. Built on 2027-01-01. [Review: Rounds](review.md#rounds) says which commits a round brought.
 
 - **The shown round's commits come first,** then each earlier round's. A row has the commit's short id and its title, cut to fit.
-- **A click on a commit shows its whole message under it,** and a second click hides it. `c` and Shift+`c` mark the next commit and the one before, going to `Overview` from a file, and Enter does what a click does.
+- **A click on a commit shows the rest of its message under it,** and a second click hides it. A title cut to fit then shows whole in its own row, over as many lines as it needs. The engineer asked on 2027-01-01 not to see the title twice.
+  - **A commit whose title says it all has nothing to open,** so a click does nothing and the row doesn't light up under the pointer. `c` still marks it.
+  - **The pane cuts a title itself,** from an estimate of each letter's width that's a little over what the app draws, so it knows at any width whether the title is cut. The app can't say that it cut one.
+  - **A message too long for the JSON says so** at its end, and the title always shows.
+- **The keys do the same.** `c` and Shift+`c` mark the next commit and the one before, going to `Overview` from a file, and Enter does what a click does.
 - **A heading says what isn't a list of commits:** that the branch was rewritten, or that the round has no commit. A row under it says that the round holds work nobody had committed, how many commits git no longer has, or how many older ones aren't listed.
 - **The list stops at 8 rows,** headings included, with `Show all` under them, because a round can hold 100 commits and the comments come after it. A box that scrolls by itself would take the wheel from the page.
 - **`Brief` and `Description` leave the list alone.** Another review starts it short, with every message hidden.

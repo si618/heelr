@@ -181,17 +181,10 @@ fn a_diff_opens_and_counts_the_commits_git_no_longer_has() {
     fs::write(fix.join("more.txt"), "more\n").unwrap();
     open(&space, &fix);
     git::forget(repo.path(), &reference("sp1", "fix", 1)).unwrap();
-    run(
-        repo.path(),
-        &[
-            "reflog",
-            "expire",
-            "--expire=now",
-            "--expire-unreachable=now",
-            "--all",
-        ],
-    );
-    run(&fix, &["reflog", "expire", "--expire=now", "--all"]);
+    let now = ["--expire=now", "--expire-unreachable=now", "--all"];
+    let expire = [&["reflog", "expire"][..], &now].concat();
+    run(repo.path(), &expire);
+    run(&fix, &expire);
     run(repo.path(), &["gc", "--quiet", "--prune=now"]);
 
     let commits = listed(&space, &fix, 2);
@@ -203,37 +196,40 @@ fn a_diff_opens_and_counts_the_commits_git_no_longer_has() {
 }
 
 #[test]
-fn list_stops_at_the_most_commits_over_all_rounds_and_starts_with_the_shown_one() {
+fn list_stops_at_its_mosts_over_all_rounds_and_keeps_each_title() {
     let (_state, _repo, fix, space) = of_run();
-    let id = commit_file(&fix, "one.txt", "1\n");
+    let message = format!("title\n\n{}", "x".repeat(3_000));
+    commit_file(&fix, "one.txt", "1\n");
+    run(
+        &fix,
+        &["commit", "--quiet", "--amend", "--message", &message],
+    );
+    let id = git::head(&fix).unwrap().unwrap();
     let mut round = start(&space, "sp1", &fix, None, 7).unwrap().round.unwrap();
     round.commits = Some(Brought {
         ids: vec![id; 150],
         count: 150,
         ..Brought::default()
     });
-    let rounds = [
-        round.clone(),
-        Round {
-            n: 2,
-            ..round.clone()
-        },
-    ];
+    let second = Round {
+        n: 2,
+        ..round.clone()
+    };
+    let rounds = [round, second];
     let mut summaries = crate::review::summary::of(&rounds, &[]);
 
     list(&fix, &rounds, 2, &mut summaries).unwrap();
 
-    let listed: Vec<_> = summaries
-        .iter()
-        .map(|it| it.commits.as_ref().unwrap())
-        .map(|it| (it.count, it.listed.len(), it.gone))
-        .collect();
-    assert_eq!(listed, [(150, 50, 0), (150, 150, 0)]);
+    let [first, second] = [0, 1].map(|at| summaries[at].commits.as_ref().unwrap());
+    assert_eq!((first.count, first.listed.len(), first.gone), (150, 50, 0));
+    assert_eq!((second.count, second.listed.len()), (150, 150));
+    assert_eq!(messages_of(second)[0], message);
+    assert_eq!(messages_of(first), ["title"; 50]);
 }
 
 #[test]
 fn shortened_cuts_at_the_most_characters_lines_or_bytes() {
-    let long = "é".repeat(MESSAGE_MOST + 1);
+    let long = format!("a\n{}", "é".repeat(MESSAGE_MOST));
     let tall = "a\n".repeat(LINES_MOST + 1);
 
     let (characters, cut) = shortened(&long, usize::MAX);
@@ -241,7 +237,18 @@ fn shortened_cuts_at_the_most_characters_lines_or_bytes() {
 
     assert_eq!((characters.chars().count(), cut), (MESSAGE_MOST, true));
     assert_eq!((lines.lines().count(), cut_lines), (LINES_MOST, true));
-    assert_eq!(shortened("éé", 3), ("é".to_string(), true));
-    assert_eq!(shortened("éé", 4), ("éé".to_string(), false));
-    assert_eq!(shortened("a", 0), (String::new(), true));
+    assert_eq!(shortened("a\néé", 5), ("a\né".to_string(), true));
+    assert_eq!(shortened("a\néé", 6), ("a\néé".to_string(), false));
+}
+
+#[test]
+fn shortened_keeps_a_title_up_to_its_own_most_when_there_is_no_room() {
+    let title = "é".repeat(TITLE_MOST);
+
+    assert_eq!(shortened(&title, 0), (title.clone(), false));
+    assert_eq!(
+        shortened(&format!("{title}é"), 9_999),
+        (title.clone(), true)
+    );
+    assert_eq!(shortened(&format!("{title}\n\nwhy"), 0), (title, true));
 }

@@ -1977,9 +1977,29 @@ export const roundToShow = (rounds, n) => (n === rounds.at(-1)?.n ? null : n);
 export const COMMITS_SHOWN = 8;
 
 /**
- * A row of the list of commits. Only one that says what a press `does` can be marked.
- * @typedef {{ kind: "round" | "note" | "commit" | "message" | "more", key: string, text: string, id?: string, message?: string, does?: string }} CommitRow
+ * A row of the list of commits. Only one that says what a press `does` can be pressed.
+ * `lines` are a title or a message as it's drawn.
+ * @typedef {{ kind: "round" | "note" | "commit" | "message" | "more", key: string, text: string, id?: string, lines?: string[], message?: string, does?: string }} CommitRow
  */
+
+// A title as the rows it takes, with each letter over its width, so the pane cuts before the app.
+const titleRows = (
+  /** @type {string} */ title,
+  /** @type {number} */ width,
+) => {
+  const sizes = columnsOf(title) ?? Array(title.length).fill(1);
+  const wide = sizes.map((size, at) => {
+    if (/[A-Zmw@%]/.test(title[at])) return 1.8;
+    return /[ fijlrt.,:;'!()|]/.test(title[at]) ? 0.7 : Math.max(size, 1.15);
+  });
+  return wrap(title, width / LETTER, 20, wide);
+};
+
+const messageRows = (/** @type {string} */ text, /** @type {number} */ width) =>
+  text
+    .split("\n")
+    .map(widen)
+    .flatMap((line) => wrap(line, width / LETTER, 20, columnsOf(line)));
 
 /** What a round brought. @param {RoundSummary["commits"]} commits */
 const broughtSays = (commits) => {
@@ -1993,9 +2013,10 @@ const broughtSays = (commits) => {
 
 /**
  * The list of commits on the overview: the shown round's, then each earlier round's, newest first.
- * It's short until `all`, and `open` has the key of each commit whose message shows.
+ * It's short until `all`, and `open` has the key of each commit whose message shows. A title and
+ * a message have `width` pixels.
  * @param {ReviewDiff} diff
- * @param {{ all: boolean, open: Record<string, boolean> }} view
+ * @param {{ all: boolean, open: Record<string, boolean>, width: number }} view
  * @returns {CommitRow[]}
  */
 export function commitRows(diff, view) {
@@ -2006,16 +2027,26 @@ export function commitRows(diff, view) {
     /** @type {CommitRow[]} */
     const of = listed.map(({ id, message, cut }) => {
       const key = `commit|${n}|${id}`;
-      const text = linesShown(true, message);
+      const shown = linesShown(true, message).trimEnd();
+      const [first] = shown.split("\n");
+      const text = widen(first) || "No message";
+      // The blank line after the title goes, and the indent of the next one stays.
+      const rest = shown.slice(first.length).replace(/^\s*\n/, "");
+      const out = "(Heelr left out the rest of this message)";
+      const said = cut ? `${rest && `${rest}…\n`}${out}` : rest;
+      const lines = titleRows(text, view.width);
+      const open = view.open[key] === true;
       return {
         kind: "commit",
         key,
         id: id.slice(0, 10),
-        text:
-          wrap(text.split("\n")[0], 300)[0] ||
-          (cut ? "Its message was left out of this long list" : "No message"),
-        message: cut ? `${text}…\n(Heelr shows no more of this message)` : text,
-        does: view.open[key] ? "Hide the message" : "Show the message",
+        text,
+        lines: open || lines.length === 1 ? lines : [`${lines[0].trimEnd()}…`],
+        message: said,
+        does:
+          said || lines.length > 1
+            ? `${open ? "Hide" : "Show"} the message`
+            : undefined,
       };
     });
     const heading = `Round ${n} · ${broughtSays(commits)}`;
@@ -2036,11 +2067,15 @@ export function commitRows(diff, view) {
   const next = rows[shown.length];
   if (next && next.kind !== "round" && shown.at(-1)?.kind === "round")
     shown.pop();
-  const drawn = shown.flatMap((row) =>
-    view.open[row.key]
-      ? [row, { ...row, kind: "message", key: `message|${row.key}` }]
-      : [row],
-  );
+  const drawn = shown.flatMap((row) => {
+    const { key, message: text } = row;
+    if (!view.open[key] || !text) return [row];
+    const lines = messageRows(text, view.width);
+    return [
+      row,
+      { kind: "message", key: `message|${key}`, id: "", text, lines },
+    ];
+  });
   if (rows.length > COMMITS_SHOWN) {
     const all = rows.filter((row) => row.kind === "commit").length;
     const does = view.all
@@ -2059,22 +2094,11 @@ export function commitRows(diff, view) {
  * @param {boolean} back
  */
 export function commitAfter(rows, at, back) {
-  const keys = rows.filter(({ does }) => does).map(({ key }) => key);
+  const keys = rows.filter(({ id, does }) => id || does).map(({ key }) => key);
   const from = keys.indexOf(at ?? "");
   const to = from < 0 ? 0 : from + (back ? -1 : 1);
   return keys[to] ?? keys[from] ?? null;
 }
-
-/**
- * A commit's message as the rows it's drawn on, `width` pixels wide.
- * @param {string} text
- * @param {number} width
- */
-export const messageRows = (text, width) =>
-  text
-    .split("\n")
-    .map(widen)
-    .flatMap((line) => wrap(line, width / LETTER, 20, columnsOf(line)));
 
 // "1 must, 2 should", without what there's none of.
 const counts = (/** @type {[number, string][]} */ parts) =>

@@ -19,7 +19,10 @@ const COMMITS_MOST: usize = 200;
 const MESSAGE_MOST: usize = 4_000;
 const LINES_MOST: usize = 100;
 
-/// The most bytes of messages a diff gives in all, which leaves room for the diff itself.
+/// The most characters of a title, which a diff gives for every commit it lists.
+const TITLE_MOST: usize = 500;
+
+/// The most bytes of messages a diff gives in all, before it gives titles alone.
 const MESSAGES_MOST: usize = 400_000;
 
 /// The commits a round brought, as it records them.
@@ -154,7 +157,7 @@ pub(crate) fn list(
                 continue;
             };
             let (message, cut) = shortened(message, left);
-            left -= message.len();
+            left = left.saturating_sub(message.len());
             commits.listed.push(Commit {
                 id: id.clone(),
                 message,
@@ -165,7 +168,8 @@ pub(crate) fn list(
     Ok(())
 }
 
-/// The start of `message` that's within every most, in `room` bytes, and whether it goes on.
+/// The start of `message` that's within every most, and whether it goes on. Its title stays
+/// when `room`, in bytes, is less.
 fn shortened(message: &str, room: usize) -> (String, bool) {
     let mut lines = 1;
     let end = message
@@ -173,6 +177,9 @@ fn shortened(message: &str, room: usize) -> (String, bool) {
         .enumerate()
         .find(|(count, (at, c))| {
             lines += usize::from(*c == '\n');
+            if lines == 1 {
+                return *count >= TITLE_MOST;
+            }
             *count >= MESSAGE_MOST || at + c.len_utf8() > room || lines > LINES_MOST
         })
         .map_or(message.len(), |(_, (at, _))| at);

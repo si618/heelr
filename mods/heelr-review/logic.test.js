@@ -162,7 +162,6 @@ import {
   roundRows,
   commitAfter,
   commitRows,
-  messageRows,
   COMMITS_SHOWN,
   roundsKey,
   roundToShow,
@@ -6363,7 +6362,7 @@ const ofCommits = (
   round: commits.length,
   rounds: commits.map((commits, at) => summary(at + 1, { commits })),
 });
-const closed = { all: false, open: {} };
+const closed = { all: false, open: {}, width: 400 };
 const texts = (/** @type {{ text: string }[]} */ rows) =>
   rows.map(({ text }) => text);
 
@@ -6422,35 +6421,42 @@ test("commitRows says what a round without a plain list of commits is", () => {
   }
 });
 
-test("commitRows shows an open commit's whole message as plain text, and says where it was cut", () => {
-  const d = ofCommits(brought(["a\u202eb\r\n\n**c** <b>", ""]));
-  const keys = commitRows(d, closed).map(({ key }) => key);
-  d.rounds[0].commits.listed[1].cut = true;
+test("commitRows opens what a row doesn't show: the rest of a message, and a title too long for it", () => {
+  const said = [
+    "a\u202eb\r\n\n\t**c** <b>\n\nd",
+    "🎉 a good header changes when none has a name, so it can be seen",
+    "title\talone",
+    "",
+    "W".repeat(22),
+    "left out",
+    `x\n${"漢".repeat(20)}`,
+  ];
+  const d = ofCommits(brought(said));
+  d.rounds[0].commits.listed.slice(5).forEach((commit) => (commit.cut = true));
+  const keys = commitRows(d, closed).map(({ key }) => [key, true]);
+  const drawn = (/** @type {Record<string, boolean>} */ open) =>
+    commitRows(d, { all: true, open, width: 200 })
+      .slice(1)
+      .map(({ lines, does }) => `${does?.slice(0, 4)}: ${lines?.join("|")}`);
 
-  const rows = commitRows(d, {
-    all: false,
-    open: { [keys[1]]: true, [keys[2]]: true },
-  });
-
-  assert.deepEqual(
-    rows.map(({ kind, text, message, does }) =>
-      kind === "message" ? message : [text, does],
-    ),
-    [
-      ["Round 1 · 2 commits", undefined],
-      ["a\ufffdb", "Hide the message"],
-      "a\ufffdb\n\n**c** <b>",
-      ["Its message was left out of this long list", "Hide the message"],
-      "…\n(Heelr shows no more of this message)",
-    ],
-  );
-});
-
-test("commitRows says No message only for a commit whose author wrote none", () => {
-  assert.equal(
-    commitRows(ofCommits(brought([""])), closed)[1].text,
-    "No message",
-  );
+  assert.deepEqual(drawn({}).slice(1, 5), [
+    "Show: 🎉 a good header changes…",
+    "undefined: title   alone",
+    "undefined: No message",
+    `Show: ${"W".repeat(16)}…`,
+  ]);
+  assert.deepEqual(drawn(Object.fromEntries(keys)), [
+    "Hide: a\ufffdb",
+    "undefined:     **c** <b>||d",
+    "Hide: 🎉 a good header changes |when none has a name, so it |can be seen",
+    "undefined: title   alone",
+    "undefined: No message",
+    `Hide: ${"W".repeat(16)}|${"W".repeat(6)}`,
+    "Hide: left out",
+    "undefined: (Heelr left out the rest of |this message)",
+    "Hide: x",
+    `undefined: ${"漢".repeat(14)}|${"漢".repeat(6)}…|(Heelr left out the rest of |this message)`,
+  ]);
 });
 
 test("commitRows is short until you ask for all, and leaves no heading alone at its foot", () => {
@@ -6458,7 +6464,7 @@ test("commitRows is short until you ask for all, and leaves no heading alone at 
   const d = ofCommits(brought(["first", "second"]), brought(many));
 
   const short = texts(commitRows(d, closed));
-  const all = texts(commitRows(d, { all: true, open: {} }));
+  const all = texts(commitRows(d, { ...closed, all: true }));
 
   assert.deepEqual(short, [
     "Round 2 · 6 commits",
@@ -6476,7 +6482,7 @@ test("commitRows is short until you ask for all, and leaves no heading alone at 
   assert.equal(commitRows(empty, closed).at(-2)?.text, "Round 2 · no commit");
 });
 
-test("commitAfter goes through what can be pressed, and stops at each end", () => {
+test("commitAfter goes through each commit, and stops at each end", () => {
   const rows = commitRows(ofCommits(brought(["a", "b"])), closed);
   const [, a, b] = rows.map(({ key }) => key);
 
@@ -6491,12 +6497,6 @@ test("commitAfter goes through what can be pressed, and stops at each end", () =
 
   assert.deepEqual(steps, [a, a, b, b, a, a]);
   assert.equal(commitAfter([], null, false), null);
-});
-
-test("messageRows keeps each line, and wraps a wide letter at twice the width", () => {
-  assert.deepEqual(messageRows("one\n\n\ttwo", 200), ["one", "", "    two"]);
-  assert.equal(messageRows("a".repeat(40), 200).length, 2);
-  assert.equal(messageRows("漢".repeat(40), 200).length, 3);
 });
 
 test("roundsKey moves up to a newer round and down to an older one, and stops at each end", () => {
