@@ -17,14 +17,14 @@ use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::Hc;
 use crate::pr::Pull;
-use crate::review::{self, After, Summary, after, summary};
+use crate::review::{self, After, Summary, after, commits, summary};
 use crate::reviewers;
 use crate::reviewing::{self, Live, Standing};
 use crate::run::{self, RunBrief};
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
 use crate::text::for_terminal;
-use crate::threads::{self, Group, Thread};
+use crate::threads::{self, Thread};
 use crate::waiting::{self, Waited};
 
 /// What a row of a diff is.
@@ -337,6 +337,8 @@ fn read(
         summary.found_nothing = !summary.has_findings()
             && reviewing::read_clean(space, &worktree, round).unwrap_or(false);
     }
+    let each = summaries.iter_mut().map(|it| &mut it.commits).collect();
+    commits::list(&root, &rounds, found.n, each)?;
     threads.retain(|thread| threads::shown_in(thread, found.n));
     let unplaced = place(&mut files, &threads, found.n);
     // After the threads are placed, so a held file's aren't listed as
@@ -811,21 +813,8 @@ impl Diff {
         for thread in self.unplaced.iter().filter_map(thread) {
             listed(&mut text, thread);
         }
-        let (left, open): (Vec<&Thread>, Vec<&Thread>) = self
-            .threads
-            .iter()
-            .filter(|it| it.round != self.round)
-            .partition(|it| it.left_by_drover());
-        let (marked, open): (Vec<&Thread>, Vec<&Thread>) =
-            open.into_iter().partition(|it| it.group == Group::Marked);
-        for (threads, which) in [
-            (open, "still open from an earlier round"),
-            (marked, threads::MARKED_EARLIER),
-            (left, threads::LEFT_EARLIER),
-        ] {
-            if !threads.is_empty() {
-                let _ = write!(text, "\n{which}");
-            }
+        for (which, threads) in threads::of_earlier(&self.threads, self.round) {
+            let _ = write!(text, "\n{which}");
             for thread in threads {
                 listed(&mut text, thread);
             }

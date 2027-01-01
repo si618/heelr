@@ -154,7 +154,7 @@ export const pathShown = (pull, text) => (pull ? unhidden(text) : text);
 
 /**
  * Text of several lines, as the pane draws it, such as a comment that suggests a stranger's code.
- * @param {Pull} pull
+ * @param {Pull | boolean} pull
  * @param {string} text
  */
 export const linesShown = (pull, text) =>
@@ -560,11 +560,16 @@ const widen = (/** @type {string} */ text) => {
 const halves = (/** @type {string} */ text, /** @type {number} */ at) =>
   at > 0 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(at - 1, at + 1));
 
-// A line wraps in the pane, so one of a minified file would fill it.
-const LONGEST = 2000;
-const clip = (/** @type {string} */ text) => {
-  if (text.length <= LONGEST) return text;
-  const cut = halves(text, LONGEST) ? LONGEST - 1 : LONGEST;
+// The most characters of a line that's shown whole, and how many of a longer one are shown.
+// docs/review-surface.md has the times that the first and FILE_WHOLE are from.
+const LONGEST = 5000;
+const CUT_TO = 2000;
+// In a file with more characters than this, every line over CUT_TO is cut, because each
+// render wraps all of them.
+const FILE_WHOLE = 800_000;
+const clip = (/** @type {string} */ text, /** @type {number} */ longest) => {
+  if (text.length <= longest) return text;
+  const cut = halves(text, CUT_TO) ? CUT_TO - 1 : CUT_TO;
   return `${text.slice(0, cut)} … (${text.length - cut} more characters)`;
 };
 
@@ -595,6 +600,8 @@ export function lines(diff, path, refused = null) {
               : "No line changed";
     return [{ key: "message", kind: /** @type {const} */ ("message"), text }];
   }
+  const size = file.rows.reduce((sum, { text }) => sum + text.length, 0);
+  const longest = size > FILE_WHOLE ? CUT_TO : LONGEST;
   return file.rows.flatMap((row, index) => [
     {
       key: `row-${index}`,
@@ -602,7 +609,7 @@ export function lines(diff, path, refused = null) {
       old: row.old === null ? "" : String(row.old),
       new: row.new === null ? "" : String(row.new),
       // An empty line still needs a character, or its row collapses.
-      text: clip(widen(row.text)) || " ",
+      text: clip(widen(row.text), longest) || " ",
     },
     ...(row.threads ?? []).map((id) => ({
       key: threadKey(id),
@@ -1852,13 +1859,14 @@ export function headline(diff) {
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
  * @param {Pull} [pull] A pull request has no worker to decide for, and no document.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "above" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "above" | "rounds" | "commit" | "commit-back" | "press" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false, pull = null) {
   if (pull && ["f", "l", "a", "u", "m"].includes(key)) return null;
-  if (again && !["n", "p", "j", "k"].includes(key)) return null;
+  if (again && !["n", "p", "j", "k", "c"].includes(key)) return null;
   if (held.control || held.alt || held.platform) return null;
   if (key === "n") return held.shift ? "note-back" : "note";
+  if (key === "c") return held.shift ? "commit-back" : "commit";
   if (held.shift) return null;
   if (key === "p") return "note-back";
   if (key === "j") return "file";
@@ -1868,6 +1876,7 @@ export function keyAction(key, held, again = false, pull = null) {
   if (key === "h") return "list";
   if (key === "b") return "above";
   if (key === "o") return "rounds";
+  if (key === "enter") return "press";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
   if (key === "a") return "ask";
@@ -1898,6 +1907,8 @@ export const KEYS = [
   ["s", "The next layout of the diff: unified, split, or auto"],
   ["h", "Hide the list on the left, or show it again"],
   ["b", "On Overview, show the run's brief, or hide it"],
+  ["c / Shift+c", "The next commit on Overview, and the one before"],
+  ["Enter", "Show the marked commit's message, or hide it"],
   ["o", "The list of rounds, where Up, Down, and Enter choose one"],
   [
     "Space / Page Down",
@@ -1962,6 +1973,126 @@ export function roundLabel(rounds, round) {
  */
 export const roundToShow = (rounds, n) => (n === rounds.at(-1)?.n ? null : n);
 
+/** How many rows the list of commits has until you ask for the rest. */
+export const COMMITS_SHOWN = 8;
+
+/**
+ * A row of the list of commits. Only one that says what a press `does` can be pressed.
+ * `short` is a title that was cut, and one that `wraps` takes the height the app lays it out in.
+ * @typedef {{ kind: "round" | "note" | "commit" | "message" | "more", key: string, text: string, id?: string, short?: string, wraps?: boolean, message?: string, does?: string }} CommitRow
+ */
+
+// A title as the rows it takes, with each letter over its width, so the pane cuts before the app.
+const titleRows = (
+  /** @type {string} */ title,
+  /** @type {number} */ width,
+) => {
+  const sizes = columnsOf(title) ?? Array(title.length).fill(1);
+  const wide = sizes.map((size, at) => {
+    if (/[A-Zmw@%]/.test(title[at])) return 1.8;
+    return /[ fi.,jl:;rt'!()|]/.test(title[at]) ? 0.7 : Math.max(size, 1.15);
+  });
+  return wrap(title, width / LETTER, 20, wide);
+};
+
+/** What a round brought. @param {RoundSummary["commits"]} commits */
+const broughtSays = (commits) => {
+  if (!commits) return "Heelr kept no list of its commits";
+  const { count, rewritten } = commits;
+  const name = rewritten ? "new commit" : "commit";
+  const says = [count === 0 ? "no commit" : plural(count, name)];
+  if (rewritten) says.unshift("the branch was rewritten");
+  return says.join(" · ");
+};
+
+/**
+ * The list of commits on the overview: the shown round's, then each earlier round's, newest first.
+ * It's short until `all`, `open` has the key of each open commit, and `width` is the text's.
+ * @param {ReviewDiff} diff
+ * @param {{ all: boolean, open: Record<string, boolean>, width: number }} view
+ * @returns {CommitRow[]}
+ */
+export function commitRows(diff, view) {
+  const rounds = (diff.rounds ?? []).filter(({ n }) => n <= diff.round);
+  const rows = rounds.reverse().flatMap(({ n, commits }) => {
+    const { count = 0, gone = 0, listed = [] } = commits ?? {};
+    const left = count - gone - listed.length;
+    /** @type {CommitRow[]} */
+    const of = listed.map(({ id, message, cut }) => {
+      const key = `commit|${n}|${id}`;
+      const shown = linesShown(true, message).trimEnd();
+      const [first] = shown.split("\n");
+      const text = widen(first) || "No message";
+      // The blank line after the title goes, and the indent of the next one stays.
+      const rest = shown.slice(first.length).replace(/^\s*\n/, "");
+      const out = "(Heelr left out the rest of this message)";
+      const said = cut ? `${rest && `${rest}…\n`}${out}` : rest;
+      const [start, over] = titleRows(text, view.width);
+      const open = view.open[key] === true;
+      return {
+        kind: "commit",
+        key,
+        id: id.slice(0, 10),
+        text,
+        short: over && !open ? `${start.trimEnd()}…` : undefined,
+        wraps: open,
+        message: said,
+        does:
+          said || over ? `${open ? "Hide" : "Show"} the message` : undefined,
+      };
+    });
+    const heading = `Round ${n} · ${broughtSays(commits)}`;
+    const loose = "It holds work nobody had committed";
+    if (commits?.uncommitted)
+      of.unshift({ kind: "note", key: `uncommitted|${n}`, text: loose });
+    of.unshift({ kind: "round", key: `brought|${n}`, text: heading });
+    const note = (/** @type {number} */ many, /** @type {string} */ says) => {
+      const text = `${plural(many, "commit")} ${says}`;
+      if (many > 0) of.push({ kind: "note", key: `${text}|${n}`, text });
+    };
+    note(gone, "git no longer has");
+    note(left, "older than these, not listed");
+    return of;
+  });
+  const shown = view.all ? rows : rows.slice(0, COMMITS_SHOWN);
+  // A heading isn't left at the foot without its commits.
+  const next = rows[shown.length];
+  if (next && next.kind !== "round" && shown.at(-1)?.kind === "round")
+    shown.pop();
+  const drawn = shown.flatMap((row) => {
+    const { key, message } = row;
+    if (!view.open[key] || !message) return [row];
+    const text = message.split("\n").map(widen).join("\n");
+    return [
+      row,
+      { kind: "message", key: `message|${key}`, id: "", text, wraps: true },
+    ];
+  });
+  if (rows.length > COMMITS_SHOWN) {
+    const all = rows.filter((row) => row.kind === "commit").length;
+    const does = view.all
+      ? "Show fewer commits"
+      : `Show all: ${plural(all, "commit")} in ${plural(rounds.length, "round")}`;
+    drawn.push({ kind: "more", key: "commits-more", text: does, does });
+  }
+  return /** @type {CommitRow[]} */ (drawn);
+}
+
+/**
+ * What the page takes to mark the row after the one at `at`, or with `back` the one before, and to
+ * go to it from a held place. It stops at either end, and is null when no row can be marked.
+ * @param {CommitRow[]} rows
+ * @param {string | null} at
+ * @param {boolean} back
+ */
+export function commitAfter(rows, at, back) {
+  const keys = rows.filter(({ id, does }) => id || does).map(({ key }) => key);
+  const from = keys.indexOf(at ?? "");
+  const to = from < 0 ? 0 : from + (back ? -1 : 1);
+  const key = keys[to] ?? keys[from];
+  return key ? { at: key, want: key, held: null, frontAt: null } : null;
+}
+
 // "1 must, 2 should", without what there's none of.
 const counts = (/** @type {[number, string][]} */ parts) =>
   parts
@@ -1981,12 +2112,19 @@ const plural = (/** @type {number} */ count, /** @type {string} */ name) =>
 export const roundRows = (rounds, pull) =>
   rounds
     .map((round) => {
-      const { n, files, grew } = round;
+      const { n, files, grew, commits } = round;
       return {
         n,
         key: `round|${n}`,
         name: `Round ${n}`,
         files: files === null ? "" : plural(files, "file"),
+        commits: commits?.count
+          ? plural(commits.count, "commit")
+          : commits
+            ? commits.uncommitted
+              ? "uncommitted"
+              : "no commit"
+            : "",
         grew:
           grew === null
             ? ""

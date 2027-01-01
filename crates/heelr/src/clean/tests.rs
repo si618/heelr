@@ -137,6 +137,7 @@ fn reviewed(space: &Space, repository: &Path, root: &Path, worktree: &str, named
         left_out: Vec::new(),
         size: None,
         held_back: Vec::new(),
+        commits: None,
         included: Vec::new(),
     };
     git::name(repository, &round.reference, named).unwrap();

@@ -201,3 +201,25 @@ fn show_and_diff_list_an_earlier_mark_apart_from_what_is_still_open() {
         assert!(!text.contains("still open"), "{text}");
     }
 }
+
+#[test]
+fn show_and_diff_list_an_earlier_settled_thread_apart_from_what_is_still_open() {
+    let (_state, repo, space) = answered(Proposal::Fixed);
+    std::fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 20).unwrap();
+
+    let texts = [
+        show(&space, "sp1", repo.path()).unwrap().to_text(),
+        crate::diff::of_round(&space, "sp1", repo.path(), None, &[])
+            .unwrap()
+            .to_text(),
+    ];
+
+    for text in texts {
+        assert!(
+            text.contains("settled, from an earlier round\n  C1 "),
+            "{text}"
+        );
+        assert!(!text.contains("still open"), "{text}");
+    }
+}

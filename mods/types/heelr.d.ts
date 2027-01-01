@@ -1159,7 +1159,41 @@ marked: number,
 /**
  * The threads that still wait for the engineer or the worker.
  */
-open: number, };
+open: number, 
+/**
+ * The commits it brought. Null for a round opened before Heelr recorded them.
+ */
+commits: RoundCommits | null, };
+
+export type RoundCommits = { count: number, 
+/**
+ * Whether the branch was rewritten since the round before, as by a rebase or an amend. The
+ * commits are then those it hadn't held.
+ */
+rewritten: boolean, 
+/**
+ * Whether the round froze work that no commit holds.
+ */
+uncommitted: boolean, 
+/**
+ * How many git no longer has.
+ */
+gone: number, 
+/**
+ * The commits, newest first. A diff lists none for a round after its own, and stops at a
+ * most over all its rounds, so there can be fewer than `count`.
+ */
+listed: Array<Commit>, };
+
+export type Commit = { id: string, 
+/**
+ * What its author wrote.
+ */
+message: string, 
+/**
+ * Whether the message goes on.
+ */
+cut: boolean, };
 
 export type DiffFile = { status: FileStatus, 
 /**

@@ -259,6 +259,6 @@ fn paths(change: Change) -> impl Iterator<Item = String> {
 }
 
 /// The branch the newest worktree Heelr made at `root` started from, when it recorded one.
-fn recorded_branch(space: &Space, root: &Path) -> anyhow::Result<Option<String>> {
+pub(super) fn recorded_branch(space: &Space, root: &Path) -> anyhow::Result<Option<String>> {
     Ok(worktree::made_at(space, root)?.and_then(|made| made.from_branch))
 }

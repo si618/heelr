@@ -76,6 +76,8 @@ export const MOD_KEYS = [
       ["s", "The next layout of the diff: unified, split, or auto"],
       ["h", "Hide the list on the left, or show it again"],
       ["b", "On Overview, show the run's brief, or hide it"],
+      ["c / Shift+c", "The next commit on Overview, and the one before"],
+      ["Enter", "Show the marked commit's message, or hide it"],
       ["o", "The list of rounds, where Up, Down, and Enter choose one"],
       [
         "Space / Page Down",

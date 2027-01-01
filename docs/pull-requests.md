@@ -72,7 +72,7 @@ The tabs are in a Herdr space named `Reavr`, which the first review makes. It ha
 The [review pane](review-surface.md) is the one a run has, with the same three layouts, viewed marks, rounds, and filter. `diff.pull` alone decides what differs, in `heelr-review`'s `logic.js`.
 
 - **The header** has the title, then the repository and number, the author, the branches, and `from a fork` for one. `Open on GitHub` opens it in your browser, at the address `heelr` writes from the link's parts.
-- **`Overview` has the description at its top,** and your comments under it. Built on 2026-12-30.
+- **`Overview` has the description at its top,** then [the commits of each round](review-surface.md#the-commits-of-a-round), and your comments under them. Built on 2026-12-30, and the commits on 2027-01-01.
   - **`Description`, left of `Add comment`, shows the description or hides it,** and so does `b`. It starts, and keeps your place, as [a run's brief](review-surface.md#the-review-surface-as-built) does. A click on the title previews it, and a second click goes back, as on a run's name.
   - **The description and the comments scroll as one page.** However long the description is, a click on a comment in the list goes to it, and so do `n` and `p`, which go on from the top of the screen when no comment is marked. `End` goes to the foot, and `Add comment` stays in the bar over the page.
   - **Each round shows its own.** The latest round has what GitHub said when you last opened the link, so an edit with no push shows once you open it again. An earlier round keeps the last one read before the next round opened.
@@ -136,7 +136,6 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 - **No view lists the pull requests you've opened.** `heelr pr list` does, and `Review a pull request` with the same link goes back to a tab you closed. `heelr pr review` in a terminal opens no tab.
 - **The pane doesn't look for new pushes.** Open the link again for a round of what came since.
-- **`Overview` doesn't list a round's commits.**
 - **Nothing reaches GitHub,** and its checks and comments aren't read.
 - **`heelr clean` removes nothing in Reavr's state folder,** neither a pull request's folder nor a clone.
 - **No reviewer reads one,** and there's no worktree to test one in.

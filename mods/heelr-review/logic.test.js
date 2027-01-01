@@ -160,6 +160,9 @@ import {
   escapeCloses,
   roundLabel,
   roundRows,
+  commitAfter,
+  commitRows,
+  COMMITS_SHOWN,
   roundsKey,
   roundToShow,
   stamps,
@@ -986,20 +989,28 @@ test("lines reads a long line with no tab once, and not once from each character
   assert.equal(took < 1000, true, `it took ${took} ms`);
 });
 
-test("lines cuts a line of more than 2,000 characters and says how much it left out", () => {
-  const diff = {
-    files: [file("a.min.js", [row("added", null, 1, "x".repeat(2010))])],
-    threads: [],
+test("lines shows a line whole up to 5,000 characters, and cuts a longer one to 2,000", () => {
+  const shown = (/** @type {number} */ length, /** @type {number} */ rest) => {
+    const rows = [length, rest].map((many, at) =>
+      row("added", null, at + 1, "x".repeat(many)),
+    );
+    const diff = { files: [file("a.min.js", rows)], threads: [] };
+    return lines(diff, "a.min.js")[0].text;
   };
+  const cut = (/** @type {number} */ left) =>
+    `${"x".repeat(2000)} … (${left} more characters)`;
 
-  const [item] = lines(diff, "a.min.js");
-
-  assert.equal(item.text, `${"x".repeat(2000)} … (10 more characters)`);
+  assert.equal(shown(2001, 0), "x".repeat(2001));
+  assert.equal(shown(5000, 0), "x".repeat(5000));
+  assert.equal(shown(5001, 0), cut(3001));
+  // A file this large is cut as a whole, so a page of long lines still draws in time.
+  assert.equal(shown(2001, 797_999), "x".repeat(2001));
+  assert.equal(shown(2001, 798_000), cut(1));
 });
 
 test("lines keeps an emoji whole where it cuts a long line", () => {
   const cut = [1998, 1999, 2000].map((before) => {
-    const text = `${"x".repeat(before)}🎉${"y".repeat(10)}`;
+    const text = `${"x".repeat(before)}🎉${"y".repeat(5000)}`;
     const diff = {
       files: [file("a.min.js", [row("added", null, 1, text)])],
       threads: [],
@@ -1008,9 +1019,9 @@ test("lines keeps an emoji whole where it cuts a long line", () => {
   });
 
   assert.deepEqual(cut, [
-    "🎉 … (10 more characters)",
-    "x … (12 more characters)",
-    "xx … (12 more characters)",
+    "🎉 … (5000 more characters)",
+    "x … (5002 more characters)",
+    "xx … (5002 more characters)",
   ]);
 });
 
@@ -2259,6 +2270,9 @@ test("keyAction names what a key does on the page", () => {
   assert.equal(keyAction("h", {}), "list");
   assert.equal(keyAction("b", {}), "above");
   assert.equal(keyAction("o", {}), "rounds");
+  assert.equal(keyAction("c", {}), "commit");
+  assert.equal(keyAction("c", { shift: true }), "commit-back");
+  assert.equal(keyAction("enter", {}), "press");
 });
 
 test("keyAction leaves a key alone when it's held with another, or does nothing", () => {
@@ -6232,6 +6246,7 @@ const summary = (n, extra = {}) => ({
   no_fix: 0,
   marked: 0,
   open: 0,
+  commits: null,
   ...extra,
 });
 const three = [summary(1), summary(2), summary(3)];
@@ -6323,6 +6338,171 @@ test("roundRows gives a round's size, and none for one heelr has no number for",
     ["1 file", ""],
     ["", ""],
   ]);
+});
+
+const brought = (
+  /** @type {string[]} */ messages,
+  /** @type {object} */ extra = {},
+) => ({
+  count: messages.length,
+  rewritten: false,
+  uncommitted: false,
+  gone: 0,
+  listed: messages.map((message, at) => ({
+    id: `${at}`.repeat(40),
+    message,
+    cut: false,
+  })),
+  ...extra,
+});
+const ofCommits = (
+  /** @type {(ReturnType<typeof brought> | null)[]} */ ...commits
+) => ({
+  ...diff([]),
+  round: commits.length,
+  rounds: commits.map((commits, at) => summary(at + 1, { commits })),
+});
+const closed = { all: false, open: {}, width: 400 };
+const texts = (/** @type {{ text: string }[]} */ rows) =>
+  rows.map(({ text }) => text);
+
+test("roundRows counts a round's commits, or says what it holds without one", () => {
+  const cells = roundRows([
+    summary(1),
+    summary(2, { commits: brought([]) }),
+    summary(3, { commits: brought([], { uncommitted: true }) }),
+    summary(4, { commits: brought(["a"], { uncommitted: true }) }),
+  ]).map((row) => row.commits);
+
+  assert.deepEqual(cells, ["1 commit", "uncommitted", "no commit", ""]);
+});
+
+test("commitRows lists the shown round's commits, then the earlier rounds', and no later one's", () => {
+  const d = {
+    ...ofCommits(brought(["a"]), brought(["b\n\nwhy", "c"]), brought(["d"])),
+    round: 2,
+  };
+
+  assert.deepEqual(texts(commitRows(d, closed)), [
+    "Round 2 · 2 commits",
+    "b",
+    "c",
+    "Round 1 · 1 commit",
+    "a",
+  ]);
+  assert.equal(commitRows(d, closed)[1].id, "0000000000");
+});
+
+test("commitRows says what a round without a plain list of commits is", () => {
+  for (const [commits, ...says] of /** @type {const} */ ([
+    [null, "Heelr kept no list of its commits"],
+    [brought([]), "no commit"],
+    [
+      brought([], { uncommitted: true }),
+      "no commit",
+      "It holds work nobody had committed",
+    ],
+    [
+      brought(["a"], { rewritten: true }),
+      "the branch was rewritten · 1 new commit",
+      "a",
+    ],
+    [
+      brought(["a"], { count: 5, gone: 1 }),
+      "5 commits",
+      "a",
+      "1 commit git no longer has",
+      "3 commits older than these, not listed",
+    ],
+  ])) {
+    const [heading, ...rest] = says;
+    const rows = commitRows(ofCommits(commits), closed);
+    assert.deepEqual(texts(rows), [`Round 1 · ${heading}`, ...rest]);
+  }
+});
+
+test("commitRows opens what a row doesn't show: the rest of a message, and a title too long for it", () => {
+  const long =
+    "🎉 a good header changes when none has a name, so it can be seen";
+  const said = [
+    "a\u202eb\r\n\n\t**c** <b>\n\nd",
+    long,
+    "title\talone",
+    "",
+    "W".repeat(22),
+    "left out",
+    "x\ny",
+  ];
+  const d = ofCommits(brought(said));
+  d.rounds[0].commits.listed.slice(5).forEach((commit) => (commit.cut = true));
+  const keys = commitRows(d, closed).map(({ key }) => [key, true]);
+  const drawn = (/** @type {Record<string, boolean>} */ open) =>
+    commitRows(d, { all: true, open, width: 200 })
+      .slice(1)
+      .map(({ text, short, wraps, does }) =>
+        [does?.slice(0, 4), wraps ? "wraps" : "cut", short ?? text].join(" "),
+      );
+
+  assert.deepEqual(drawn({}).slice(1, 5), [
+    "Show cut 🎉 a good header changes…",
+    " cut title   alone",
+    " cut No message",
+    `Show cut ${"W".repeat(16)}…`,
+  ]);
+  assert.deepEqual(drawn(Object.fromEntries(keys)), [
+    "Hide wraps a\ufffdb",
+    " wraps     **c** <b>\n\nd",
+    `Hide wraps ${long}`,
+    " wraps title   alone",
+    " wraps No message",
+    `Hide wraps ${"W".repeat(22)}`,
+    "Hide wraps left out",
+    " wraps (Heelr left out the rest of this message)",
+    "Hide wraps x",
+    " wraps y…\n(Heelr left out the rest of this message)",
+  ]);
+});
+
+test("commitRows is short until you ask for all, and leaves no heading alone at its foot", () => {
+  const many = Array.from({ length: COMMITS_SHOWN - 2 }, (_, at) => `m${at}`);
+  const d = ofCommits(brought(["first", "second"]), brought(many));
+
+  const short = texts(commitRows(d, closed));
+  const all = texts(commitRows(d, { ...closed, all: true }));
+
+  assert.deepEqual(short, [
+    "Round 2 · 6 commits",
+    ...many,
+    "Show all: 8 commits in 2 rounds",
+  ]);
+  assert.deepEqual(all.slice(-4), [
+    "Round 1 · 2 commits",
+    "first",
+    "second",
+    "Show fewer commits",
+  ]);
+
+  const empty = ofCommits(brought(["first"]), brought([]), brought(many));
+  assert.equal(commitRows(empty, closed).at(-2)?.text, "Round 2 · no commit");
+});
+
+test("commitAfter goes through each commit, stops at each end, and lets go of a held place", () => {
+  const rows = commitRows(ofCommits(brought(["a", "b"])), closed);
+  const [, a, b] = rows.map(({ key }) => key);
+
+  const steps = [
+    [null, false],
+    [null, true],
+    [a, false],
+    [b, false],
+    [b, true],
+    [a, true],
+  ].map(([at, back]) => commitAfter(rows, at, back)?.want);
+
+  assert.deepEqual(steps, [a, a, b, b, a, a]);
+  assert.equal(commitAfter([], null, false), null);
+  const marked = { at: b, want: b, held: null, frontAt: null };
+  assert.deepEqual(commitAfter(rows, a, false), marked);
 });
 
 test("roundsKey moves up to a newer round and down to an older one, and stops at each end", () => {

@@ -119,6 +119,8 @@ fn rendered() -> String {
         pr::Pull,
         review::After,
         review::Summary,
+        review::Commits,
+        review::Commit,
         diff::File,
         diff::Status,
         diff::Row,

@@ -11,12 +11,6 @@
 #
 # Within now, next, and later, the order here is the planned order.
 
-- id: round-commits
-  title: A review shows the commits in each round
-  why: A diff alone doesn't say which commit made a change, or what its author said about it.
-  when: next
-  done-when: Each round of a run's or a pull request's review lists its commits and their messages.
-
 - id: reavr-panel
   title: A Reavr panel lists the pull requests you're reviewing
   why: Only a terminal command lists them, so a closed tab is hard to find again.
@@ -268,4 +262,11 @@
   why: Finding and copying a link is slow when you already know the repository.
   when: done
   done-when: A number opens the same review as the pull request's link does.
+  finished: 2027-01-01
+
+- id: round-commits
+  title: A review shows the commits in each round
+  why: A diff alone doesn't say which commit made a change, or what its author said about it.
+  when: done
+  done-when: Each round of a run's or a pull request's review lists its commits and their messages.
   finished: 2027-01-01

@@ -120,6 +120,7 @@ quot
 quotepath
 Reavr
 Redline
+reflog
 refspec
 resumable
 resvg

@@ -80,7 +80,7 @@ fn start_after_a_merge_gives_the_files_and_counts_of_the_pull_request() {
     assert_eq!(shown.round.as_ref().unwrap().own_from, Some(newest.clone()));
     let text = shown.to_text();
     let compared = format!(
-        "2 files changed since {} (the commit of `main` the branch last merged), 1 file changed since round 1",
+        "2 files changed since {} (the commit of `main` the branch last merged), 1 file changed since round 1, 1 commit",
         &newest[..10]
     );
     assert_eq!(text.lines().nth(2), Some(compared.as_str()));
