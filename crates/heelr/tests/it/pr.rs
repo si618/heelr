@@ -411,3 +411,30 @@ fn a_pull_request_opens_from_a_folder_that_was_removed() {
     assert!(refused.contains("might have been removed"), "{refused}");
     assert!(output.status.success(), "{output:?}");
 }
+
+#[test]
+fn a_pull_request_is_removed_by_its_number_only_with_yes() {
+    let (home, folder) = opened();
+    json(
+        home.path(),
+        &folder,
+        &["review", "comment", "--body", "Why one?"],
+    );
+    let clone = fork(home.path());
+    let listed = || json(home.path(), home.path(), &["pr", "list"])["pulls"].clone();
+    let before = listed();
+
+    let asked = json(home.path(), &clone, &["pr", "remove", "1"]);
+    let between = listed();
+    let removed = json(home.path(), &clone, &["pr", "remove", "1", "--yes"]);
+
+    assert_eq!(before[0]["comments"], 1);
+    assert_eq!(
+        (&asked["removed"], &asked["comments"]),
+        (&json!(false), &json!(1))
+    );
+    assert_eq!(between, before);
+    assert_eq!(removed["removed"], true);
+    assert_eq!(listed(), json!([]));
+    assert!(!folder.exists());
+}

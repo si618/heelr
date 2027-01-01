@@ -43,7 +43,7 @@ async function until(cx, find) {
  * Finds a review's tab, or opens one, and gives its id. The first makes the `Reavr` space,
  * and closes the terminal the app starts in it.
  * @param {Pick<Context, "sleep">} cx
- * @param {OpenedPull} pull
+ * @param {Pick<OpenedPull, "folder" | "repository" | "number">} pull
  */
 async function tabFor(cx, pull) {
   const at = reavrAt(shared(REAVR_KEY), spaces(), pull.folder);
@@ -73,6 +73,37 @@ async function tabFor(cx, pull) {
   });
   if (starter) run("tab.close", { id: starter });
   return tab;
+}
+
+/**
+ * {@link tabFor}, one at a time, so two first reviews don't make two spaces.
+ * @param {{ opening: Promise<unknown> }} view
+ * @param {Pick<Context, "sleep">} cx
+ * @param {Parameters<typeof tabFor>[1]} pull
+ */
+function tabInTurn(view, cx, pull) {
+  const tab = view.opening.then(() => tabFor(cx, pull)).catch(() => null);
+  view.opening = tab;
+  return tab;
+}
+
+/**
+ * Shows a review that's on this machine, for Reavr's panel. It asks GitHub nothing.
+ * @param {{ opening: Promise<unknown> }} view
+ * @param {Parameters<typeof tabFor>[1]} pull
+ * @param {Context} cx
+ */
+export function showPull(view, pull, cx) {
+  cx.spawn(async (cx) => {
+    const tab = await tabInTurn(view, cx, pull);
+    if (tab) run("tab.select", { id: tab });
+    else
+      notify({
+        title: `${pull.repository}#${pull.number} didn't open`,
+        body: "The app opened no tab for the review. Try again.",
+        level: "error",
+      });
+  });
 }
 
 /**
@@ -106,10 +137,7 @@ export function openPull(view, { link, key }, cx) {
     };
     if (read.ok === true) {
       const { pull } = read;
-      // One at a time, so two first reviews don't make two spaces.
-      const opened = view.opening.then(() => tabFor(cx, pull));
-      view.opening = opened.catch(() => null);
-      const tab = await opened.catch(() => null);
+      const tab = await tabInTurn(view, cx, pull);
       if (tab && dialog() !== null) {
         run("tab.select", { id: tab });
         closeOverlay(dialog());

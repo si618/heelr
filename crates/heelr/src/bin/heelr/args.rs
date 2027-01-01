@@ -148,6 +148,8 @@ pub(crate) enum Command {
         json: bool,
     },
     /// Put Heelr's panel and its signal into a layout of the Herdr app
+    ///
+    /// Reavr's panel goes under Heelr's when the app home has the mod `reavr`
     Dock {
         /// The layout to dock into. Defaults to the one the app shows. A layout the app
         /// ships is copied to `heelr` first, because the app replaces its own on every start
@@ -161,7 +163,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Take Heelr's panel and its signal out of a layout of the Herdr app
+    /// Take Heelr's panel, Reavr's, and the signal out of a layout of the Herdr app
     Undock {
         /// The layout to take them out of. Defaults to the one the app shows
         #[arg(long, value_name = "NAME")]
@@ -1179,6 +1181,20 @@ pub(crate) enum PrCommand {
     },
     /// List the pull requests you opened, the latest first
     List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Delete a pull request you opened from this machine, with your comments on it
+    ///
+    /// It says what it deletes, and deletes nothing without `--yes`. Nothing brings it back
+    Remove {
+        /// The pull request, as `heelr pr review` takes it
+        #[arg(value_name = "NUMBER OR LINK")]
+        pull: String,
+        /// Delete what it lists. Without this, nothing is deleted
+        #[arg(long)]
+        yes: bool,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

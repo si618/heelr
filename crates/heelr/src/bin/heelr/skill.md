@@ -16,7 +16,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 
 - If Heelr started you, your first message names your commands. Follow it, and run no other role's.
 - If Heelr didn't start you, `heelr` takes you for the engineer and refuses you none of their commands. Run these only when the engineer tells you to:
-  - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `pr review`, `settings set`, and `settings unset`.
+  - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `pr review`, `pr remove`, `settings set`, and `settings unset`.
   - `heelr route`, except `show` and `journal`.
   - `heelr review start` with `--read` or `--include`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words, in single quotes with an apostrophe as `'\''`, or `''` in PowerShell: a shell runs a backtick inside double ones.
   - `heelr reflect`, `heelr reflect show` without `--json`, `heelr demo` without `--fake`, and `heelr demo end` for a demo you didn't start.
@@ -130,11 +130,11 @@ heelr learn '<what happened>' --helped '<what would have helped>'
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can follow, and the reviewers a playbook can name. `show <name>` prints one.
-- **`heelr pr review <number or link>`:** opens a public GitHub pull request for the engineer to read, with private comments. A number, or `<repository>#<number>`, needs a folder in a clone of a GitHub repository. It needs no space, posts nothing, and starts no agent. Run it again after a push. `heelr review diff` in the folder it names prints the change. `heelr pr list` lists those opened.
+- **`heelr pr review <number or link>`:** opens a public GitHub pull request for the engineer to read, with private comments. A number, or `<repository>#<number>`, needs a folder in a clone of a GitHub repository. It needs no space, posts nothing, and starts no agent. Run it again after a push. `heelr review diff` in the folder it names prints the change. `heelr pr list` lists those opened. `heelr pr remove <number or link>` says what it would delete, and with `--yes` deletes it for good, the engineer's comments included.
 - **`heelr settings show`:** the engineer's settings. `--folder <folder>` gives what a new space there would start with.
 - **`heelr report render`:** writes a page that shows the space's progress, and prints its path.
 - **`heelr clean`:** lists what a space still holds about runs that are over, and what's kept of closed spaces and ended demos.
-- **`heelr dock` and `heelr undock`:** put Heelr's panel into the Herdr app's layout, and take it out.
+- **`heelr dock` and `heelr undock`:** put Heelr's panel into the Herdr app's layout, with Reavr's under it when the app home has the mod `reavr`, and take them out.
 - **`heelr demo --fake`:** shows the features with no model, and `--playbook <name>` chooses its playbook. `heelr demo end` removes it, keeps what its agents learned, and starts a reflector on that unless you give `--no-reflect`. The reflector's terminal stays: end it with `hc kill <address>` once it's done.
 - **`heelr news` and `heelr watch`:** the drover's and the watcher's own.
 - **`heelr start`:** the command of the template a terminal starts from, so don't run it.

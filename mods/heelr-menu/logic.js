@@ -129,6 +129,7 @@ export const MOD_KEYS = [
       ["Esc", "Close an open list, or the dialog"],
     ],
   },
+  { mod: "reavr", title: "The Reavr panel", keys: [] },
 ];
 
 /**

@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::{common_dir, git, no_hooks, run_with, try_git};
+use super::{common_dir, git, listed_at, no_hooks, run_with, try_git};
 use crate::error::Error;
 
 /// The name and the address of each remote of the repository `folder` is in.
@@ -135,6 +135,30 @@ pub fn check_out(folder: &Path, path: &Path, commit: &str) -> anyhow::Result<()>
     run_with(folder, &[&quiet[..], &add].concat(), &no_download).map(drop)
 }
 
+/// Takes out of the repository at `folder` the listing of the worktree that was at `path`, and
+/// each ref under `refs`. With no repository there, it does nothing, as git would find another.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when git refuses, and [`Error::GitNotStarted`] when git can't start.
+pub fn forget(folder: &Path, path: &Path, refs: &str) -> anyhow::Result<()> {
+    let real = |path: &Path| path.canonicalize().ok();
+    let own = real(folder).map(|folder| folder.join(".git"));
+    if own.is_none() || common_dir(folder).and_then(|found| real(&found)) != own {
+        return Ok(());
+    }
+    if listed_at(folder, path)? {
+        let at = path.to_string_lossy();
+        git(folder, &["worktree", "remove", "--force", &at], None)?;
+    }
+    let hooks = no_hooks(folder);
+    let found = git(folder, &["for-each-ref", "--format=%(refname)", refs], None)?;
+    for reference in found.lines() {
+        git(folder, &["-c", &hooks, "update-ref", "-d", reference], None)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::fixture::{commit_file, repository, run};
@@ -229,6 +253,23 @@ mod tests {
         let own = folder.canonicalize().unwrap().join(".git");
         assert_eq!(common_dir(&folder).unwrap().canonicalize().unwrap(), own);
         assert_eq!(super::super::head(&folder).unwrap(), Some(head));
+    }
+
+    #[test]
+    fn forget_touches_no_repository_around_a_folder_that_has_none() {
+        let outer = repository();
+        let folder = outer.path().join("clone");
+        fs::create_dir(&folder).unwrap();
+        let reference = "refs/heelr/x/head";
+        run(outer.path(), &["update-ref", reference, "HEAD"]);
+
+        forget(&folder, &folder.join("gone"), "refs/heelr/x/").unwrap();
+
+        assert!(
+            super::super::commit(outer.path(), reference)
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]

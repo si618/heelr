@@ -2,7 +2,7 @@
 
 What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) has the design, and [Review](review.md) has the engine that both a run and a pull request use. Built on 2026-12-24. A pull request needs no Heelr space, and no clone of yours. Until 2026-12-26, its review was in an open space that worked in a clone.
 
-`heelr pr review <number or link>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. Both take `--json`.
+`heelr pr review <number or link>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. `heelr pr remove` [takes one off it](#removing-one). Each takes `--json`. With it, `heelr pr list` gives how many comments you wrote on each, from 2027-01-01.
 
 ## Opening one
 
@@ -43,6 +43,23 @@ Run a `heelr review` command in the folder `heelr pr review` names, or give that
 
 `crates/heelr/tests/it/pr.rs` runs each of these with no `hc` and no space.
 
+## Removing one
+
+Built on 2027-01-01. `heelr pr remove <number or link>` takes what `heelr pr review` takes, and asks GitHub nothing. Without `--yes`, it says what would go and deletes nothing. With `--yes`, nothing brings back what it deletes. Only you can run it: in the terminal of an agent that Heelr started, it's refused with or without `--yes`.
+
+**It deletes, all inside Reavr's state folder:**
+
+- `prs/<key>/`, with your comments, the viewed marks, the rounds, the descriptions, and the checkout of the base branch. When a review couldn't go on and a new one started, both go, and the count of comments covers both.
+- The clone's listing of that checkout, and each ref under `refs/heelr/reavr/<key>/`.
+- `repos/<key>/`, with the clone, once no other pull request you opened is in that repository.
+
+**It leaves:**
+
+- **Anything outside Reavr's state folder.** It joins each path from that folder and the name of a folder in it, and never takes one from `pr.json`. It deletes a link and not what the link leads to. When a link puts a pull request's folder or the clone outside, it refuses and deletes nothing.
+- **The commits, in a clone that stays.** No ref reaches them, and git deletes them when it next prunes.
+
+**While another command works in the repository, it waits,** because it takes the lock that `heelr pr review` holds. A review that waits for a removal starts the repository's clone again. When a removal fails part-way, `pr.json` is still there, because it goes last. So `heelr pr list` still lists the pull request, and the same command finishes the removal. The repository's `repo.json` goes after that. If only the repository's folder is left, the same command says so and takes it. On Windows, a file that another program holds open can cause that.
+
 ## In the app
 
 Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab-bars-heelr-button) opens a dialog with one box for a number or a link. It runs `heelr pr review` on the machine the app runs on, then shows the review as a tab named `🔍 <owner>/<repository>#<number>`.
@@ -59,6 +76,17 @@ Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab
 - **An error shows at the dialog's foot,** and the text stays. When `heelr` reports the error, the words are its own. The mods word any other, such as a `heelr` that can't run.
 - **It stops after 10 minutes,** the longest the app lets a program run. It then says to run `heelr pr review` in a terminal, which has no limit, and to open the link again.
 - **A pull request that's open already goes to its tab.** `heelr` runs first, so a push since then is there as a new round.
+
+### Reavr's panel
+
+Built on 2027-01-01. The `reavr` mod's panel lists the pull requests you've opened on the machine the app runs on, the latest first. It needs no drover and no space. [Docking the panel](dock.md#reavrs-panel) says where it goes, and [the tab bar's Reavr button](dock.md#the-tab-bars-reavr-button) hides and shows it.
+
+- **A row has the title,** then the repository's short name and the number, the author, and how many comments you've written. Its tooltip has the title in full, and the repository with its owner.
+- **A click shows the review.** It goes to the tab, or opens the tab again when you've closed it. The `heelr` mod's signal does that, and neither asks GitHub anything. So a closed review opens on the round it had.
+- **`Remove` asks first, under the row.** It names what goes: your comments with their count, the viewed marks, Heelr's copy, and the clone when no other pull request uses it. One whose removal is still running doesn't count, because this removal follows it. `Delete` runs [`heelr pr remove --yes`](#removing-one) and closes the tab. When that's the last tab of the `Reavr` space, the space closes too, without the app's own question. `Cancel` keeps everything.
+- **A removal that fails says why at the panel's foot,** until you click the message. The row stays.
+- **With none opened,** one line says to choose `Review a pull request` in the Heelr menu.
+- **It runs `heelr pr list --json` every 5 seconds** while the window shows, and as soon as a review opens. On 2027-01-01, a call took 5 ms on Linux with 52 pull requests opened. The list is read from Reavr's state folder, so it asks GitHub nothing.
 
 ### The `Reavr` space
 
@@ -117,8 +145,8 @@ Built on 2027-01-01. While a pull request's tab is open and the window is visibl
 
 Reavr's state folder is `reavr/` beside Heelr's, or the one `REAVR_STATE` names. Every role's [limits](drover.md#the-limits) deny its agent writes to the whole folder.
 
-- **`repos/<key>/`:** one for each repository. `clone/` is the clone, `repo.json` names the repository, and `lock` is held by the one `heelr pr review` that works in the clone.
-- **`repos.lock`:** held while `heelr pr review` finds or makes a repository's folder.
+- **`repos/<key>/`:** one for each repository. `clone/` is the clone, `repo.json` names the repository, and `lock` is held by the one `heelr pr review` or `heelr pr remove` that works in the clone.
+- **`repos.lock`:** held while either command finds or makes a repository's folder.
 - **`prs/<key>/pr.json`:** what GitHub said when the pull request was last opened, with the folder.
 - **`prs/<key>/pushes.json`:** what GitHub said of its latest commit when it was last opened and last checked, when that was, when to check again, how many checks in a row failed, and why the last one did. `unanswered` is true while a check has no answer. A check that was stopped leaves it true and adds no reason, so Heelr works out `GitHub didn't answer in time` as it reads the file. `pushes.lock` is held while a check or opening the link changes it. The diff reads it without the lock, because each write replaces the whole file.
 - **`prs/<key>/descriptions/<n>.md`:** the description of round `n`, as its author wrote it with each line end as `\n`. One over 65,536 characters, which is the most GitHub takes, is cut there and ends with `…`. A review opened before 2026-12-30 has none until you open its link again. `heelr review diff --json` gives the shown round's as `description`, and no other command prints it.
@@ -154,7 +182,9 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 ## Not built yet
 
-- **No view lists the pull requests you've opened.** `heelr pr list` does, and `Review a pull request` with the same link goes back to a tab you closed. `heelr pr review` in a terminal opens no tab.
+- **`heelr pr review` in a terminal opens no tab.** A click on its row in [Reavr's panel](#reavrs-panel) does.
+- **Reavr's panel has no settings, debug, or clean-up at its foot.**
+- **`heelr pr remove` in a terminal leaves the review's tab open.** The tab then says the review is gone.
 - **Nothing reaches GitHub,** and its checks and comments aren't read.
-- **`heelr clean` removes nothing in Reavr's state folder,** neither a pull request's folder nor a clone.
+- **`heelr clean` removes nothing in Reavr's state folder.** `heelr pr remove` removes one pull request at a time.
 - **No reviewer reads one,** and there's no worktree to test one in.

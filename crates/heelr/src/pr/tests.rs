@@ -13,6 +13,7 @@ use crate::hc::fake::{FakeHc, terminal};
 use crate::text::is_unseen;
 
 mod checks;
+mod removing;
 
 /// GitHub's stand-in, a folder the `fake` provider reads, with a folder where the pull
 /// request's author works, and Reavr's state folder.
@@ -939,12 +940,15 @@ fn list_gives_each_pull_request_with_where_to_read_it() {
     let site = Site::new();
     let opened = site.open();
 
-    let listed = Listed {
-        schema: SCHEMA,
-        pulls: records(&site.reavr()).unwrap(),
-    };
+    note(&opened);
 
-    assert_eq!(listed.pulls, std::slice::from_ref(&opened.record));
+    let listed = listed(&site.reavr()).unwrap();
+
+    let only = ListedPull {
+        comments: 1,
+        record: opened.record.clone(),
+    };
+    assert_eq!(listed.pulls, [only]);
     let text = listed.to_text();
     assert!(text.starts_with(
         "Fix the header by ada, into `main`\n  https://github.com/contoso/site/pull/1\n"
@@ -1061,7 +1065,7 @@ fn sources(folder: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn only_pr_and_its_pushes_use_reavr_and_reavr_uses_nothing_of_heelr() {
+fn only_pr_and_its_files_use_reavr_and_reavr_uses_nothing_of_heelr() {
     let heelr = Path::new(env!("CARGO_MANIFEST_DIR"));
     let uses = |path: &PathBuf| {
         let text = fs::read_to_string(path).unwrap();
@@ -1074,11 +1078,9 @@ fn only_pr_and_its_pushes_use_reavr_and_reavr_uses_nothing_of_heelr() {
         .collect();
     let manifest = fs::read_to_string(heelr.join("../reavr/Cargo.toml")).unwrap();
 
-    let [module, pushes, tests, checks] =
-        ["pr.rs", "pr/pushes.rs", "pr/tests.rs", "pr/tests/checks.rs"]
-            .map(|path| heelr.join("src").join(path));
-    let own = [&module, &pushes, &tests, &checks];
-    assert!(users.iter().all(|path| own.contains(&path)), "{users:?}");
-    assert!(users.contains(&module) && users.contains(&pushes));
+    let (own, folder) = (heelr.join("src/pr.rs"), heelr.join("src/pr"));
+    let is_own = |path: &PathBuf| *path == own || path.starts_with(&folder);
+    assert!(users.iter().all(is_own), "{users:?}");
+    assert!(users.contains(&own));
     assert!(!manifest.contains("heelr."), "{manifest}");
 }

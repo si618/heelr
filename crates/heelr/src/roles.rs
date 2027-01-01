@@ -64,6 +64,8 @@ pub enum Command {
     ReviewApprove,
     /// `heelr pr review`, which opens a pull request for the engineer to read.
     PrReview,
+    /// `heelr pr remove`, which deletes one with the comments the engineer wrote on it.
+    PrRemove,
     /// `heelr pr pushed`, which the review pane runs to ask whether a pull request was pushed to.
     PrPushed,
     /// `heelr reflect`, which gathers what a reflection reads, for the drover or the
@@ -119,7 +121,7 @@ const AGENTS: &[Role] = &[
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::UpSet,
         Self::Pause,
         Self::Resume,
@@ -149,6 +151,7 @@ impl Command {
         Self::ReviewSend,
         Self::ReviewApprove,
         Self::PrReview,
+        Self::PrRemove,
         Self::PrPushed,
         Self::Reflect,
         Self::ReflectShow,
@@ -189,6 +192,7 @@ impl Command {
             Self::ReviewSend => "heelr review send",
             Self::ReviewApprove => "heelr review approve",
             Self::PrReview => "heelr pr review",
+            Self::PrRemove => "heelr pr remove",
             Self::PrPushed => "heelr pr pushed",
             Self::Reflect => "heelr reflect",
             Self::ReflectShow => "heelr reflect show",
@@ -232,6 +236,7 @@ impl Command {
             | Self::ReviewSend
             | Self::ReviewApprove
             | Self::PrReview
+            | Self::PrRemove
             | Self::PrPushed
             | Self::SettingsSet
             | Self::SettingsUnset

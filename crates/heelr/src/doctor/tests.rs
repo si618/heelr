@@ -131,7 +131,7 @@ impl Install for FakeInstall {
     fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String> {
         let mods = match name {
             "heelr" => &self.mods,
-            "heelr-review" => &self.review_mods,
+            "heelr-review" | "reavr" => &self.review_mods,
             other => panic!("doctor read a mod it doesn't install: {other}"),
         };
         mods.iter()
@@ -165,6 +165,7 @@ fn home_showing(
     vec![
         (machine, "shared.json", r#"{"layout": "mine"}"#.to_string()),
         (machine, "layouts/mine.json", layout),
+        (machine, "mods/reavr/mod.json", "{}".to_string()),
     ]
 }
 
@@ -210,7 +211,7 @@ fn healthy() -> FakeInstall {
         review_mods: vec![(Some("windows"), REVIEW_LOGIC)],
         files: home_showing(
             Some("windows"),
-            layout_with(&["heelr", "heelr-signal"], "heelr"),
+            layout_with(&["heelr", "reavr", "heelr-signal"], "heelr"),
         ),
     }
 }
@@ -251,6 +252,7 @@ fn report_passes_every_check_on_a_whole_install() {
             ("cli-reach", Outcome::Ok),
             ("mods", Outcome::Ok),
             ("review-mod", Outcome::Ok),
+            ("reavr-mod", Outcome::Ok),
             ("layout", Outcome::Ok),
             ("agent", Outcome::Ok),
         ]
@@ -346,7 +348,8 @@ fn to_text_puts_each_fix_under_its_check() {
              ok    this heelr starts through hc on: windows\n\
              ok    the heelr mod works with this heelr\n\
              ok    the heelr-review mod works with this heelr\n\
-             ok    the layout mine on the machine windows has Heelr's panel and signal\n\
+             ok    the reavr mod works with this heelr\n\
+             ok    the layout mine on the machine windows has Heelr's blocks\n\
              ok    a terminal finds `claude`, the agent Heelr starts",
             hc = TESTED_VERSIONS[0],
         )

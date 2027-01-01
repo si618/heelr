@@ -237,6 +237,10 @@ pub enum Error {
     PullRound { worktree: String },
     /// A pull request has no change that its base branch lacks.
     PullUnchanged { base: String },
+    /// A pull request to remove was never opened on this machine.
+    PullNotOpened { url: String },
+    /// A folder to remove is reached by a link that leads out of Reavr's state folder.
+    PullOutside { path: PathBuf },
     /// A worker asked for a question the review doesn't hold, or one with no file.
     NoQuestion { id: String, worktree: String },
     /// A worker asked for a submission the review doesn't hold, or one with no file.
@@ -681,6 +685,12 @@ impl Error {
             Self::PullUnchanged { base } => {
                 write!(f, "the pull request changes nothing that isn't in `{base}`")
             }
+            Self::PullNotOpened { url } => write!(f, "{url} isn't open on this machine"),
+            Self::PullOutside { path } => write!(
+                f,
+                "a link leads {} out of Reavr's state folder, so nothing was removed",
+                path.display()
+            ),
             Self::AskNobody { worktree } => write!(
                 f,
                 "no run was delivered in {worktree}, so there's nobody to ask"
@@ -1136,6 +1146,8 @@ impl std::error::Error for Error {
             | Self::AskNobody { .. }
             | Self::PullRound { .. }
             | Self::PullUnchanged { .. }
+            | Self::PullNotOpened { .. }
+            | Self::PullOutside { .. }
             | Self::NoQuestion { .. }
             | Self::NoSubmission { .. }
             | Self::FindingIncomplete { .. }

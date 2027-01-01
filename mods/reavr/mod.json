@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Reavr",
+  "palette": [
+    {
+      "title": "Reavr: show or hide the panel",
+      "command": "layout.toggle",
+      "args": {
+        "id": "reavr"
+      },
+      "words": "pull request review list dock"
+    }
+  ]
+}

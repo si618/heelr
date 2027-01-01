@@ -7,6 +7,7 @@ use crate::colour::{Colour, Style};
 use crate::demo::Notice;
 use crate::dock::{self, Held};
 use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, space_shown};
+use crate::pr;
 use crate::profile::CLAUDE_CODE;
 use crate::review;
 use crate::stamp;
@@ -44,9 +45,9 @@ pub struct Report {
 #[cfg_attr(test, ts(rename = "DoctorCheck"))]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
-    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `agent`, `cli-commit`,
-    /// `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or
-    /// `demo`.
+    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `reavr-mod`, `layout`, `agent`,
+    /// `cli-commit`, `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`,
+    /// `watchers`, or `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.
@@ -646,6 +647,8 @@ struct Shown {
     name: Option<String>,
     /// `None` when the layout's file wasn't read, or isn't JSON.
     held: Option<Held>,
+    /// Whether the app home has the mod that draws Reavr's panel.
+    reavr_mod: bool,
 }
 
 /// Reads the layout the app home on `machine` shows, or on this machine for `None`.
@@ -654,6 +657,7 @@ fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
         return Shown {
             name: None,
             held: None,
+            reavr_mod: false,
         };
     };
     let name = dock::shown_name(Some(&shared));
@@ -663,11 +667,12 @@ fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
     Shown {
         name: Some(name),
         held,
+        reavr_mod: install.app_file("mods/reavr/mod.json", machine).is_some(),
     }
 }
 
-/// The layout each Herdr app home shows has Heelr's panel and its signal, which
-/// `heelr dock` puts there. Without them the mods are installed and nothing shows them.
+/// The layout each Herdr app home shows has each block that `heelr dock` puts there. Without
+/// those blocks, the mods are installed and nothing shows them.
 ///
 /// `homes` holds the layout of each app home with the `heelr` mod, and the machine it's
 /// on, `None` for this one. A fault is a warning, because the CLI works without the panel.
@@ -692,7 +697,12 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
     };
     let mut faults: Vec<(String, String)> = Vec::new();
     let mut whole = Vec::new();
-    for (machine, Shown { name, held }) in homes {
+    for (machine, shown) in homes {
+        let Shown {
+            name,
+            held,
+            reavr_mod,
+        } = shown;
         let Some(name) = name else {
             faults.push((
                 format!(
@@ -713,14 +723,26 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
                     dock_on(*machine)
                 ),
             )),
-            Some(Held { panel: true, signal: true, .. }) => whole.push(layout),
+            // The app shows `main` in place of a layout that names a mod it doesn't have.
+            Some(held) if held.reavr && !reavr_mod => faults.push((
+                format!("{layout} has Reavr's panel, and the app home has no mod reavr"),
+                format!(
+                    "heelr undock --layout {name} and then heelr dock --layout {name}, on {}",
+                    place(*machine)
+                ),
+            )),
+            Some(held) if held.panel && held.signal && held.reavr == *reavr_mod => {
+                whole.push(layout);
+            }
             Some(held) => {
-                let missing = match (held.panel, held.signal) {
-                    (false, false) => "panel or signal",
-                    (false, true) => "panel",
-                    _ => "signal",
-                };
-                faults.push((format!("{layout} has no Heelr {missing}"), dock_on(*machine)));
+                let blocks = [
+                    (held.panel, "Heelr panel"),
+                    (held.reavr || !reavr_mod, "Reavr panel"),
+                    (held.signal, "Heelr signal"),
+                ];
+                let missing: Vec<&str> = blocks.iter().filter(|it| !it.0).map(|it| it.1).collect();
+                let missing = missing.join(" or ");
+                faults.push((format!("{layout} has no {missing}"), dock_on(*machine)));
             }
         }
     }
@@ -729,9 +751,9 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
             id: "layout",
             outcome: Outcome::Ok,
             summary: match whole.as_slice() {
-                [layout] => format!("{layout} has Heelr's panel and signal"),
+                [layout] => format!("{layout} has Heelr's blocks"),
                 _ => format!(
-                    "the layouts of {} Herdr app homes have Heelr's panel and signal",
+                    "the layouts of {} Herdr app homes have Heelr's blocks",
                     whole.len()
                 ),
             },
@@ -764,7 +786,7 @@ struct Mod {
 }
 
 /// The mods, in the order their checks are reported.
-const MODS: [Mod; 2] = [
+const MODS: [Mod; 3] = [
     Mod {
         name: "heelr",
         id: "mods",
@@ -776,6 +798,12 @@ const MODS: [Mod; 2] = [
         id: "review-mod",
         reads: "review",
         own: review::SCHEMA,
+    },
+    Mod {
+        name: dock::REAVR,
+        id: "reavr-mod",
+        reads: "pull request",
+        own: pr::SCHEMA,
     },
 ];
 

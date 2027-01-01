@@ -322,9 +322,9 @@ ok: boolean, checks: Array<DoctorCheck>, };
 export type DoctorCheck = { 
 /**
  * A stable name for the check: `hc-found`, `hc-version`, `core-running`,
- * `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `agent`, `cli-commit`,
- * `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or
- * `demo`.
+ * `hc-machines`, `cli-reach`, `mods`, `review-mod`, `reavr-mod`, `layout`, `agent`,
+ * `cli-commit`, `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`,
+ * `watchers`, or `demo`.
  */
 id: string, outcome: DoctorOutcome, 
 /**
@@ -1661,6 +1661,38 @@ url: string | null,
  * Whether what was typed names no owner, so `repository` decides what it opens.
  */
 needs_repository: boolean, };
+
+export type ListedPulls = { schema: number, pulls: Array<ListedPull>, };
+
+export type ListedPull = { 
+/**
+ * How many comments the engineer wrote.
+ */
+comments: number, key: string, 
+/**
+ * The checkout, which is where its review is read.
+ */
+folder: string, 
+/**
+ * When it was last opened, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The repository, as `owner/repository`.
+ */
+repository: string, number: number, url: string, title: string, author: string, 
+/**
+ * The branch it merges into.
+ */
+base: string, 
+/**
+ * The branch it comes from, which might be deleted.
+ */
+head: string, 
+/**
+ * Whether it comes from another repository.
+ */
+fork: boolean, };
 
 export type Commented = { schema: number, 
 /**
