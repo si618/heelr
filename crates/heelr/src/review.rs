@@ -19,7 +19,7 @@ use crate::run::{self, included, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
 use crate::text::for_terminal;
-use crate::threads::{self, Group, Thread};
+use crate::threads::{self, Thread};
 use crate::waiting::{self, Waiting};
 
 pub use crate::state::worktree_name;
@@ -242,25 +242,18 @@ impl Review {
         if let Some(after) = &self.after {
             let _ = write!(text, "\n{}", after.to_line());
         }
-        let (own, before): (Vec<&Thread>, Vec<&Thread>) = self
+        let own: Vec<&Thread> = self
             .threads
             .iter()
-            .partition(|thread| thread.round == round.n);
-        let (left, open): (Vec<&Thread>, Vec<&Thread>) = before
+            .filter(|thread| thread.round == round.n)
+            .collect();
+        let own = (!own.is_empty()).then_some(("", own));
+        for (which, threads) in own
             .into_iter()
-            .partition(|thread| thread.left_by_drover());
-        let (marked, open): (Vec<&Thread>, Vec<&Thread>) =
-            open.into_iter().partition(|it| it.group == Group::Marked);
-        for (threads, which) in [
-            (own, ""),
-            (open, "still open from an earlier round"),
-            (marked, threads::MARKED_EARLIER),
-            (left, threads::LEFT_EARLIER),
-        ] {
-            if !threads.is_empty() {
-                let count = counted_threads(threads.len());
-                let _ = write!(text, "\n{}", format!("{count} {which}").trim_end());
-            }
+            .chain(threads::of_earlier(&self.threads, round.n))
+        {
+            let count = counted_threads(threads.len());
+            let _ = write!(text, "\n{}", format!("{count} {which}").trim_end());
             for thread in threads {
                 let _ = write!(text, "\n  {}", thread.to_lines());
             }

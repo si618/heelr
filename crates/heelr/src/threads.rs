@@ -517,12 +517,38 @@ pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
         .collect()
 }
 
+/// The heading over the earlier threads that wait for someone.
+const OPEN_EARLIER: &str = "still open from an earlier round";
+
 /// The heading over the earlier threads that [`Thread::left_by_drover`] accepts.
-pub(crate) const LEFT_EARLIER: &str =
-    "left by the drover in an earlier round, and not decided in the review";
+const LEFT_EARLIER: &str = "left by the drover in an earlier round, and not decided in the review";
 
 /// The heading over the earlier threads that the worker marked fixed with nobody asking.
-pub(crate) const MARKED_EARLIER: &str = "marked fixed by the worker, from an earlier round";
+const MARKED_EARLIER: &str = "marked fixed by the worker, from an earlier round";
+
+/// The heading over the earlier threads that nobody has to act on, which show until they're read.
+const SETTLED_EARLIER: &str = "settled, from an earlier round";
+
+/// Those of `threads` from a round other than `n`, under a heading each. A heading with none is
+/// left out.
+pub(crate) fn of_earlier(threads: &[Thread], n: u32) -> Vec<(&'static str, Vec<&Thread>)> {
+    let heading = |thread: &Thread| match thread.group {
+        _ if thread.left_by_drover() => LEFT_EARLIER,
+        Group::Marked => MARKED_EARLIER,
+        Group::Settled => SETTLED_EARLIER,
+        Group::Decide | Group::Sending | Group::Waiting => OPEN_EARLIER,
+    };
+    [OPEN_EARLIER, MARKED_EARLIER, LEFT_EARLIER, SETTLED_EARLIER]
+        .into_iter()
+        .map(|name| {
+            let under = threads
+                .iter()
+                .filter(|it| it.round != n && heading(it) == name);
+            (name, under.collect::<Vec<_>>())
+        })
+        .filter(|(_, under)| !under.is_empty())
+        .collect()
+}
 
 /// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
 /// that isn't over, or that the engineer hasn't decided.
