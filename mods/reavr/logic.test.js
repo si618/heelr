@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import * as heelr from "../heelr/logic.js";
 import { unhidden as inReview } from "../heelr-review/logic.js";
+import { undeclared } from "../handled-keys.mjs";
 import {
+  KEYS,
   PULLS_KEY,
   REAVR_KEY,
   SHOW_KEY,
@@ -114,4 +117,14 @@ test("question and closing take each review of one pull request", () => {
   assert.deepEqual(close, ["t1", "t2"]);
   assert.deepEqual(kept, { space: "s1", tabs: { "/reavr/2": "t3" } });
   assert.deepEqual(closing(null, [one], one), { close: [], record: null });
+});
+
+test("the mod handles no key its KEYS leaves out", () => {
+  const sources = ["main.js", "logic.js"].map((file) =>
+    readFileSync(new URL(`./${file}`, import.meta.url), "utf8"),
+  );
+
+  const left = undeclared(sources, KEYS);
+
+  assert.deepEqual(left, []);
 });

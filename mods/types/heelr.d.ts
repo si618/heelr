@@ -322,9 +322,9 @@ ok: boolean, checks: Array<DoctorCheck>, };
 export type DoctorCheck = { 
 /**
  * A stable name for the check: `hc-found`, `hc-version`, `core-running`,
- * `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `agent`, `cli-commit`,
- * `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or
- * `demo`.
+ * `hc-machines`, `cli-reach`, `mods`, `review-mod`, `reavr-mod`, `layout`, `agent`,
+ * `cli-commit`, `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`,
+ * `watchers`, or `demo`.
  */
 id: string, outcome: DoctorOutcome, 
 /**

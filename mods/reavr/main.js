@@ -60,11 +60,12 @@ export default class Reavr extends View {
     /** @type {string | null} */
     this.error = null;
     this.asking = false;
-    // The row whose `Remove` asks, and the row whose removal runs, by their keys.
+    // The key of the row whose `Remove` asks.
     /** @type {string | null} */
     this.asks = null;
-    /** @type {string | null} */
-    this.removing = null;
+    // The URL of each pull request whose removal runs, because two can at once.
+    /** @type {Set<string>} */
+    this.removing = new Set();
     // Why the last removal failed, until a click dismisses it.
     /** @type {string | null} */
     this.failed = null;
@@ -96,12 +97,12 @@ export default class Reavr extends View {
   remove(pull, cx) {
     this.asks = null;
     this.failed = null;
-    this.removing = pull.key;
+    this.removing.add(pull.url);
     const pulls = this.pulls ?? [];
     cx.spawn(async (cx) => {
       const args = ["pr", "remove", "--yes", "--json", "--", pull.url];
       const ran = await heelr(args, REMOVE_MS);
-      this.removing = null;
+      this.removing.delete(pull.url);
       if (ran.ok === true) {
         const { close, record } = closing(shared(REAVR_KEY), pulls, pull);
         setShared(REAVR_KEY, record);
@@ -215,7 +216,7 @@ export default class Reavr extends View {
           cx.notify();
         })
         .child(label);
-    const removing = this.removing === key;
+    const removing = this.removing.has(pull.url);
     const summary = h_flex()
       .id(`pull-${key}`)
       .gap(8)

@@ -45,9 +45,9 @@ pub struct Report {
 #[cfg_attr(test, ts(rename = "DoctorCheck"))]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
-    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `agent`, `cli-commit`,
-    /// `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or
-    /// `demo`.
+    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `reavr-mod`, `layout`, `agent`,
+    /// `cli-commit`, `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`,
+    /// `watchers`, or `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.
