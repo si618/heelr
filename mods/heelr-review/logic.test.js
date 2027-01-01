@@ -4228,6 +4228,7 @@ test("headline is heelr's line, and its tooltip says what came after the last ro
     }),
     {
       line: "1 for you to decide",
+      steady: "1 for you to decide",
       tooltip:
         "1 for you to decide · 0 files · since round 6: 1 commit · read by security",
     },
@@ -7204,7 +7205,8 @@ test("pushesLine says nothing with no news, and nothing for a run", () => {
 });
 
 test("headline says that a pull request is over, after its number", () => {
-  const { line } = headline(pushes({ over: "merged", next: null }));
+  const { line, steady } = headline(pushes({ over: "merged", next: null }));
 
   assert.equal(line, "contoso/site#1 · merged · by ada · fix → main");
+  assert.equal(steady, headline(pushes()).line);
 });

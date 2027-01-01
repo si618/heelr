@@ -1887,10 +1887,11 @@ function nothingSaid(diff) {
 export function headline(diff) {
   const files = diff.files.length;
   const { pull } = diff;
+  const over = diff.pushes?.over;
   const line = pull
     ? [
         `${pull.repository}#${pull.number}`,
-        ...(diff.pushes?.over ? [diff.pushes.over] : []),
+        ...(over ? [over] : []),
         `by ${pull.author}`,
         `${pull.head} → ${pull.base}`,
         ...(pull.fork ? ["from a fork"] : []),
@@ -1905,7 +1906,12 @@ export function headline(diff) {
     stillReading(diff),
     endedEarly(diff),
   ];
-  return { line, tooltip: tooltip.filter(Boolean).join(" · ") };
+  return {
+    line,
+    // What decides the header's rows, so a pull request that's merged moves no page.
+    steady: over ? line.replace(` · ${over}`, "") : line,
+    tooltip: tooltip.filter(Boolean).join(" · "),
+  };
 }
 
 /**

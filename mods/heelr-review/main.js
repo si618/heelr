@@ -4320,7 +4320,6 @@ export default class HeelrReview extends View {
     }
     const foot = footText(this.notice, diff);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
-    const pushes = pushesLine(diff);
     const stands = headline(diff);
     const finishing = finishControl(diff);
     const { pull } = diff;
@@ -4330,7 +4329,7 @@ export default class HeelrReview extends View {
       finishing.status ?? finishing.label,
       ...(pull ? [OPEN_PULL] : []),
     ];
-    const fits = lineFits(stands.line, words, this.headerWide);
+    const fits = lineFits(stands.steady, words, this.headerWide);
     const headlineRow = div()
       .id("headline")
       .min_w(0)
@@ -4338,6 +4337,11 @@ export default class HeelrReview extends View {
       .text_color(t.muted)
       .tooltip(stands.tooltip)
       .child(stands.line);
+    // A comment box at the foot stays put when the line is over it, in its column. Otherwise the
+    // line is as wide as the pane, because a narrow pane has no room beside the list.
+    const pushes = pushesLine(diff);
+    const news = pushes && pull ? [this.pushesRow(pushes, pull.url, t)] : [];
+    const docked = mode !== null && typed < 0;
     // heelr writes the address from the link's parts, so no text of a stranger's is in it.
     const web = pull
       ? [this.link(OPEN_PULL, t, (_event, cx) => cx.open_url(pull.url))]
@@ -4586,16 +4590,15 @@ export default class HeelrReview extends View {
                                 el.child(this.marks(t)),
                               ),
                       )
-                      .when(mode !== null && typed < 0, (el) =>
+                      .children(docked ? news : [])
+                      .when(docked, (el) =>
                         mode ? el.child(this.composer(mode, t)) : el,
                       ),
                   ),
                 ),
             ),
         )
-        .when(pushes !== null && pull !== null, (el) =>
-          pushes && pull ? el.child(this.pushesRow(pushes, pull.url, t)) : el,
-        )
+        .children(docked ? [] : news)
         .when(foot !== null, (el) =>
           el.child(
             div()

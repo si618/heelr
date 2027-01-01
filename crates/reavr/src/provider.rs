@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn read_gives_a_renamed_repositorys_name_in_plain_text() {
+    fn read_gives_the_new_name_of_a_renamed_repository_in_plain_text() {
         let named = |name: &str| {
             let read = read_changed(|it| it["base"]["repo"]["full_name"] = json!(name));
             read.unwrap().renamed
