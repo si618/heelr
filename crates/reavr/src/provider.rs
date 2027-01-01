@@ -57,8 +57,6 @@ pub struct PullRequest {
     pub commits: Option<u32>,
     /// How it ended. `None` while it's open.
     pub over: Option<Over>,
-    /// The repository's name now, when it's no longer the link's.
-    pub renamed: Option<String>,
     /// Whether it comes from another repository, or from one that's gone.
     pub fork: bool,
 }
@@ -274,9 +272,6 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
         (None, _) => None,
     };
     Ok(PullRequest {
-        renamed: name(&base)
-            .filter(|name| !name.eq_ignore_ascii_case(&link.repository()))
-            .map(|name| plain(&name)),
         head_commit: Some(head.sha.clone()).filter(|sha| is_commit(sha)),
         commits,
         over,
@@ -413,20 +408,6 @@ mod tests {
         assert_eq!(counted.head_commit, Some("b".repeat(40)));
         assert_eq!(counted.commits, Some(3));
         assert_eq!((bad.head_commit, bad.commits), (None, None));
-    }
-
-    #[test]
-    fn read_gives_the_new_name_of_a_renamed_repository_in_plain_text() {
-        let named = |name: &str| {
-            let read = read_changed(|it| it["base"]["repo"]["full_name"] = json!(name));
-            read.unwrap().renamed
-        };
-
-        assert_eq!(named("Contoso/Site"), None);
-        assert_eq!(
-            named("contoso/\u{202e}shop"),
-            Some("contoso/shop".to_string())
-        );
     }
 
     /// Each text is one that `gh` prints, and only a page that's missing ends the checks.

@@ -278,7 +278,7 @@ fn a_check_with_no_answer_says_so_after_a_minute_until_one_is_answered() {
 }
 
 #[test]
-fn a_repository_that_is_private_renamed_or_gone_stops_the_checks_and_keeps_the_review() {
+fn a_repository_that_is_private_or_gone_stops_the_checks_and_keeps_the_review() {
     let site = Site::new();
     let opened = site.open_at(0, 1);
     let stopped = |why: &str| {
@@ -295,10 +295,26 @@ fn a_repository_that_is_private_renamed_or_gone_stops_the_checks_and_keeps_the_r
 
     site.says(|it| it["base"]["repo"]["private"] = json!(true));
     stopped("contoso/site is private");
-    site.says(|it| it["base"]["repo"]["full_name"] = json!("contoso/shop"));
-    stopped("contoso/site is now contoso/shop");
     fs::remove_file(site.folder.path().join("contoso/site/1.json")).unwrap();
     stopped("has no pull request contoso/site#1");
+}
+
+/// GitHub sends a request for the old name on to the repository, so its answer has the new one.
+#[test]
+fn a_repository_that_was_renamed_is_still_checked_at_its_old_name() {
+    for opened_as in ["contoso/shop", "contoso/site"] {
+        let site = Site::new();
+        site.says(|it| it["base"]["repo"]["full_name"] = json!(opened_as));
+        let opened = site.open();
+        site.push_another(2);
+        site.says(|it| it["base"]["repo"]["full_name"] = json!("contoso/shop"));
+
+        assert!(site.check(&opened, 3 * MINUTE), "{opened_as}");
+
+        let Pushes { new, next, .. } = pushes_of(&opened);
+        let heard = (pushed(None, false), Some(5 * MINUTE));
+        assert_eq!((new, next), heard, "{opened_as}");
+    }
 }
 
 #[test]

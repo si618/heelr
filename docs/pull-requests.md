@@ -93,7 +93,10 @@ Built on 2027-01-01. While a pull request's tab is open and the window is visibl
 - **The header says `merged` or `closed`,** after the number. Heelr then doesn't ask again until you open the link.
 - **An edited title or description isn't a push.** It shows once you open the link again.
 - **A check that fails says why once, in a small line,** and hides nothing. One that GitHub hasn't answered within a minute counts as a failure, and the line says so. The next waits 4 minutes, then 8, and up to an hour, and goes back to 2 once one works. While there are commits to show, the line leaves out a failure that the next check might not have.
-- **The checks stop when the repository turns private, is renamed, or is gone.** The line says why, after any commits there are to show, and the review stays on your machine. For a renamed one, open the pull request at its new address, which starts a new review.
+- **The checks stop when the repository turns private or is gone.** The line says why, after any commits there are to show, and the review stays on your machine.
+- **A renamed repository doesn't stop them,** whether it was renamed before you opened the link or after. GitHub sends a request for the old name on to the repository, and the review keeps the old name.
+  - **A link with the new name starts a new review,** because a review goes by its link.
+  - **Another repository that takes the old name ends that.** Heelr then reads that one's pull request with the same number, or says there's none.
 
 `heelr pr pushed` makes the check, and `pushes` in `heelr review diff --json` has what it found. It's hidden from `--help`, and refuses an agent's terminal. However many windows or copies of the mod run it, one of them asks GitHub: it takes its turn in `pushes.json` under a lock before it asks, and reads the clock once it has the lock. Opening a link counts as a check. The pane runs it apart from its refresh, so a slow answer holds up neither that nor a render.
 

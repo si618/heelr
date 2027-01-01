@@ -110,12 +110,8 @@ impl Kept {
         self.failures = 0;
         self.unanswered = false;
         self.over = said.over;
-        self.why = said.renamed.as_ref().map(|name| {
-            let was = said.link.repository();
-            format!("{was} is now {name}, so open the pull request there")
-        });
-        let ends = self.over.is_some() || self.why.is_some();
-        self.next = (!ends).then_some(self.asked + wait);
+        self.why = None;
+        self.next = self.over.is_none().then_some(self.asked + wait);
     }
 
     /// Why there's no news at `now`. A check that's still running is no failure yet.
