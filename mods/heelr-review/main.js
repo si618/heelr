@@ -4760,10 +4760,10 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   markCommit(back, cx) {
-    const key = commitAfter(this.listedCommits(), this.at, back);
-    if (key === null) return;
+    const marked = commitAfter(this.listedCommits(), this.at, back);
+    if (!marked) return;
     if (!this.fronted) this.show(null, cx);
-    this.at = this.want = key;
+    Object.assign(this, marked);
     cx.notify();
   }
 

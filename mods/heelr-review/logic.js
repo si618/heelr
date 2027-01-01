@@ -2079,8 +2079,8 @@ export function commitRows(diff, view) {
 }
 
 /**
- * The key of the row that `c` marks after the one at `at`, or with `back` the one before. It stops
- * at either end, and is null when nothing in the list can be marked.
+ * What the page takes to mark the row after the one at `at`, or with `back` the one before, and to
+ * go to it from a held place. It stops at either end, and is null when no row can be marked.
  * @param {CommitRow[]} rows
  * @param {string | null} at
  * @param {boolean} back
@@ -2089,7 +2089,8 @@ export function commitAfter(rows, at, back) {
   const keys = rows.filter(({ id, does }) => id || does).map(({ key }) => key);
   const from = keys.indexOf(at ?? "");
   const to = from < 0 ? 0 : from + (back ? -1 : 1);
-  return keys[to] ?? keys[from] ?? null;
+  const key = keys[to] ?? keys[from];
+  return key ? { at: key, want: key, held: null, frontAt: null } : null;
 }
 
 // "1 must, 2 should", without what there's none of.

@@ -6486,7 +6486,7 @@ test("commitRows is short until you ask for all, and leaves no heading alone at 
   assert.equal(commitRows(empty, closed).at(-2)?.text, "Round 2 · no commit");
 });
 
-test("commitAfter goes through each commit, and stops at each end", () => {
+test("commitAfter goes through each commit, stops at each end, and lets go of a held place", () => {
   const rows = commitRows(ofCommits(brought(["a", "b"])), closed);
   const [, a, b] = rows.map(({ key }) => key);
 
@@ -6497,10 +6497,12 @@ test("commitAfter goes through each commit, and stops at each end", () => {
     [b, false],
     [b, true],
     [a, true],
-  ].map(([at, back]) => commitAfter(rows, at, back));
+  ].map(([at, back]) => commitAfter(rows, at, back)?.want);
 
   assert.deepEqual(steps, [a, a, b, b, a, a]);
   assert.equal(commitAfter([], null, false), null);
+  const marked = { at: b, want: b, held: null, frontAt: null };
+  assert.deepEqual(commitAfter(rows, a, false), marked);
 });
 
 test("roundsKey moves up to a newer round and down to an older one, and stops at each end", () => {
