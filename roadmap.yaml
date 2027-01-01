@@ -17,12 +17,6 @@
   when: next
   done-when: Each round of a run's or a pull request's review lists its commits and their messages.
 
-- id: pull-request-by-number
-  title: You can open a pull request by its number
-  why: Finding and copying a link is slow when you already know the repository.
-  when: next
-  done-when: A number opens the same review as the pull request's link does.
-
 - id: reavr-panel
   title: A Reavr panel lists the pull requests you're reviewing
   why: Only a terminal command lists them, so a closed tab is hard to find again.
@@ -268,3 +262,10 @@
   when: done
   done-when: Overview starts with the run's brief, the run's name in the header goes there, and a button shows or hides the brief or the description.
   finished: 2026-12-31
+
+- id: pull-request-by-number
+  title: You can open a pull request by its number
+  why: Finding and copying a link is slow when you already know the repository.
+  when: done
+  done-when: A number opens the same review as the pull request's link does.
+  finished: 2027-01-01

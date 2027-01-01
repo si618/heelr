@@ -2096,7 +2096,7 @@ test("pullHint names the repository a number opens in, or says what a number nee
     "271 or #271 opens it in contoso/site",
   );
   assert.match(pullHint(null), /^A number needs a space .* A link works/);
-  assert.equal(pullHint(undefined), "A public pull request on GitHub");
+  assert.equal(pullHint(undefined), " ");
 });
 
 test("pullSays is busy while heelr reads the text, and says why it was refused", () => {

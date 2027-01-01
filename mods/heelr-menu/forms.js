@@ -1639,9 +1639,8 @@ export function openPull(view, cx) {
 export function pullPage(view, t, size) {
   const input = /** @type {InputState} */ (view.link);
   const link = input.value();
-  const { busy, error, said } = pullSays(shared(PULLS_KEY), view.pull);
-  view.error = error;
-  view.said = said;
+  const { busy, ...says } = pullSays(shared(PULLS_KEY), view.pull);
+  Object.assign(view, says);
   // The signal does the work, because this dialog can close before it ends.
   const start = (/** @type {Context} */ cx) => {
     const { overlay } = props();
@@ -1679,7 +1678,7 @@ export function pullPage(view, t, size) {
         rowIn(t, { ...formLayout(size), stacked: true })(
           "pull-link",
           "Number or link",
-          [pullHint(view.repository)],
+          ["A public pull request on GitHub"],
           [
             boxed(t)
               .child(
@@ -1691,6 +1690,7 @@ export function pullPage(view, t, size) {
               .child(
                 Input.new(input).flex_1().min_w(0).text_color(t.foreground),
               ),
+            said(t, pullHint(view.repository), "muted").w_full(),
           ],
         ),
       ])

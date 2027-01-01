@@ -202,10 +202,7 @@ export function parseWhich(stdout) {
   return { ok: false, error: "This mod can't read what heelr printed" };
 }
 
-/**
- * What the dialog last asked for. An `error` is of text that heelr refused.
- * @typedef {null | "naming" | { key: string } | { error: string }} PullAsked
- */
+/** What the dialog last asked for, or why not. @typedef {null | "naming" | { key: string } | { error: string }} PullAsked */
 
 /**
  * What the dialog last asked for once heelr has read its text, and what it shares, if anything.
@@ -221,13 +218,10 @@ export function pullNamed(read) {
   return { asked: { key }, ask: { link, key } };
 }
 
-/**
- * The line under the box: where a number opens, or what it needs.
- * @param {string | null | undefined} repository Undefined until `heelr` has said.
- */
+/** Where a number opens, or what it needs. @param {string | null | undefined} repository Undefined until heelr has said. */
 export const pullHint = (repository) =>
   repository === undefined
-    ? "A public pull request on GitHub"
+    ? " "
     : repository === null
       ? "A number needs a space in a clone of a GitHub repository. A link works anywhere"
       : `271 or #271 opens it in ${repository}`;
