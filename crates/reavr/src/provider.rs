@@ -429,7 +429,7 @@ mod tests {
         );
     }
 
-    /// Each text is what gh 2.108.0 printed for a server that gave the status.
+    /// Each text is one that `gh` prints, and only a page that's missing ends the checks.
     #[test]
     fn refusal_tells_a_pull_request_that_is_gone_from_one_to_ask_for_again() {
         let kind = |why: &str| Error::from(refusal(why.to_string())).kind();
