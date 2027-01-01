@@ -2013,8 +2013,7 @@ const broughtSays = (commits) => {
 
 /**
  * The list of commits on the overview: the shown round's, then each earlier round's, newest first.
- * It's short until `all`, and `open` has the key of each commit whose message shows. A title and
- * a message have `width` pixels.
+ * It's short until `all`, `open` has the key of each open commit, and `width` is the text's.
  * @param {ReviewDiff} diff
  * @param {{ all: boolean, open: Record<string, boolean>, width: number }} view
  * @returns {CommitRow[]}
