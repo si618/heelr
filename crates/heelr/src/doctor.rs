@@ -671,7 +671,8 @@ fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
     }
 }
 
-/// The layout each Herdr app home shows has each block that `heelr dock` puts there. Without them the mods are installed and nothing shows them.
+/// The layout each Herdr app home shows has each block that `heelr dock` puts there. Without
+/// those blocks, the mods are installed and nothing shows them.
 ///
 /// `homes` holds the layout of each app home with the `heelr` mod, and the machine it's
 /// on, `None` for this one. A fault is a warning, because the CLI works without the panel.
