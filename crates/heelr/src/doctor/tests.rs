@@ -210,7 +210,7 @@ fn healthy() -> FakeInstall {
         review_mods: vec![(Some("windows"), REVIEW_LOGIC)],
         files: home_showing(
             Some("windows"),
-            layout_with(&["heelr", "heelr-signal"], "heelr"),
+            layout_with(&["heelr", "reavr", "heelr-signal"], "heelr"),
         ),
     }
 }
@@ -346,7 +346,7 @@ fn to_text_puts_each_fix_under_its_check() {
              ok    this heelr starts through hc on: windows\n\
              ok    the heelr mod works with this heelr\n\
              ok    the heelr-review mod works with this heelr\n\
-             ok    the layout mine on the machine windows has Heelr's panel and signal\n\
+             ok    the layout mine on the machine windows has Heelr's and Reavr's panels and the signal\n\
              ok    a terminal finds `claude`, the agent Heelr starts",
             hc = TESTED_VERSIONS[0],
         )

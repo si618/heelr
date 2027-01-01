@@ -666,7 +666,7 @@ fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
     }
 }
 
-/// The layout each Herdr app home shows has Heelr's panel and its signal, which
+/// The layout each Herdr app home shows has both panels and the signal, which
 /// `heelr dock` puts there. Without them the mods are installed and nothing shows them.
 ///
 /// `homes` holds the layout of each app home with the `heelr` mod, and the machine it's
@@ -713,14 +713,16 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
                     dock_on(*machine)
                 ),
             )),
-            Some(Held { panel: true, signal: true, .. }) => whole.push(layout),
+            Some(Held { panel: true, reavr: true, signal: true, .. }) => whole.push(layout),
             Some(held) => {
-                let missing = match (held.panel, held.signal) {
-                    (false, false) => "panel or signal",
-                    (false, true) => "panel",
-                    _ => "signal",
-                };
-                faults.push((format!("{layout} has no Heelr {missing}"), dock_on(*machine)));
+                let blocks = [
+                    (held.panel, "Heelr panel"),
+                    (held.reavr, "Reavr panel"),
+                    (held.signal, "Heelr signal"),
+                ];
+                let missing: Vec<&str> = blocks.iter().filter(|it| !it.0).map(|it| it.1).collect();
+                let missing = missing.join(" or ");
+                faults.push((format!("{layout} has no {missing}"), dock_on(*machine)));
             }
         }
     }
@@ -729,9 +731,9 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
             id: "layout",
             outcome: Outcome::Ok,
             summary: match whole.as_slice() {
-                [layout] => format!("{layout} has Heelr's panel and signal"),
+                [layout] => format!("{layout} has Heelr's and Reavr's panels and the signal"),
                 _ => format!(
-                    "the layouts of {} Herdr app homes have Heelr's panel and signal",
+                    "the layouts of {} Herdr app homes have Heelr's and Reavr's panels and the signal",
                     whole.len()
                 ),
             },
