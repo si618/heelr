@@ -1585,7 +1585,11 @@ repository: string | null,
 /**
  * The page of the pull request that was typed, when one was.
  */
-url: string | null, };
+url: string | null, 
+/**
+ * Whether what was typed names no owner, so `repository` decides what it opens.
+ */
+needs_repository: boolean, };
 
 export type Commented = { schema: number, 
 /**

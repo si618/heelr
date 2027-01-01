@@ -207,12 +207,18 @@ export function parseWhich(stdout) {
 /**
  * What the dialog last asked for once heelr has read its text, and what it shares, if anything.
  * @param {ReturnType<typeof parseWhich>} read
+ * @param {string | null | undefined} shown The repository the line under the box named.
  * @returns {{ asked: PullAsked, ask: { link: string, key: string } | null }}
  */
-export function pullNamed(read) {
+export function pullNamed(read, shown) {
   if (read.ok !== true)
     return { asked: { error: read.error.replace(/^Error: /, "") }, ask: null };
-  const link = read.value.url ?? "";
+  const { repository, needs_repository, url } = read.value;
+  if (needs_repository && repository !== shown) {
+    const error = `The repository is now ${repository}. Press Enter again to open it there`;
+    return { asked: { error }, ask: null };
+  }
+  const link = url ?? "";
   // GitHub ignores letter case, so one pull request has one key however it's typed.
   const key = link.toLowerCase();
   return { asked: { key }, ask: { link, key } };

@@ -242,8 +242,7 @@ export default class HeelrMenu extends View {
    * exits 1 when a check fails and still prints its report.
    * @param {string[]} args
    * @param {number} timeout
-   * @param {string | null} [machine] The one the dialog was opened for, unless the caller
-   *   names another. Review a pull request gives null, for this machine.
+   * @param {string | null} [machine] The dialog's by default. Review a pull request gives null, for this machine.
    * @returns {Promise<{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }>}
    */
   async heelr(args, timeout, machine = props()?.machine ?? null) {

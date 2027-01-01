@@ -96,6 +96,8 @@ pub struct Which {
     pub repository: Option<String>,
     /// The page of the pull request that was typed, when one was.
     pub url: Option<String>,
+    /// Whether what was typed names no owner, so `repository` decides what it opens.
+    pub needs_repository: bool,
 }
 
 /// What `heelr pr list` prints: each pull request that was opened, the latest first.
@@ -291,6 +293,7 @@ pub fn which(folder: Option<&Path>, typed: Option<&str>) -> anyhow::Result<Which
         schema: SCHEMA,
         repository: here,
         url: link.transpose()?.map(|link| link.url()),
+        needs_repository: typed.is_some_and(|typed| Link::read(typed, None).is_err()),
     })
 }
 

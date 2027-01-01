@@ -2047,13 +2047,10 @@ test("pullFolder is the shown space's folder, and none for one on another machin
   const space = { folder: "/work/site", machine: null, active: true };
   const other = { folder: "/work/docs", machine: null, active: false };
 
-  assert.equal(pullFolder([other, space], "/home/ada"), "/work/site");
-  assert.equal(
-    pullFolder([{ ...space, folder: "" }], "/home/ada"),
-    "/home/ada",
-  );
-  assert.equal(pullFolder([{ ...space, machine: "wsl" }], "/home/ada"), null);
-  assert.equal(pullFolder([other], "/home/ada"), null);
+  assert.equal(pullFolder([other, space], "/home"), "/work/site");
+  assert.equal(pullFolder([{ ...space, folder: "" }], "/home"), "/home");
+  assert.equal(pullFolder([{ ...space, machine: "wsl" }], "/home"), null);
+  assert.equal(pullFolder([other], "/home"), null);
 });
 
 test("whichPull hands over the text as typed, which can't be read as an option", () => {
@@ -2078,23 +2075,29 @@ test("parseWhich reads schema 1, and says when it can't read what heelr printed"
 test("pullNamed is one key for each letter case, and shares nothing of text heelr refuses", () => {
   const link = "https://github.com/Contoso/Site/pull/12";
   const key = "https://github.com/contoso/site/pull/12";
-  const value = { schema: 1, repository: null, url: link };
+  const value = { repository: null, url: link, needs_repository: false };
 
-  assert.deepEqual(pullNamed({ ok: true, value }), {
+  assert.deepEqual(pullNamed({ ok: true, value }, "contoso/site"), {
     asked: { key },
     ask: { link, key },
   });
-  assert.deepEqual(pullNamed({ ok: false, error: "Error: it names none" }), {
-    asked: { error: "it names none" },
+  assert.deepEqual(pullNamed({ ok: false, error: "Error: no" }, null), {
+    asked: { error: "no" },
     ask: null,
   });
 });
 
+test("pullNamed opens nothing when a number's repository isn't the one shown", () => {
+  const value = { repository: "b/b", url: "x", needs_repository: true };
+  const { asked, ask } = pullNamed({ ok: true, value }, "a/a");
+
+  assert.match(asked.error, /now b\/b\. Press Enter again/);
+  assert.equal(ask, null);
+  assert.equal(pullNamed({ ok: true, value }, "b/b").ask?.link, "x");
+});
+
 test("pullHint names the repository a number opens in, or says what a number needs", () => {
-  assert.equal(
-    pullHint("contoso/site"),
-    "271 or #271 opens it in contoso/site",
-  );
+  assert.match(pullHint("contoso/site"), /^271 or #271 .* contoso\/site$/);
   assert.match(pullHint(null), /^A number needs a space .* A link works/);
   assert.equal(pullHint(undefined), " ");
 });

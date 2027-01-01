@@ -1647,9 +1647,11 @@ export function pullPage(view, t, size) {
     view.pull = "naming";
     cx.notify();
     cx.spawn(async (cx) => {
-      const { asked, ask } = pullNamed(await askWhich(view, link));
+      const read = await askWhich(view, link);
       // The text changed meanwhile, so the answer is to an older question.
       if (view.pull !== "naming" || input.value() !== link) return;
+      const { asked, ask } = pullNamed(read, view.repository);
+      if (read.ok === true) view.repository = read.value.repository;
       view.pull = asked;
       if (ask) setShared(PULL_ASK_KEY, { ...ask, overlay, at: Date.now() });
       cx.notify();

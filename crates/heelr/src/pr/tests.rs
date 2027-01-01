@@ -993,6 +993,8 @@ fn which_reads_a_number_in_the_clone_and_refuses_it_elsewhere() {
     assert_eq!(untyped.url, None);
     let page = "https://github.com/Contoso/site/pull/271";
     assert_eq!(url(Some(&clone), "#271").unwrap().as_deref(), Some(page));
+    let needs = |typed| which(Some(&clone), Some(typed)).unwrap().needs_repository;
+    assert_eq!(["b#1", "a/b#1", page].map(needs), [true, false, false]);
     for nowhere in [None, Some(gone.as_path()), Some(site.folder.path())] {
         let refused = url(nowhere, "271").unwrap_err().to_string();
         assert!(

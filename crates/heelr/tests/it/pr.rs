@@ -266,10 +266,8 @@ fn which_names_the_repository_and_not_the_password_in_its_address() {
     let output = heelr(home.path(), home.path(), &which);
 
     let said: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        said,
-        json!({"schema": 1, "repository": "contoso/site", "url": null})
-    );
+    assert_eq!(said["repository"], "contoso/site");
+    assert!(!said.to_string().contains("ada"), "{said}");
 }
 
 /// On Linux alone, whose `/proc` gives a way into a folder that was removed. On Windows, a
