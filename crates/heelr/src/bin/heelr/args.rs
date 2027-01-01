@@ -147,7 +147,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Put Heelr's panel and its signal into a layout of the Herdr app
+    /// Put Heelr's panel, Reavr's, and the signal into a layout of the Herdr app
     Dock {
         /// The layout to dock into. Defaults to the one the app shows. A layout the app
         /// ships is copied to `heelr` first, because the app replaces its own on every start
@@ -161,7 +161,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Take Heelr's panel and its signal out of a layout of the Herdr app
+    /// Take Heelr's panel, Reavr's, and the signal out of a layout of the Herdr app
     Undock {
         /// The layout to take them out of. Defaults to the one the app shows
         #[arg(long, value_name = "NAME")]

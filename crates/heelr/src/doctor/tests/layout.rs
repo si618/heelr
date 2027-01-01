@@ -1,4 +1,4 @@
-//! The layout each app home shows: whether it has Heelr's panel and its signal.
+//! The layout each app home shows: whether it has both panels and the signal.
 
 use super::*;
 

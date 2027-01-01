@@ -1,6 +1,6 @@
 # Docking the panel
 
-`heelr dock` puts Heelr's panel and its signal into a layout of the Herdr app, and `heelr undock` takes them out. Both change one file, `layouts/<name>.json` in the app home, and the app applies the change at once.
+`heelr dock` puts Heelr's panel, Reavr's panel, and a signal into a layout of the Herdr app, and `heelr undock` takes them out. Both change one file, `layouts/<name>.json` in the app home, and the app applies the change at once.
 
 ```sh
 heelr dock                      # into the layout the app shows
@@ -14,7 +14,9 @@ heelr undock                    # out again
 
 | Node id        | Where                                               | What it shows                                                                                      |
 | -------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `heelr`        | Last in the row that holds the shown tab            | The panel, 400 px wide, between 300 and 900                                                        |
+| `heelr-column` | Last in the row that holds the shown tab            | Both panels, one under the other, 400 px wide, between 300 and 900                                 |
+| `heelr`        | First in that column, with half its height          | Heelr's panel                                                                                      |
+| `reavr`        | Under it, with the other half                       | Reavr's panel, for the pull requests you opened                                                    |
 | `heelr-signal` | After the list of spaces, in the node that holds it | Nothing: it has no height, and it works out what the tab bar's Heelr button shows, for every space |
 
 - **It adds a block only when the layout has no node of that id.** Move or resize a block in the file and `heelr dock` leaves it there. A second run writes nothing.
@@ -22,15 +24,23 @@ heelr undock                    # out again
 - **What you resized or hid stays.** The app keeps those in `layouts/.state/`, apart from the layout file, and drops one only for a field the file changed.
 - **A layout with no place for a block is refused, and isn't written.** The panel needs a row that holds the block with `"tab": "active"`. The signal needs a node with the id `spaces`, or one the mod `spaces` draws.
 - **A `heelr-line` node from before 2026-12-19 is left as it is.** Neither command knows that id any more, and `heelr doctor` says nothing of it. The `heelr` mod draws nothing in it and asks `heelr` nothing. The node keeps the last height the layout gave it. That's 30 pixels unless you dragged it, which shows as a blank strip under the list of spaces. It can also be 0 pixels and out of sight, because the mod before 2026-12-19 shrank the line to nothing in a space Heelr had nothing in. Either way, remove it from your layout by hand.
-- **`heelr undock` removes the nodes with those two ids, wherever they are.** A layout the app wrote comes back byte for byte.
+- **`heelr undock` removes the panels and the signal by their ids, wherever they are.** The column goes too, unless it holds a block of yours. When `heelr dock` made every one of them, a layout the app wrote comes back byte for byte.
 - **The file is written the way the app writes one:** two spaces a level, with a line break at the end when the file had one. A layout you formatted another way by hand keeps its nodes and the order of its keys, and takes that format. The app does the same to a layout when it writes it.
+
+### Reavr's panel
+
+Built on 2027-01-01. The app splits a dock from the layout file: a `column` node draws its children one under the other, and you drag the border between them.
+
+- **A layout that had Heelr's panel gets Reavr's on the next `heelr dock`.** The column takes the place of Heelr's panel and the width you gave it, by hand in the file or by dragging. `heelr dock` reads a dragged width from `layouts/.state/<name>.json`, and never writes there. When you hid Heelr's panel, it stays hidden.
+- **When Heelr's panel is already in a column, Reavr's goes under it there,** and nothing else in that column changes.
+- **With both panels hidden, the column's width stays as an empty strip.** The app gives a column its width whatever is in it, as `sized` in herdr-app's `src/window.rs` has it at `c42f0c05`. Until Heelr hides the column itself, `layout.toggle` on `heelr-column` hides and shows both.
 
 ## A layout the app ships
 
 The app replaces `main`, `terminals`, and `win98` on every start, and moves an edited one aside. So for a layout the app ships, `heelr dock` copies it to `layouts/heelr.json` and docks into the copy. It prints the command that shows it: `herdr-app do layout.switch --name heelr`.
 
 - **A `heelr.json` that's already there is docked into as it is.** The app's layout isn't copied over it, so what you changed in it stays.
-- **The `heelr.json` that `just install-layouts` made is refused.** It names the tab bar `heelr-tabs` and already has both blocks, so `heelr dock` says to delete it and `mods/heelr-tabs/`, and writes nothing.
+- **The `heelr.json` that `just install-layouts` made is refused.** It names the tab bar `heelr-tabs` and already has Heelr's panel and signal, so `heelr dock` says to delete it and `mods/heelr-tabs/`, and writes nothing.
 - **The app never updates a copy.** After an app update changes `main`, delete `layouts/heelr.json` and run `heelr dock --layout main` again to copy the new one.
 - **`heelr undock` on a shipped layout takes the blocks out of `heelr.json`,** and does nothing when there's no such file. To go back, run `herdr-app do layout.switch --name main` and delete the file.
 

@@ -135,9 +135,8 @@ pub fn check_out(folder: &Path, path: &Path, commit: &str) -> anyhow::Result<()>
     run_with(folder, &[&quiet[..], &add].concat(), &no_download).map(drop)
 }
 
-/// Takes a pull request out of the repository at `folder`: the listing of its worktree at
-/// `path`, whose folder is gone, and each ref under `refs`, which ends in `/`. It does nothing
-/// when `folder` holds no repository of its own, because git would then find one around it.
+/// Takes out of the repository at `folder` the listing of the worktree that was at `path`, and
+/// each ref under `refs`. With no repository there, it does nothing, as git would find another.
 ///
 /// # Errors
 ///

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::error::Error;
 use crate::state::{Platform, try_write_whole};
@@ -81,10 +81,8 @@ impl Missing {
     }
 }
 
-/// Adds both panels and the signal to a layout's tree, each only when the layout has no node
-/// of its id. So a block the engineer moved or resized stays as they left it. `dragged` is the
-/// size they dragged Heelr's panel to, which the app keeps apart from the layout. Returns
-/// whether the tree changed. A layout that lacks a place for a block is left as it was.
+/// Adds each panel and the signal that a layout's tree lacks, and returns whether it changed.
+/// `dragged` is the size the engineer dragged Heelr's panel to, which the app keeps elsewhere.
 ///
 /// # Errors
 ///
@@ -160,21 +158,24 @@ fn add_reavr(layout: &mut Value, dragged: Option<Value>) {
     let Some(panel) = find_mut(layout, &is_panel) else {
         return;
     };
-    let mut column = json!({ "id": COLUMN, "type": "column", "gap": 8 });
+    let mut column = Map::new();
+    column.insert("id".to_string(), json!(COLUMN));
+    column.insert("type".to_string(), json!("column"));
+    column.insert("gap".to_string(), json!(8));
     for field in ["size", "min", "max"] {
         let moved = panel.as_object_mut().and_then(|it| it.shift_remove(field));
         if let Some(value) = moved {
-            column[field] = value;
+            column.insert(field.to_string(), value);
         }
     }
     if let Some(dragged) = dragged {
-        column["size"] = dragged;
+        column.insert("size".to_string(), dragged);
     }
     // A new size in the file has the app drop the width it kept for this node.
     panel["size"] = json!({ "weight": 1 });
     panel["min"] = json!(120);
-    column["children"] = json!([panel.take(), under]);
-    *panel = column;
+    column.insert("children".to_string(), json!([panel.take(), under]));
+    *panel = Value::Object(column);
 }
 
 /// Takes both panels and the signal out of a layout's tree, wherever they are, and the column
@@ -364,7 +365,7 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Docked> {
         }.into());
     }
 
-    let dragged = dragged_width(home, layout).filter(|_| copied_from.is_none());
+    let dragged = dragged_width(home, layout);
     let added = add(&mut tree, dragged).map_err(|missing| Error::Layout {
         path: source.clone(),
         reason: missing.reason().to_string(),
@@ -690,6 +691,18 @@ mod tests {
         assert!(find(&layout, COLUMN).is_none());
         remove(&mut layout);
         assert_eq!(layout, main_layout());
+    }
+
+    #[test]
+    fn remove_keeps_a_column_that_holds_a_block_of_the_engineers() {
+        let mut layout = main_layout();
+        add(&mut layout, None).unwrap();
+        let column = find_mut(&mut layout, &|node| id(node) == Some(COLUMN)).unwrap();
+        children_mut(column).unwrap().push(json!({ "id": "clock" }));
+
+        remove(&mut layout);
+
+        assert_eq!(ids(find(&layout, COLUMN).unwrap()), [COLUMN, "clock"]);
     }
 
     #[test]

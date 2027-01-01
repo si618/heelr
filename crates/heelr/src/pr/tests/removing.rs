@@ -114,7 +114,7 @@ fn remove_takes_each_review_of_one_pull_request() {
 
     remove_in(&site.reavr(), &site.link, true).unwrap();
 
-    assert_eq!(under(&site.reavr().join("prs")), [PathBuf::new(); 0]);
+    assert_eq!(under(&site.reavr().join("prs")), Vec::<PathBuf>::new());
 }
 
 #[test]
@@ -228,7 +228,7 @@ mod links {
 
         assert!(matches!(error_of(&failed), Some(Error::State { .. })));
         assert_eq!(still, 1);
-        assert_eq!(under(&site.reavr().join("prs")), [PathBuf::new(); 0]);
-        assert_eq!(under(&site.reavr().join("repos")), [PathBuf::new(); 0]);
+        assert_eq!(under(&site.reavr().join("prs")), Vec::<PathBuf>::new());
+        assert_eq!(under(&site.reavr().join("repos")), Vec::<PathBuf>::new());
     }
 }
