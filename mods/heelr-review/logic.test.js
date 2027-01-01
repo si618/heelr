@@ -139,6 +139,7 @@ import {
   reveal,
   frontMark,
   frontPlace,
+  startedAnew,
   startsOpen,
   frontRowAt,
   frontRowsOn,
@@ -197,6 +198,11 @@ import {
   decideArgs,
   afterSend,
   footText,
+  asksPushes,
+  checkError,
+  fetchArgs,
+  pushedArgs,
+  pushesLine,
   undoArgs,
   finishArgs,
   lastAnswer,
@@ -216,6 +222,8 @@ import {
   tickArgs,
   wrapped,
   waitingDecision,
+  withoutThread,
+  writesIn,
 } from "./logic.js";
 import { readFileSync as readSource } from "node:fs";
 import { KEYS as declaredKeys } from "./logic.js";
@@ -3829,6 +3837,31 @@ test("afterSend says an error in the box it's about, or at the foot when that ha
   });
 });
 
+test("writesIn finds the composer open in a thread, so removing a comment closes its own", () => {
+  const after = (/** @type {any} */ mode, /** @type {string | null} */ error) =>
+    afterSend({ same: writesIn(mode, "C1") }, error);
+  const edit = { kind: "edit", id: "C1" };
+
+  assert.equal(after(edit, null).close, true);
+  assert.equal(after({ kind: "edit", id: "C10" }, null).close, false);
+  assert.equal(after({ kind: "comment" }, null).close, false);
+  assert.equal(after(null, null).close, false);
+  assert.deepEqual(after(edit, "no"), {
+    close: false,
+    sendError: "no",
+    notice: null,
+  });
+});
+
+test("withoutThread forgets a removed comment's box and folds, and no other's", () => {
+  const fold = (/** @type {string} */ id) => `code|${noteKey("a.rs", id)}`;
+  const others = { C10: true, [fold("C10")]: true };
+
+  const left = withoutThread({ C1: true, [fold("C1")]: true, ...others }, "C1");
+
+  assert.deepEqual(left, others);
+});
+
 test("composerArgs sends each kind of text with the command it's for", () => {
   const thread = {
     ...decided("leave", { note: "old", kind: "names" }),
@@ -4224,6 +4257,7 @@ test("headline is heelr's line, and its tooltip says what came after the last ro
     }),
     {
       line: "1 for you to decide",
+      steady: "1 for you to decide",
       tooltip:
         "1 for you to decide · 0 files · since round 6: 1 commit · read by security",
     },
@@ -7120,4 +7154,119 @@ test("a \\r at the end is dropped from a pull request's line, and shown in a fil
 test("linesShown keeps a text's lines, and a run's text as it is", () => {
   assert.equal(linesShown(pull, `a\n${RLO}b`), "a\n\ufffdb");
   assert.equal(linesShown(null, `a\n${RLO}b`), `a\n${RLO}b`);
+});
+
+/** What heelr gives of a pull request's pushes, changed by `some`. */
+const pushes = (some = {}) =>
+  pulled([changed], {
+    pushes: {
+      asked: 1000,
+      next: 5000,
+      over: null,
+      new: null,
+      why: null,
+      ...some,
+    },
+  });
+
+test("asksPushes asks once the time heelr gave has come, or the clock was set back", () => {
+  assert.equal(asksPushes(pushes(), 4999), false);
+  assert.equal(asksPushes(pushes(), 5000), true);
+  assert.equal(asksPushes(pushes(), 999), true);
+});
+
+test("asksPushes asks nothing of a run, of one that's over, or before the first diff", () => {
+  assert.equal(asksPushes(pushes({ next: null }), 9000), false);
+  assert.equal(asksPushes(diff([changed]), 9000), false);
+  assert.equal(asksPushes(null, 9000), false);
+});
+
+test("pushedArgs and fetchArgs name the folder to check and the link to open again", () => {
+  assert.deepEqual(pushedArgs("/r/pr-1/pr-1"), [
+    "pr",
+    "pushed",
+    "--folder",
+    "/r/pr-1/pr-1",
+  ]);
+  assert.deepEqual(fetchArgs(pull.url), ["pr", "review", "--json", pull.url]);
+});
+
+test("pushesLine counts new commits, and names a force-push, whose count isn't known", () => {
+  const says = (commits, forced = false) =>
+    pushesLine(pushes({ new: { commits, forced } }));
+
+  assert.deepEqual(says(3), { text: "3 new commits", shows: true });
+  assert.equal(says(1).text, "1 new commit");
+  assert.equal(says(null).text, "New commits");
+  assert.equal(says(null, true).text, "New commits, after a force-push");
+});
+
+test("pushesLine says why a check failed once, and never over a push to show", () => {
+  const why = "gh is signed out";
+  const pushed = { commits: 2, forced: false };
+
+  assert.deepEqual(pushesLine(pushes({ why })), {
+    text: "Can't look for new commits, and tries again later: gh is signed out",
+    shows: false,
+  });
+  assert.equal(pushesLine(pushes({ why, new: pushed })).text, "2 new commits");
+});
+
+test("pushesLine says what stopped a check that heelr kept nothing of", () => {
+  const { asked } = /** @type {any} */ (pushes().pushes);
+  const result = { code: 1, stderr: "can't write the state\n" };
+  const failed = checkError(result, asked, "a");
+  const line = pushesLine(pushes(), failed, "a");
+  const kept = pushesLine(pushes({ why: "gh is signed out" }), failed, "a");
+
+  assert.ok(line?.text.endsWith(": can't write the state"), line?.text);
+  assert.ok(kept?.text.endsWith(": gh is signed out"), kept?.text);
+  assert.equal(pushesLine(pushes(), failed, "b"), null);
+  assert.equal(checkError({ code: 0, stderr: "a warning" }, asked, "a"), null);
+  assert.equal(checkError(null, asked, "a"), null);
+});
+
+test("pushesLine drops a check's error once GitHub was asked again", () => {
+  const failed = checkError({ code: 1, stderr: "can't write" }, 500, "a");
+  const line = (/** @type {number} */ asked) =>
+    pushesLine(pushes({ over: "merged", next: null, asked }), failed, "a");
+
+  assert.ok(line(500));
+  assert.equal(line(501), null);
+});
+
+test("startedAnew says how to open a review that's in another folder, and no other", () => {
+  const printed = JSON.stringify({ folder: "/prs/new" });
+
+  assert.ok(startedAnew(printed, "/prs/old", pull.url)?.endsWith(pull.url));
+  assert.equal(startedAnew(printed, "/prs/new", pull.url), null);
+  assert.equal(startedAnew("not JSON", "/prs/old", pull.url), null);
+});
+
+test("pushesLine says why the checks stopped, beside a push to show", () => {
+  const why = "contoso/site is private";
+  const stopped = `Heelr no longer looks for new commits: ${why}`;
+  const pushed = { commits: 2, forced: false };
+
+  assert.deepEqual(pushesLine(pushes({ why, next: null })), {
+    text: stopped,
+    shows: false,
+  });
+  assert.equal(
+    pushesLine(pushes({ why, next: null, new: pushed })).text,
+    `2 new commits · ${stopped}`,
+  );
+});
+
+test("pushesLine says nothing with no news, and nothing for a run", () => {
+  assert.equal(pushesLine(pushes()), null);
+  assert.equal(pushesLine(pushes({ next: null, over: "merged" })), null);
+  assert.equal(pushesLine(diff([changed])), null);
+});
+
+test("headline says that a pull request is over, after its number", () => {
+  const { line, steady } = headline(pushes({ over: "merged", next: null }));
+
+  assert.equal(line, "contoso/site#1 · merged · by ada · fix → main");
+  assert.equal(steady, headline(pushes()).line);
 });

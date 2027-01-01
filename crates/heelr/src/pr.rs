@@ -1,11 +1,12 @@
-//! `heelr pr`: a pull request, opened to read as a review. This module alone uses `reavr`,
-//! which reads GitHub. Git gives the diff, and the review engine reads it as it reads a run's.
+//! `heelr pr`: a pull request, opened to read as a review. This module and its `pushes.rs` alone
+//! use `reavr`, which reads GitHub. Git gives the diff, and the review engine reads it as it
+//! reads a run's.
 //!
 //! Everything is in Reavr's state folder, and no Heelr space is needed. Each repository has one
 //! clone, `repos/<key>/clone/`, which all its pull requests share. Each pull request has a
 //! folder, `prs/<key>/`, that holds `pr.json`, its review, the description of each round in
-//! `descriptions/`, and in `<key>/` a checkout of the base branch, which gives the review its
-//! name. No file of the pull request is written outside
+//! `descriptions/`, what GitHub said since in `pushes.json`, and in `<key>/` a checkout of the
+//! base branch, which gives the review its name. No file of the pull request is written outside
 //! git's own store.
 
 use std::cmp::Reverse;
@@ -23,6 +24,11 @@ use crate::git::{self, lent, pull};
 use crate::hc::Hc;
 use crate::review;
 use crate::state::{self, Platform, Space};
+
+mod pushes;
+
+pub(crate) use pushes::pushes;
+pub use pushes::{Checked, Pushed, Pushes};
 
 /// The version of the JSON that `heelr pr` prints.
 pub const SCHEMA: u32 = 1;
@@ -212,6 +218,11 @@ pub(crate) fn description(root: &Path, n: u32) -> anyhow::Result<Option<String>>
 ///
 /// Returns [`Error::State`] when the pull request's `pr.json` can't be read.
 pub fn state_of(folder: &Path) -> anyhow::Result<Option<Space>> {
+    Ok(kept_of(folder)?.map(Space::of_pull))
+}
+
+/// The folder of the pull request whose checkout `folder` is in, when it's in one.
+fn kept_of(folder: &Path) -> anyhow::Result<Option<PathBuf>> {
     // Every `heelr review` command asks, so this starts no git.
     let Ok(folder) = folder.canonicalize() else {
         return Ok(None);
@@ -221,7 +232,7 @@ pub fn state_of(folder: &Path) -> anyhow::Result<Option<Space>> {
     };
     let is_pull = at(checkout)?.is_some();
     let kept = checkout.parent().filter(|_| is_pull);
-    Ok(kept.map(|kept| Space::of_pull(kept.to_path_buf())))
+    Ok(kept.map(Path::to_path_buf))
 }
 
 /// Every pull request opened on this machine, the latest first.
@@ -312,6 +323,24 @@ pub fn review(hc: &impl Hc, folder: Option<&Path>, text: &str, now: u64) -> anyh
     let provider = Provider::from_env(var);
     open(&reavr, &provider, &link, now, |said, clone| {
         lend(hc, folder, said, clone)
+    })
+}
+
+/// Asks GitHub whether the pull request whose checkout `folder` is in was pushed to, unless it
+/// was asked too recently by `clock`, or the pull request is over. The review's diff has the answer.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when `folder` is in no pull request's checkout, and
+/// [`Error::State`] when its files can't be read or written. What GitHub refuses isn't an error.
+pub fn pushed(folder: &Path, clock: impl FnOnce() -> u64) -> anyhow::Result<Checked> {
+    let Some(kept) = kept_of(folder)? else {
+        let worktree = folder.display().to_string();
+        return Err(Error::NoReview { worktree }.into());
+    };
+    let provider = Provider::from_env(|name| env::var_os(name));
+    pushes::check(&kept, pushes::wait(&provider), clock, |link| {
+        provider.pull_request(link)
     })
 }
 
@@ -430,9 +459,11 @@ fn open(
     let text = serde_json::to_string(&record).expect("a record should serialise as JSON");
     state::write_whole(&kept.join("pr.json"), &text)?;
     let state = Space::of_pull(kept.clone());
-    let (round, new_round) = review::start_pull(&state, SPACE_ID, &folder, base, head, now)?;
+    let (round, new_round) =
+        review::start_pull(&state, SPACE_ID, &folder, base, head.clone(), now)?;
     // An earlier round keeps the one that was read last before this round opened.
     state::write_whole(&description_file(&kept, round), &said.description)?;
+    pushes::opened(&kept, provider, &said, head, now)?;
     Ok(Opened {
         schema: SCHEMA,
         round,

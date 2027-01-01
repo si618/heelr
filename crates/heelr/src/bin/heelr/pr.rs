@@ -20,6 +20,11 @@ pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> 
             let opened = pr::review(&limited, folder.as_deref(), &pull, run::now())?;
             Ok(render(&opened, json, pr::Opened::to_text))
         }
+        PrCommand::Pushed { folder } => {
+            roles::check(hc, roles::Command::PrPushed, None)?;
+            let checked = pr::pushed(&folder, run::now)?;
+            Ok(render(&checked, true, |_| String::new()))
+        }
         PrCommand::Which { pull, folder } => {
             let which = pr::which(folder.as_deref(), pull.as_deref())?;
             Ok(render(&which, true, |_| String::new()))

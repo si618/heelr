@@ -12,6 +12,8 @@ use crate::git::fixture::{commit_file, repository, run as git_run};
 use crate::hc::fake::{FakeHc, terminal};
 use crate::text::is_unseen;
 
+mod checks;
+
 /// GitHub's stand-in, a folder the `fake` provider reads, with a folder where the pull
 /// request's author works, and Reavr's state folder.
 struct Site {
@@ -76,10 +78,13 @@ impl Site {
     fn says_of(&self, number: u32, change: impl FnOnce(&mut serde_json::Value)) {
         let repo = json!({"full_name": "contoso/site", "private": false, "visibility": "public"});
         let main = git::commit(&self.bare(), "main").unwrap().unwrap();
+        let pushed = format!("refs/pull/{number}/head");
+        let head = git::commit(&self.bare(), &pushed).unwrap();
         let mut answer = json!({
             "title": "Fix the header", "user": {"login": "ada"},
             "base": {"ref": "main", "sha": main, "repo": repo},
-            "head": {"ref": "fix", "sha": "b".repeat(40), "repo": repo},
+            "head": {"ref": "fix", "sha": head, "repo": repo},
+            "state": "open", "merged_at": null,
         });
         change(&mut answer);
         let folder = self.folder.path().join("contoso").join("site");
@@ -1056,7 +1061,7 @@ fn sources(folder: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn only_this_module_uses_reavr_and_reavr_uses_nothing_of_heelr() {
+fn only_pr_and_its_pushes_use_reavr_and_reavr_uses_nothing_of_heelr() {
     let heelr = Path::new(env!("CARGO_MANIFEST_DIR"));
     let uses = |path: &PathBuf| {
         let text = fs::read_to_string(path).unwrap();
@@ -1069,8 +1074,11 @@ fn only_this_module_uses_reavr_and_reavr_uses_nothing_of_heelr() {
         .collect();
     let manifest = fs::read_to_string(heelr.join("../reavr/Cargo.toml")).unwrap();
 
-    let own = [heelr.join("src/pr.rs"), heelr.join("src/pr/tests.rs")];
-    assert!(users.iter().all(|path| own.contains(path)), "{users:?}");
-    assert!(users.contains(&own[0]));
+    let [module, pushes, tests, checks] =
+        ["pr.rs", "pr/pushes.rs", "pr/tests.rs", "pr/tests/checks.rs"]
+            .map(|path| heelr.join("src").join(path));
+    let own = [&module, &pushes, &tests, &checks];
+    assert!(users.iter().all(|path| own.contains(&path)), "{users:?}");
+    assert!(users.contains(&module) && users.contains(&pushes));
     assert!(!manifest.contains("heelr."), "{manifest}");
 }
