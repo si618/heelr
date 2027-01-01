@@ -40,6 +40,8 @@ import {
   candidates,
   canExpand,
   coloursOf,
+  commitAfter,
+  commitRows,
   DOCUMENT_MARK,
   documentMark,
   halvesOf,
@@ -149,6 +151,7 @@ import {
   roundRows,
   roundsKey,
   markdownMode,
+  messageRows,
   outcomeOf,
   pathShown,
   saysFor,
@@ -321,6 +324,9 @@ const BOX = { top: 34, chips: 24, buttons: 36, fold: 26, under: 8 };
 
 // The space between two chips.
 const CHIP_GAP = 6;
+
+// How wide the column of a commit's short id is.
+const COMMIT_ID = 88;
 
 // The radius of a box's corners.
 const CORNER = 8;
@@ -685,6 +691,9 @@ export default class HeelrReview extends View {
     // Whether the text over the comments shows, or null until the review's first diff says.
     /** @type {boolean | null} */
     this.textOpen = null;
+    // Whether the whole list of commits shows, and the key of each whose message does.
+    /** @type {Parameters<typeof commitRows>[1]} */
+    this.commits = { all: false, open: {} };
     // What a click on the name left, to go back to. While it's set, that text shows.
     /** @type {{ path: string | null, at: string | null, reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
     this.preview = null;
@@ -847,6 +856,7 @@ export default class HeelrReview extends View {
     if (review !== this.marked) {
       this.round = null;
       this.rounds = [];
+      this.commits = { all: false, open: {} };
     }
     const key = this.key(where);
     if (key !== this.asked) {
@@ -1435,6 +1445,7 @@ export default class HeelrReview extends View {
         .child(cell(row.open && `● ${row.open}`, 72).text_color(t.ansi3))
         .child(div().flex_1().min_w(0).truncate().child(row.found))
         .child(cell(row.became, 120))
+        .child(cell(row.commits, 80))
         .child(cell(row.files, 64))
         .child(cell(row.grew, 120));
     return v_flex()
@@ -3929,7 +3940,11 @@ export default class HeelrReview extends View {
         else if (action === "list") this.hide(cx);
         else if (action === "above") this.toggleAbove(cx);
         else if (action === "rounds") this.chooseRound(cx);
-        else if (action === "file" || action === "file-back")
+        else if (action === "commit" || action === "commit-back")
+          this.markCommit(action === "commit-back", cx);
+        else if (action === "press") {
+          if (this.fronted) this.pressCommit(this.at, cx);
+        } else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
         else if (action === "note" || action === "note-back")
           this.jump(action === "note-back", cx);
@@ -4095,6 +4110,7 @@ export default class HeelrReview extends View {
     const rows = rendered
       ? []
       : items.flatMap((item, index) => [
+          ...(front && index === 0 ? this.commitLines(diff, t) : []),
           ...this.item(item, diff, t, size, gutter).map((row) => ({
             ...row,
             lines: linesOf(item),
@@ -4648,6 +4664,99 @@ export default class HeelrReview extends View {
             .child(row.draw()),
         ),
       );
+  }
+
+  /**
+   * The list of commits, over the comments on the overview.
+   * @param {import("../types/heelr").ReviewDiff} diff
+   * @param {Theme} t
+   * @returns {Line[]}
+   */
+  commitLines(diff, t) {
+    const line = (/** @type {string} */ key, /** @type {number} */ height) =>
+      h_flex().id(key).w_full().h(height).flex_none().px(24).items_center();
+    const rows = commitRows(diff, this.commits).map((row) => {
+      const { key, kind, text, id, message = "", does } = row;
+      if (kind === "message") {
+        const said = messageRows(message, this.width - COMMIT_ID - 56);
+        const height = said.length * DETAIL.row + 12;
+        const draw = () =>
+          v_flex()
+            .h(height)
+            .pl(24 + COMMIT_ID)
+            .children(
+              said.map((it) =>
+                div().h(DETAIL.row).flex_none().whitespace_nowrap().child(it),
+              ),
+            );
+        return { key, height, draw };
+      }
+      const height = kind === "round" ? 28 : 24;
+      const draw = () =>
+        line(key, height)
+          .text_size(id ? 13 : 11)
+          .text_color(id ? t.foreground : t.muted)
+          .when(does !== undefined, (el) =>
+            el
+              .cursor_pointer()
+              .when(key === this.at, (el) => el.bg(t.selected))
+              .hover((el) => el.bg(t.hover))
+              .accessibility_label(id ? `${id} ${text}, ${does}` : text),
+          )
+          .when(id !== undefined, (el) =>
+            el.child(
+              div()
+                .w(COMMIT_ID)
+                .flex_none()
+                .text_size(11)
+                .font_family(codeFont())
+                .text_color(t.muted)
+                .child(id ?? ""),
+            ),
+          )
+          .child(div().flex_1().min_w(0).truncate().child(text));
+      /** @param {Context} cx */
+      const click = (cx) => this.pressCommit(key, cx);
+      return { key, height, draw, click };
+    });
+    const title = () => line("commits", 36).font_semibold().child("Commits");
+    const foot = () =>
+      line("commits-foot", 9).border_b(1).border_color(t.border);
+    return [
+      { key: "commits", height: 36, draw: title },
+      ...rows,
+      { key: "commits-foot", height: 9, draw: foot },
+    ];
+  }
+
+  /**
+   * Shows a commit's message or hides it, or does so for the rest of the list.
+   * @param {string | null} key
+   * @param {Context} cx
+   */
+  pressCommit(key, cx) {
+    const { commits, diff } = this;
+    const row =
+      diff && commitRows(diff, commits).find((it) => it.does && it.key === key);
+    if (!row) return;
+    if (row.kind === "more") commits.all = !commits.all;
+    else commits.open[row.key] = !commits.open[row.key];
+    this.at = key;
+    cx.notify();
+  }
+
+  /**
+   * Marks the next row of the list of commits, or the one before, and shows it on the overview.
+   * @param {boolean} back
+   * @param {Context} cx
+   */
+  markCommit(back, cx) {
+    if (!this.diff) return;
+    const key = commitAfter(commitRows(this.diff, this.commits), this.at, back);
+    if (key === null) return;
+    if (!this.fronted) this.show(null, cx);
+    this.at = this.want = key;
+    cx.notify();
   }
 
   /** Reads a brief again that couldn't be read. @param {Context} cx */

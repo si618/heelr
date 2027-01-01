@@ -154,7 +154,7 @@ export const pathShown = (pull, text) => (pull ? unhidden(text) : text);
 
 /**
  * Text of several lines, as the pane draws it, such as a comment that suggests a stranger's code.
- * @param {Pull} pull
+ * @param {Pull | boolean} pull
  * @param {string} text
  */
 export const linesShown = (pull, text) =>
@@ -1852,13 +1852,14 @@ export function headline(diff) {
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
  * @param {Pull} [pull] A pull request has no worker to decide for, and no document.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "above" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "above" | "rounds" | "commit" | "commit-back" | "press" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false, pull = null) {
   if (pull && ["f", "l", "a", "u", "m"].includes(key)) return null;
-  if (again && !["n", "p", "j", "k"].includes(key)) return null;
+  if (again && !["n", "p", "j", "k", "c"].includes(key)) return null;
   if (held.control || held.alt || held.platform) return null;
   if (key === "n") return held.shift ? "note-back" : "note";
+  if (key === "c") return held.shift ? "commit-back" : "commit";
   if (held.shift) return null;
   if (key === "p") return "note-back";
   if (key === "j") return "file";
@@ -1868,6 +1869,7 @@ export function keyAction(key, held, again = false, pull = null) {
   if (key === "h") return "list";
   if (key === "b") return "above";
   if (key === "o") return "rounds";
+  if (key === "enter") return "press";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
   if (key === "a") return "ask";
@@ -1898,6 +1900,8 @@ export const KEYS = [
   ["s", "The next layout of the diff: unified, split, or auto"],
   ["h", "Hide the list on the left, or show it again"],
   ["b", "On Overview, show the run's brief, or hide it"],
+  ["c / Shift+c", "The next commit on Overview, and the one before"],
+  ["Enter", "Show the marked commit's message, or hide it"],
   ["o", "The list of rounds, where Up, Down, and Enter choose one"],
   [
     "Space / Page Down",
@@ -1962,6 +1966,105 @@ export function roundLabel(rounds, round) {
  */
 export const roundToShow = (rounds, n) => (n === rounds.at(-1)?.n ? null : n);
 
+/** How many rows the list of commits has until you ask for the rest. */
+export const COMMITS_SHOWN = 8;
+
+/**
+ * A row of the list of commits. Only one that says what a press `does` can be marked.
+ * @typedef {{ kind: "round" | "note" | "commit" | "message" | "more", key: string, text: string, id?: string, message?: string, does?: string }} CommitRow
+ */
+
+/** What a round brought. @param {RoundSummary["commits"]} commits */
+const broughtSays = (commits) => {
+  if (!commits) return "Heelr kept no list of its commits";
+  const { count, rewritten, uncommitted } = commits;
+  const name = rewritten ? "new commit" : "commit";
+  const says = [count === 0 ? "no commit" : plural(count, name)];
+  if (rewritten) says.unshift("the branch was rewritten");
+  if (uncommitted) says.push("holds work nobody had committed");
+  return says.join(" · ");
+};
+
+/**
+ * The list of commits on the overview: the shown round's, then each earlier round's, newest first.
+ * It's short until `all`, and `open` has the key of each commit whose message shows.
+ * @param {ReviewDiff} diff
+ * @param {{ all: boolean, open: Record<string, boolean> }} view
+ * @returns {CommitRow[]}
+ */
+export function commitRows(diff, view) {
+  const rounds = (diff.rounds ?? []).filter(({ n }) => n <= diff.round);
+  const rows = rounds.reverse().flatMap(({ n, commits }) => {
+    const { count = 0, gone = 0, listed = [] } = commits ?? {};
+    const left = count - gone - listed.length;
+    /** @type {CommitRow[]} */
+    const of = listed.map(({ id, message, cut }) => {
+      const key = `commit|${n}|${id}`;
+      const text = linesShown(true, message);
+      return {
+        kind: "commit",
+        key,
+        id: id.slice(0, 10),
+        text: wrap(text.split("\n")[0], 300)[0] || "No message",
+        message: cut ? `${text}…\n(Heelr shows no more of this message)` : text,
+        does: view.open[key] ? "Hide the message" : "Show the message",
+      };
+    });
+    const heading = `Round ${n} · ${broughtSays(commits)}`;
+    of.unshift({ kind: "round", key: `brought|${n}`, text: heading });
+    const note = (/** @type {number} */ many, /** @type {string} */ says) => {
+      const text = `${plural(many, "commit")} ${says}`;
+      if (many > 0) of.push({ kind: "note", key: `${text}|${n}`, text });
+    };
+    note(gone, "git no longer has");
+    note(left, "older than these, not listed");
+    return of;
+  });
+  const shown = view.all ? rows : rows.slice(0, COMMITS_SHOWN);
+  // A heading isn't left at the foot without its commits.
+  const next = rows[shown.length];
+  if (next && next.kind !== "round" && shown.at(-1)?.kind === "round")
+    shown.pop();
+  const drawn = shown.flatMap((row) =>
+    view.open[row.key]
+      ? [row, { ...row, kind: "message", key: `message|${row.key}` }]
+      : [row],
+  );
+  if (rows.length > COMMITS_SHOWN) {
+    const all = rows.filter((row) => row.kind === "commit").length;
+    const does = view.all
+      ? "Show fewer commits"
+      : `Show all: ${plural(all, "commit")} in ${plural(rounds.length, "round")}`;
+    drawn.push({ kind: "more", key: "commits-more", text: does, does });
+  }
+  return /** @type {CommitRow[]} */ (drawn);
+}
+
+/**
+ * The key of the row that `c` marks after the one at `at`, or with `back` the one before. It stops
+ * at either end, and is null when nothing in the list can be marked.
+ * @param {CommitRow[]} rows
+ * @param {string | null} at
+ * @param {boolean} back
+ */
+export function commitAfter(rows, at, back) {
+  const keys = rows.filter(({ does }) => does).map(({ key }) => key);
+  const from = keys.indexOf(at ?? "");
+  const to = from < 0 ? 0 : from + (back ? -1 : 1);
+  return keys[to] ?? keys[from] ?? null;
+}
+
+/**
+ * A commit's message as the rows it's drawn on, `width` pixels wide.
+ * @param {string} text
+ * @param {number} width
+ */
+export const messageRows = (text, width) =>
+  text
+    .split("\n")
+    .map(widen)
+    .flatMap((line) => wrap(line, width / LETTER, 20, columnsOf(line)));
+
 // "1 must, 2 should", without what there's none of.
 const counts = (/** @type {[number, string][]} */ parts) =>
   parts
@@ -1981,12 +2084,19 @@ const plural = (/** @type {number} */ count, /** @type {string} */ name) =>
 export const roundRows = (rounds, pull) =>
   rounds
     .map((round) => {
-      const { n, files, grew } = round;
+      const { n, files, grew, commits } = round;
       return {
         n,
         key: `round|${n}`,
         name: `Round ${n}`,
         files: files === null ? "" : plural(files, "file"),
+        commits: commits?.count
+          ? plural(commits.count, "commit")
+          : commits
+            ? commits.uncommitted
+              ? "uncommitted"
+              : "no commit"
+            : "",
         grew:
           grew === null
             ? ""

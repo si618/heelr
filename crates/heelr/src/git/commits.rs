@@ -4,16 +4,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::{NO_REPLACE, git, git_fed, try_git};
-#[cfg(doc)]
-use crate::error::Error;
 
 /// The commits on the first-parent line of `head` that none of `held` holds, newest first, so a
 /// merge is one commit. One of `held` that git no longer has leaves nothing out.
-///
-/// # Errors
-///
-/// Returns [`Error::Git`] when git can't read `head`, and [`Error::GitNotStarted`] when git can't
-/// start.
 pub(crate) fn past(root: &Path, head: &str, held: &[&str]) -> anyhow::Result<Vec<String>> {
     let mut args = vec!["rev-list", "--first-parent", "--ignore-missing", head];
     args.push("--not");
@@ -23,10 +16,6 @@ pub(crate) fn past(root: &Path, head: &str, held: &[&str]) -> anyhow::Result<Vec
 }
 
 /// Whether two commits hold the same files.
-///
-/// # Errors
-///
-/// Returns [`Error::GitNotStarted`] when git can't start.
 pub(crate) fn hold_the_same(root: &Path, one: &str, other: &str) -> anyhow::Result<bool> {
     let trees = [one, other].map(|commit| format!("{commit}^{{tree}}"));
     let printed = try_git(root, &["rev-parse", &trees[0], &trees[1]])?.unwrap_or_default();
@@ -36,10 +25,6 @@ pub(crate) fn hold_the_same(root: &Path, one: &str, other: &str) -> anyhow::Resu
 
 /// The message of each of the commits `ids` by its id, from one process. One that git no longer
 /// has is left out.
-///
-/// # Errors
-///
-/// Returns [`Error::Git`] when `git log` fails, and [`Error::GitNotStarted`] when git can't start.
 pub(crate) fn messages(root: &Path, ids: &[&str]) -> anyhow::Result<BTreeMap<String, String>> {
     // With no commit named, `git log` would start at `HEAD`.
     if ids.is_empty() {
