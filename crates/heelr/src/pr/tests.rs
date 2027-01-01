@@ -687,6 +687,41 @@ fn a_force_push_onto_a_later_base_is_a_round_with_a_base_of_its_own() {
 }
 
 #[test]
+fn a_rounds_commits_are_the_pull_requests_own_after_a_merge_and_a_force_push() {
+    let site = Site::new();
+    site.open();
+    git_run(&site.author(), &["checkout", "--quiet", "main"]);
+    commit_file(&site.author(), "base.txt", "base\n");
+    git_run(&site.author(), &["checkout", "--quiet", "fix"]);
+    git_run(
+        &site.author(),
+        &["merge", "--quiet", "--message", "merge", "main"],
+    );
+    site.push();
+    site.open();
+    git_run(&site.author(), &["rebase", "--quiet", "main"]);
+    site.push();
+
+    let third = diff_of(&site.open());
+
+    let commits = third.rounds.iter().map(|it| it.commits.as_ref().unwrap());
+    let each: Vec<_> = commits
+        .map(|it| {
+            let messages = it.listed.iter().map(|it| it.message.as_str());
+            (it.rewritten, it.uncommitted, messages.collect::<Vec<_>>())
+        })
+        .collect();
+    assert_eq!(
+        each,
+        [
+            (false, false, vec!["new.txt"]),
+            (false, false, vec!["merge"]),
+            (true, false, vec!["new.txt"]),
+        ]
+    );
+}
+
+#[test]
 fn open_reads_a_fork_whose_branch_is_deleted() {
     let site = Site::new();
     site.says(|it| it["head"]["repo"] = serde_json::Value::Null);

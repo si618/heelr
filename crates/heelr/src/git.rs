@@ -100,9 +100,18 @@ fn run_with(folder: &Path, args: &[&str], variables: &[(&str, &str)]) -> anyhow:
 }
 
 /// [`git`] that reads `input` on its standard input.
-fn git_fed(folder: &Path, args: &[&str], index: &Path, input: &[u8]) -> anyhow::Result<String> {
+fn git_fed(
+    folder: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+    input: &[u8],
+) -> anyhow::Result<String> {
     let not_started = |source| Error::GitNotStarted { source };
-    let mut child = use_index(&mut command(folder, args), index)
+    let mut command = command(folder, args);
+    if let Some(index) = index {
+        use_index(&mut command, index);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -458,7 +467,7 @@ fn add_found(root: &Path, index: &Path, found: &held_back::Found) -> anyhow::Res
     // The paths go through standard input, because Windows limits a command's length. Each is
     // a name and no pattern, and `--remove` passes over one that's gone since.
     let args = ["update-index", "--add", "--remove", "-z", "--stdin"];
-    git_fed(root, &args, index, &found.new)?;
+    git_fed(root, &args, Some(index), &found.new)?;
     Ok(())
 }
 
@@ -834,6 +843,7 @@ pub fn parse_changes(printed: &str) -> Vec<Change> {
     changes
 }
 
+pub(crate) mod commits;
 #[cfg(test)]
 pub(crate) mod fixture;
 pub mod held_back;

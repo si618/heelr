@@ -24,6 +24,7 @@ use crate::waiting::{self, Waiting};
 
 pub use crate::state::worktree_name;
 pub use after::After;
+pub use commits::{Brought, Commit, Commits};
 pub use merged::Merged;
 pub use summary::{Size, Summary};
 
@@ -65,6 +66,9 @@ pub struct Round {
     /// How large the run's own change is. A round written before Heelr recorded it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Size>,
+    /// The commits the round brought. Older rounds have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commits: Option<Brought>,
     /// The new files the round holds back, so no reviewer reads them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held_back: Vec<HeldBack>,
@@ -223,6 +227,13 @@ impl Review {
                 counted(since_last.len()),
                 round.n - 1
             );
+        }
+        match round.commits.as_ref().map_or(0, |commits| commits.count) {
+            0 => {}
+            1 => text.push_str(", 1 commit"),
+            count => {
+                let _ = write!(text, ", {count} commits");
+            }
         }
         if let Some(note) = round.merged_note() {
             let _ = write!(text, "\n{note}");
@@ -620,6 +631,15 @@ fn open(
         Some(_) => Vec::new(),
         None => merged::left_out(root, &base, &snapshot, &merges)?,
     };
+    let last = rounds(space, worktree, root)?.pop();
+    let brought = commits::brought(
+        space,
+        root,
+        (&base, base_from),
+        head.as_deref(),
+        &snapshot,
+        last.as_ref(),
+    )?;
     let mut round = Round {
         n,
         at,
@@ -633,6 +653,7 @@ fn open(
         own_from,
         left_out,
         size: None,
+        commits: Some(brought),
         held_back,
         included,
     };
@@ -760,6 +781,7 @@ fn show_at(space: &Space, space_id: &str, root: &Path) -> anyhow::Result<Review>
 }
 
 pub(crate) mod after;
+pub(crate) mod commits;
 pub(crate) mod held_back;
 pub mod merged;
 pub(crate) mod summary;

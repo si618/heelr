@@ -33,6 +33,29 @@ pub fn base_branches(root: &Path, recorded: Option<&str>) -> anyhow::Result<Vec<
     Ok(bases)
 }
 
+/// Each branch [`base_branches`] gives, with the commits it and its upstream are at.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start. A branch git can't read has no commit.
+pub(crate) fn base_tips(
+    root: &Path,
+    recorded: Option<&str>,
+) -> anyhow::Result<Vec<(String, Vec<String>)>> {
+    let mut branches = Vec::new();
+    for branch in base_branches(root, recorded)? {
+        let mut tips = Vec::new();
+        for name in [
+            format!("refs/heads/{branch}"),
+            format!("{branch}@{{upstream}}"),
+        ] {
+            tips.extend(commit(root, &name)?);
+        }
+        branches.push((branch, tips));
+    }
+    Ok(branches)
+}
+
 /// The branch `HEAD` names in `folder`, or `None` when it's detached.
 ///
 /// # Errors
@@ -80,17 +103,7 @@ pub fn merged_in(
     let Some(merges) = try_git(root, &args)?.filter(|merges| !merges.trim().is_empty()) else {
         return Ok(Vec::new());
     };
-    let mut branches: Vec<(String, Vec<String>)> = Vec::new();
-    for branch in base_branches(root, recorded)? {
-        let mut tips = Vec::new();
-        for name in [
-            format!("refs/heads/{branch}"),
-            format!("{branch}@{{upstream}}"),
-        ] {
-            tips.extend(commit(root, &name)?);
-        }
-        branches.push((branch, tips));
-    }
+    let branches = base_tips(root, recorded)?;
     let mut found: Vec<(String, String)> = Vec::new();
     for merge in merges.lines() {
         for parent in merge.split_whitespace().skip(2) {

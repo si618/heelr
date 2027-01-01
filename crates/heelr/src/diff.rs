@@ -17,7 +17,7 @@ use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::Hc;
 use crate::pr::Pull;
-use crate::review::{self, After, Summary, after, summary};
+use crate::review::{self, After, Summary, after, commits, summary};
 use crate::reviewers;
 use crate::reviewing::{self, Live, Standing};
 use crate::run::{self, RunBrief};
@@ -337,6 +337,7 @@ fn read(
         summary.found_nothing = !summary.has_findings()
             && reviewing::read_clean(space, &worktree, round).unwrap_or(false);
     }
+    commits::list(&root, &rounds, found.n, &mut summaries)?;
     threads.retain(|thread| threads::shown_in(thread, found.n));
     let unplaced = place(&mut files, &threads, found.n);
     // After the threads are placed, so a held file's aren't listed as

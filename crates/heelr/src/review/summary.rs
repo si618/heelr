@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Round;
+use super::commits::Commits;
 use crate::findings::{Judged, Severity};
 use crate::git::Change;
 use crate::threads::{self, Group, Thread};
@@ -66,6 +67,8 @@ pub struct Summary {
     pub marked: u32,
     /// The threads that still wait for the engineer or the worker.
     pub open: u32,
+    /// The commits it brought. Null for a round opened before Heelr recorded them.
+    pub commits: Option<Commits>,
 }
 
 /// A summary of each of `rounds`, in their order. `threads` are all the review's.
@@ -81,6 +84,7 @@ pub(crate) fn of(rounds: &[Round], threads: &[Thread]) -> Vec<Summary> {
                     .size
                     .zip(before)
                     .map(|(size, before)| size.lines() - before.lines()),
+                commits: round.commits.as_ref().map(Commits::from),
                 ..Summary::default()
             };
             before = round.size;
@@ -215,6 +219,7 @@ mod tests {
                 added,
                 deleted,
             }),
+            commits: None,
             held_back: Vec::new(),
             included: Vec::new(),
         }
