@@ -1176,6 +1176,20 @@ pub(crate) enum PrCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Delete a pull request you opened from this machine, with your comments on it
+    ///
+    /// It says what it deletes, and deletes nothing without `--yes`. Nothing brings it back
+    Remove {
+        /// The pull request, as `heelr pr review` takes it
+        #[arg(value_name = "NUMBER OR LINK")]
+        pull: String,
+        /// Delete what it lists. Without this, nothing is deleted
+        #[arg(long)]
+        yes: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

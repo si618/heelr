@@ -1,4 +1,4 @@
-//! `heelr pr`: opens a pull request, and says where its review is.
+//! `heelr pr`: opens a pull request, says where its review is, and removes it.
 
 use std::env;
 
@@ -19,6 +19,12 @@ pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> 
             let limited = HcCli::from_env().within(CLI_LIMIT);
             let opened = pr::review(&limited, folder.as_deref(), &pull, run::now())?;
             Ok(render(&opened, json, pr::Opened::to_text))
+        }
+        PrCommand::Remove { pull, yes, json } => {
+            roles::check(hc, roles::Command::PrRemove, None)?;
+            let folder = env::current_dir().ok();
+            let removal = pr::remove(folder.as_deref(), &pull, yes)?;
+            Ok(render(&removal, json, pr::Removal::to_text))
         }
         PrCommand::Which { pull, folder } => {
             let which = pr::which(folder.as_deref(), pull.as_deref())?;

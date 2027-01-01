@@ -153,6 +153,9 @@ fn rendered() -> String {
         pr::Opened,
         // `heelr pr which`
         pr::Which,
+        // `heelr pr list --json`
+        pr::Listed,
+        pr::ListedPull,
         // `heelr review comment --json`, `heelr review ask --json`, and
         // `heelr review send --json`
         comments::Commented,

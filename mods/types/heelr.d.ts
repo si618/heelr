@@ -1625,6 +1625,38 @@ url: string | null,
  */
 needs_repository: boolean, };
 
+export type ListedPulls = { schema: number, pulls: Array<ListedPull>, };
+
+export type ListedPull = { 
+/**
+ * How many comments the engineer wrote.
+ */
+comments: number, key: string, 
+/**
+ * The checkout, which is where its review is read.
+ */
+folder: string, 
+/**
+ * When it was last opened, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The repository, as `owner/repository`.
+ */
+repository: string, number: number, url: string, title: string, author: string, 
+/**
+ * The branch it merges into.
+ */
+base: string, 
+/**
+ * The branch it comes from, which might be deleted.
+ */
+head: string, 
+/**
+ * Whether it comes from another repository.
+ */
+fork: boolean, };
+
 export type Commented = { schema: number, 
 /**
  * `C1`, `C2`, and so on, counted across the review's rounds.

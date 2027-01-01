@@ -24,6 +24,10 @@ use crate::hc::Hc;
 use crate::review;
 use crate::state::{self, Platform, Space};
 
+mod remove;
+
+pub use remove::{Removal, remove};
+
 /// The version of the JSON that `heelr pr` prints.
 pub const SCHEMA: u32 = 1;
 
@@ -102,9 +106,21 @@ pub struct Which {
 
 /// What `heelr pr list` prints: each pull request that was opened, the latest first.
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ListedPulls"))]
 pub struct Listed {
     pub schema: u32,
-    pub pulls: Vec<Record>,
+    pub pulls: Vec<ListedPull>,
+}
+
+/// A pull request in the list, with how much the engineer wrote on it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListedPull {
+    /// How many comments the engineer wrote.
+    pub comments: usize,
+    #[serde(flatten)]
+    pub record: Record,
 }
 
 impl Pull {
@@ -154,7 +170,7 @@ impl Listed {
             return "no pull request was opened: `heelr pr review <number>` opens one".to_string();
         }
         let mut text = String::new();
-        for record in &self.pulls {
+        for ListedPull { record, .. } in &self.pulls {
             let (line, folder) = (record.pull.to_line(), record.folder.display());
             let _ = writeln!(text, "{line}\n  {folder}");
         }
@@ -232,9 +248,20 @@ pub fn state_of(folder: &Path) -> anyhow::Result<Option<Space>> {
 /// [`Error::State`] when a record in it can't be read.
 pub fn list() -> anyhow::Result<Listed> {
     let root = root(Platform::current(), |name| env::var_os(name))?;
+    listed(&root)
+}
+
+fn listed(reavr: &Path) -> anyhow::Result<Listed> {
+    let pulls = records(reavr)?.into_iter().map(|record| {
+        let folder = reavr.join("prs").join(&record.key);
+        Ok(ListedPull {
+            comments: remove::comments(&folder, &record.key)?,
+            record,
+        })
+    });
     Ok(Listed {
         schema: SCHEMA,
-        pulls: records(&root)?,
+        pulls: pulls.collect::<anyhow::Result<_>>()?,
     })
 }
 
@@ -341,6 +368,20 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
     Ok(folder)
 }
 
+/// The folder of `repository` with its lock, which one command at a time holds to work in the
+/// clone. A removal can delete the folder while this waits, so it's found again then.
+fn lock_repository(reavr: &Path, repository: &str) -> anyhow::Result<(PathBuf, fs::File)> {
+    loop {
+        let folder = repository_folder(reavr, repository)?;
+        let lock = state::lock_file(&folder.join("lock"))?;
+        if folder.join("repo.json").exists() {
+            return Ok((folder, lock));
+        }
+        // Taking the lock made the folder again, with nothing else in it.
+        let _ = state::remove_all(&folder);
+    }
+}
+
 /// Starts `clone` from a clone of the pull request's repository on this machine, and says whether
 /// it did: the one `folder` is in, else one a live terminal is in.
 fn lend(hc: &impl Hc, folder: Option<&Path>, said: &PullRequest, clone: &Path) -> bool {
@@ -387,9 +428,7 @@ fn open(
 ) -> anyhow::Result<Opened> {
     // GitHub is asked first, so nothing is written for a pull request that's refused.
     let said = provider.pull_request(link)?;
-    let repository = repository_folder(reavr, &said.link.repository())?;
-    // One command at a time works in a clone, and other repositories' don't wait for it.
-    let _lock = state::lock_file(&repository.join("lock"))?;
+    let (repository, _lock) = lock_repository(reavr, &said.link.repository())?;
     let clone = repository.join("clone");
     pull::make(&clone)?;
     // A first download that failed leaves an empty clone, which one of the engineer's can replace.
