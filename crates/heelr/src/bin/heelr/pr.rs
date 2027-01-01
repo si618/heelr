@@ -14,7 +14,7 @@ pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> 
         PrCommand::List { json } => Ok(render(&pr::list()?, json, pr::Listed::to_text)),
         PrCommand::Review { pull, json } => {
             roles::check(hc, roles::Command::PrReview, None)?;
-            // The folder only saves a download, so one that was removed is no reason to fail.
+            // A removed folder stops no link. A number needs the folder's remotes, so it's refused.
             let folder = env::current_dir().ok();
             let limited = HcCli::from_env().within(CLI_LIMIT);
             let opened = pr::review(&limited, folder.as_deref(), &pull, run::now())?;

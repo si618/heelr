@@ -238,13 +238,12 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * Runs the CLI on the machine the dialog was opened for: the space's machine for the Down
-   * dialog, and one whose heelr answered the signal for every other view. It gives what the
-   * program printed whatever its exit code, because `heelr doctor` exits 1 when a check
-   * fails and still prints its report.
+   * Runs the CLI, and gives what it printed whatever its exit code, because `heelr doctor`
+   * exits 1 when a check fails and still prints its report.
    * @param {string[]} args
    * @param {number} timeout
-   * @param {string | null} [machine]
+   * @param {string | null} [machine] The one the dialog was opened for, unless the caller
+   *   names another. Review a pull request gives null, for this machine.
    * @returns {Promise<{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }>}
    */
   async heelr(args, timeout, machine = props()?.machine ?? null) {

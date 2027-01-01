@@ -42,7 +42,7 @@ export const KEYS = [
   ],
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
   ["Up / Down", "Move in an open list"],
-  ["Enter", "Pick from an open list, or open the pull request you linked"],
+  ["Enter", "Pick from an open list, or open the pull request you typed"],
   ["Esc", "Close an open list, or the dialog"],
 ];
 
@@ -123,7 +123,7 @@ export const MOD_KEYS = [
       ],
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
       ["Up / Down", "Move in an open list"],
-      ["Enter", "Pick from an open list, or open the pull request you linked"],
+      ["Enter", "Pick from an open list, or open the pull request you typed"],
       ["Esc", "Close an open list, or the dialog"],
     ],
   },
