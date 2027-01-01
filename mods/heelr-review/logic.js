@@ -2011,18 +2011,17 @@ export function commitRows(diff, view) {
         kind: "commit",
         key,
         id: id.slice(0, 10),
-        text: wrap(text.split("\n")[0], 300)[0] || "No message",
+        text:
+          wrap(text.split("\n")[0], 300)[0] ||
+          (cut ? "Its message was left out of this long list" : "No message"),
         message: cut ? `${text}…\n(Heelr shows no more of this message)` : text,
         does: view.open[key] ? "Hide the message" : "Show the message",
       };
     });
     const heading = `Round ${n} · ${broughtSays(commits)}`;
+    const loose = "It holds work nobody had committed";
     if (commits?.uncommitted)
-      of.unshift({
-        kind: "note",
-        key: `uncommitted|${n}`,
-        text: "It holds work nobody had committed",
-      });
+      of.unshift({ kind: "note", key: `uncommitted|${n}`, text: loose });
     of.unshift({ kind: "round", key: `brought|${n}`, text: heading });
     const note = (/** @type {number} */ many, /** @type {string} */ says) => {
       const text = `${plural(many, "commit")} ${says}`;

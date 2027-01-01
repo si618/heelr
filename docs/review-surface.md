@@ -241,7 +241,7 @@ On 2026-12-03 the engineer compared the pane's keys with those of a browser revi
 | `?`                | Opens the list of keys                          | No key: the `?` button opens Heelr Help         |
 | `Esc`              | Closes a comment box that's empty               | Closes the composer and discards what was typed |
 | `g`                | Shows the general comments                      | No key: a click on `Overview` does              |
-| `c`                | Comments on the shown file                      | No key: a click on `Comment on file` does       |
+| `c`                | Comments on the shown file                      | The next commit on `Overview`, since 2027-01-01 |
 | `/`                | Puts the cursor in the box that finds a file    | No key: a click on the filter does              |
 | `Ctrl+Enter`       | Adds the comment, from the box it's typed in    | The same, since 2026-12-22                      |
 | `Ctrl+Shift+Enter` | Opens the submit dialog, from a comment box too | Nothing: a click on `Finish review` does        |
@@ -249,6 +249,7 @@ On 2026-12-03 the engineer compared the pane's keys with those of a browser revi
 
 - **`Esc` comes first.** One press loses a comment that was typed and not added, so it closes only an empty composer whatever else is decided.
 - **`n` and `p` need a decision.** They walk what was said, and there they walk the changes. Either they change and the findings and comments get other keys, or the changes get other keys.
+- **`c` needs a decision too,** because it marks a commit. A click on `Comment on file` comments on the file.
 - **The one with Enter depends on the app.** The app's text box tells the pane of Ctrl+Enter, and whether it does so with Shift held isn't measured.
 
 ### Prism measured in the app

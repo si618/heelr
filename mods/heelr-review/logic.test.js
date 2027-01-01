@@ -6440,9 +6440,16 @@ test("commitRows shows an open commit's whole message as plain text, and says wh
       ["Round 1 · 2 commits", undefined],
       ["a\ufffdb", "Hide the message"],
       "a\ufffdb\n\n**c** <b>",
-      ["No message", "Hide the message"],
+      ["Its message was left out of this long list", "Hide the message"],
       "…\n(Heelr shows no more of this message)",
     ],
+  );
+});
+
+test("commitRows says No message only for a commit whose author wrote none", () => {
+  assert.equal(
+    commitRows(ofCommits(brought([""])), closed)[1].text,
+    "No message",
   );
 });
 

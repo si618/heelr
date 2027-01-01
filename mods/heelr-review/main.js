@@ -1017,7 +1017,8 @@ export default class HeelrReview extends View {
           .slice(0, top)
           .filter((row) => row.note)
           .at(-1);
-    const from = this.rows.find((row) => row.key === this.at) ?? near;
+    // A marked commit is no thread, so the top of the screen counts.
+    const from = this.rows.find((it) => it.note && it.key === this.at) ?? near;
     const path = this.general ? null : this.file;
     const to =
       movedFrom(this.moved, this.at, back) ??
