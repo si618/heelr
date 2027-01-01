@@ -85,6 +85,16 @@ const takenWith = (pulls, pull) =>
   pulls.filter((one) => sameText(one.url, pull.url));
 
 /**
+ * The rows that stay once `pull` is removed.
+ * @param {ListedPull[]} pulls
+ * @param {ListedPull} pull
+ */
+export function without(pulls, pull) {
+  const taken = takenWith(pulls, pull);
+  return pulls.filter((one) => !taken.includes(one));
+}
+
+/**
  * What the panel asks before it removes a pull request. One that's being removed doesn't keep
  * the clone, because this removal waits for it and then deletes the clone.
  * @param {ListedPull[]} pulls

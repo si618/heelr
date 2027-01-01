@@ -15,6 +15,7 @@ import {
   question,
   rowOf,
   unhidden,
+  without,
 } from "./logic.js";
 
 /** @param {number} number @param {object} [more] @returns {any} */
@@ -125,6 +126,13 @@ test("question and closing take each review of one pull request", () => {
   assert.deepEqual(close, ["t1", "t2"]);
   assert.deepEqual(kept, { space: "s1", tabs: { "/reavr/2": "t3" } });
   assert.deepEqual(closing(null, [one], one), { close: [], record: null });
+});
+
+test("without leaves out each review of the pull request, whatever its link's letter case", () => {
+  const [one, two] = [pull(1), pull(2)];
+  const older = pull(1, { key: "pr-old", url: one.url.toUpperCase() });
+
+  assert.deepEqual(without([one, two, older], one), [two]);
 });
 
 test("the mod handles no key its KEYS leaves out", () => {

@@ -14,6 +14,7 @@ import {
   closing,
   question,
   rowOf,
+  without,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -21,6 +22,9 @@ import {
 
 // The timer catches what no shared value carries, such as a comment.
 const REFRESH_MS = 5000;
+
+// The frames of a spinner, which the app's own mods draw the same way.
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 const colours = () =>
   /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
@@ -66,6 +70,9 @@ export default class Reavr extends View {
     // The URL of each pull request whose removal runs, because two can at once.
     /** @type {Set<string>} */
     this.removing = new Set();
+    // How many removals have ended, which tells an answer from before one.
+    /** @type {number} */
+    this.ended = 0;
     // Why the last removal failed, until a click dismisses it.
     /** @type {string | null} */
     this.failed = null;
@@ -81,9 +88,12 @@ export default class Reavr extends View {
   refresh(cx) {
     if (this.asking) return;
     this.asking = true;
+    const { ended } = this;
     cx.spawn(async (cx) => {
       const ran = await heelr(["pr", "list", "--json"], 10000);
       this.asking = false;
+      // A removal ended meanwhile, so this answer might still list what it took.
+      if (ended !== this.ended) return this.refresh(cx);
       this.error = ran.ok === false ? ran.error : null;
       if (ran.ok === true) this.pulls = ran.answer.pulls;
       cx.notify();
@@ -103,12 +113,13 @@ export default class Reavr extends View {
       const args = ["pr", "remove", "--yes", "--json", "--", pull.url];
       const ran = await heelr(args, REMOVE_MS);
       this.removing.delete(pull.url);
+      this.ended += 1;
       if (ran.ok === true) {
         const { close, record } = closing(shared(REAVR_KEY), pulls, pull);
         setShared(REAVR_KEY, record);
         // The last tab of the space takes the space with it, which the app would ask about.
         for (const id of close) run("tab.close", { id, confirmed: true });
-        this.pulls = (this.pulls ?? []).filter((one) => one.url !== pull.url);
+        this.pulls = without(this.pulls ?? [], pull);
       } else this.failed = ran.error;
       this.refresh(cx);
       cx.notify();
@@ -240,7 +251,12 @@ export default class Reavr extends View {
       )
       .child(
         removing
-          ? div().flex_none().text_color(t.dim).child("removing…")
+          ? h_flex()
+              .flex_none()
+              .gap(4)
+              .text_color(t.dim)
+              .child(div().text_color(t.working).child(" ").frames(SPINNER, 90))
+              .child("removing…")
           : button("Remove", t.dim, () => {
               this.asks = this.asks === key ? null : key;
             }),
