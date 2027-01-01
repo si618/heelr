@@ -19,7 +19,7 @@ const COMMITS_MOST: usize = 200;
 const MESSAGE_MOST: usize = 4_000;
 const LINES_MOST: usize = 100;
 
-/// The most characters of a title, which a diff gives for every commit it lists.
+/// How many characters of its title a diff gives for every commit it lists, room or not.
 const TITLE_MOST: usize = 500;
 
 /// The most bytes of messages a diff gives in all, before it gives titles alone.
@@ -177,8 +177,8 @@ fn shortened(message: &str, room: usize) -> (String, bool) {
         .enumerate()
         .find(|(count, (at, c))| {
             lines += usize::from(*c == '\n');
-            if lines == 1 {
-                return *count >= TITLE_MOST;
+            if lines == 1 && *count < TITLE_MOST {
+                return false;
             }
             *count >= MESSAGE_MOST || at + c.len_utf8() > room || lines > LINES_MOST
         })

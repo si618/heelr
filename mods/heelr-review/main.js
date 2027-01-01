@@ -690,9 +690,9 @@ export default class HeelrReview extends View {
     // Whether the text over the comments shows, or null until the review's first diff says.
     /** @type {boolean | null} */
     this.textOpen = null;
-    // Whether the whole list of commits shows, and the key of each whose message does.
-    /** @type {{ all: boolean, open: Record<string, boolean> }} */
-    this.commits = { all: false, open: {} };
+    // Whether the whole list of commits shows, which messages do, and how high the app laid each.
+    /** @type {{ all: boolean, open: Record<string, boolean>, tall: Record<string, number> }} */
+    this.commits = { all: false, open: {}, tall: {} };
     // What a click on the name left, to go back to. While it's set, that text shows.
     /** @type {{ path: string | null, at: string | null, reading: HeelrReview["reading"], held: HeelrReview["held"] } | null} */
     this.preview = null;
@@ -855,7 +855,7 @@ export default class HeelrReview extends View {
     if (review !== this.marked) {
       this.round = null;
       this.rounds = [];
-      this.commits = { all: false, open: {} };
+      this.commits = { all: false, open: {}, tall: {} };
     }
     const key = this.key(where);
     if (key !== this.asked) {
@@ -4681,9 +4681,11 @@ export default class HeelrReview extends View {
     const line = (/** @type {string} */ key, /** @type {number} */ height) =>
       h_flex().id(key).w_full().h(height).flex_none().px(24).items_center();
     const rows = this.listedCommits().map((row) => {
-      const { key, kind, text, id, lines = [text], does } = row;
+      const { key, kind, text, id, short = text, wraps, does } = row;
+      const lines = short.split("\n");
       const isCommit = id !== undefined;
-      const tall = lines.length * DETAIL.row;
+      const laid = wraps && this.commits.tall[key];
+      const tall = laid || lines.length * DETAIL.row;
       const height = tall + (kind === "round" || kind === "message" ? 8 : 4);
       const draw = () =>
         line(key, height)
@@ -4696,24 +4698,32 @@ export default class HeelrReview extends View {
               .hover((el) => el.bg(t.hover))
               .accessibility_label(id ? `${id} ${text}, ${does}` : text),
           )
-          .when(isCommit, (el) =>
-            el.child(
-              div()
-                .w(COMMIT_ID)
-                .h(tall)
-                .flex_none()
-                .text_size(11)
-                .font_family(codeFont())
-                .text_color(t.muted)
-                .child(id ?? ""),
-            ),
+          .child(
+            div()
+              .w(isCommit ? COMMIT_ID : 0)
+              .h(tall)
+              .flex_none()
+              .text_size(11)
+              .font_family(codeFont())
+              .text_color(t.muted)
+              .child(id ?? ""),
           )
           .child(
             v_flex()
+              .id(`${key}-text`)
               .flex_1()
               .min_w(0)
+              .line_height(`${DETAIL.row}px`)
+              // The app wraps what's open, so its height is known a frame later.
+              .on_size_change((box, cx) => {
+                this.commits.tall[key] = box.height / zoomOf();
+                if (wraps) cx.notify();
+              })
               .children(
-                lines.map((it) => div().h(DETAIL.row).truncate().child(it)),
+                lines.map((it) => {
+                  const text = div().child(it || " ");
+                  return wraps ? text : text.truncate();
+                }),
               ),
           );
       const press = (/** @type {Context} */ cx) => this.pressCommit(key, cx);
@@ -4735,9 +4745,9 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   pressCommit(key, cx) {
-    const { commits } = this;
     const row = this.listedCommits().find((it) => it.does && it.key === key);
     if (!row) return;
+    const { commits } = this;
     if (row.kind === "more") commits.all = !commits.all;
     else commits.open[row.key] = !commits.open[row.key];
     this.at = key;

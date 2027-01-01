@@ -1978,8 +1978,8 @@ export const COMMITS_SHOWN = 8;
 
 /**
  * A row of the list of commits. Only one that says what a press `does` can be pressed.
- * `lines` are a title or a message as it's drawn.
- * @typedef {{ kind: "round" | "note" | "commit" | "message" | "more", key: string, text: string, id?: string, lines?: string[], message?: string, does?: string }} CommitRow
+ * `short` is a title that was cut, and one that `wraps` takes the height the app lays it out in.
+ * @typedef {{ kind: "round" | "note" | "commit" | "message" | "more", key: string, text: string, id?: string, short?: string, wraps?: boolean, message?: string, does?: string }} CommitRow
  */
 
 // A title as the rows it takes, with each letter over its width, so the pane cuts before the app.
@@ -1994,12 +1994,6 @@ const titleRows = (
   });
   return wrap(title, width / LETTER, 20, wide);
 };
-
-const messageRows = (/** @type {string} */ text, /** @type {number} */ width) =>
-  text
-    .split("\n")
-    .map(widen)
-    .flatMap((line) => wrap(line, width / LETTER, 20, columnsOf(line)));
 
 /** What a round brought. @param {RoundSummary["commits"]} commits */
 const broughtSays = (commits) => {
@@ -2033,19 +2027,18 @@ export function commitRows(diff, view) {
       const rest = shown.slice(first.length).replace(/^\s*\n/, "");
       const out = "(Heelr left out the rest of this message)";
       const said = cut ? `${rest && `${rest}…\n`}${out}` : rest;
-      const lines = titleRows(text, view.width);
+      const [start, over] = titleRows(text, view.width);
       const open = view.open[key] === true;
       return {
         kind: "commit",
         key,
         id: id.slice(0, 10),
         text,
-        lines: open || lines.length === 1 ? lines : [`${lines[0].trimEnd()}…`],
+        short: over && !open ? `${start.trimEnd()}…` : undefined,
+        wraps: open,
         message: said,
         does:
-          said || lines.length > 1
-            ? `${open ? "Hide" : "Show"} the message`
-            : undefined,
+          said || over ? `${open ? "Hide" : "Show"} the message` : undefined,
       };
     });
     const heading = `Round ${n} · ${broughtSays(commits)}`;
@@ -2067,12 +2060,12 @@ export function commitRows(diff, view) {
   if (next && next.kind !== "round" && shown.at(-1)?.kind === "round")
     shown.pop();
   const drawn = shown.flatMap((row) => {
-    const { key, message: text } = row;
-    if (!view.open[key] || !text) return [row];
-    const lines = messageRows(text, view.width);
+    const { key, message } = row;
+    if (!view.open[key] || !message) return [row];
+    const text = message.split("\n").map(widen).join("\n");
     return [
       row,
-      { kind: "message", key: `message|${key}`, id: "", text, lines },
+      { kind: "message", key: `message|${key}`, id: "", text, wraps: true },
     ];
   });
   if (rows.length > COMMITS_SHOWN) {

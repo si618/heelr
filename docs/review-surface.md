@@ -199,6 +199,7 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
 - **A click on a commit shows the rest of its message under it,** and a second click hides it. A title cut to fit then shows whole in its own row, over as many lines as it needs. The engineer asked on 2027-01-01 not to see the title twice.
   - **A commit whose title says it all has nothing to open,** so a click does nothing and the row doesn't light up under the pointer. `c` still marks it.
   - **The pane cuts a title itself,** from an estimate of each letter's width that's a little over what the app draws, so it knows at any width whether the title is cut. The app can't say that it cut one.
+  - **The app wraps what's open,** a message or a whole title, and the row takes the height it was laid out in, a frame later. So no estimate can cut a word of it.
   - **A message too long for the JSON says so** at its end, and the title always shows.
 - **The keys do the same.** `c` and Shift+`c` mark the next commit and the one before, going to `Overview` from a file, and Enter does what a click does.
 - **A heading says what isn't a list of commits:** that the branch was rewritten, or that the round has no commit. A row under it says that the round holds work nobody had committed, how many commits git no longer has, or how many older ones aren't listed.

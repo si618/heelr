@@ -6422,14 +6422,16 @@ test("commitRows says what a round without a plain list of commits is", () => {
 });
 
 test("commitRows opens what a row doesn't show: the rest of a message, and a title too long for it", () => {
+  const long =
+    "🎉 a good header changes when none has a name, so it can be seen";
   const said = [
     "a\u202eb\r\n\n\t**c** <b>\n\nd",
-    "🎉 a good header changes when none has a name, so it can be seen",
+    long,
     "title\talone",
     "",
     "W".repeat(22),
     "left out",
-    `x\n${"漢".repeat(20)}`,
+    "x\ny",
   ];
   const d = ofCommits(brought(said));
   d.rounds[0].commits.listed.slice(5).forEach((commit) => (commit.cut = true));
@@ -6437,25 +6439,27 @@ test("commitRows opens what a row doesn't show: the rest of a message, and a tit
   const drawn = (/** @type {Record<string, boolean>} */ open) =>
     commitRows(d, { all: true, open, width: 200 })
       .slice(1)
-      .map(({ lines, does }) => `${does?.slice(0, 4)}: ${lines?.join("|")}`);
+      .map(({ text, short, wraps, does }) =>
+        [does?.slice(0, 4), wraps ? "wraps" : "cut", short ?? text].join(" "),
+      );
 
   assert.deepEqual(drawn({}).slice(1, 5), [
-    "Show: 🎉 a good header changes…",
-    "undefined: title   alone",
-    "undefined: No message",
-    `Show: ${"W".repeat(16)}…`,
+    "Show cut 🎉 a good header changes…",
+    " cut title   alone",
+    " cut No message",
+    `Show cut ${"W".repeat(16)}…`,
   ]);
   assert.deepEqual(drawn(Object.fromEntries(keys)), [
-    "Hide: a\ufffdb",
-    "undefined:     **c** <b>||d",
-    "Hide: 🎉 a good header changes |when none has a name, so it |can be seen",
-    "undefined: title   alone",
-    "undefined: No message",
-    `Hide: ${"W".repeat(16)}|${"W".repeat(6)}`,
-    "Hide: left out",
-    "undefined: (Heelr left out the rest of |this message)",
-    "Hide: x",
-    `undefined: ${"漢".repeat(14)}|${"漢".repeat(6)}…|(Heelr left out the rest of |this message)`,
+    "Hide wraps a\ufffdb",
+    " wraps     **c** <b>\n\nd",
+    `Hide wraps ${long}`,
+    " wraps title   alone",
+    " wraps No message",
+    `Hide wraps ${"W".repeat(22)}`,
+    "Hide wraps left out",
+    " wraps (Heelr left out the rest of this message)",
+    "Hide wraps x",
+    " wraps y…\n(Heelr left out the rest of this message)",
   ]);
 });
 

@@ -229,7 +229,7 @@ fn list_stops_at_each_limit_over_all_rounds_and_keeps_each_title() {
 
 #[test]
 fn shortened_cuts_at_the_most_characters_lines_or_bytes() {
-    let long = format!("a\n{}", "é".repeat(MESSAGE_MOST));
+    let long = "é".repeat(MESSAGE_MOST + 1);
     let tall = "a\n".repeat(LINES_MOST + 1);
 
     let (characters, cut) = shortened(&long, usize::MAX);
@@ -246,9 +246,6 @@ fn shortened_keeps_a_title_up_to_its_own_most_when_there_is_no_room() {
     let title = "é".repeat(TITLE_MOST);
 
     assert_eq!(shortened(&title, 0), (title.clone(), false));
-    assert_eq!(
-        shortened(&format!("{title}é"), 9_999),
-        (title.clone(), true)
-    );
+    assert_eq!(shortened(&format!("{title}é"), 0), (title.clone(), true));
     assert_eq!(shortened(&format!("{title}\n\nwhy"), 0), (title, true));
 }
