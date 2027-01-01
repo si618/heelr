@@ -419,8 +419,8 @@ export default class HeelrMenu extends View {
           close();
         })
         .child(content);
-    // The signal opens each dialog, so each opens where the others do. Each runs heelr on
-    // a machine whose heelr answered the signal.
+    // The signal opens each dialog, so each opens where the others do. `machine` is one whose
+    // heelr answered the signal, and Review a pull request runs heelr on this one instead.
     const machine = dialogMachine(shared(SIGNAL_KEY));
     const open = (/** @type {string} */ view) => () =>
       setShared(OPEN_KEY, { view, props: { machine }, at: Date.now() });
