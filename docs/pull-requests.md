@@ -58,7 +58,7 @@ Built on 2027-01-01. `heelr pr remove <number or link>` takes what `heelr pr rev
 - **Anything outside Reavr's state folder.** It joins each path from that folder and the name of a folder in it, and never takes one from `pr.json`. It deletes a link and not what the link leads to. When a link puts a pull request's folder or the clone outside, it refuses and deletes nothing.
 - **The commits, in a clone that stays.** No ref reaches them, and git deletes them when it next prunes.
 
-**While another command works in the repository, it waits,** because it takes the lock that `heelr pr review` holds. A review that waits for a removal starts the repository's clone again. When a removal fails part-way, `pr.json` is still there, because it goes last. So `heelr pr list` still lists the pull request, and the same command finishes the removal. On Windows, a file that another program holds open can cause that.
+**While another command works in the repository, it waits,** because it takes the lock that `heelr pr review` holds. A review that waits for a removal starts the repository's clone again. When a removal fails part-way, `pr.json` is still there, because it goes last. So `heelr pr list` still lists the pull request, and the same command finishes the removal. The repository's `repo.json` goes after that, and if it alone is left, the next `heelr pr review` of the repository uses it. On Windows, a file that another program holds open can cause that.
 
 ## In the app
 

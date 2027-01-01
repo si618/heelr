@@ -1,4 +1,4 @@
-//! The layout each app home shows: whether it has both panels and the signal.
+//! The layout each app home shows: whether it has each block of Heelr's.
 
 use super::*;
 
@@ -10,7 +10,7 @@ fn report_passes_a_shown_layout_that_has_the_panel_and_the_signal() {
     assert_eq!(layout.outcome, Outcome::Ok);
     assert_eq!(
         layout.summary,
-        "the layout mine on the machine windows has Heelr's and Reavr's panels and the signal"
+        "the layout mine on the machine windows has Heelr's blocks"
     );
     assert_eq!(layout.fix, None);
 }
@@ -35,7 +35,7 @@ fn report_counts_the_app_homes_when_more_than_one_layout_is_whole() {
 
     assert_eq!(
         check(&report, "layout").summary,
-        "the layouts of 2 Herdr app homes have Heelr's and Reavr's panels and the signal"
+        "the layouts of 2 Herdr app homes have Heelr's blocks"
     );
 }
 
@@ -55,7 +55,7 @@ fn report_says_nothing_of_a_line_an_older_dock_left() {
     assert_eq!(layout.outcome, Outcome::Ok);
     assert_eq!(
         layout.summary,
-        "the layout mine on the machine windows has Heelr's and Reavr's panels and the signal"
+        "the layout mine on the machine windows has Heelr's blocks"
     );
 }
 
@@ -73,7 +73,7 @@ fn report_warns_about_a_shown_layout_without_heelr() {
     assert_eq!(layout.outcome, Outcome::Warn);
     assert_eq!(
         layout.summary,
-        "the layout mine on this machine has no Heelr panel or Reavr panel or Heelr signal"
+        "the layout mine on this machine has no Heelr panel or Heelr signal"
     );
     assert_eq!(layout.fix.as_deref(), Some("heelr dock"));
     assert!(report.ok);
@@ -82,10 +82,9 @@ fn report_warns_about_a_shown_layout_without_heelr() {
 #[test]
 fn report_names_the_one_block_a_layout_lacks() {
     let summary = |ids: &[&str]| {
-        let install = FakeInstall {
-            files: home_showing(Some("windows"), layout_with(ids, "heelr")),
-            ..healthy()
-        };
+        let mut files = home_showing(Some("windows"), layout_with(ids, "heelr"));
+        files.push((Some("windows"), "mods/reavr/mod.json", "{}".to_string()));
+        let install = FakeInstall { files, ..healthy() };
         check(&report(&install), "layout").summary.clone()
     };
 
@@ -140,7 +139,7 @@ fn report_reads_the_apps_default_layout_when_the_app_home_names_none() {
 
     assert_eq!(
         check(&report, "layout").summary,
-        "the layout main on this machine has no Heelr panel or Reavr panel or Heelr signal"
+        "the layout main on this machine has no Heelr panel or Heelr signal"
     );
 }
 
@@ -240,7 +239,7 @@ fn report_names_every_app_home_whose_layout_has_a_fault() {
     let layout = check(&report, "layout");
     assert_eq!(
         layout.summary,
-        "the layout mine on this machine has no Heelr signal; the layout mine on the machine windows has no Heelr panel or Reavr panel or Heelr signal"
+        "the layout mine on this machine has no Heelr signal; the layout mine on the machine windows has no Heelr panel or Heelr signal"
     );
     assert_eq!(
         layout.fix.as_deref(),
@@ -265,7 +264,7 @@ fn report_leaves_out_of_a_warning_the_app_home_whose_layout_is_whole() {
 
     assert_eq!(
         check(&report, "layout").summary,
-        "the layout mine on the machine windows has no Heelr panel or Reavr panel or Heelr signal"
+        "the layout mine on the machine windows has no Heelr panel or Heelr signal"
     );
 }
 

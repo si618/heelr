@@ -28,8 +28,7 @@ pub const PANEL: &str = "heelr";
 pub const SIGNAL: &str = "heelr-signal";
 /// The id of the layout node that holds Reavr's panel, and the name of the mod that draws it.
 pub const REAVR: &str = "reavr";
-/// The id of the column that holds both panels, one under the other. The signal hides it when
-/// neither shows, as `columnCommand` in `mods/heelr/logic.js` says.
+/// The id of the column that holds both panels, one under the other.
 const COLUMN: &str = "heelr-column";
 /// The layout Heelr makes from one the app ships, because the app replaces its own on
 /// every start.
@@ -81,22 +80,24 @@ impl Missing {
     }
 }
 
-/// Adds each panel and the signal that a layout's tree lacks, and returns whether it changed.
-/// `dragged` is the size the engineer dragged Heelr's panel to, which the app keeps elsewhere.
+/// Adds each block that a layout's tree lacks, and returns whether it changed. Reavr's goes in
+/// only `with_reavr`. `dragged` is the width the engineer dragged Heelr's panel to.
 ///
 /// # Errors
 ///
 /// Returns [`Missing::Spaces`] when the signal is missing and no node holds the list of spaces.
 /// Returns [`Missing::TabRow`] when the panel is missing and no row holds the shown tab.
-pub fn add(layout: &mut Value, dragged: Option<Value>) -> Result<bool, Missing> {
+pub fn add(layout: &mut Value, with_reavr: bool, dragged: Option<Value>) -> Result<bool, Missing> {
     let signal = find(layout, SIGNAL).is_none();
     let panel = find(layout, PANEL).is_none();
-    let reavr = find(layout, REAVR).is_none();
+    let reavr = with_reavr && find(layout, REAVR).is_none();
+    // `remove` keeps a column that holds a block of the engineer's, so the panels go back in it.
+    let kept = find(layout, COLUMN).is_some();
     // Both places are found before either block goes in, so a refusal changes nothing.
     if signal && find_mut(layout, &holds_spaces).is_none() {
         return Err(Missing::Spaces);
     }
-    if panel && find_mut(layout, &is_tab_row).is_none() {
+    if panel && !kept && find_mut(layout, &is_tab_row).is_none() {
         return Err(Missing::TabRow);
     }
     if signal && let Some(children) = find_mut(layout, &holds_spaces).and_then(children_mut) {
@@ -111,7 +112,9 @@ pub fn add(layout: &mut Value, dragged: Option<Value>) -> Result<bool, Missing> 
             }),
         );
     }
-    if panel && let Some(children) = find_mut(layout, &is_tab_row).and_then(children_mut) {
+    if panel && let Some(children) = find_mut(layout, &is_column).and_then(children_mut) {
+        children.insert(0, share(PANEL));
+    } else if panel && let Some(children) = find_mut(layout, &is_tab_row).and_then(children_mut) {
         children.push(json!({
             "id": PANEL,
             "type": "block",
@@ -122,7 +125,8 @@ pub fn add(layout: &mut Value, dragged: Option<Value>) -> Result<bool, Missing> 
         }));
     }
     if reavr {
-        add_reavr(layout, dragged);
+        // A size kept for a panel that was taken out might not be a width.
+        add_reavr(layout, dragged.filter(|_| !panel));
     }
     Ok(signal || panel || reavr)
 }
@@ -131,23 +135,33 @@ fn is_panel(node: &Value) -> bool {
     id(node) == Some(PANEL)
 }
 
-/// Puts Reavr's panel under Heelr's: after it in a column that holds it, else in a new column
-/// that takes its place and its width.
-fn add_reavr(layout: &mut Value, dragged: Option<Value>) {
-    let under = json!({
-        "id": REAVR,
+fn is_column(node: &Value) -> bool {
+    id(node) == Some(COLUMN)
+}
+
+/// A panel's block in the column, where the two share the height.
+fn share(panel: &str) -> Value {
+    json!({
+        "id": panel,
         "type": "block",
         "size": { "weight": 1 },
         "min": 120,
-        "content": { "mod": REAVR },
-    });
+        "content": { "mod": panel },
+    })
+}
+
+/// Puts Reavr's panel under Heelr's: after it in a column that holds it, else in [`COLUMN`],
+/// which is made in the place of Heelr's panel, at its width, when there's none.
+fn add_reavr(layout: &mut Value, dragged: Option<Value>) {
     let in_column = |node: &Value| {
         node.get("type").and_then(Value::as_str) == Some("column")
             && children(node).iter().any(is_panel)
     };
-    if let Some(children) = find_mut(layout, &in_column).and_then(children_mut) {
+    let has_place = find_mut(layout, &in_column).is_some();
+    let place: &dyn Fn(&Value) -> bool = if has_place { &in_column } else { &is_column };
+    if let Some(children) = find_mut(layout, place).and_then(children_mut) {
         let after = children.iter().position(is_panel).map_or(0, |at| at + 1);
-        children.insert(after, under);
+        children.insert(after, share(REAVR));
         return;
     }
     // A stack names the child it shows, which is the column from here on.
@@ -174,7 +188,7 @@ fn add_reavr(layout: &mut Value, dragged: Option<Value>) {
     // A new size in the file has the app drop the width it kept for this node.
     panel["size"] = json!({ "weight": 1 });
     panel["min"] = json!(120);
-    column.insert("children".to_string(), json!([panel.take(), under]));
+    column.insert("children".to_string(), json!([panel.take(), share(REAVR)]));
     *panel = Value::Object(column);
 }
 
@@ -273,19 +287,16 @@ impl Docked {
     pub fn to_text(&self) -> String {
         let mut text = match (&self.copied_from, self.changed) {
             (Some(from), _) => format!(
-                "made the layout {} from {from}, with Heelr's and Reavr's panels and the signal, in {}\nthe Herdr app replaces {from} on every start, so Heelr goes in a copy",
+                "made the layout {} from {from}, with Heelr's blocks, in {}\nthe Herdr app replaces {from} on every start, so Heelr goes in a copy",
                 self.layout,
                 self.file.display()
             ),
             (None, true) => format!(
-                "docked Heelr's and Reavr's panels and the signal into the layout {}, in {}",
+                "docked Heelr's blocks into the layout {}, in {}",
                 self.layout,
                 self.file.display()
             ),
-            (None, false) => format!(
-                "the layout {} already has Heelr's and Reavr's panels and the signal",
-                self.layout
-            ),
+            (None, false) => format!("the layout {} already has Heelr's blocks", self.layout),
         };
         if !self.shown {
             text.push_str(&format!(
@@ -311,15 +322,12 @@ impl Undocked {
     pub fn to_text(&self) -> String {
         if self.changed {
             format!(
-                "took Heelr's and Reavr's panels and the signal out of the layout {}, in {}",
+                "took Heelr's blocks out of the layout {}, in {}",
                 self.layout,
                 self.file.display()
             )
         } else {
-            format!(
-                "the layout {} has no panel of Heelr's or Reavr's, and no signal",
-                self.layout
-            )
+            format!("the layout {} has none of Heelr's blocks", self.layout)
         }
     }
 }
@@ -366,7 +374,8 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Docked> {
     }
 
     let dragged = dragged_width(home, layout);
-    let added = add(&mut tree, dragged).map_err(|missing| Error::Layout {
+    let installed = home.join("mods").join(REAVR).join("mod.json").exists();
+    let added = add(&mut tree, installed, dragged).map_err(|missing| Error::Layout {
         path: source.clone(),
         reason: missing.reason().to_string(),
     })?;
@@ -424,14 +433,16 @@ fn layout_file(home: &Path, name: &str) -> PathBuf {
     home.join("layouts").join(format!("{name}.json"))
 }
 
-/// The size the engineer dragged Heelr's panel to, which the app keeps beside the layout.
+/// The width the engineer dragged Heelr's panel to, which the app keeps beside the layout. A
+/// size that's a weight is a share of a height, from a drag in the column.
 fn dragged_width(home: &Path, layout: &str) -> Option<Value> {
     let kept = home
         .join("layouts")
         .join(".state")
         .join(format!("{layout}.json"));
     let kept: Value = serde_json::from_str(&fs::read_to_string(kept).ok()?).ok()?;
-    kept.pointer("/nodes/heelr/size").cloned()
+    let size = kept.pointer("/nodes/heelr/size")?;
+    size.get("px").is_some().then(|| size.clone())
 }
 
 /// A layout's name as the app takes one: a file name with no folder in it.
@@ -587,6 +598,9 @@ mod tests {
             r#"{"layout:main":{"json":"d25b"},"tabs":{}}"#,
         )
         .unwrap();
+        let reavr = home.path().join("mods").join(REAVR);
+        fs::create_dir_all(&reavr).unwrap();
+        fs::write(reavr.join("mod.json"), "{}").unwrap();
         home
     }
 
@@ -598,7 +612,7 @@ mod tests {
     fn add_puts_the_signal_under_the_spaces_and_the_panel_last_beside_the_tab() {
         let mut layout = main_layout();
 
-        let changed = add(&mut layout, None).unwrap();
+        let changed = add(&mut layout, true, None).unwrap();
 
         assert!(changed);
         assert_eq!(
@@ -646,33 +660,60 @@ mod tests {
         );
     }
 
-    /// `main` as `heelr dock` left it before it had Reavr's panel, with Heelr's hidden.
-    fn with_panel_alone() -> Value {
-        let mut layout = main_layout();
-        add(&mut layout, None).unwrap();
-        let column = find_mut(&mut layout, &|node| id(node) == Some(COLUMN)).unwrap();
-        *column = json!({ "id": "heelr", "type": "block", "hidden": true, "size": { "px": 400 }, "min": 300, "content": { "mod": "heelr" } });
-        layout
+    /// `heelr dock` of a layout whose app keeps the size `kept` for the node `heelr`.
+    fn docked_with_size(layout: &Value, kept: &str) -> Value {
+        let home = home_with("mine", layout);
+        let state = home.path().join("layouts").join(".state");
+        fs::create_dir(&state).unwrap();
+        let kept = format!(r#"{{"nodes":{{"heelr":{{"size":{kept}}}}}}}"#);
+        fs::write(state.join("mine.json"), kept).unwrap();
+        dock(Some(home.path()), Some("mine")).unwrap();
+        layout_in(home.path(), "mine")
     }
 
     #[test]
     fn dock_adds_reavr_under_a_panel_at_the_width_it_was_dragged_to() {
-        let home = home_with("mine", &with_panel_alone());
-        let kept = home.path().join("layouts").join(".state");
-        fs::create_dir(&kept).unwrap();
-        fs::write(
-            kept.join("mine.json"),
-            r#"{"nodes":{"heelr":{"size":{"px":520.0}}}}"#,
-        )
-        .unwrap();
+        let mut alone = main_layout();
+        add(&mut alone, false, None).unwrap();
+        find_mut(&mut alone, &is_panel).unwrap()["hidden"] = json!(true);
 
-        dock(Some(home.path()), Some("mine")).unwrap();
+        let layout = docked_with_size(&alone, r#"{"px":520.0}"#);
 
-        let layout = layout_in(home.path(), "mine");
         let column = find(&layout, COLUMN).unwrap();
         assert_eq!(column["size"], json!({ "px": 520.0 }));
         assert_eq!(ids(column), ["heelr-column", "heelr", "reavr"]);
         assert_eq!(column["children"][0]["hidden"], true);
+    }
+
+    #[test]
+    fn dock_takes_no_width_from_a_share_of_the_height_or_a_panel_taken_out() {
+        let mut alone = main_layout();
+        add(&mut alone, false, None).unwrap();
+
+        let weight = docked_with_size(&alone, r#"{"weight":1.3}"#);
+        let taken_out = docked_with_size(&main_layout(), r#"{"px":200.0}"#);
+
+        for layout in [weight, taken_out] {
+            assert_eq!(find(&layout, COLUMN).unwrap()["size"], json!({ "px": 400 }));
+        }
+    }
+
+    #[test]
+    fn dock_leaves_reavr_out_until_its_mod_is_in_the_app_home() {
+        let home = home_with("mine", &main_layout());
+        let installed = home.path().join("mods").join(REAVR);
+        fs::rename(&installed, home.path().join("later")).unwrap();
+
+        dock(Some(home.path()), Some("mine")).unwrap();
+        let before = layout_in(home.path(), "mine");
+        fs::rename(home.path().join("later"), &installed).unwrap();
+        dock(Some(home.path()), Some("mine")).unwrap();
+
+        assert_eq!(find(&before, PANEL).unwrap()["size"], json!({ "px": 400 }));
+        assert!(find(&before, COLUMN).is_none());
+        assert!(!names_mod(&before, REAVR));
+        let after = layout_in(home.path(), "mine");
+        assert_eq!(ids(find(&after, COLUMN).unwrap()), [COLUMN, PANEL, REAVR]);
     }
 
     #[test]
@@ -683,7 +724,7 @@ mod tests {
         let children = layout.pointer_mut(lists).unwrap().as_array_mut().unwrap();
         children.insert(0, moved.clone());
 
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
 
         let lists = layout.pointer(lists).unwrap();
         assert_eq!(lists[0], moved);
@@ -694,15 +735,27 @@ mod tests {
     }
 
     #[test]
-    fn remove_keeps_a_column_that_holds_a_block_of_the_engineers() {
+    fn remove_keeps_a_column_that_holds_a_block_of_the_engineers_and_add_fills_it_again() {
         let mut layout = main_layout();
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
         let column = find_mut(&mut layout, &|node| id(node) == Some(COLUMN)).unwrap();
         children_mut(column).unwrap().push(json!({ "id": "clock" }));
 
         remove(&mut layout);
 
         assert_eq!(ids(find(&layout, COLUMN).unwrap()), [COLUMN, "clock"]);
+        let mut elsewhere = layout.clone();
+        let sidebar = elsewhere.pointer_mut("/children/0").unwrap();
+        *sidebar = json!({ "type": "row", "children": [sidebar.take(), { "id": "heelr" }] });
+        for (mut layout, panels) in [
+            (layout, &[COLUMN, PANEL, REAVR, "clock"][..]),
+            (elsewhere, &[COLUMN, REAVR, "clock"]),
+        ] {
+            add(&mut layout, true, None).unwrap();
+
+            assert_eq!(ids(find(&layout, COLUMN).unwrap()), panels);
+            assert_eq!(ids(&layout).iter().filter(|id| *id == COLUMN).count(), 1);
+        }
     }
 
     #[test]
@@ -712,7 +765,7 @@ mod tests {
         layout["children"][1]["children"][1]["children"][1] =
             json!({ "id": "panel", "type": "stack", "active": "heelr", "children": [panel] });
 
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
 
         let stack = find(&layout, "panel").unwrap();
         assert_eq!(stack["active"], "heelr-column");
@@ -722,10 +775,10 @@ mod tests {
     #[test]
     fn add_changes_nothing_in_a_layout_that_has_both_blocks() {
         let mut layout = main_layout();
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
         let docked = layout.clone();
 
-        let changed = add(&mut layout, None).unwrap();
+        let changed = add(&mut layout, true, None).unwrap();
 
         assert!(!changed);
         assert_eq!(layout, docked);
@@ -740,7 +793,7 @@ mod tests {
             .unwrap()
             .insert(0, moved.clone());
 
-        let changed = add(&mut layout, None).unwrap();
+        let changed = add(&mut layout, true, None).unwrap();
 
         assert!(changed, "the signal was still to add");
         assert_eq!(layout["children"][0]["size"], moved["size"]);
@@ -754,7 +807,7 @@ mod tests {
             .pointer_mut("/children/0/children/0/children/0/content")
             .unwrap() = json!({ "mod": "sheet-side", "props": { "part": "spaces" } });
 
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
 
         assert_eq!(
             ids(&layout["children"][0]),
@@ -774,7 +827,7 @@ mod tests {
         layout["children"][1]["children"][1]["type"] = json!("column");
         let before = layout.clone();
 
-        let result = add(&mut layout, None);
+        let result = add(&mut layout, true, None);
 
         assert_eq!(result, Err(Missing::TabRow));
         assert_eq!(layout, before);
@@ -786,7 +839,7 @@ mod tests {
         layout["children"][0]["children"][0]["children"] = json!([]);
         let before = layout.clone();
 
-        let result = add(&mut layout, None);
+        let result = add(&mut layout, true, None);
 
         assert_eq!(result, Err(Missing::Spaces));
         assert_eq!(layout, before);
@@ -795,7 +848,7 @@ mod tests {
     #[test]
     fn remove_takes_both_blocks_out_and_leaves_the_rest() {
         let mut layout = main_layout();
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
 
         let changed = remove(&mut layout);
 
@@ -818,7 +871,7 @@ mod tests {
     fn add_puts_the_signal_beside_a_leftover_line_and_leaves_the_line() {
         let mut layout = with_old_line();
 
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
 
         assert_eq!(ids(&layout)[3..6], ["spaces", "heelr-signal", "heelr-line"]);
     }
@@ -826,7 +879,7 @@ mod tests {
     #[test]
     fn remove_leaves_a_leftover_line() {
         let mut layout = with_old_line();
-        add(&mut layout, None).unwrap();
+        add(&mut layout, true, None).unwrap();
 
         remove(&mut layout);
 
@@ -937,7 +990,7 @@ mod tests {
     fn dock_refuses_the_copy_that_install_layouts_made_and_leaves_it() {
         let home = home_with("main", &main_layout());
         let mut old = main_layout();
-        add(&mut old, None).unwrap();
+        add(&mut old, true, None).unwrap();
         old["children"][1]["children"][0]["content"]["mod"] = json!("heelr-tabs");
         let copy = layout_file(home.path(), "heelr");
         let text = serde_json::to_string_pretty(&old).unwrap();
@@ -1081,7 +1134,7 @@ mod tests {
     #[test]
     fn held_says_which_blocks_of_heelr_a_layout_has() {
         let mut docked = main_layout();
-        add(&mut docked, None).unwrap();
+        add(&mut docked, true, None).unwrap();
         let mut signal_only = docked.clone();
         find_mut(&mut signal_only, &is_tab_row)
             .and_then(children_mut)
@@ -1089,7 +1142,7 @@ mod tests {
             .retain(|child| id(child) != Some(COLUMN));
         let mut panel_only = docked.clone();
         remove(&mut panel_only);
-        add(&mut panel_only, None).unwrap();
+        add(&mut panel_only, true, None).unwrap();
         find_mut(&mut panel_only, &holds_spaces)
             .and_then(children_mut)
             .unwrap()
@@ -1198,7 +1251,7 @@ mod tests {
 
         assert_eq!(
             text,
-            "made the layout heelr from main, with Heelr's and Reavr's panels and the signal, in heelr.json\n\
+            "made the layout heelr from main, with Heelr's blocks, in heelr.json\n\
              the Herdr app replaces main on every start, so Heelr goes in a copy\n\
              to show it, run `herdr-app do layout.switch --name heelr`"
         );
@@ -1229,10 +1282,10 @@ mod tests {
         assert_eq!(
             texts,
             [
-                "docked Heelr's and Reavr's panels and the signal into the layout mine, in mine.json",
-                "the layout mine already has Heelr's and Reavr's panels and the signal",
-                "took Heelr's and Reavr's panels and the signal out of the layout mine, in mine.json",
-                "the layout mine has no panel of Heelr's or Reavr's, and no signal",
+                "docked Heelr's blocks into the layout mine, in mine.json",
+                "the layout mine already has Heelr's blocks",
+                "took Heelr's blocks out of the layout mine, in mine.json",
+                "the layout mine has none of Heelr's blocks",
             ]
         );
     }

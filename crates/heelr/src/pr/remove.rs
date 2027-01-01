@@ -143,11 +143,9 @@ pub(super) fn remove_in(reavr: &Path, link: &Link, yes: bool) -> anyhow::Result<
         }
     }
     if !shared {
-        for name in ["clone", "clone.partial", "repo.json"] {
+        for name in ["clone", "clone.partial"] {
             state::remove_all(&repository.join(name))?;
         }
-        // Only the lock is left, which names nothing, so it's no reason to fail.
-        let _ = state::remove_all(&repository);
     }
     for (folder, _) in &ours {
         let names = state::names(folder)?;
@@ -156,6 +154,12 @@ pub(super) fn remove_in(reavr: &Path, link: &Link, yes: bool) -> anyhow::Result<
         }
         state::remove_all(&folder.join("pr.json"))?;
         state::remove_all(folder)?;
+    }
+    if !shared {
+        // Until this goes, a review of this repository finds its folder and waits for the lock.
+        state::remove_all(&repository.join("repo.json"))?;
+        // Only the lock is left, which names nothing, so it's no reason to fail.
+        let _ = state::remove_all(&repository);
     }
     drop(lock);
     Ok(removal)

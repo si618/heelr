@@ -223,11 +223,16 @@ mod links {
 
         let failed = remove_in(&site.reavr(), &site.link, true);
         let still = listed(&site.reavr()).unwrap().pulls.len();
+        let named = site.clone().with_file_name("repo.json").exists();
         allow(0o700).unwrap();
         remove_in(&site.reavr(), &site.link, true).unwrap();
 
         assert!(matches!(error_of(&failed), Some(Error::State { .. })));
         assert_eq!(still, 1);
+        assert!(
+            named,
+            "a review that starts here has to wait for the removal"
+        );
         assert_eq!(under(&site.reavr().join("prs")), Vec::<PathBuf>::new());
         assert_eq!(under(&site.reavr().join("repos")), Vec::<PathBuf>::new());
     }

@@ -659,15 +659,19 @@ fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
     let name = dock::shown_name(Some(&shared));
     let held = dock::layout_path(&name)
         .and_then(|path| install.app_file(&path, machine))
-        .and_then(|text| dock::held(&text));
+        .and_then(|text| dock::held(&text))
+        .map(|held| Held {
+            // `heelr dock` leaves Reavr's panel out of an app home without its mod.
+            reavr: held.reavr || install.app_file("mods/reavr/mod.json", machine).is_none(),
+            ..held
+        });
     Shown {
         name: Some(name),
         held,
     }
 }
 
-/// The layout each Herdr app home shows has both panels and the signal, which
-/// `heelr dock` puts there. Without them the mods are installed and nothing shows them.
+/// The layout each Herdr app home shows has each block that `heelr dock` puts there. Without them the mods are installed and nothing shows them.
 ///
 /// `homes` holds the layout of each app home with the `heelr` mod, and the machine it's
 /// on, `None` for this one. A fault is a warning, because the CLI works without the panel.
@@ -731,9 +735,9 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
             id: "layout",
             outcome: Outcome::Ok,
             summary: match whole.as_slice() {
-                [layout] => format!("{layout} has Heelr's and Reavr's panels and the signal"),
+                [layout] => format!("{layout} has Heelr's blocks"),
                 _ => format!(
-                    "the layouts of {} Herdr app homes have Heelr's and Reavr's panels and the signal",
+                    "the layouts of {} Herdr app homes have Heelr's blocks",
                     whole.len()
                 ),
             },

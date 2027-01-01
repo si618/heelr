@@ -31,9 +31,11 @@ heelr undock                    # out again
 
 Built on 2027-01-01. The app splits a dock from the layout file: a `column` node draws its children one under the other, and you drag the border between them.
 
+- **Reavr's panel goes in only when the app home holds its mod,** `mods/reavr/`. Without the mod, the app shows `main` in place of the layout at its next start. So until then there's no column, and Heelr's panel alone has the place and the width the table gives the column. `heelr doctor` asks for Reavr's panel by the same rule.
 - **A layout that had Heelr's panel gets Reavr's on the next `heelr dock`.** The column takes the place of Heelr's panel and the width you gave it, by hand in the file or by dragging. `heelr dock` reads a dragged width from `layouts/.state/<name>.json`, and never writes there. When you hid Heelr's panel, it stays hidden.
 - **When Heelr's panel is already in a column, Reavr's goes under it there,** and nothing else in that column changes.
-- **With both panels hidden, the column's width stays as an empty strip.** The app gives a column its width whatever is in it, as `sized` in herdr-app's `src/window.rs` has it at `c42f0c05`. Until Heelr hides the column itself, `layout.toggle` on `heelr-column` hides and shows both.
+- **After an undock that kept the column,** because it holds a block of yours, `heelr dock` puts both panels back in it.
+- **With both panels hidden, the column's width stays as an empty strip.** The app gives a column its width whatever is in it, as `sized` in herdr-app's `src/window.rs` has it at `c42f0c05`. Nothing hides the column for you, so run `layout.toggle` on `heelr-column`, which hides and shows both.
 
 ## A layout the app ships
 
