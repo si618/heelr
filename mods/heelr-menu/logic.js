@@ -215,7 +215,7 @@ export function pullNamed(read, shown) {
     return { asked: { error: read.error.replace(/^Error: /, "") }, ask: null };
   const { repository, needs_repository, url } = read.value;
   if (needs_repository && repository !== shown) {
-    const error = `The repository is now ${repository}. Press Enter again to open it there`;
+    const error = `A number opens in ${repository}. Press Enter again to open it there`;
     return { asked: { error }, ask: null };
   }
   const link = url ?? "";

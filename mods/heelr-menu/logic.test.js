@@ -2091,7 +2091,7 @@ test("pullNamed opens nothing when a number's repository isn't the one shown", (
   const value = { repository: "b/b", url: "x", needs_repository: true };
   const { asked, ask } = pullNamed({ ok: true, value }, "a/a");
 
-  assert.match(asked.error, /now b\/b\. Press Enter again/);
+  assert.match(asked.error, /^A number opens in b\/b\. Press Enter again/);
   assert.equal(ask, null);
   assert.equal(pullNamed({ ok: true, value }, "b/b").ask?.link, "x");
 });
