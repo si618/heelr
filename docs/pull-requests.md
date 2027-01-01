@@ -77,6 +77,17 @@ Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab
 - **It stops after 10 minutes,** the longest the app lets a program run. It then says to run `heelr pr review` in a terminal, which has no limit, and to open the link again.
 - **A pull request that's open already goes to its tab.** `heelr` runs first, so a push since then is there as a new round.
 
+### Reavr's panel
+
+Built on 2027-01-01. The `reavr` mod's panel lists the pull requests you've opened on the machine the app runs on, the latest first. It needs no drover and no space. [Docking the panel](dock.md#reavrs-panel) says where it goes, and [the tab bar's Reavr button](dock.md#the-tab-bars-reavr-button) hides and shows it.
+
+- **A row has the title,** then the repository's short name and the number, the author, and how many comments you've written. Its tooltip has the title in full, and the repository with its owner.
+- **A click shows the review.** It goes to the tab, or opens the tab again when you've closed it. The `heelr` mod's signal does that, and neither asks GitHub anything. So a closed review opens on the round it had.
+- **`Remove` asks first, under the row.** It names what goes: your comments with their count, the viewed marks, Heelr's copy, and the clone when no other pull request uses it. `Delete` runs [`heelr pr remove --yes`](#removing-one) and closes the tab. When that's the last tab of the `Reavr` space, the space closes too, without the app's own question. `Cancel` keeps everything.
+- **A removal that fails says why at the panel's foot,** until you click the message. The row stays.
+- **With none opened,** one line says to choose `Review a pull request` in the Heelr menu.
+- **It runs `heelr pr list --json` every 5 seconds** while the window shows, and as soon as a review opens. On 2027-01-01, a call took 5 ms on Linux with 52 pull requests opened. The list is read from Reavr's state folder, so it asks GitHub nothing.
+
 ### The `Reavr` space
 
 The tabs are in a Herdr space named `Reavr`, which the first review makes. It has no drover and no terminal: Heelr closes the one the app starts in it. So `heelr status --all` and `heelr inbox --all` don't list it. The panel says it holds pull requests to review, and its label opens no menu, so nothing offers to start a drover there.
@@ -151,7 +162,9 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 ## Not built yet
 
-- **No view lists the pull requests you've opened.** `heelr pr list` does, and `Review a pull request` with the same link goes back to a tab you closed. `heelr pr review` in a terminal opens no tab.
+- **`heelr pr review` in a terminal opens no tab.** A click on its row in [Reavr's panel](#reavrs-panel) does.
+- **Reavr's panel has no settings, debug, or clean-up at its foot.**
+- **`heelr pr remove` in a terminal leaves the review's tab open.** The tab then says the review is gone.
 - **The pane doesn't look for new pushes.** Open the link again for a round of what came since.
 - **Nothing reaches GitHub,** and its checks and comments aren't read.
 - **`heelr clean` removes nothing in Reavr's state folder.** `heelr pr remove` removes one pull request at a time.

@@ -7,6 +7,7 @@ use crate::colour::{Colour, Style};
 use crate::demo::Notice;
 use crate::dock::{self, Held};
 use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, space_shown};
+use crate::pr;
 use crate::profile::CLAUDE_CODE;
 use crate::review;
 use crate::stamp;
@@ -784,7 +785,7 @@ struct Mod {
 }
 
 /// The mods, in the order their checks are reported.
-const MODS: [Mod; 2] = [
+const MODS: [Mod; 3] = [
     Mod {
         name: "heelr",
         id: "mods",
@@ -796,6 +797,12 @@ const MODS: [Mod; 2] = [
         id: "review-mod",
         reads: "review",
         own: review::SCHEMA,
+    },
+    Mod {
+        name: dock::REAVR,
+        id: "reavr-mod",
+        reads: "pull request",
+        own: pr::SCHEMA,
     },
 ];
 

@@ -35,7 +35,7 @@ Built on 2027-01-01. The app splits a dock from the layout file: a `column` node
 - **A layout that had Heelr's panel gets Reavr's on the next `heelr dock`.** The column takes the place of Heelr's panel and the width you gave it, by hand in the file or by dragging. `heelr dock` reads a dragged width from `layouts/.state/<name>.json`, and never writes there. When you changed the size in the file after the drag, the file's wins, as it does in the app. When you hid Heelr's panel, it stays hidden.
 - **When Heelr's panel is already in a column, Reavr's goes under it there,** and nothing else in that column changes.
 - **After an undock that kept the column,** because it holds a block of yours, `heelr dock` puts both panels back in it.
-- **With both panels hidden, the column's width stays as an empty strip.** The app gives a column its width whatever is in it, as `sized` in herdr-app's `src/window.rs` has it at `c42f0c05`. Nothing hides the column for you, so run `layout.toggle` on `heelr-column`, which hides and shows both.
+- **With both panels hidden, the column's width stays as an empty strip.** The app gives a column its width whatever is in it, as `sized` in herdr-app's `src/window.rs` has it at `c42f0c05`. So Heelr's signal hides `heelr-column` once neither panel shows, and shows it again with either, as [the Reavr button](#the-tab-bars-reavr-button) does.
 
 ## A layout the app ships
 
@@ -52,6 +52,7 @@ The app replaces `main`, `terminals`, and `win98` on every start, and moves an e
 
 - **A click on the tab bar's Heelr button,** when you've added it as [The tab bar's Heelr button](#the-tab-bars-heelr-button) says, runs `layout.toggle` on the node `heelr`.
 - **`Heelr: show or hide the panel` in the command palette** runs the same command. In a layout Heelr isn't docked into, the app answers `no node "heelr" in the shown layout`.
+- **For Reavr's panel,** there's [a button of its own](#the-tab-bars-reavr-button) and `Reavr: show or hide the panel` in the command palette. Both run `layout.toggle` on the node `reavr`.
 - **A key, when you want one.** Add `"ctrl-shift-h": "layout.toggle:heelr"` to `keys.json` yourself. Heelr doesn't write that file, because the app stops adding its new default keys to a `keys.json` that anything has edited.
 
 ## The tab bar's Heelr button
@@ -89,6 +90,31 @@ It uses `root`, `findNode`, `stop`, and `t` as the app's `sheet-tabs` mod define
 - **Resting the pointer on it opens a popup under it,** after a quarter of a second, with the popup's right edge under the button's. The signal places it from `heelr-anchor`, and opens nothing until the button has shared it. Until 2026-12-19 the popup opened at the pointer, so one that opened after the pointer had moved, such as onto the panel's foot, opened there. It lists a row for each space with a live drover, herd, or watcher: the space's name, its drover's status or `paused`, and how many things wait there. A click on a row shows the space and focuses its drover, with `space.select` and then `agent.focus`. Under a divider are `Space Station`, `New Space`, `Review a pull request`, `Run Demo`, `Doctor`, and `Help`. [Space Station](#space-station), [New Space and Demo](#new-space-and-demo), and [Pull requests: In the app](pull-requests.md#in-the-app) say what the first four open. `Doctor` opens a dialog of every check `heelr doctor` makes, with an icon for its outcome, its summary, and its fix, and what to fix first. `Run again` runs the checks again, with a spinner beside it while they run, and the line under the title gives the time the last check ended: [Doctor](doctor.md). `Help` opens a dialog with a link to heelr.dev and two sections: `Commands`, shown first, has the commands you run, and `Keys` has the keys each of Heelr's views takes, under the view's name. Until 2026-12-24 both were on one page. Both run `heelr` on this machine when its `heelr` answered the signal, and otherwise on the first machine whose `heelr` did, so a window on a machine with `hc` alone opens both. A machine whose `heelr` couldn't answer gets one line under the rows, in the theme's `blocked` colour, with the first line of the error alone, such as `Couldn't ask heelr: error: unexpected argument '--all' found` from a `heelr` older than the mods. The popup closes on Esc, on a click beside it, and 0.4 seconds after the pointer leaves both it and the button.
 
 The button reads one value the app shares between mods, `heelr-signal`, and sets two, `heelr-hover` and `heelr-anchor`. `heelr-anchor` holds the button's bounds in the window, from each move of the pointer over it, and it changes only when the bounds do, so a move redraws nothing. Heelr's mods do the rest: the signal writes the first and opens the popup, and the `heelr-menu` mod draws the popup and each dialog: [Space Station](#space-station) and [New Space and Demo](#new-space-and-demo) say what three of them do. The dialog for a pull request takes a number or a link, and sets `heelr-pull` to the link that `heelr` gives for it. The signal answers in `heelr-pulls`, and keeps where each review is in `heelr-reavr`.
+
+## The tab bar's Reavr button
+
+Built on 2027-01-01. For a button that hides and shows [Reavr's panel](#reavrs-panel), add this to the same tab bar mod, after the Heelr button's code:
+
+<!-- cspell:disable -->
+
+```js
+.child((() => {
+  const panel = findNode(root, "reavr"), on = panel && !panel.hidden;
+  const column = findNode(root, "heelr-column"), empty = column?.children.every(n => n.hidden);
+  if (column && empty !== !!column.hidden) run(empty ? "layout.hide" : "layout.show", { id: "heelr-column" });
+  return h_flex().id("panel-reavr").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+    .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+    .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+    .accessibility_label("Reavr")
+    .on_click(() => run("layout.toggle", { id: "reavr" }))
+    .child(svg("mods/heelr-menu/git-pull-request-arrow.svg").size(14).text_color(t.muted))
+    .child("Reavr");
+})())
+```
+
+<!-- cspell:enable -->
+
+The two lines about `heelr-column` hide the column when neither panel shows, and show it again. Heelr's signal does the same, but it isn't drawn while the sidebar is hidden, and then it takes up to 5 seconds. [Pull requests: Reavr's panel](pull-requests.md#reavrs-panel) says what the panel shows.
 
 ## Letter keys
 
@@ -218,7 +244,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 ## What a Herdr update changes
 
 - **A layout of your own:** nothing. The app never updates a clone, so the two blocks stay where they are.
-- **The tab bar's button:** the snippet is in your own tab bar mod, so an update of the app's `sheet-tabs` doesn't carry it. Paste it again into a new copy.
+- **The tab bar's buttons:** the two snippets are in your own tab bar mod, so an update of the app's `sheet-tabs` doesn't carry them. Paste them again into a new copy.
 - **The copy of a shipped layout:** nothing, until you delete it and dock again.
 - **The places `heelr dock` looks for:** herdr-app 0.1.20 draws the sidebar with `sheet-side` and the tab bar with `sheet-tabs`. Its `main` still has a node with the id `spaces`, and a row that holds the shown tab, so `heelr dock` finds both. Read from herdr-app at `4db83ff`.
 

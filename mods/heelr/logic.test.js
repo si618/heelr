@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  COLUMN,
+  columnCommand,
   PULL_MS,
   holdsPulls,
   madeReavr,
@@ -2692,4 +2694,27 @@ test("holdsPulls is true of the recorded space alone, while it has no drover", (
     false,
   );
   assert.equal(holdsPulls({}, undefined, down), false);
+});
+
+test("columnCommand hides the column once neither panel shows, and shows it again", () => {
+  const layout = (/** @type {boolean[]} */ panels, hidden = false) => ({
+    id: "root",
+    children: [
+      { id: "main" },
+      { id: COLUMN, hidden, children: panels.map((hidden) => ({ hidden })) },
+    ],
+  });
+  const command = (/** @type {string} */ name) => ({
+    name,
+    args: { id: COLUMN },
+  });
+
+  assert.deepEqual(columnCommand(layout([true, true])), command("layout.hide"));
+  assert.deepEqual(
+    columnCommand(layout([true, false], true)),
+    command("layout.show"),
+  );
+  assert.equal(columnCommand(layout([true, false])), null);
+  assert.equal(columnCommand(layout([true, true], true)), null);
+  assert.equal(columnCommand(null), null);
 });

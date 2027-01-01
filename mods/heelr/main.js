@@ -16,6 +16,7 @@ import {
   closeOverlay,
   exec,
   focused,
+  layout,
   openOverlay,
   panes,
   props,
@@ -44,6 +45,7 @@ import {
   beginCall,
   canClean,
   candidates,
+  columnCommand,
   CLEANED_KEY,
   DONE_KEY,
   doneMerged,
@@ -65,6 +67,7 @@ import {
   PULL_ASK_KEY,
   PULLS_KEY,
   REAVR_KEY,
+  SHOW_KEY,
   parseAll,
   parseStation,
   signalOf,
@@ -92,7 +95,7 @@ import {
   terminalsKey,
   addressWidth,
 } from "./logic.js";
-import { openPull } from "./pulls.js";
+import { openPull, showPull } from "./pulls.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 
@@ -292,6 +295,8 @@ export default class Heelr extends View {
     // The last pull request asked for, and the end of the last one shown.
     /** @type {unknown} */
     this.pullAsked = null;
+    /** @type {unknown} */
+    this.pullShown = /** @type {any} */ (shared(SHOW_KEY))?.at ?? null;
     /** @type {Promise<unknown>} */
     this.opening = Promise.resolve();
     // Nothing the app was asked for or was reading when it closed is still wanted.
@@ -308,6 +313,8 @@ export default class Heelr extends View {
     this.askAll(cx);
     cx.timer.every(REFRESH_MS, (cx) => {
       if (!shown(window())) return;
+      // With the sidebar hidden, the signal isn't drawn, so its renders don't do this.
+      this.stepReavr(cx);
       this.askAll(cx);
       if (shared(STATION_OPEN_KEY)) this.askStation(cx);
     });
@@ -416,6 +423,20 @@ export default class Heelr extends View {
   }
 
   /**
+   * Shows the review that Reavr's panel asks for, and the column of both panels while either
+   * shows.
+   * @param {Context} cx
+   */
+  stepReavr(cx) {
+    const column = columnCommand(layout());
+    if (column) run(column.name, column.args);
+    const pull = /** @type {any} */ (shared(SHOW_KEY));
+    if (!pull || pull.at === this.pullShown) return;
+    this.pullShown = pull.at;
+    showPull(this, pull, cx);
+  }
+
+  /**
    * The signal's copy draws nothing. A render comes with each change of a shared value, so
    * it's where the pointer's moves and the popup's requests arrive.
    * @param {Context} cx
@@ -448,6 +469,7 @@ export default class Heelr extends View {
       this.stationAsked !== stationKey(terminals(), spaces())
     )
       this.askStation(cx);
+    this.stepReavr(cx);
     this.stepMenu(cx);
     return div().size_full();
   }

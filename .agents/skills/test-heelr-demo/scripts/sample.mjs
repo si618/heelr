@@ -275,15 +275,16 @@ class Sample {
 /** Adds the Heelr button to the sample's tab bar, from the text docs/dock.md gives for it. */
 function addButton(home) {
   const doc = fs.readFileSync(join(CHECKOUT, "docs/dock.md"), "utf8");
-  const button = doc.match(/^```js\n(\.child\(\(\(\) => \{\n.*?)^```$/ms)?.[1];
+  const snippets = doc.matchAll(/^```js\n(\.child\(\(\(\) => \{\n.*?)^```$/gms);
+  const buttons = [...snippets].map(([, button]) => button);
   const path = join(home, "mods/sheet-tabs/main.js");
   const bar = fs.readFileSync(path, "utf8");
   const windowButtons = /^ *\.when\(w\?\.buttons/m;
-  if (!button || !windowButtons.test(bar))
-    throw new Error("the tab bar or docs/dock.md changed, so no Heelr button");
+  if (buttons.length !== 2 || !windowButtons.test(bar))
+    throw new Error("the tab bar or docs/dock.md changed, so no buttons");
   fs.writeFileSync(
     path,
-    bar.replace(windowButtons, (at) => button + at),
+    bar.replace(windowButtons, (at) => buttons.join("") + at),
   );
 }
 

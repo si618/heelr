@@ -319,6 +319,7 @@ fn report_reads_the_layout_after_the_mods() {
             "cli-reach",
             "mods",
             "review-mod",
+            "reavr-mod",
             "layout",
             "agent"
         ]

@@ -721,6 +721,9 @@ export const PULLS_KEY = "heelr-pulls";
 /** The `Reavr` space heelr made, and each review's tab in it by its folder. */
 export const REAVR_KEY = "heelr-reavr";
 
+/** The review Reavr's panel last asked to show, `{ folder, repository, number, at }`. */
+export const SHOW_KEY = "heelr-pull-show";
+
 /** How long `heelr pr review` may take, in ms: the longest the app lets a program run. */
 export const PULL_MS = 600000;
 
@@ -782,7 +785,7 @@ export function madeReavr(before, open) {
 /**
  * What opens a pull request's review as a tab. A folder without a space is a pull request's.
  * @param {string} space
- * @param {OpenedPull} pull
+ * @param {Pick<OpenedPull, "folder" | "repository" | "number">} pull
  */
 export const pullTab = (space, { folder, repository, number }) => ({
   space,
@@ -810,6 +813,29 @@ export const madeTab = (before, tabs, name) =>
  */
 export const holdsPulls = (record, space, report) =>
   space !== undefined && record?.space === space.id && report?.state === "down";
+
+/** The id of the node that `heelr dock` holds both panels in, one under the other. */
+export const COLUMN = "heelr-column";
+
+/**
+ * What hides the column that holds both panels once neither shows, or shows it again, or null.
+ * The app gives a column its width even when everything in it is hidden.
+ * @param {any} node The layout's tree, or a part of it.
+ * @returns {{ name: "layout.hide" | "layout.show", args: { id: string } } | null}
+ */
+export function columnCommand(node) {
+  const children = node?.children ?? [];
+  if (node?.id !== COLUMN) {
+    for (const child of children) {
+      const command = columnCommand(child);
+      if (command) return command;
+    }
+    return null;
+  }
+  const empty = children.every((/** @type {any} */ child) => child.hidden);
+  if (empty === Boolean(node.hidden)) return null;
+  return { name: empty ? "layout.hide" : "layout.show", args: { id: COLUMN } };
+}
 
 /** How long the pointer rests on the button before the popup opens, in ms. */
 export const OPEN_AFTER = 250;

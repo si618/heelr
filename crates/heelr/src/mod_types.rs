@@ -223,6 +223,13 @@ fn the_review_mod_reads_the_review_and_state_schemas_the_cli_prints() {
 }
 
 #[test]
+fn the_reavr_mod_reads_the_pull_request_schema_the_cli_prints() {
+    let reads = mod_schema(include_str!("../../../mods/reavr/logic.js"));
+
+    assert_eq!(reads, Some(pr::SCHEMA));
+}
+
+#[test]
 fn the_settings_mod_reads_the_settings_schema_the_cli_prints() {
     let reads = mod_schema(SETTINGS);
 
