@@ -206,6 +206,7 @@ import {
   BUTTON_GAP,
   KEY_OPACITY,
   boxOf,
+  startedAnew,
   startsOpen,
   answersOn,
   briefArgs,
@@ -442,7 +443,7 @@ export default class HeelrReview extends View {
     // Whether GitHub is being asked about a push, and whether one is being fetched.
     this.checking = false;
     this.fetching = false;
-    // Why the last check ended with nothing kept of it, and when, or null.
+    // Why the last check ended with nothing kept of it, when, and for which review, or null.
     /** @type {ReturnType<typeof checkError>} */
     this.checkFailed = null;
     // The round to show. null is the latest.
@@ -824,12 +825,13 @@ export default class HeelrReview extends View {
     if (!where || !folder || this.checking || this.fetching) return;
     if (!asksPushes(this.diff, Date.now())) return;
     this.checking = true;
+    const review = JSON.stringify(where);
     cx.spawn(async (cx) => {
       // The next diff has what it found, or why GitHub gave no answer. An error that heelr
       // couldn't keep is in `checkFailed` alone.
       const args = pushedArgs(folder);
       const { result } = await this.heelr(where, args, CHECK_MS);
-      const failed = checkError(result, Date.now());
+      const failed = checkError(result, Date.now(), review);
       if (failed !== this.checkFailed) cx.notify();
       this.checkFailed = failed;
       this.checking = false;
@@ -859,8 +861,10 @@ export default class HeelrReview extends View {
         this.notice = result
           ? result.stderr.trim()
           : `couldn't run heelr: ${failure?.message ?? failure}`;
+      else this.notice = startedAnew(result.stdout, where.folder, url);
       // The tab might show another review by now.
-      else if (JSON.stringify(where) === this.marked) this.round = null;
+      if (!this.notice && JSON.stringify(where) === this.marked)
+        this.round = null;
       this.refresh(cx, true);
       cx.notify();
     });
@@ -4095,10 +4099,12 @@ export default class HeelrReview extends View {
       div().p(14).text_color(colour).child(text);
 
     if (!where) return root.child(header("")).child(message("No space", t.dim));
+    // A review whose clone is gone has no page, and the notice says where the new one is.
     if (!this.diff) {
       return root
         .child(header("").child(this.roundControl(t)))
         .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
+        .children(this.notice ? [message(this.notice, t.foreground)] : [])
         .child(
           this.error === null
             ? message("Asking heelr", t.dim)
@@ -4358,7 +4364,7 @@ export default class HeelrReview extends View {
       .child(stands.line);
     // A comment box at the foot stays put when the line is over it, in its column. Otherwise the
     // line is as wide as the pane, because a narrow pane has no room beside the list.
-    const pushes = pushesLine(diff, this.checkFailed);
+    const pushes = pushesLine(diff, this.checkFailed, this.marked);
     const news = pushes && pull ? [this.pushesRow(pushes, pull.url, t)] : [];
     const docked = mode !== null && typed < 0;
     // heelr writes the address from the link's parts, so no text of a stranger's is in it.

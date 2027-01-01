@@ -824,27 +824,49 @@ export const pushedArgs = (folder) => ["pr", "pushed", "--folder", folder];
  * null. heelr itself keeps what GitHub said, and that it gave no answer in time.
  * @param {{ code: number | null, stderr: string } | null} result
  * @param {number} at When the check ended.
+ * @param {string} review The review it was for, as the pane names it.
  */
-export const checkError = (result, at) =>
-  result && result.code !== 0 ? { why: result.stderr.trim(), at } : null;
+export const checkError = (result, at, review) =>
+  result && result.code !== 0
+    ? { why: result.stderr.trim(), at, review }
+    : null;
 
 /**
  * The arguments that fetch what was pushed, as opening the link again does.
  * @param {string} url
  */
-export const fetchArgs = (url) => ["pr", "review", url];
+export const fetchArgs = (url) => ["pr", "review", "--json", url];
+
+/**
+ * What to say when that started a new review in another folder, as it does when commits of this
+ * one are gone, or null when this review goes on.
+ * @param {string} stdout
+ * @param {string | null} folder The folder of the review shown.
+ * @param {string} url
+ */
+export function startedAnew(stdout, folder, url) {
+  let opened;
+  try {
+    opened = JSON.parse(stdout).folder;
+  } catch {
+    return null;
+  }
+  if (opened === folder) return null;
+  return `Commits of this review are gone, so Heelr started a new one. To read it, choose Review a pull request in the Heelr menu, and open ${url}`;
+}
 
 /**
  * What the line over the foot says of a push that isn't a round yet, or of a check that didn't
  * work, and whether there's a push to show. Null when there's nothing to say.
  * @param {Pick<ReviewDiff, "pushes">} diff
- * @param {{ why: string, at: number } | null} [failed] What `checkError` gave for the last
- * check. It's out of date once GitHub was asked later, as opening the link again does.
+ * @param {ReturnType<typeof checkError>} [failed] What `checkError` gave for the last check.
+ * It's out of date once GitHub was asked later, as opening the link again does.
+ * @param {string | null} [review] The review shown. Another's error says nothing of it.
  */
-export function pushesLine({ pushes }, failed = null) {
+export function pushesLine({ pushes }, failed = null, review = null) {
   if (!pushes) return null;
   const { new: pushed, next } = pushes;
-  const stands = failed !== null && pushes.asked <= failed.at;
+  const stands = failed?.review === review && pushes.asked <= failed.at;
   const why = pushes.why ?? (stands ? failed.why : null);
   const count = pushed?.commits ?? null;
   const says = [

@@ -139,6 +139,7 @@ import {
   reveal,
   frontMark,
   frontPlace,
+  startedAnew,
   startsOpen,
   frontRowAt,
   frontRowsOn,
@@ -7187,7 +7188,7 @@ test("pushedArgs and fetchArgs name the folder to check and the link to open aga
     "--folder",
     "/r/pr-1/pr-1",
   ]);
-  assert.deepEqual(fetchArgs(pull.url), ["pr", "review", pull.url]);
+  assert.deepEqual(fetchArgs(pull.url), ["pr", "review", "--json", pull.url]);
 });
 
 test("pushesLine counts new commits, and names a force-push, whose count isn't known", () => {
@@ -7214,22 +7215,32 @@ test("pushesLine says why a check failed once, and never over a push to show", (
 test("pushesLine says what stopped a check that heelr kept nothing of", () => {
   const { asked } = /** @type {any} */ (pushes().pushes);
   const result = { code: 1, stderr: "can't write the state\n" };
-  const failed = checkError(result, asked);
-  const line = pushesLine(pushes(), failed);
-  const kept = pushesLine(pushes({ why: "gh is signed out" }), failed);
+  const failed = checkError(result, asked, "a");
+  const line = pushesLine(pushes(), failed, "a");
+  const kept = pushesLine(pushes({ why: "gh is signed out" }), failed, "a");
 
   assert.ok(line?.text.endsWith(": can't write the state"), line?.text);
   assert.ok(kept?.text.endsWith(": gh is signed out"), kept?.text);
-  assert.equal(checkError({ code: 0, stderr: "a warning" }, asked), null);
-  assert.equal(checkError(null, asked), null);
+  assert.equal(pushesLine(pushes(), failed, "b"), null);
+  assert.equal(checkError({ code: 0, stderr: "a warning" }, asked, "a"), null);
+  assert.equal(checkError(null, asked, "a"), null);
 });
 
 test("pushesLine drops a check's error once GitHub was asked again", () => {
-  const failed = checkError({ code: 1, stderr: "can't write the state" }, 500);
-  const merged = { over: "merged", next: null };
+  const failed = checkError({ code: 1, stderr: "can't write" }, 500, "a");
+  const line = (/** @type {number} */ asked) =>
+    pushesLine(pushes({ over: "merged", next: null, asked }), failed, "a");
 
-  assert.ok(pushesLine(pushes({ ...merged, asked: 500 }), failed));
-  assert.equal(pushesLine(pushes({ ...merged, asked: 501 }), failed), null);
+  assert.ok(line(500));
+  assert.equal(line(501), null);
+});
+
+test("startedAnew says how to open a review that's in another folder, and no other", () => {
+  const printed = JSON.stringify({ folder: "/prs/new" });
+
+  assert.ok(startedAnew(printed, "/prs/old", pull.url)?.endsWith(pull.url));
+  assert.equal(startedAnew(printed, "/prs/new", pull.url), null);
+  assert.equal(startedAnew("not JSON", "/prs/old", pull.url), null);
 });
 
 test("pushesLine says why the checks stopped, beside a push to show", () => {
