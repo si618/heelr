@@ -35,7 +35,7 @@ Built on 2027-01-01. The app splits a dock from the layout file: a `column` node
 - **A layout that had Heelr's panel gets Reavr's on the next `heelr dock`.** The column takes the place of Heelr's panel and the width you gave it, by hand in the file or by dragging. `heelr dock` reads a dragged width from `layouts/.state/<name>.json`, and never writes there. When you changed the size in the file after the drag, the file's wins, as it does in the app. When you hid Heelr's panel, it stays hidden.
 - **When Heelr's panel is already in a column, Reavr's goes under it there,** and nothing else in that column changes.
 - **After an undock that kept the column,** because it holds a block of yours, `heelr dock` puts both panels back in it.
-- **With both panels hidden, the column's width stays as an empty strip.** The app gives a column its width whatever is in it, as `sized` in herdr-app's `src/window.rs` has it at `c42f0c05`. So Heelr's signal hides `heelr-column` once neither panel shows, and shows it again with either, as [the Reavr button](#the-tab-bars-reavr-button) does.
+- **With both panels hidden, the column is hidden too.** Heelr's signal hides `heelr-column` once neither panel shows, and shows it again with either, as [the Reavr button](#the-tab-bars-reavr-button) does. Otherwise its width would stay as an empty strip, because the app gives a column its width whatever is in it: `sized` in herdr-app's `src/window.rs`, read at `c42f0c05`.
 
 ## A layout the app ships
 
