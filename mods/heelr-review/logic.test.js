@@ -990,20 +990,28 @@ test("lines reads a long line with no tab once, and not once from each character
   assert.equal(took < 1000, true, `it took ${took} ms`);
 });
 
-test("lines cuts a line of more than 2,000 characters and says how much it left out", () => {
-  const diff = {
-    files: [file("a.min.js", [row("added", null, 1, "x".repeat(2010))])],
-    threads: [],
+test("lines shows a line whole up to 5,000 characters, and cuts a longer one to 2,000", () => {
+  const shown = (/** @type {number} */ length, /** @type {number} */ rest) => {
+    const rows = [length, rest].map((many, at) =>
+      row("added", null, at + 1, "x".repeat(many)),
+    );
+    const diff = { files: [file("a.min.js", rows)], threads: [] };
+    return lines(diff, "a.min.js")[0].text;
   };
+  const cut = (/** @type {number} */ left) =>
+    `${"x".repeat(2000)} … (${left} more characters)`;
 
-  const [item] = lines(diff, "a.min.js");
-
-  assert.equal(item.text, `${"x".repeat(2000)} … (10 more characters)`);
+  assert.equal(shown(2001, 0), "x".repeat(2001));
+  assert.equal(shown(5000, 0), "x".repeat(5000));
+  assert.equal(shown(5001, 0), cut(3001));
+  // A file this large is cut as a whole, so a page of long lines still draws in time.
+  assert.equal(shown(2001, 797_999), "x".repeat(2001));
+  assert.equal(shown(2001, 798_000), cut(1));
 });
 
 test("lines keeps an emoji whole where it cuts a long line", () => {
   const cut = [1998, 1999, 2000].map((before) => {
-    const text = `${"x".repeat(before)}🎉${"y".repeat(10)}`;
+    const text = `${"x".repeat(before)}🎉${"y".repeat(5000)}`;
     const diff = {
       files: [file("a.min.js", [row("added", null, 1, text)])],
       threads: [],
@@ -1012,9 +1020,9 @@ test("lines keeps an emoji whole where it cuts a long line", () => {
   });
 
   assert.deepEqual(cut, [
-    "🎉 … (10 more characters)",
-    "x … (12 more characters)",
-    "xx … (12 more characters)",
+    "🎉 … (5000 more characters)",
+    "x … (5002 more characters)",
+    "xx … (5002 more characters)",
   ]);
 });
 

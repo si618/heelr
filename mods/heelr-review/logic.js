@@ -560,11 +560,16 @@ const widen = (/** @type {string} */ text) => {
 const halves = (/** @type {string} */ text, /** @type {number} */ at) =>
   at > 0 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(at - 1, at + 1));
 
-// A line wraps in the pane, so one of a minified file would fill it.
-const LONGEST = 2000;
-const clip = (/** @type {string} */ text) => {
-  if (text.length <= LONGEST) return text;
-  const cut = halves(text, LONGEST) ? LONGEST - 1 : LONGEST;
+// The most characters of a line that's shown whole, and how many of a longer one are shown.
+// docs/review-surface.md has the times that the first and FILE_WHOLE are from.
+const LONGEST = 5000;
+const CUT_TO = 2000;
+// In a file with more characters than this, every line over CUT_TO is cut, because each
+// render wraps all of them.
+const FILE_WHOLE = 800_000;
+const clip = (/** @type {string} */ text, /** @type {number} */ longest) => {
+  if (text.length <= longest) return text;
+  const cut = halves(text, CUT_TO) ? CUT_TO - 1 : CUT_TO;
   return `${text.slice(0, cut)} … (${text.length - cut} more characters)`;
 };
 
@@ -595,6 +600,8 @@ export function lines(diff, path, refused = null) {
               : "No line changed";
     return [{ key: "message", kind: /** @type {const} */ ("message"), text }];
   }
+  const size = file.rows.reduce((sum, { text }) => sum + text.length, 0);
+  const longest = size > FILE_WHOLE ? CUT_TO : LONGEST;
   return file.rows.flatMap((row, index) => [
     {
       key: `row-${index}`,
@@ -602,7 +609,7 @@ export function lines(diff, path, refused = null) {
       old: row.old === null ? "" : String(row.old),
       new: row.new === null ? "" : String(row.new),
       // An empty line still needs a character, or its row collapses.
-      text: clip(widen(row.text)) || " ",
+      text: clip(widen(row.text), longest) || " ",
     },
     ...(row.threads ?? []).map((id) => ({
       key: threadKey(id),
