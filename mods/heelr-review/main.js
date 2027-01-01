@@ -246,6 +246,8 @@ import {
   wrapped,
   isNamed,
   threadOf,
+  withoutThread,
+  writesIn,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -1928,7 +1930,15 @@ export default class HeelrReview extends View {
       if (name !== "remove") return;
       // A comment that's removed is gone for good, so it takes a second click.
       if (this.removing === id)
-        return this.run(cx, where, changeArgs(where, id, null));
+        return this.run(cx, where, changeArgs(where, id, null), (_, error) => {
+          const same = writesIn(this.mode, id);
+          this.follow({ same }, error);
+          if (error) this.showComposer ||= same;
+          else {
+            this.shut = withoutThread(this.shut, id);
+            this.unfolded = withoutThread(this.unfolded, id);
+          }
+        });
       this.removing = id;
       return cx.notify();
     }

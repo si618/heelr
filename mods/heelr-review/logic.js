@@ -1462,6 +1462,27 @@ export const threadKey = (id) => `${THREAD}${id}`;
 export const noteKey = (path, id) => `thread|${path ?? ""}|${threadKey(id)}`;
 
 /**
+ * Whether the composer is open in the thread `id`, and not on a new comment.
+ * @param {Mode | null} mode
+ * @param {string} id
+ */
+export const writesIn = (mode, id) =>
+  mode !== null && "id" in mode && mode.id === id;
+
+/**
+ * What the page keeps of its boxes or their folds, without those of a removed comment.
+ * heelr can give the next comment the same id.
+ * @param {Record<string, boolean>} kept By a thread's id, or by a name ending in `noteKey`.
+ * @param {string} id
+ */
+export const withoutThread = (kept, id) =>
+  Object.fromEntries(
+    Object.entries(kept).filter(
+      ([key]) => key !== id && !key.endsWith(`|${threadKey(id)}`),
+    ),
+  );
+
+/**
  * The threads a page lists above its rows, because they sit on no row the diff shows: one
  * on the file as a whole, or on a line of it too far from a change. With no `path`,
  * they're the ones on the overview.

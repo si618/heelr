@@ -221,6 +221,8 @@ import {
   tickArgs,
   wrapped,
   waitingDecision,
+  withoutThread,
+  writesIn,
 } from "./logic.js";
 import { readFileSync as readSource } from "node:fs";
 import { KEYS as declaredKeys } from "./logic.js";
@@ -3832,6 +3834,31 @@ test("afterSend says an error in the box it's about, or at the foot when that ha
     ...nothing,
     notice: "no",
   });
+});
+
+test("writesIn finds the composer open in a thread, so removing a comment closes its own", () => {
+  const after = (/** @type {any} */ mode, /** @type {string | null} */ error) =>
+    afterSend({ same: writesIn(mode, "C1") }, error);
+  const edit = { kind: "edit", id: "C1" };
+
+  assert.equal(after(edit, null).close, true);
+  assert.equal(after({ kind: "edit", id: "C10" }, null).close, false);
+  assert.equal(after({ kind: "comment" }, null).close, false);
+  assert.equal(after(null, null).close, false);
+  assert.deepEqual(after(edit, "no"), {
+    close: false,
+    sendError: "no",
+    notice: null,
+  });
+});
+
+test("withoutThread forgets a removed comment's box and folds, and no other's", () => {
+  const fold = (/** @type {string} */ id) => `code|${noteKey("a.rs", id)}`;
+  const others = { C10: true, [fold("C10")]: true };
+
+  const left = withoutThread({ C1: true, [fold("C1")]: true, ...others }, "C1");
+
+  assert.deepEqual(left, others);
 });
 
 test("composerArgs sends each kind of text with the command it's for", () => {
