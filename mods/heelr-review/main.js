@@ -159,6 +159,7 @@ import {
   footText,
   asksPushes,
   CHECK_MS,
+  checkError,
   FETCH_MS,
   fetchArgs,
   pushedArgs,
@@ -439,6 +440,9 @@ export default class HeelrReview extends View {
     // Whether GitHub is being asked about a push, and whether one is being fetched.
     this.checking = false;
     this.fetching = false;
+    // Why the last check ended with nothing kept of it, or null.
+    /** @type {string | null} */
+    this.checkFailed = null;
     // The round to show. null is the latest.
     /** @type {number | null} */
     this.round = null;
@@ -820,7 +824,11 @@ export default class HeelrReview extends View {
     this.checking = true;
     cx.spawn(async (cx) => {
       // What it found, or why it failed, is in the next diff.
-      await this.heelr(where, pushedArgs(folder), CHECK_MS);
+      const args = pushedArgs(folder);
+      const { result } = await this.heelr(where, args, CHECK_MS);
+      const failed = checkError(result);
+      if (failed !== this.checkFailed) cx.notify();
+      this.checkFailed = failed;
       this.checking = false;
       this.refresh(cx, true);
     });
@@ -4339,7 +4347,7 @@ export default class HeelrReview extends View {
       .child(stands.line);
     // A comment box at the foot stays put when the line is over it, in its column. Otherwise the
     // line is as wide as the pane, because a narrow pane has no room beside the list.
-    const pushes = pushesLine(diff);
+    const pushes = pushesLine(diff, this.checkFailed);
     const news = pushes && pull ? [this.pushesRow(pushes, pull.url, t)] : [];
     const docked = mode !== null && typed < 0;
     // heelr writes the address from the link's parts, so no text of a stranger's is in it.

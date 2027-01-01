@@ -17,6 +17,10 @@ const WAIT: u64 = 2 * 60 * 1000;
 /// The most a failure makes the next check wait, as a multiple of the usual wait: an hour.
 const MOST: u64 = 30;
 
+/// How long a check may take before it counts as unanswered, in milliseconds. The pane stops one
+/// then, as `CHECK_MS` in its `logic.js`.
+const ANSWERS_WITHIN: u64 = 60 * 1000;
+
 /// What `heelr pr pushed` did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Checked {
@@ -69,6 +73,8 @@ struct Kept {
     next: Option<u64>,
     /// How many checks in a row gave no answer.
     failures: u32,
+    /// Whether the check at `asked` has had no answer yet, or was stopped before it had one.
+    unanswered: bool,
     over: Option<Over>,
     why: Option<String>,
     /// What GitHub said when the pull request was last opened.
@@ -102,6 +108,7 @@ impl Kept {
     /// Takes in what GitHub said at `self.asked`, and says when to ask next.
     fn hear(&mut self, said: &PullRequest, wait: u64) {
         self.failures = 0;
+        self.unanswered = false;
         self.over = said.over;
         self.why = said.renamed.as_ref().map(|name| {
             let was = said.link.repository();
@@ -109,6 +116,16 @@ impl Kept {
         });
         let ends = self.over.is_some() || self.why.is_some();
         self.next = (!ends).then_some(self.asked + wait);
+    }
+
+    /// Why there's no news at `now`. A check that's still running is no failure yet.
+    fn why(&self, now: u64) -> Option<String> {
+        let late = self.unanswered && now >= self.asked.saturating_add(ANSWERS_WITHIN);
+        if late {
+            Some("GitHub didn't answer in time".to_string())
+        } else {
+            self.why.clone()
+        }
     }
 
     /// The push that a round at `head` lacks. A push adds to the count, so a count that didn't
@@ -172,15 +189,15 @@ pub(super) fn opened(
 }
 
 /// What GitHub said since of the pull request checked out at `root`, whose latest round is at
-/// `head`.
-pub(crate) fn pushes(root: &Path, head: &str) -> Pushes {
+/// `head`, as it stands at `now`.
+pub(crate) fn pushes(root: &Path, head: &str, now: u64) -> Pushes {
     let kept = Kept::read(root.parent().unwrap_or(root));
     Pushes {
         new: kept.push_since(head),
         asked: kept.asked,
         next: kept.next,
         over: kept.over,
-        why: kept.why,
+        why: kept.why(now),
     }
 }
 
@@ -192,6 +209,9 @@ fn claim(kept: &Path, wait: u64, now: u64) -> anyhow::Result<bool> {
     if !record.is_due(now) {
         return Ok(false);
     }
+    // What the last check came to still shows while this one runs.
+    record.why = record.why(now);
+    record.unanswered = true;
     record.failures = record.failures.saturating_add(1);
     let times = 2_u64.saturating_pow(record.failures).min(MOST);
     record.asked = now;
@@ -242,6 +262,7 @@ pub(super) fn check(
             });
         }
         Err(error) => {
+            latest.unanswered = false;
             if matches!(error.kind(), ErrorKind::Gone | ErrorKind::Private) {
                 latest.next = None;
             }

@@ -198,6 +198,7 @@ import {
   afterSend,
   footText,
   asksPushes,
+  checkError,
   fetchArgs,
   pushedArgs,
   pushesLine,
@@ -7181,6 +7182,17 @@ test("pushesLine says why a check failed once, and never over a push to show", (
     shows: false,
   });
   assert.equal(pushesLine(pushes({ why, new: pushed })).text, "2 new commits");
+});
+
+test("pushesLine says what stopped a check that heelr kept nothing of", () => {
+  const failed = checkError({ code: 1, stderr: "can't write the state\n" });
+  const line = pushesLine(pushes(), failed);
+  const kept = pushesLine(pushes({ why: "gh is signed out" }), failed);
+
+  assert.ok(line?.text.endsWith(": can't write the state"), line?.text);
+  assert.ok(kept?.text.endsWith(": gh is signed out"), kept?.text);
+  assert.equal(checkError({ code: 0, stderr: "a warning" }), null);
+  assert.equal(checkError(null), null);
 });
 
 test("pushesLine says why the checks stopped, beside a push to show", () => {

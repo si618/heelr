@@ -211,7 +211,9 @@ fn each_failure_waits_longer_up_to_an_hour_and_an_answer_goes_back_to_two_minute
     let answered = (waits(&opened), pushes_of(&opened).why);
     fs::write(&answer, "{").unwrap();
     site.check(&opened, now + 2 * MINUTE);
+    let late = pushes(&opened.record.folder, "", now + 60 * MINUTE).why;
 
+    assert_eq!(late.as_ref(), Some(&why));
     assert_eq!(waited, [4, 8, 16, 32, 60, 60]);
     assert!(why.starts_with("can't read what GitHub said"), "{why}");
     assert_eq!(answered, (Some(2), None));
@@ -227,6 +229,36 @@ fn a_check_that_is_stopped_midway_makes_the_next_wait_longer() {
     site.check_while(&opened, 2 * MINUTE, || during.set(waits(&opened)));
 
     assert_eq!(during.get(), Some(4));
+}
+
+#[test]
+fn a_check_with_no_answer_says_so_after_a_minute_until_one_is_answered() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    let why = |now| pushes(&opened.record.folder, "", now).why;
+    let pushes_file = opened.record.folder.with_file_name("pushes.json");
+    // What's kept while a check runs is what a check that was stopped leaves.
+    let stop = |now| {
+        let mut left = String::new();
+        let asked = site.check_while(&opened, now, || {
+            left = fs::read_to_string(&pushes_file).unwrap();
+        });
+        assert!(asked);
+        fs::write(&pushes_file, left).unwrap();
+    };
+    let late = Some("GitHub didn't answer in time".to_string());
+
+    stop(2 * MINUTE);
+    let running = why(3 * MINUTE - 1);
+    let stopped = why(3 * MINUTE);
+    stop(6 * MINUTE);
+    let running_again = why(6 * MINUTE);
+    site.check(&opened, 14 * MINUTE);
+
+    assert_eq!(running, None);
+    assert_eq!(stopped, late);
+    assert_eq!(running_again, late);
+    assert_eq!(why(60 * MINUTE), None);
 }
 
 #[test]

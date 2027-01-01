@@ -104,12 +104,12 @@ impl Change {
         }
     }
 
-    /// What GitHub said since of the pull request at `root`, whose latest round is at `head`. A run
-    /// has none.
-    pub(crate) fn pushes(self, root: &Path, head: &str) -> Option<Pushes> {
+    /// What GitHub said since of the pull request at `root`, whose latest round is at `head`, as
+    /// it stands at `now`. A run has none.
+    pub(crate) fn pushes(self, root: &Path, head: &str, now: u64) -> Option<Pushes> {
         match self {
             Self::Run => None,
-            Self::Pull => Some(pr::pushes(root, head)),
+            Self::Pull => Some(pr::pushes(root, head, now)),
         }
     }
 

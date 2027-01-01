@@ -799,7 +799,7 @@ export const footText = (notice, diff) =>
 /** How long fetching a push may take, in ms: the longest the app lets a program run. */
 export const FETCH_MS = 600000;
 
-/** How long asking GitHub may take, in ms. */
+/** How long asking GitHub may take, in ms: `ANSWERS_WITHIN` in the CLI's `pushes.rs`. */
 export const CHECK_MS = 60000;
 
 /**
@@ -820,6 +820,14 @@ export function asksPushes(diff, now) {
 export const pushedArgs = (folder) => ["pr", "pushed", "--folder", folder];
 
 /**
+ * Why a check ended with nothing kept of it, such as a state folder that can't be written, or
+ * null. heelr itself keeps what GitHub said, and that it gave no answer in time.
+ * @param {{ code: number | null, stderr: string } | null} result
+ */
+export const checkError = (result) =>
+  result && result.code !== 0 ? result.stderr.trim() : null;
+
+/**
  * The arguments that fetch what was pushed, as opening the link again does.
  * @param {string} url
  */
@@ -829,10 +837,12 @@ export const fetchArgs = (url) => ["pr", "review", url];
  * What the line over the foot says of a push that isn't a round yet, or of a check that didn't
  * work, and whether there's a push to show. Null when there's nothing to say.
  * @param {Pick<ReviewDiff, "pushes">} diff
+ * @param {string | null} [failed] What `checkError` gave for the last check.
  */
-export function pushesLine({ pushes }) {
+export function pushesLine({ pushes }, failed = null) {
   if (!pushes) return null;
-  const { new: pushed, next, why } = pushes;
+  const { new: pushed, next } = pushes;
+  const why = pushes.why ?? failed;
   const count = pushed?.commits ?? null;
   const says = [
     ...(!pushed
