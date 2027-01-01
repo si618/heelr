@@ -12,7 +12,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves a herd of codin
 
 - **`crates/heelr/`:** The `heelr` CLI. Every file under `src/` belongs to the library, apart from `src/bin/heelr/`, so a test can call a command's behaviour without starting a process.
 - **`crates/heelr-fake-agent/`:** A program that stands in for a coding agent. It plays a scenario for the tests and `heelr demo --fake`. Start at `src/lib.rs`.
-- **`crates/reavr/`:** Reads a pull request from its provider. `src/link.rs` parses its link, `src/provider.rs` asks `gh` or the `fake` provider, and `src/error.rs` says what went wrong. It depends on nothing of Heelr's.
+- **`crates/reavr/`:** Reads a pull request from its provider. `src/link.rs` reads its link or its number, `src/provider.rs` asks `gh` or the `fake` provider, and `src/error.rs` says what went wrong. It depends on nothing of Heelr's.
 
 ### The binary
 

@@ -10,8 +10,10 @@ pub struct Error(Box<Repr>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ErrorKind {
-    /// The text isn't a link to a GitHub pull request.
+    /// The text is neither a link to a GitHub pull request nor a number.
     Link,
+    /// The text needs a repository that it doesn't name.
+    Repository,
     /// `gh` can't start.
     NotStarted,
     /// GitHub gave no pull request, or the `fake` provider's folder has none or can't be read.
@@ -28,6 +30,8 @@ pub enum ErrorKind {
 #[derive(Debug)]
 pub(crate) enum Repr {
     Link,
+    /// What to type instead.
+    Repository(String),
     NotStarted {
         source: io::Error,
     },
@@ -51,6 +55,7 @@ impl Error {
     pub fn kind(&self) -> ErrorKind {
         match *self.0 {
             Repr::Link => ErrorKind::Link,
+            Repr::Repository(_) => ErrorKind::Repository,
             Repr::NotStarted { .. } => ErrorKind::NotStarted,
             Repr::Refused { .. } | Repr::Fake(..) => ErrorKind::Refused,
             Repr::Answer { .. } => ErrorKind::Answer,
@@ -75,7 +80,11 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &*self.0 {
             Repr::Link => f.write_str(
-                "that isn't a link to a GitHub pull request, such as https://github.com/<owner>/<repository>/pull/<number>",
+                "that names no GitHub pull request: give its number, such as 271, or its link, such as https://github.com/<owner>/<repository>/pull/<number>",
+            ),
+            Repr::Repository(instead) => write!(
+                f,
+                "can't tell which repository that's in: give `{instead}`, or the pull request's link"
             ),
             Repr::NotStarted { .. } => {
                 f.write_str("can't ask GitHub for the pull request with `gh`")
@@ -106,6 +115,7 @@ impl std::error::Error for Error {
             Repr::Fake(_, source) if !is_missing(source) => Some(source),
             Repr::Answer { source } => Some(source),
             Repr::Link
+            | Repr::Repository(_)
             | Repr::Fake(..)
             | Repr::Refused { .. }
             | Repr::Branch

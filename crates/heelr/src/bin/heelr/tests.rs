@@ -178,7 +178,7 @@ fn route_commands_take_text_that_starts_with_a_dash() {
 
 /// What takes a string that's an id, a name, a path, a link, or a commit, and no free text.
 const NO_TEXT: &str = "after ask base commit digest edit expand file finding id instances \
-    layout learnings listed name not_same on place playbook remove reviewer rows same_as seen \
+    layout learnings listed name not_same on place playbook pull remove reviewer rows same_as seen \
     space step submission url";
 
 /// Each argument under `command` that takes any string, by its id, with the words that lead to

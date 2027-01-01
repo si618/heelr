@@ -2,11 +2,11 @@
 
 What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) has the design, and [Review](review.md) has the engine that both a run and a pull request use. Built on 2026-12-24. A pull request needs no Heelr space, and no clone of yours. Until 2026-12-26, its review was in an open space that worked in a clone.
 
-`heelr pr review <url>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. Both take `--json`.
+`heelr pr review <number or link>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. Both take `--json`.
 
 ## Opening one
 
-1. **`heelr` reads the link itself.** It takes `https://github.com/<owner>/<repository>/pull/<number>`, with or without a page of the pull request after it, and refuses any other. Letter case makes no difference to which pull request it is.
+1. **`heelr` reads what you type itself,** as [Which pull request](#which-pull-request) says. Letter case makes no difference to which pull request it is.
 2. **`gh api` gives what git can't:** the title, the description, the author, the base, the head, whether it comes from a fork, and whether the repository is public. It's one GET request. `heelr` refuses a private repository before it writes anything.
 3. **Reavr's own clone holds the commits.** The first pull request of a repository makes it, and each later one uses it. When the command runs in a clone of yours, or a live terminal is in one, Reavr's [starts from it](#starting-from-a-clone-of-yours). Otherwise the first fetch downloads the whole history, and prints nothing while it runs.
 4. **Git fetches the change** into `refs/heelr/reavr/<key>/` in that clone.
@@ -17,6 +17,22 @@ Run it again after a push, or a force-push, and it opens a new round with a base
 If you delete the checkout or the clone, the next `heelr pr review` makes it again, and the review goes on with your comments. When the new clone lacks a commit of an earlier round, as it can after a force-push, a new review starts instead.
 
 Two commands at once for one repository take turns, and commands for different repositories don't wait for each other after GitHub has answered.
+
+### Which pull request
+
+Built on 2027-01-01. Until then, `heelr` took a link alone. `Link::read` in `crates/reavr/src/link.rs` is the one place that reads these forms, for the command and for the dialog, and ignores spaces around them.
+
+| Typed                                                          | Opens                                                 |
+| -------------------------------------------------------------- | ----------------------------------------------------- |
+| `271` or `#271`                                                | That number, in the repository you're in              |
+| `site#271`                                                     | `site`, of the same owner as the repository you're in |
+| `contoso/site#271`                                             | That repository, wherever you are                     |
+| `https://github.com/contoso/site/pull/271`, or a page under it | That repository, wherever you are                     |
+
+- **The repository you're in comes from git remotes:** those of the folder the command runs in, or of the shown space's folder for the dialog. `upstream` wins over `origin`, because a fork's pull requests are on the repository it was forked from. When neither is on GitHub, the other remotes count if they all name one GitHub repository. From 2027-01-01, `heelr` also reads `ssh.github.com` on port 443 as GitHub. A remote whose host is an alias in your SSH settings isn't read as GitHub, so `heelr` passes over it. For such a remote, check the repository the dialog names, or type `contoso/site#271`.
+- **With no repository, `271`, `#271`, and `site#271` are refused,** with what to type instead. That covers a folder outside a clone, no remote on GitHub, and other remotes that name several repositories.
+- **A remote's address is never printed,** because it can hold a password. `heelr` takes the owner and the name from it, and prints only those.
+- **`#271` starts a comment in some shells,** so quote it there, or type `271`. `-5` is refused as an option.
 
 ## Reading one
 
@@ -29,12 +45,18 @@ Run a `heelr review` command in the folder `heelr pr review` names, or give that
 
 ## In the app
 
-Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab-bars-heelr-button) opens a dialog with one box for the link. It runs `heelr pr review` on the machine the app runs on, then shows the review as a tab named `🔍 <owner>/<repository>#<number>`.
+Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab-bars-heelr-button) opens a dialog with one box for a number or a link. It runs `heelr pr review` on the machine the app runs on, then shows the review as a tab named `🔍 <owner>/<repository>#<number>`.
 
 - **You can close the dialog while it works.** The docked signal runs the command, because a dialog's own code ends as it closes. A notification then says the review is ready, and a click on it goes to the tab. One that fails says why in a notification too.
-- **A link that's still being read isn't read twice,** however it's written: `pullAsk` in `heelr-menu` compares the repository and the number.
-- **Text that holds no pull request's link is refused in the dialog,** which shares nothing of it with the other mods. For a link, it shares the part up to the number and drops the rest, and `heelr` still decides whether to take it.
-- **An error shows under the box,** and the link stays. When `heelr` reports the error, the words are its own. The mods word any other, such as text the dialog refuses, or a `heelr` that can't run.
+- **The line under the box names the repository a number opens in,** such as `271 or #271 opens it in contoso/site`. When there's none, it says that a number needs a space in a clone, and that a link works anywhere. Built on 2027-01-01.
+  - **The repository is the shown space's,** read once as the dialog opens and again as you press `Enter`, and never as you type. An empty folder is your home folder.
+  - **When the repository has changed by the time you press `Enter`,** a number opens nothing. The line names the new repository, and a message says to press `Enter` again to open it there. A link and `contoso/site#271` open as usual. `pullNamed` in `heelr-menu` compares the two.
+  - **A space on another machine has none,** because the review runs on this one. The `Reavr` space is in your home folder, so it has none either unless that's a clone.
+- **`heelr pr which` says which pull request the text names,** and asks GitHub nothing. It's hidden from `--help`, and prints JSON for the dialog alone. The dialog runs it on this machine with the text as an argument.
+- **A pull request that's still being read isn't read twice,** however it's written: `pullNamed` in `heelr-menu` compares the address `heelr` gives for it, in lower case.
+- **Text that `heelr` refuses stays in the dialog,** which shares nothing of it with the other mods. For a pull request, it shares the address `heelr` gives, and not what you typed.
+- **Closing the dialog before `heelr` has read the text opens nothing,** because the signal hasn't been asked yet.
+- **An error shows at the dialog's foot,** and the text stays. When `heelr` reports the error, the words are its own. The mods word any other, such as a `heelr` that can't run.
 - **It stops after 10 minutes,** the longest the app lets a program run. It then says to run `heelr pr review` in a terminal, which has no limit, and to open the link again.
 - **A pull request that's open already goes to its tab.** `heelr` runs first, so a push since then is there as a new round.
 

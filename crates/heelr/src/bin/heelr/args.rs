@@ -1152,11 +1152,23 @@ pub(crate) enum PrCommand {
     ///
     /// It needs a public repository. It downloads less when this folder or a terminal is in a clone
     Review {
-        /// The pull request's link, such as `https://github.com/<owner>/<repository>/pull/<number>`
-        url: String,
+        /// The pull request: `271` in this folder's repository, `<repository>#271` of the same owner, `<owner>/<repository>#271`, or its link
+        ///
+        /// This folder's repository is the one its git remote `upstream` names on GitHub, or else `origin`, or else the only one its other remotes name. `#271` works too, and some shells need it in quotes
+        #[arg(value_name = "NUMBER OR LINK")]
+        pull: String,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
+    },
+    /// Say which pull request some text names, as JSON for the app's dialog. It asks GitHub nothing
+    #[command(hide = true)]
+    Which {
+        /// What was typed, as `heelr pr review` takes it. Without it, only the repository is given
+        pull: Option<String>,
+        /// The folder whose repository a number is in. Without it, a number is refused
+        #[arg(long)]
+        folder: Option<PathBuf>,
     },
     /// List the pull requests you opened, the latest first
     List {

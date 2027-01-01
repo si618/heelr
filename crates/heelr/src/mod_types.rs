@@ -151,6 +151,8 @@ fn rendered() -> String {
         waiting::Waited,
         // `heelr pr review --json`
         pr::Opened,
+        // `heelr pr which`
+        pr::Which,
         // `heelr review comment --json`, `heelr review ask --json`, and
         // `heelr review send --json`
         comments::Commented,
