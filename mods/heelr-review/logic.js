@@ -1990,7 +1990,7 @@ const titleRows = (
   const sizes = columnsOf(title) ?? Array(title.length).fill(1);
   const wide = sizes.map((size, at) => {
     if (/[A-Zmw@%]/.test(title[at])) return 1.8;
-    return /[ fijlrt.,:;'!()|]/.test(title[at]) ? 0.7 : Math.max(size, 1.15);
+    return /[ fi.,jl:;rt'!()|]/.test(title[at]) ? 0.7 : Math.max(size, 1.15);
   });
   return wrap(title, width / LETTER, 20, wide);
 };

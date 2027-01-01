@@ -196,7 +196,7 @@ fn a_diff_opens_and_counts_the_commits_git_no_longer_has() {
 }
 
 #[test]
-fn list_stops_at_its_mosts_over_all_rounds_and_keeps_each_title() {
+fn list_stops_at_each_limit_over_all_rounds_and_keeps_each_title() {
     let (_state, _repo, fix, space) = of_run();
     let message = format!("title\n\n{}", "x".repeat(3_000));
     commit_file(&fix, "one.txt", "1\n");
