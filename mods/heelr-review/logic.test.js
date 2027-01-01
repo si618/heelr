@@ -6392,7 +6392,8 @@ test("commitRows says what a round without a plain list of commits is", () => {
     [brought([]), "no commit"],
     [
       brought([], { uncommitted: true }),
-      "no commit · holds work nobody had committed",
+      "no commit",
+      "It holds work nobody had committed",
     ],
     [
       brought(["a"], { rewritten: true }),

@@ -1442,12 +1442,12 @@ export default class HeelrReview extends View {
         .when(row.n === this.choosing, (el) => el.bg(t.selected))
         .hover((el) => el.bg(t.hover))
         .child(cell(row.name, 72).text_color(t.foreground))
-        .child(cell(row.open && `● ${row.open}`, 72).text_color(t.ansi3))
-        .child(div().flex_1().min_w(0).truncate().child(row.found))
-        .child(cell(row.became, 120))
         .child(cell(row.commits, 80))
+        .child(cell(row.open && `● ${row.open}`, 40).text_color(t.ansi3))
+        .child(div().flex_1().min_w(0).truncate().child(row.found))
+        .child(cell(row.became, 104))
         .child(cell(row.files, 64))
-        .child(cell(row.grew, 120));
+        .child(cell(row.grew, 96));
     return v_flex()
       .id("review-rounds")
       .relative()

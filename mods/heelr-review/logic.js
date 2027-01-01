@@ -1977,11 +1977,10 @@ export const COMMITS_SHOWN = 8;
 /** What a round brought. @param {RoundSummary["commits"]} commits */
 const broughtSays = (commits) => {
   if (!commits) return "Heelr kept no list of its commits";
-  const { count, rewritten, uncommitted } = commits;
+  const { count, rewritten } = commits;
   const name = rewritten ? "new commit" : "commit";
   const says = [count === 0 ? "no commit" : plural(count, name)];
   if (rewritten) says.unshift("the branch was rewritten");
-  if (uncommitted) says.push("holds work nobody had committed");
   return says.join(" · ");
 };
 
@@ -2011,6 +2010,12 @@ export function commitRows(diff, view) {
       };
     });
     const heading = `Round ${n} · ${broughtSays(commits)}`;
+    if (commits?.uncommitted)
+      of.unshift({
+        kind: "note",
+        key: `uncommitted|${n}`,
+        text: "It holds work nobody had committed",
+      });
     of.unshift({ kind: "round", key: `brought|${n}`, text: heading });
     const note = (/** @type {number} */ many, /** @type {string} */ says) => {
       const text = `${plural(many, "commit")} ${says}`;
