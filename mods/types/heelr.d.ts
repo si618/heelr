@@ -1577,6 +1577,16 @@ head: string,
  */
 fork: boolean, };
 
+export type Which = { schema: number, 
+/**
+ * The repository a number alone is in, as `owner/repository`.
+ */
+repository: string | null, 
+/**
+ * The page of the pull request that was typed, when one was.
+ */
+url: string | null, };
+
 export type Commented = { schema: number, 
 /**
  * `C1`, `C2`, and so on, counted across the review's rounds.

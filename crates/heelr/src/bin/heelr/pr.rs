@@ -12,13 +12,17 @@ use crate::support::render;
 pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> {
     match command {
         PrCommand::List { json } => Ok(render(&pr::list()?, json, pr::Listed::to_text)),
-        PrCommand::Review { url, json } => {
+        PrCommand::Review { pull, json } => {
             roles::check(hc, roles::Command::PrReview, None)?;
             // The folder only saves a download, so one that was removed is no reason to fail.
             let folder = env::current_dir().ok();
             let limited = HcCli::from_env().within(CLI_LIMIT);
-            let opened = pr::review(&limited, folder.as_deref(), &url, run::now())?;
+            let opened = pr::review(&limited, folder.as_deref(), &pull, run::now())?;
             Ok(render(&opened, json, pr::Opened::to_text))
+        }
+        PrCommand::Which { pull, folder } => {
+            let which = pr::which(folder.as_deref(), pull.as_deref())?;
+            Ok(render(&which, true, |_| String::new()))
         }
     }
 }

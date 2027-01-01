@@ -202,11 +202,15 @@ export default class HeelrMenu extends View {
       this.ask(cx, ["--commands", "--json"], parseCommands, HELP_MS);
     if (this.view === "space") openSpace(this, cx);
     if (this.view === "demo") openDemo(this, cx);
-    /** The link's box, and the key of the link it asked for. @type {InputState | null} */
+    /** The box for a pull request, and what it last asked for. @type {InputState | null} */
     this.link = null;
-    /** @type {string | null} */
+    /** @type {import("./logic.js").PullAsked} */
     this.pull = null;
-    if (this.view === "pull") openPull(this);
+    /** Where a number is read, and its repository. @type {string | null} */
+    this.pullFolder = null;
+    /** @type {string | null | undefined} */
+    this.repository = undefined;
+    if (this.view === "pull") openPull(this, cx);
     // The buttons on screen that a letter presses, from the last render.
     /** @type {{ label: string, act: ((cx: Context) => void) | null }[]} */
     this.lettered = [];
@@ -240,10 +244,10 @@ export default class HeelrMenu extends View {
    * fails and still prints its report.
    * @param {string[]} args
    * @param {number} timeout
+   * @param {string | null} [machine]
    * @returns {Promise<{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }>}
    */
-  async heelr(args, timeout) {
-    const machine = /** @type {string | null} */ (props()?.machine ?? null);
+  async heelr(args, timeout, machine = props()?.machine ?? null) {
     let failure = null;
     for (const program of CANDIDATES) {
       try {

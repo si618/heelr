@@ -210,6 +210,47 @@ fn a_drover_records_no_decision_in_a_pull_requests_review() {
     }
 }
 
+#[test]
+fn a_number_opens_what_its_link_does_in_a_clone_and_is_refused_outside_one() {
+    let (home, folder) = opened();
+    let clone = home.path().join("clone");
+    fs::create_dir(&clone).unwrap();
+    for args in [
+        &["init", "--quiet"][..],
+        &["remote", "add", "origin", "git@github.com:ada/site.git"],
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://ada:s3cret!@github.com/contoso/site",
+        ],
+    ] {
+        let output = command(home.path(), "git", &clone)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+    }
+
+    let by_number = json(home.path(), &clone, &["pr", "review", "1"]);
+    let refused = heelr(home.path(), home.path(), &["pr", "review", "1"]);
+    let option = heelr(home.path(), &clone, &["pr", "review", "-5"]);
+    let which = ["pr", "which", "--folder", clone.to_str().unwrap()];
+    let said = heelr(home.path(), home.path(), &which);
+
+    assert_eq!(by_number["folder"], folder.to_str().unwrap());
+    assert_eq!(by_number["new_round"], false);
+    let refused = String::from_utf8(refused.stderr).unwrap();
+    assert!(refused.contains("<owner>/<repository>#1"), "{refused}");
+    let option = String::from_utf8(option.stderr).unwrap();
+    assert!(option.contains("unexpected argument '-5'"), "{option}");
+    let said: Value = serde_json::from_slice(&said.stdout).unwrap();
+    assert_eq!(
+        said,
+        json!({"schema": 1, "repository": "contoso/site", "url": null})
+    );
+}
+
 /// On Linux alone, whose `/proc` gives a way into a folder that was removed. On Windows, a
 /// program's own folder can't be removed.
 #[cfg(target_os = "linux")]

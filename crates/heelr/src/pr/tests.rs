@@ -952,6 +952,56 @@ fn reavr_and_heelr_agree_on_which_characters_are_unseen() {
     assert_eq!(differ, []);
 }
 
+#[test]
+fn pick_takes_upstream_then_origin_then_the_only_other_one() {
+    let contoso = "https://github.com/contoso/site.git";
+    let (ada, own_case) = ("git@github.com:ada/site", "git@github.com:Contoso/Site");
+    let other = "https://ada:s3cret@example.com/site";
+    for (remotes, repository) in [
+        (
+            &[("origin", ada), ("upstream", contoso)][..],
+            Some("contoso/site"),
+        ),
+        (&[("fork", ada), ("origin", contoso)], Some("contoso/site")),
+        (&[("origin", ada), ("upstream", other)], Some("ada/site")),
+        (&[("a", contoso), ("b", own_case)], Some("contoso/site")),
+        (&[("a", contoso), ("b", ada)], None),
+        (&[("origin", other)], None),
+        (&[], None),
+    ] {
+        let named: Vec<_> = remotes
+            .iter()
+            .map(|(name, at)| (name.to_string(), at.to_string()))
+            .collect();
+
+        let picked = pick(&named);
+
+        assert_eq!(picked.as_deref(), repository, "{remotes:?}");
+    }
+}
+
+#[test]
+fn which_reads_a_number_in_the_clone_and_refuses_it_elsewhere() {
+    let site = Site::new();
+    let (clone, _) = site.engineers();
+    let gone = site.folder.path().join("gone");
+    let url = |folder: Option<&Path>, typed| which(folder, Some(typed)).map(|it| it.url);
+
+    let untyped = which(Some(&clone), None).unwrap();
+
+    assert_eq!(untyped.repository.as_deref(), Some("Contoso/site"));
+    assert_eq!(untyped.url, None);
+    let page = "https://github.com/Contoso/site/pull/271";
+    assert_eq!(url(Some(&clone), "#271").unwrap().as_deref(), Some(page));
+    for nowhere in [None, Some(gone.as_path()), Some(site.folder.path())] {
+        let refused = url(nowhere, "271").unwrap_err().to_string();
+        assert!(
+            refused.contains("<owner>/<repository>#271"),
+            "{nowhere:?}: {refused}"
+        );
+    }
+}
+
 /// Each Rust file under `folder`.
 fn sources(folder: &Path) -> Vec<PathBuf> {
     fs::read_dir(folder)
