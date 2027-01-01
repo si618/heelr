@@ -7185,14 +7185,24 @@ test("pushesLine says why a check failed once, and never over a push to show", (
 });
 
 test("pushesLine says what stopped a check that heelr kept nothing of", () => {
-  const failed = checkError({ code: 1, stderr: "can't write the state\n" });
+  const { asked } = /** @type {any} */ (pushes().pushes);
+  const result = { code: 1, stderr: "can't write the state\n" };
+  const failed = checkError(result, asked);
   const line = pushesLine(pushes(), failed);
   const kept = pushesLine(pushes({ why: "gh is signed out" }), failed);
 
   assert.ok(line?.text.endsWith(": can't write the state"), line?.text);
   assert.ok(kept?.text.endsWith(": gh is signed out"), kept?.text);
-  assert.equal(checkError({ code: 0, stderr: "a warning" }), null);
-  assert.equal(checkError(null), null);
+  assert.equal(checkError({ code: 0, stderr: "a warning" }, asked), null);
+  assert.equal(checkError(null, asked), null);
+});
+
+test("pushesLine drops a check's error once GitHub was asked again", () => {
+  const failed = checkError({ code: 1, stderr: "can't write the state" }, 500);
+  const merged = { over: "merged", next: null };
+
+  assert.ok(pushesLine(pushes({ ...merged, asked: 500 }), failed));
+  assert.equal(pushesLine(pushes({ ...merged, asked: 501 }), failed), null);
 });
 
 test("pushesLine says why the checks stopped, beside a push to show", () => {

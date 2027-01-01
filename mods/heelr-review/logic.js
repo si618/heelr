@@ -823,9 +823,10 @@ export const pushedArgs = (folder) => ["pr", "pushed", "--folder", folder];
  * Why a check ended with nothing kept of it, such as a state folder that can't be written, or
  * null. heelr itself keeps what GitHub said, and that it gave no answer in time.
  * @param {{ code: number | null, stderr: string } | null} result
+ * @param {number} at When the check ended.
  */
-export const checkError = (result) =>
-  result && result.code !== 0 ? result.stderr.trim() : null;
+export const checkError = (result, at) =>
+  result && result.code !== 0 ? { why: result.stderr.trim(), at } : null;
 
 /**
  * The arguments that fetch what was pushed, as opening the link again does.
@@ -837,12 +838,14 @@ export const fetchArgs = (url) => ["pr", "review", url];
  * What the line over the foot says of a push that isn't a round yet, or of a check that didn't
  * work, and whether there's a push to show. Null when there's nothing to say.
  * @param {Pick<ReviewDiff, "pushes">} diff
- * @param {string | null} [failed] What `checkError` gave for the last check.
+ * @param {{ why: string, at: number } | null} [failed] What `checkError` gave for the last
+ * check. It's out of date once GitHub was asked later, as opening the link again does.
  */
 export function pushesLine({ pushes }, failed = null) {
   if (!pushes) return null;
   const { new: pushed, next } = pushes;
-  const why = pushes.why ?? failed;
+  const stands = failed !== null && pushes.asked <= failed.at;
+  const why = pushes.why ?? (stands ? failed.why : null);
   const count = pushed?.commits ?? null;
   const says = [
     ...(!pushed

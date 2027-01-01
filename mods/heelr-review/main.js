@@ -440,8 +440,8 @@ export default class HeelrReview extends View {
     // Whether GitHub is being asked about a push, and whether one is being fetched.
     this.checking = false;
     this.fetching = false;
-    // Why the last check ended with nothing kept of it, or null.
-    /** @type {string | null} */
+    // Why the last check ended with nothing kept of it, and when, or null.
+    /** @type {ReturnType<typeof checkError>} */
     this.checkFailed = null;
     // The round to show. null is the latest.
     /** @type {number | null} */
@@ -827,8 +827,8 @@ export default class HeelrReview extends View {
       // couldn't keep is in `checkFailed` alone.
       const args = pushedArgs(folder);
       const { result } = await this.heelr(where, args, CHECK_MS);
-      const failed = checkError(result);
-      if (failed !== this.checkFailed) cx.notify();
+      const failed = checkError(result, Date.now());
+      if (failed?.why !== this.checkFailed?.why) cx.notify();
       this.checkFailed = failed;
       this.checking = false;
       this.refresh(cx, true);
