@@ -823,7 +823,8 @@ export default class HeelrReview extends View {
     if (!asksPushes(this.diff, Date.now())) return;
     this.checking = true;
     cx.spawn(async (cx) => {
-      // What it found, or why it failed, is in the next diff.
+      // The next diff has what it found, or why GitHub gave no answer. An error that heelr
+      // couldn't keep is in `checkFailed` alone.
       const args = pushedArgs(folder);
       const { result } = await this.heelr(where, args, CHECK_MS);
       const failed = checkError(result);

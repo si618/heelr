@@ -116,7 +116,7 @@ Reavr's state folder is `reavr/` beside Heelr's, or the one `REAVR_STATE` names.
 - **`repos/<key>/`:** one for each repository. `clone/` is the clone, `repo.json` names the repository, and `lock` is held by the one `heelr pr review` that works in the clone.
 - **`repos.lock`:** held while `heelr pr review` finds or makes a repository's folder.
 - **`prs/<key>/pr.json`:** what GitHub said when the pull request was last opened, with the folder.
-- **`prs/<key>/pushes.json`:** what GitHub said of its latest commit when it was last opened and last checked, when that was, when to check again, and why a check failed. `pushes.lock` is held while it's read and written.
+- **`prs/<key>/pushes.json`:** what GitHub said of its latest commit when it was last opened and last checked, when that was, when to check again, how many checks in a row failed, and why the last one did. `unanswered` is true while a check has no answer. A check that was stopped leaves it true and adds no reason, so Heelr works out `GitHub didn't answer in time` as it reads the file. `pushes.lock` is held while it's read and written.
 - **`prs/<key>/descriptions/<n>.md`:** the description of round `n`, as its author wrote it with each line end as `\n`. One over 65,536 characters, which is the most GitHub takes, is cut there and ends with `…`. A review opened before 2026-12-30 has none until you open its link again. `heelr review diff --json` gives the shown round's as `description`, and no other command prints it.
 - **`prs/<key>/reviews/`:** the rounds, the comments, and the viewed marks, in the files a space's `reviews/` has.
 - **`prs/<key>/<key>/`:** a worktree of the base branch, which gives the review its name. No file of the pull request is written outside git's own store.
