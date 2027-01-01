@@ -170,6 +170,47 @@ fn a_review_that_waited_while_its_repository_was_removed_starts_it_again() {
     assert!(!again.starts_with(&repository));
 }
 
+#[test]
+fn remove_takes_the_repository_that_an_earlier_removal_left() {
+    let site = Site::new();
+    let opened = site.open();
+    fs::remove_dir_all(kept(&opened).dir()).unwrap();
+
+    let asked = remove_in(&site.reavr(), &site.link, false).unwrap();
+    let before = site.clone().exists();
+    remove_in(&site.reavr(), &site.link, true).unwrap();
+    let again = remove_in(&site.reavr(), &site.link, true);
+
+    let text = asked.to_text();
+    assert!(
+        text.contains("what's left of contoso/site, which no"),
+        "{text}"
+    );
+    assert!(before);
+    assert_eq!(under(&site.reavr().join("repos")), Vec::<PathBuf>::new());
+    assert!(matches!(
+        error_of(&again),
+        Some(Error::PullNotOpened { .. })
+    ));
+}
+
+#[test]
+fn two_removals_at_once_leave_no_repository() {
+    let site = Site::new();
+    site.open();
+    let (_, lock) = lock_repository(&site.reavr(), "contoso/site").unwrap();
+
+    thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| remove_in(&site.reavr(), &site.link, true).unwrap());
+        }
+        thread::sleep(Duration::from_millis(100));
+        drop(lock);
+    });
+
+    assert_eq!(under(&site.reavr().join("repos")), Vec::<PathBuf>::new());
+}
+
 #[cfg(unix)]
 mod links {
     use std::os::unix::fs::{PermissionsExt as _, symlink};

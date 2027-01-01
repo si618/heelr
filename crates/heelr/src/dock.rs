@@ -680,12 +680,15 @@ mod tests {
     }
 
     /// `heelr dock` of a layout whose app keeps the size `kept` for the node `heelr`, from
-    /// when that node had 400 pixels in the file.
+    /// when that node had 400 pixels in the file, or wasn't in it if `layout` has none.
     fn docked_with_size(layout: &Value, kept: &str) -> Value {
         let home = home_with("mine", layout);
         let state = home.path().join("layouts").join(".state");
         fs::create_dir(&state).unwrap();
-        let file = r#"{"children":[{"id":"heelr","size":{"px":400.0}}]}"#;
+        let file = match find(layout, PANEL) {
+            Some(_) => r#"{"children":[{"id":"heelr","size":{"px":400.0}}]}"#,
+            None => r#"{"children":[]}"#,
+        };
         let kept = format!(r#"{{"nodes":{{"heelr":{{"size":{kept}}}}},"file":{file}}}"#);
         fs::write(state.join("mine.json"), kept).unwrap();
         dock(Some(home.path()), Some("mine")).unwrap();

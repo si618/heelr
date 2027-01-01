@@ -73,7 +73,7 @@ fn report_warns_about_a_shown_layout_without_heelr() {
     assert_eq!(layout.outcome, Outcome::Warn);
     assert_eq!(
         layout.summary,
-        "the layout mine on this machine has no Heelr panel or Heelr signal"
+        "the layout mine on this machine has no Heelr panel or Reavr panel or Heelr signal"
     );
     assert_eq!(layout.fix.as_deref(), Some("heelr dock"));
     assert!(report.ok);
@@ -82,9 +82,10 @@ fn report_warns_about_a_shown_layout_without_heelr() {
 #[test]
 fn report_names_the_one_block_a_layout_lacks() {
     let summary = |ids: &[&str]| {
-        let mut files = home_showing(Some("windows"), layout_with(ids, "heelr"));
-        files.push((Some("windows"), "mods/reavr/mod.json", "{}".to_string()));
-        let install = FakeInstall { files, ..healthy() };
+        let install = FakeInstall {
+            files: home_showing(Some("windows"), layout_with(ids, "heelr")),
+            ..healthy()
+        };
         check(&report(&install), "layout").summary.clone()
     };
 
@@ -103,6 +104,24 @@ fn report_names_the_one_block_a_layout_lacks() {
             "the layout mine on the machine windows has no Reavr panel",
         ]
     );
+}
+
+#[test]
+fn report_warns_about_a_reavr_panel_with_no_mod_to_draw_it() {
+    let mut install = healthy();
+    let is_mod = |path: &str| path.starts_with("mods/");
+    install.files.retain(|(_, path, _)| !is_mod(path));
+
+    let report = report(&install);
+
+    let layout = check(&report, "layout");
+    assert_eq!(
+        layout.summary,
+        "the layout mine on the machine windows has Reavr's panel, and the app home has no mod reavr"
+    );
+    let fix =
+        "heelr undock --layout mine and then heelr dock --layout mine, on the machine windows";
+    assert_eq!(layout.fix.as_deref(), Some(fix));
 }
 
 #[test]
@@ -239,7 +258,7 @@ fn report_names_every_app_home_whose_layout_has_a_fault() {
     let layout = check(&report, "layout");
     assert_eq!(
         layout.summary,
-        "the layout mine on this machine has no Heelr signal; the layout mine on the machine windows has no Heelr panel or Heelr signal"
+        "the layout mine on this machine has no Heelr signal; the layout mine on the machine windows has no Heelr panel or Reavr panel or Heelr signal"
     );
     assert_eq!(
         layout.fix.as_deref(),
@@ -264,7 +283,7 @@ fn report_leaves_out_of_a_warning_the_app_home_whose_layout_is_whole() {
 
     assert_eq!(
         check(&report, "layout").summary,
-        "the layout mine on the machine windows has no Heelr panel or Heelr signal"
+        "the layout mine on the machine windows has no Heelr panel or Reavr panel or Heelr signal"
     );
 }
 

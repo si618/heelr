@@ -2,9 +2,8 @@
 //! it. Each path it deletes is joined from Reavr's state folder and a key that's a folder
 //! there, and never read from a record. A pull request's `pr.json` goes last of its folder, so
 //! a removal that failed before then is still listed, and a second one finishes it. The
-//! repository's `repo.json` goes after that, so a review finds the lock until then. When it
-//! alone is left, nothing is listed, a second removal finds no pull request, and the next
-//! review of the repository uses it.
+//! repository's `repo.json` goes after that, so a review finds the lock until then. When the
+//! repository's folder is left with no pull request, a second removal takes that.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -12,7 +11,7 @@ use std::path::{Path, PathBuf};
 use reavr::Link;
 use serde::Serialize;
 
-use super::{Pull, Record, SCHEMA, SPACE_ID, here, lock_repository, root};
+use super::{Pull, Record, SCHEMA, SPACE_ID, find_repository, here, lock_repository, root};
 use crate::error::Error;
 use crate::findings::Entry;
 use crate::git::pull;
@@ -29,25 +28,32 @@ pub struct Removal {
     /// Whether the repository's clone goes, because no other pull request uses it.
     pub clone: bool,
     #[serde(flatten)]
-    pub pull: Pull,
+    pub gone: Gone,
+}
+
+/// What a removal is of.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Gone {
+    Pull(Pull),
+    /// The folder of a repository with no pull request, which a removal that failed left.
+    Left {
+        url: String,
+        repository: String,
+    },
 }
 
 impl Removal {
     /// The result as the engineer reads it in a terminal.
     pub fn to_text(&self) -> String {
-        let (line, url) = (self.pull.to_line(), &self.pull.url);
-        let comments = match self.comments {
-            0 => "the viewed marks, and you wrote no comments".to_string(),
-            1 => "your 1 comment, and the viewed marks".to_string(),
-            n => format!("your {n} comments, and the viewed marks"),
+        let (line, url, goes) = match &self.gone {
+            Gone::Pull(pull) => (pull.to_line(), &pull.url, self.goes(pull)),
+            Gone::Left { url, repository } => (
+                format!("{url} isn't open on this machine"),
+                url,
+                format!("  what's left of {repository}, which no pull request uses"),
+            ),
         };
-        let clone = if self.clone {
-            let repository = &self.pull.repository;
-            format!("\n  the clone of {repository}, which no other pull request uses")
-        } else {
-            String::new()
-        };
-        let goes = format!("  {comments}\n  Heelr's copy of the pull request{clone}");
         if self.removed {
             format!("{line}\nremoved:\n{goes}")
         } else {
@@ -55,6 +61,21 @@ impl Removal {
                 "{line}\nthis would delete, for good:\n{goes}\nnothing was removed: to remove it, run `heelr pr remove {url} --yes`"
             )
         }
+    }
+
+    fn goes(&self, pull: &Pull) -> String {
+        let comments = match self.comments {
+            0 => "the viewed marks, and you wrote no comments".to_string(),
+            1 => "your 1 comment, and the viewed marks".to_string(),
+            n => format!("your {n} comments, and the viewed marks"),
+        };
+        let clone = if self.clone {
+            let repository = &pull.repository;
+            format!("\n  the clone of {repository}, which no other pull request uses")
+        } else {
+            String::new()
+        };
+        format!("  {comments}\n  Heelr's copy of the pull request{clone}")
     }
 }
 
@@ -176,14 +197,22 @@ fn removal(reavr: &Path, link: &Link, removed: bool) -> anyhow::Result<Removal> 
         let key = folder.file_name().unwrap_or_default().to_string_lossy();
         written += comments(folder, &key)?;
     }
-    let (_, record) = ours.into_iter().next().ok_or_else(|| {
-        Error::PullNotOpened { url: link.url() }.advise("`heelr pr list` lists those that were")
-    })?;
+    let (url, repository) = (link.url(), link.repository());
+    let gone = match ours.into_iter().next() {
+        Some((_, record)) => Gone::Pull(record.pull),
+        None if !shared && find_repository(reavr, &repository)?.is_some() => {
+            Gone::Left { url, repository }
+        }
+        None => {
+            let advice = "`heelr pr list` lists those that were";
+            return Err(Error::PullNotOpened { url }.advise(advice));
+        }
+    };
     Ok(Removal {
         schema: SCHEMA,
         removed,
         comments: written,
         clone: !shared,
-        pull: record.pull,
+        gone,
     })
 }

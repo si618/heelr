@@ -353,11 +353,8 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
     let repos = reavr.join("repos");
     // Two commands at once would each make a folder for the same repository.
     let _lock = state::lock_file(&reavr.join("repos.lock"))?;
-    for folder in folders(&repos)? {
-        let kept = state::read_record::<Repository>(&folder.join("repo.json"))?;
-        if kept.is_some_and(|kept| kept.repository.eq_ignore_ascii_case(repository)) {
-            return Ok(folder);
-        }
+    if let Some(folder) = find_repository(reavr, repository)? {
+        return Ok(folder);
     }
     let folder = repos.join(new_key("repo"));
     let kept = Repository {
@@ -366,6 +363,16 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
     let text = serde_json::to_string(&kept).expect("a repository should serialise as JSON");
     state::write_whole(&folder.join("repo.json"), &text)?;
     Ok(folder)
+}
+
+fn find_repository(reavr: &Path, repository: &str) -> anyhow::Result<Option<PathBuf>> {
+    for folder in folders(&reavr.join("repos"))? {
+        let kept = state::read_record::<Repository>(&folder.join("repo.json"))?;
+        if kept.is_some_and(|kept| kept.repository.eq_ignore_ascii_case(repository)) {
+            return Ok(Some(folder));
+        }
+    }
+    Ok(None)
 }
 
 /// The folder of `repository` with its lock, which one command at a time holds to work in the

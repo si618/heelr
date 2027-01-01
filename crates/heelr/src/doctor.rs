@@ -646,6 +646,8 @@ struct Shown {
     name: Option<String>,
     /// `None` when the layout's file wasn't read, or isn't JSON.
     held: Option<Held>,
+    /// Whether the app home has the mod that draws Reavr's panel.
+    reavr_mod: bool,
 }
 
 /// Reads the layout the app home on `machine` shows, or on this machine for `None`.
@@ -654,20 +656,17 @@ fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
         return Shown {
             name: None,
             held: None,
+            reavr_mod: false,
         };
     };
     let name = dock::shown_name(Some(&shared));
     let held = dock::layout_path(&name)
         .and_then(|path| install.app_file(&path, machine))
-        .and_then(|text| dock::held(&text))
-        .map(|held| Held {
-            // `heelr dock` leaves Reavr's panel out of an app home without its mod.
-            reavr: held.reavr || install.app_file("mods/reavr/mod.json", machine).is_none(),
-            ..held
-        });
+        .and_then(|text| dock::held(&text));
     Shown {
         name: Some(name),
         held,
+        reavr_mod: install.app_file("mods/reavr/mod.json", machine).is_some(),
     }
 }
 
@@ -696,7 +695,12 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
     };
     let mut faults: Vec<(String, String)> = Vec::new();
     let mut whole = Vec::new();
-    for (machine, Shown { name, held }) in homes {
+    for (machine, shown) in homes {
+        let Shown {
+            name,
+            held,
+            reavr_mod,
+        } = shown;
         let Some(name) = name else {
             faults.push((
                 format!(
@@ -717,11 +721,21 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
                     dock_on(*machine)
                 ),
             )),
-            Some(Held { panel: true, reavr: true, signal: true, .. }) => whole.push(layout),
+            // The app shows `main` in place of a layout that names a mod it doesn't have.
+            Some(held) if held.reavr && !reavr_mod => faults.push((
+                format!("{layout} has Reavr's panel, and the app home has no mod reavr"),
+                format!(
+                    "heelr undock --layout {name} and then heelr dock --layout {name}, on {}",
+                    place(*machine)
+                ),
+            )),
+            Some(held) if held.panel && held.signal && held.reavr == *reavr_mod => {
+                whole.push(layout);
+            }
             Some(held) => {
                 let blocks = [
                     (held.panel, "Heelr panel"),
-                    (held.reavr, "Reavr panel"),
+                    (held.reavr || !reavr_mod, "Reavr panel"),
                     (held.signal, "Heelr signal"),
                 ];
                 let missing: Vec<&str> = blocks.iter().filter(|it| !it.0).map(|it| it.1).collect();

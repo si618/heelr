@@ -165,6 +165,7 @@ fn home_showing(
     vec![
         (machine, "shared.json", r#"{"layout": "mine"}"#.to_string()),
         (machine, "layouts/mine.json", layout),
+        (machine, "mods/reavr/mod.json", "{}".to_string()),
     ]
 }
 
