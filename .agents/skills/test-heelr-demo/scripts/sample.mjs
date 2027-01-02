@@ -31,6 +31,7 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
                              change what the stand-in says of number 1: push a commit to it,
                              or replace its latest one, end it, hide its repository, or have
                              each answer fail, or work again. The sample checks every 5 s
+  every <seconds>            check both of them that often instead, from the next check on
   checks none|running|fails|rerun|many|more|unread
                              change what it says of the checks of number 1's latest commit:
                              one that fails, one that was cancelled and then passed, 30 of
@@ -559,6 +560,11 @@ const commands = {
     } else stopWith(USAGE);
     fs.writeFileSync(kept, JSON.stringify(answer));
     fs.writeFileSync(answered, JSON.stringify(answer));
+  },
+
+  async every(sample) {
+    const wait = `${whole("every", rest[0]) * 1000}`;
+    fs.writeFileSync(join(sample.env.REAVR_FAKE, "wait"), wait);
   },
 
   async checks(sample) {
