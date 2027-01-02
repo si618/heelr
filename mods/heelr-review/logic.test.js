@@ -200,6 +200,7 @@ import {
   footText,
   asksPushes,
   canRefresh,
+  isFetching,
   spins,
   checkedSays,
   checkRows,
@@ -7359,10 +7360,24 @@ test("checkRows says why it lists none, and that there are more than heelr reads
 
 test("canRefresh is false while GitHub is asked of this review, and while a push is fetched", () => {
   const refreshing = new Map([["one", false]]);
+  const fetching = new Map([["two", null]]);
+  const can = (/** @type {string} */ review) =>
+    canRefresh({ refreshing, fetching }, review);
 
-  assert.equal(canRefresh({ refreshing }, "one"), false);
-  assert.equal(canRefresh({ refreshing }, "two"), true);
-  assert.equal(canRefresh({ refreshing, fetching: true }, "two"), false);
+  assert.equal(can("one"), false);
+  assert.equal(can("two"), false);
+  assert.equal(can("three"), true);
+});
+
+test("isFetching is true of its own review alone, and until the fetch has ended", () => {
+  const fetching = new Map([
+    ["one", null],
+    ["two", "GitHub gave no pull request"],
+  ]);
+
+  assert.equal(isFetching(fetching, "one"), true);
+  assert.equal(isFetching(fetching, "two"), false);
+  assert.equal(isFetching(fetching, "three"), false);
 });
 
 test("checkedSays gives the time of the last checks, or that it couldn't check, and why", () => {

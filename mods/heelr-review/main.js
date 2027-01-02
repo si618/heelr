@@ -165,6 +165,7 @@ import {
   checksSays,
   REFRESHING_MS,
   canRefresh,
+  isFetching,
   checkError,
   FETCH_MS,
   fetchArgs,
@@ -461,9 +462,12 @@ export default class HeelrReview extends View {
     // How many times this copy has asked for the diff. Only the latest answer is drawn.
     /** @type {number} */
     this.calls = 0;
-    // Whether GitHub is being asked about a push, and whether one is being fetched.
+    // Whether GitHub is being asked about a push.
     this.checking = false;
-    this.fetching = false;
+    // Each review whose push is being fetched, as `marked` names it, with null, or with what a
+    // fetch that ended while another review showed has to say.
+    /** @type {Map<string | null, string | null>} */
+    this.fetching = new Map();
     // Each review you asked GitHub about yourself, until the page has the answer, as `marked`
     // names it, with whether the line at the foot showed as you pressed.
     /** @type {Map<string | null, boolean>} */
@@ -981,8 +985,9 @@ export default class HeelrReview extends View {
    */
   fetchPush(url, cx) {
     const where = target(props(), spaces());
-    if (!where || this.fetching) return;
-    this.fetching = true;
+    const review = JSON.stringify(where);
+    if (!where || isFetching(this.fetching, review)) return;
+    this.fetching.set(review, null);
     this.notice = null;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -991,15 +996,18 @@ export default class HeelrReview extends View {
         fetchArgs(url),
         FETCH_MS,
       );
-      this.fetching = false;
-      if (result?.code !== 0)
-        this.notice = result
-          ? result.stderr.trim()
-          : `couldn't run heelr: ${failure?.message ?? failure}`;
-      else this.notice = startedAnew(result.stdout, where.folder, url);
+      this.fetching.delete(review);
+      const says =
+        result?.code === 0
+          ? startedAnew(result.stdout, where.folder, url)
+          : result
+            ? result.stderr.trim()
+            : `couldn't run heelr: ${failure?.message ?? failure}`;
       // The tab might show another review by now.
-      if (!this.notice && JSON.stringify(where) === this.marked)
-        this.round = null;
+      if (review === this.marked) {
+        this.notice = says;
+        if (!says) this.round = null;
+      } else if (says) this.fetching.set(review, says);
       this.refresh(cx, true);
       cx.notify();
     });
@@ -1013,6 +1021,7 @@ export default class HeelrReview extends View {
    * @param {Theme} t
    */
   pushesRow({ text, shows }, url, t) {
+    const fetching = isFetching(this.fetching, this.marked);
     return h_flex()
       .id("review-pushes")
       .flex_none()
@@ -1032,8 +1041,8 @@ export default class HeelrReview extends View {
           .tooltip(text)
           .child(text),
       )
-      .when(shows && this.fetching, (el) => el.child(spinner(t)))
-      .when(shows && !this.fetching, (el) =>
+      .when(shows && fetching, (el) => el.child(spinner(t)))
+      .when(shows && !fetching, (el) =>
         el.child(
           this.push(SHOW_PUSH, t, (_event, cx) => this.fetchPush(url, cx)),
         ),
@@ -1136,6 +1145,9 @@ export default class HeelrReview extends View {
           if (this.holds()) this.keys = NO_KEYS;
           this.closeOpen();
         }
+        // What the last action did, or a fetch that ended unseen, is of its own review.
+        this.notice = this.fetching.get(review) ?? null;
+        if (this.notice) this.fetching.delete(review);
       }
     } else if (this.loading && !again) return;
     this.loading = true;

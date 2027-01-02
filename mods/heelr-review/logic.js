@@ -817,13 +817,21 @@ export function asksPushes(diff, now) {
 export const REFRESHING_MS = 600;
 
 /**
- * Whether `Refresh` can ask GitHub about `review`. Fetching a push asks it too, so a press then
+ * Whether `Refresh` can ask GitHub about `review`. Fetching a push to it asks too, so a press then
  * would do nothing.
- * @param {{ refreshing: Map<string | null, boolean>, fetching?: boolean }} pane
+ * @param {{ refreshing: Map<string | null, boolean>, fetching: Map<string | null, string | null> }} pane
  * @param {string | null} review
  */
 export const canRefresh = ({ refreshing, fetching }, review) =>
-  !refreshing.has(review) && !fetching;
+  !refreshing.has(review) && !isFetching(fetching, review);
+
+/**
+ * Whether a push to `review` is being fetched. One that ended while another review showed leaves
+ * what it came to, until its own review shows again.
+ * @param {Map<string | null, string | null>} fetching
+ * @param {string | null} review
+ */
+export const isFetching = (fetching, review) => fetching.get(review) === null;
 
 /**
  * The arguments that ask GitHub about the pull request whose checkout is `folder`, when it's due
