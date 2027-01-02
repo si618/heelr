@@ -7261,6 +7261,8 @@ test("pushesLine says why the checks stopped, beside a push to show", () => {
     pushesLine(pushes({ why, next: null, new: pushed })).text,
     `2 new commits · ${stopped}`,
   );
+  const over = pushesLine(pushes({ why, next: null, over: "merged" }));
+  assert.equal(over?.text, `Can't ask GitHub: ${why}`);
 });
 
 test("pushesLine says nothing with no news, and nothing for a run", () => {
@@ -7355,7 +7357,7 @@ test("checkRows says why it lists none, and that there are more than heelr reads
 });
 
 test("canRefresh is false while GitHub is asked of this review, and while a push is fetched", () => {
-  const refreshing = new Set(["one"]);
+  const refreshing = new Map([["one", false]]);
 
   assert.equal(canRefresh({ refreshing }, "one"), false);
   assert.equal(canRefresh({ refreshing }, "two"), true);
@@ -7392,12 +7394,16 @@ test("pushesLine says the checks can't be read, beside a push and under no other
   assert.equal(under?.text.includes(says), false);
 });
 
-test("pushesLine doesn't say that a failed refresh is why a merged one isn't checked", () => {
-  const over = { over: "merged", next: null, why: "gh is signed out" };
+test("pushesLine says it's checking in place of a failure while you refresh", () => {
+  const says = (/** @type {object} */ some, had = true) =>
+    pushesLine(pushes({ checks_why: "a", ...some }), null, null, had)?.text;
+  const pushed = { commits: 2, forced: false };
 
-  const line = pushesLine(pushes(over));
-
-  assert.equal(line?.text, "Can't ask GitHub: gh is signed out");
+  assert.equal(says({}), "Checking");
+  assert.equal(says({}, false), undefined);
+  assert.equal(says({ checks_why: null }), "Checking");
+  assert.equal(says({ new: pushed }), "2 new commits");
+  assert.equal(says({ new: pushed, why: "b", next: null }), "2 new commits");
 });
 
 test("pushedArgs asks at once only when told to", () => {

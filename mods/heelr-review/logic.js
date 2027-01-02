@@ -819,7 +819,7 @@ export const REFRESHING_MS = 600;
 /**
  * Whether `Refresh` can ask GitHub about `review`. Fetching a push asks it too, so a press then
  * would do nothing.
- * @param {{ refreshing: Set<string | null>, fetching?: boolean }} pane
+ * @param {{ refreshing: Map<string | null, boolean>, fetching?: boolean }} pane
  * @param {string | null} review
  */
 export const canRefresh = ({ refreshing, fetching }, review) =>
@@ -981,11 +981,21 @@ export function startedAnew(stdout, folder, url) {
  * @param {Pick<ReviewDiff, "pushes">} diff
  * @param {ReturnType<typeof checkError>} [failed]
  * @param {string | null} [review]
+ * @param {boolean} [had] While you refresh this review, whether the line showed as you pressed.
+ * A failure then says `Checking`, or nothing where there was no line, so the page doesn't jump.
  */
-export function pushesLine({ pushes }, failed = null, review = null) {
+export function pushesLine(
+  { pushes },
+  failed = null,
+  review = null,
+  had = undefined,
+) {
   if (!pushes) return null;
-  const { new: pushed, next, over, checks_why: unread } = pushes;
-  const { pull: why } = whyFailed(pushes, failed, review);
+  const { new: pushed, next, over } = pushes;
+  const asking = had !== undefined;
+  if (asking && !pushed) return had ? { text: "Checking", shows: false } : null;
+  const why = asking ? null : whyFailed(pushes, failed, review).pull;
+  const unread = asking ? null : pushes.checks_why;
   const count = pushed?.commits ?? null;
   const says = [
     ...(!pushed

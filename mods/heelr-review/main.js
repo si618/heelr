@@ -463,9 +463,10 @@ export default class HeelrReview extends View {
     // Whether GitHub is being asked about a push, and whether one is being fetched.
     this.checking = false;
     this.fetching = false;
-    // Each review you asked GitHub about yourself, until it answers, as `marked` names it.
-    /** @type {Set<string | null>} */
-    this.refreshing = new Set();
+    // Each review you asked GitHub about yourself, until the page has the answer, as `marked`
+    // names it, with whether the line at the foot showed as you pressed.
+    /** @type {Map<string | null, boolean>} */
+    this.refreshing = new Map();
     // Whether the overview lists each check.
     /** @type {boolean} */
     this.allChecks = false;
@@ -883,16 +884,25 @@ export default class HeelrReview extends View {
     const review = JSON.stringify(where);
     if (!where?.folder || !canRefresh(this, review)) return;
     const args = pushedArgs(where.folder, true);
-    this.refreshing.add(review);
+    this.refreshing.set(review, this.pushesSay() !== null);
     cx.notify();
     cx.spawn(async (cx) => {
       const least = cx.sleep(REFRESHING_MS);
       // It takes the answer of a check that's running, and asks by itself when there's none.
       await this.askGitHub(where, args, 2 * CHECK_MS, cx);
       await least;
+      // Without the new diff, the page would show the old failure again for a moment.
+      while (this.loading) await cx.sleep(50);
       this.refreshing.delete(review);
       cx.notify();
     });
+  }
+
+  /** What the line at the foot says of the diff shown, or null. */
+  pushesSay() {
+    const had = this.refreshing.get(this.marked);
+    const { diff, checkFailed, marked } = this;
+    return diff && pushesLine(diff, checkFailed, marked, had);
   }
 
   /**
@@ -4499,7 +4509,7 @@ export default class HeelrReview extends View {
       .child(stands.line);
     // A comment box at the foot stays put when the line is over it, in its column. Otherwise the
     // line is as wide as the pane, because a narrow pane has no room beside the list.
-    const pushes = pushesLine(diff, this.checkFailed, this.marked);
+    const pushes = this.pushesSay();
     const news = pushes && pull ? [this.pushesRow(pushes, pull.url, t)] : [];
     const docked = mode !== null && typed < 0;
     // heelr writes the address from the link's parts, so no text of a stranger's is in it.
