@@ -75,8 +75,8 @@ impl Site {
     /// Where GitHub's answer for the checks of the pull request's commit is.
     fn checks_file(&self) -> PathBuf {
         let head = git::commit(&self.bare(), "refs/pull/1/head").unwrap();
-        let answers = self.folder.path().join("contoso/site/checks");
-        answers.join(format!("{}.json", head.unwrap()))
+        let site = self.folder.path().join("contoso").join("site");
+        site.join("checks").join(format!("{}.json", head.unwrap()))
     }
 
     /// Writes GitHub's answer for the checks of the pull request's commit: one for each

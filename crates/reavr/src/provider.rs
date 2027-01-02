@@ -367,6 +367,8 @@ fn read(link: &Link, answer: &[u8]) -> Result<PullRequest, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use serde_json::{Value, json};
 
     use super::*;
@@ -612,7 +614,7 @@ mod tests {
     fn checks_says_when_the_stand_ins_answer_cant_be_read_and_gives_none_without_one() {
         let folder = tempfile::tempdir().unwrap();
         let fake = Provider::Fake(folder.path().into());
-        let kept = folder.path().join("contoso/site/checks");
+        let kept = folder.path().join("contoso").join("site").join("checks");
         fs::create_dir_all(&kept).unwrap();
         fs::write(kept.join("b.json"), "{").unwrap();
 
@@ -625,27 +627,47 @@ mod tests {
         assert_eq!(unread.to_string(), "can't read GitHub's answer");
     }
 
-    #[cfg(unix)]
+    /// This test program, to run the helper `name` of this module alone.
+    fn helper(name: &str) -> Command {
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--ignored", "--exact", &format!("{module}::{name}")]);
+        command
+    }
+
+    /// Not a test of its own: another test starts this as a child that outlasts it.
+    #[test]
+    #[ignore = "a helper that only sleeps"]
+    fn sleeps_as_the_child_of_another_test() {
+        thread::sleep(Duration::from_secs(20));
+    }
+
+    /// Not a test of its own: a program that fills both pipes, then fails.
+    #[test]
+    #[ignore = "a helper that prints a lot and ends with an exit code"]
+    fn prints_a_lot_as_the_child_of_another_test() {
+        let long = vec![b'a'; 300_000];
+        io::stderr().write_all(&long).unwrap();
+        io::stdout().write_all(&long).unwrap();
+        std::process::exit(3);
+    }
+
     #[test]
     fn output_within_ends_a_program_that_is_late_and_reads_one_that_prints_a_lot() {
-        let sh = |script: &str, limit| {
-            let mut command = Command::new("sh");
-            output_within(command.args(["-c", script]), limit).unwrap()
-        };
         let started = Instant::now();
-
-        let late = sh("exec sleep 20", Duration::from_millis(50));
+        let mut sleeper = helper("sleeps_as_the_child_of_another_test");
+        let late = output_within(&mut sleeper, Duration::from_millis(50)).unwrap();
         let took = started.elapsed();
-        let long = "head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero; exit 3";
-        let printed = sh(long, Duration::from_secs(20)).unwrap();
+
+        let mut printer = helper("prints_a_lot_as_the_child_of_another_test");
+        let printed = output_within(&mut printer, Duration::from_secs(20)).unwrap();
 
         assert!(late.is_none());
         assert!(took < Duration::from_secs(10), "{took:?}");
-        let sizes = (printed.stdout.len(), printed.stderr.len());
-        assert_eq!(
-            (sizes, printed.status.code()),
-            ((300_000, 300_000), Some(3))
-        );
+        let printed = printed.unwrap();
+        // The test program prints lines of its own first.
+        let whole = [printed.stdout, printed.stderr].map(|it| it.len() >= 300_000);
+        assert_eq!((whole, printed.status.code()), ([true, true], Some(3)));
     }
 
     #[test]
