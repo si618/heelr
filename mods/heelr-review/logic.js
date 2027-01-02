@@ -817,11 +817,13 @@ export function asksPushes(diff, now) {
 export const REFRESHING_MS = 600;
 
 /**
- * Whether `Refresh` can ask GitHub. Fetching a push asks it too, so a press then would do nothing.
- * @param {{ refreshing?: boolean, fetching?: boolean }} pane
+ * Whether `Refresh` can ask GitHub about `review`. Fetching a push asks it too, so a press then
+ * would do nothing.
+ * @param {{ refreshing: Set<string | null>, fetching?: boolean }} pane
+ * @param {string | null} review
  */
-export const canRefresh = ({ refreshing, fetching }) =>
-  !refreshing && !fetching;
+export const canRefresh = ({ refreshing, fetching }, review) =>
+  !refreshing.has(review) && !fetching;
 
 /**
  * The arguments that ask GitHub about the pull request whose checkout is `folder`, when it's due

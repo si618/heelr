@@ -7354,10 +7354,12 @@ test("checkRows says why it lists none, and that there are more than heelr reads
   assert.deepEqual(checkRows(diff([changed]), false), []);
 });
 
-test("canRefresh is false while GitHub is asked, and while a push is fetched", () => {
-  assert.equal(canRefresh({}), true);
-  assert.equal(canRefresh({ refreshing: true }), false);
-  assert.equal(canRefresh({ fetching: true }), false);
+test("canRefresh is false while GitHub is asked of this review, and while a push is fetched", () => {
+  const refreshing = new Set(["one"]);
+
+  assert.equal(canRefresh({ refreshing }, "one"), false);
+  assert.equal(canRefresh({ refreshing }, "two"), true);
+  assert.equal(canRefresh({ refreshing, fetching: true }, "two"), false);
 });
 
 test("checkedSays gives the time of the last answer, and says when a later check had none", () => {

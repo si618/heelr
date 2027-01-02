@@ -463,9 +463,10 @@ export default class HeelrReview extends View {
     // Whether GitHub is being asked about a push, and whether one is being fetched.
     this.checking = false;
     this.fetching = false;
-    // Whether you asked GitHub yourself, and whether the overview lists each check.
-    /** @type {boolean} */
-    this.refreshing = false;
+    // Each review you asked GitHub about yourself, until it answers, as `marked` names it.
+    /** @type {Set<string | null>} */
+    this.refreshing = new Set();
+    // Whether the overview lists each check.
     /** @type {boolean} */
     this.allChecks = false;
     // Why the last check ended with nothing kept of it, when, and for which review, or null.
@@ -847,7 +848,7 @@ export default class HeelrReview extends View {
   checkPushes(cx) {
     const where = target(props(), spaces());
     const { folder } = where ?? {};
-    const busy = this.checking || this.fetching || this.refreshing;
+    const busy = this.checking || !canRefresh(this, JSON.stringify(where));
     if (!where || !folder || busy) return;
     if (!asksPushes(this.diff, Date.now())) return;
     this.checking = true;
@@ -879,16 +880,17 @@ export default class HeelrReview extends View {
    */
   askNow(cx) {
     const where = target(props(), spaces());
-    if (!where?.folder || !canRefresh(this)) return;
+    const review = JSON.stringify(where);
+    if (!where?.folder || !canRefresh(this, review)) return;
     const args = pushedArgs(where.folder, true);
-    this.refreshing = true;
+    this.refreshing.add(review);
     cx.notify();
     cx.spawn(async (cx) => {
       const least = cx.sleep(REFRESHING_MS);
       // It takes the answer of a check that's running, and asks by itself when there's none.
       await this.askGitHub(where, args, 2 * CHECK_MS, cx);
       await least;
-      this.refreshing = false;
+      this.refreshing.delete(review);
       cx.notify();
     });
   }
@@ -901,7 +903,8 @@ export default class HeelrReview extends View {
    */
   checksControl(diff, t) {
     const says = checksSays(diff);
-    const can = canRefresh(this);
+    const can = canRefresh(this, this.marked);
+    const asking = this.refreshing.has(this.marked);
     const ask = (/** @type {unknown} */ _, /** @type {Context} */ cx) =>
       this.askNow(cx);
     return (
@@ -944,8 +947,8 @@ export default class HeelrReview extends View {
             .flex_none()
             .gap(6)
             .justify_end()
-            .children(this.refreshing ? [spinner(t)] : [])
-            .child(checkedSays(diff, this.refreshing)),
+            .children(asking ? [spinner(t)] : [])
+            .child(checkedSays(diff, asking)),
         )
         .child(this.push("Refresh", t, can ? ask : null).opacity(can ? 1 : 0.5))
     );
