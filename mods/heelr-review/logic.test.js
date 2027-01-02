@@ -200,6 +200,9 @@ import {
   footText,
   asksPushes,
   canRefresh,
+  openPlace,
+  isFetching,
+  spins,
   checkedSays,
   checkRows,
   checksSays,
@@ -7324,11 +7327,35 @@ test("checksSays says when it read a part, and nothing of another round's commit
   assert.equal(checksSays(earlier(checked(["passed"]))), null);
 });
 
+/** The rows of the list of checks, with the ones in `open` open, for text 400 pixels wide. */
+const rowsOf = (
+  /** @type {any} */ of,
+  all = false,
+  /** @type {string[]} */ open = [],
+) =>
+  checkRows(of, {
+    all,
+    open: Object.fromEntries(open.map((key) => [key, true])),
+    width: 400,
+  });
+/** A diff with these checks, each of which changes one that failed. */
+const checksOf = (/** @type {object[]} */ ...some) => {
+  const of = checked(some.map(() => "failed"));
+  const { list } = /** @type {any} */ (of).pushes.checks;
+  some.forEach((it, at) => Object.assign(list[at], it));
+  return of;
+};
+/** What the one check of `some` shows once it's opened. */
+const opened = (/** @type {object} */ some) => {
+  const of = checksOf(some);
+  return rowsOf(of, false, [rowsOf(of)[0].key])[1]?.part;
+};
+
 test("checkRows lists what failed or runs, and folds the rest under its counts", () => {
   const states = ["failed", "running", ...many("passed", 27), "skipped"];
 
-  const rows = checkRows(checked(states), false);
-  const all = checkRows(checked(states), true);
+  const rows = rowsOf(checked(states), false);
+  const all = rowsOf(checked(states), true);
 
   const folded = "Show 28 checks: 27 passed, 1 skipped";
   assert.deepEqual(texts(rows), ["check 0", "check 1", folded]);
@@ -7338,30 +7365,44 @@ test("checkRows lists what failed or runs, and folds the rest under its counts",
 });
 
 test("checkRows lists a few of many failures, and counts the others", () => {
-  const rows = checkRows(checked([...many("failed", 30), "unknown"]), false);
+  const rows = rowsOf(checked([...many("failed", 30), "unknown"]), false);
 
   assert.equal(rows.length, CHECKS_SHOWN + 1);
   assert.equal(rows.at(-1)?.text, "Show 23 checks: 22 failed, 1 unknown");
-  assert.equal(checkRows(checked(["failed"]), false).length, 1);
+  assert.equal(rowsOf(checked(["failed"]), false).length, 1);
 });
 
 test("checkRows says why it lists none, and that there are more than heelr reads", () => {
-  const only = (/** @type {any} */ of) => texts(checkRows(of, false)).at(-1);
+  const only = (/** @type {any} */ of) => texts(rowsOf(of, false)).at(-1);
 
   assert.equal(only(checked([])), "This commit has none");
   assert.equal(only(pushes()), "Heelr hasn't read them yet");
   assert.equal(only(pushes({ checks_why: "no" })), "Heelr couldn't read them");
   assert.match(only(checked(["failed"], true)) ?? "", /more than the 100/);
-  assert.deepEqual(checkRows(earlier(checked(["failed"])), false), []);
-  assert.deepEqual(checkRows(diff([changed]), false), []);
+  assert.deepEqual(rowsOf(earlier(checked(["failed"])), false), []);
+  assert.deepEqual(rowsOf(diff([changed]), false), []);
 });
 
 test("canRefresh is false while GitHub is asked of this review, and while a push is fetched", () => {
   const refreshing = new Map([["one", false]]);
+  const fetching = new Map([["two", null]]);
+  const can = (/** @type {string} */ review) =>
+    canRefresh({ refreshing, fetching }, review);
 
-  assert.equal(canRefresh({ refreshing }, "one"), false);
-  assert.equal(canRefresh({ refreshing }, "two"), true);
-  assert.equal(canRefresh({ refreshing, fetching: true }, "two"), false);
+  assert.equal(can("one"), false);
+  assert.equal(can("two"), false);
+  assert.equal(can("three"), true);
+});
+
+test("isFetching is true of its own review alone, and until the fetch has ended", () => {
+  const fetching = new Map([
+    ["one", null],
+    ["two", "GitHub gave no pull request"],
+  ]);
+
+  assert.equal(isFetching(fetching, "one"), true);
+  assert.equal(isFetching(fetching, "two"), false);
+  assert.equal(isFetching(fetching, "three"), false);
 });
 
 test("checkedSays gives the time of the last checks, or that it couldn't check, and why", () => {
@@ -7411,4 +7452,134 @@ test("pushedArgs asks at once only when told to", () => {
 
   assert.deepEqual(pushedArgs("/pr"), due);
   assert.deepEqual(pushedArgs("/pr", true), [...due, "--now"]);
+});
+
+test("spins is true for a thread the worker has, and only while the worker works", () => {
+  const fix = thread("F1", { group: "waiting" });
+  const ask = thread("F2", { group: "waiting", asking: true });
+  const fixing = { fixing: true, answering: false };
+  const answering = { fixing: false, answering: true };
+
+  assert.deepEqual([spins(fix, fixing), spins(ask, fixing)], [true, false]);
+  assert.deepEqual(
+    [spins(fix, answering), spins(ask, answering)],
+    [false, true],
+  );
+  assert.equal(spins(fix, undefined), true);
+  assert.equal(spins(thread("F3"), fixing), false);
+});
+
+test("spins is true for a question whose thread has a fix that the worker makes", () => {
+  const both = thread("F1", { group: "waiting", asking: true, owed: true });
+  const on = (
+    /** @type {boolean} */ fixing,
+    /** @type {boolean} */ answering,
+  ) => spins(both, { fixing, answering });
+
+  assert.deepEqual([on(true, false), on(false, true)], [true, true]);
+  assert.equal(on(false, false), false);
+});
+
+test("checkRows names the step that failed after the check, and counts the others", () => {
+  const text = (/** @type {object} */ some) => rowsOf(checksOf(some))[0].text;
+  const step = "Run half";
+
+  assert.equal(text({ name: "test", step, more_steps: 0 }), "test · Run half");
+  assert.equal(
+    text({ name: "test", step, more_steps: 2 }),
+    "test · Run half and 2 more",
+  );
+  assert.equal(text({ name: "test", step: null, more_steps: 0 }), "test");
+});
+
+test("checkRows opens each check you opened, and one with nothing to show never", () => {
+  const of = checksOf({}, {}, { url: null }, { url: null, message: "Why" });
+  const keys = rowsOf(of).map(({ key }) => key);
+
+  const rows = rowsOf(of, false, [keys[1], keys[2], keys[3]]);
+
+  assert.deepEqual(
+    rows.map(({ text, open, part }) => [text, open, part !== undefined]),
+    [
+      ["check 0", false, false],
+      ["check 1", true, false],
+      ["", undefined, true],
+      ["check 2", undefined, false],
+      ["check 3", true, false],
+      ["", undefined, true],
+    ],
+  );
+  assert.equal(new Set(rows.map(({ key }) => key)).size, 6);
+  const [one, twin] = rowsOf(checksOf({ name: "a" }, { name: "a" }));
+  assert.notEqual(one.key, twin.key);
+});
+
+test("checkRows keeps a check open once it ran again, and lists it once it passed", () => {
+  const before = checksOf({ name: "build" });
+  const open = [rowsOf(before)[0].key];
+  const url = "https://example.com/again";
+  const after = checksOf({ name: "build", url, state: "passed" }, {});
+
+  const rows = rowsOf(after, false, open);
+
+  assert.deepEqual(texts(rows), ["build", "", "check 1"]);
+  assert.equal(rows[1].part?.opens, url);
+  assert.deepEqual(texts(rowsOf(after)), ["check 1", "Show 1 check: 1 passed"]);
+});
+
+test("an opened check shows its message, then its address, with what opens it", () => {
+  const url = "https://example.com/0";
+
+  const both = opened({ message: "2 tests failed" });
+  const alone = opened({ url: null, message: "2 tests failed" });
+
+  const line = (/** @type {string} */ text, /** @type {boolean} */ muted) => ({
+    rows: [text],
+    tall: 18,
+    muted,
+  });
+  assert.deepEqual(both, {
+    said: [line("2 tests failed", false), line(url, true)],
+    opens: url,
+    height: 24 + 24 + 30,
+  });
+  assert.deepEqual(alone, {
+    said: [line("2 tests failed", false)],
+    opens: null,
+    height: 24,
+  });
+});
+
+test("an opened check says why its address can't be opened, and gives no button", () => {
+  const part = opened({ url: "javascript:alert" });
+
+  const [why, address] = part?.said ?? [];
+  assert.match(why.rows.join(""), /^Heelr opens only http and https/);
+  assert.deepEqual(address.rows, ["javascript:alert"]);
+  assert.equal(part?.opens, null);
+});
+
+test("an opened check's long text keeps every word, and scrolls past 12 rows", () => {
+  const message = "a header that is not formatted ".repeat(16).trim();
+  const url = `https://example.com/${"a\u202e".repeat(200)}`;
+
+  const part = opened({ message, url });
+
+  const [words, address] = part?.said ?? [];
+  assert.equal(words.rows.join(""), message);
+  assert.equal(address.rows.join(""), url.replaceAll("\u202e", "%E2%80%AE"));
+  assert.ok(words.rows.length > 6 && address.rows.length > 12);
+  assert.deepEqual([words.tall, address.tall], [18 * words.rows.length, 216]);
+});
+
+test("openPlace is where the open check you read starts, and never one at the screen's edge", () => {
+  const rows = ["a", "opened|a", "b", "opened|b"].map((key) => ({ key }));
+  const place = (/** @type {number} */ offset, viewport = 100) =>
+    openPlace(rows, [24, 48, 24, 48], 10, { offset, viewport });
+
+  assert.deepEqual(place(0), { row: 1, from: 34 });
+  assert.equal(place(50), null);
+  assert.deepEqual(place(50, 60), { row: 1, from: -16 });
+  assert.deepEqual(place(60), { row: 3, from: 46 });
+  assert.equal(place(0, 30), null);
 });

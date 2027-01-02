@@ -1164,7 +1164,19 @@ says: string,
 /**
  * The address of its page, as a stranger gave it.
  */
-url: string | null, };
+url: string | null, 
+/**
+ * The first step that failed, in a check that did.
+ */
+step: string | null, 
+/**
+ * How many steps failed after that one.
+ */
+more_steps: number, 
+/**
+ * What the check says of itself, unless that's only an exit code.
+ */
+message: string | null, };
 
 export type Pushed = { 
 /**
@@ -1367,6 +1379,10 @@ asking: boolean,
  * Whether the worker answered the engineer, who hasn't opened the answer.
  */
 unopened: boolean, said: Array<ThreadTurn>, 
+/**
+ * Whether the worker has it to fix, whatever decision waits to be sent.
+ */
+owed: boolean, 
 /**
  * The finding it starts with, with its verifiers' answers.
  */

@@ -99,6 +99,13 @@ pub struct Check {
     pub says: String,
     /// The address of its page, as a stranger gave it.
     pub url: Option<String>,
+    /// The first step that failed, in a check that did.
+    pub step: Option<String>,
+    /// How many steps failed after that one.
+    #[serde(default)]
+    pub more_steps: usize,
+    /// What the check says of itself, unless that's only an exit code.
+    pub message: Option<String>,
 }
 
 impl From<reavr::Checks> for Checks {
@@ -109,6 +116,9 @@ impl From<reavr::Checks> for Checks {
             state: check.state,
             says: check.says,
             url: check.url,
+            step: check.step,
+            more_steps: check.more_steps,
+            message: check.message,
         });
         Self {
             list: list.collect(),

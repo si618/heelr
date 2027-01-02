@@ -134,14 +134,19 @@ pub(crate) fn plain(text: &str) -> String {
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The description in `body`, with one kind of line end, cut to [`DESCRIPTION_MOST`].
-fn description(body: &str) -> String {
-    let mut text = body.replace("\r\n", "\n").replace('\r', "\n");
-    if let Some((end, _)) = text.char_indices().nth(DESCRIPTION_MOST) {
+/// `text` up to its first `most` characters, with a `…` after them when there are more.
+pub(crate) fn cut(mut text: String, most: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(most) {
         text.truncate(end);
         text.push('…');
     }
     text
+}
+
+/// The description in `body`, with one kind of line end, cut to [`DESCRIPTION_MOST`].
+fn description(body: &str) -> String {
+    let text = body.replace("\r\n", "\n").replace('\r', "\n");
+    cut(text, DESCRIPTION_MOST)
 }
 
 /// Whether git allows `name` for a branch, by the rules of `git check-ref-format`, and it
@@ -202,9 +207,9 @@ impl Provider {
     /// # Errors
     ///
     /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Gone` when
-    /// the provider has no such pull request, and `Refused` when it gives none for another reason.
-    /// It's `Private` for a repository that isn't public, and `Answer` or `Branch` for an answer
-    /// that can't be used.
+    /// the provider has no such pull request, and `Refused` when it gives none for another reason,
+    /// or `gh` takes over 25 seconds. It's `Private` for a repository that isn't public, and
+    /// `Answer` or `Branch` for an answer that can't be used.
     pub fn pull_request(&self, link: &Link) -> Result<PullRequest, Error> {
         read(link, &self.answer(link)?)
     }
@@ -230,8 +235,8 @@ impl Provider {
     /// # Errors
     ///
     /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Refused` when
-    /// GitHub gives no checks, `Private` for a repository that isn't public, and `Answer` for an
-    /// answer that can't be used.
+    /// GitHub gives no checks or `gh` takes over 25 seconds, `Private` for a repository that isn't
+    /// public, and `Answer` for an answer that can't be used.
     pub fn checks(&self, link: &Link, commit: &str) -> Result<Checks, Error> {
         let (owner, name) = link.parts();
         let answer = if let Self::Fake(folder) = self {
