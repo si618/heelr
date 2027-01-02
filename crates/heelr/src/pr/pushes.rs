@@ -316,8 +316,8 @@ pub(crate) fn pushes(root: &Path, head: &str, now: u64) -> Pushes {
 enum Turn {
     /// Ask GitHub. It holds the time it was given.
     Ask(u64),
-    /// Wait for another check, whose answer serves both.
-    Wait,
+    /// Wait for the check that began at this time, and take what it comes to.
+    Wait(u64),
     /// Nothing, because it's not due, or GitHub just answered about the checks.
     Rest,
 }
@@ -332,7 +332,7 @@ fn claim(kept: &Path, wait: u64, asks: Asks, clock: impl Fn() -> u64) -> anyhow:
     match asks {
         Asks::WhenDue if !record.is_due(now) => return Ok(Turn::Rest),
         Asks::WhenDue => {}
-        Asks::AtOnce if record.is_asking(now) => return Ok(Turn::Wait),
+        Asks::AtOnce if record.is_asking(now) => return Ok(Turn::Wait(record.asked)),
         Asks::AtOnce if record.is_fresh(now) => return Ok(Turn::Rest),
         // The waits between checks start again from the shortest.
         Asks::AtOnce => record.failures = 0,
@@ -381,16 +381,20 @@ pub(super) fn check(
         schema: SCHEMA,
         asked,
     };
-    let (record, now) = loop {
-        // It might be removed while this waits, and the lock would make its folder again.
-        let Some(record) = state::read_record::<Record>(&kept.join("pr.json"))? else {
+    // The lock would make the folder of one that was removed again.
+    let Some(record) = state::read_record::<Record>(&kept.join("pr.json"))? else {
+        return Ok(checked(false));
+    };
+    let now = match claim(kept, wait, asks, &clock)? {
+        Turn::Ask(now) => now,
+        Turn::Wait(asked) => {
+            let goes_on = |latest: Kept| latest.asked == asked && latest.is_asking(clock());
+            while goes_on(Kept::read(kept)) {
+                thread::sleep(LOOKS_EVERY);
+            }
             return Ok(checked(false));
-        };
-        match claim(kept, wait, asks, &clock)? {
-            Turn::Ask(now) => break (record, now),
-            Turn::Wait => thread::sleep(LOOKS_EVERY),
-            Turn::Rest => return Ok(checked(false)),
         }
+        Turn::Rest => return Ok(checked(false)),
     };
     let link: Link = record.pull.url.parse()?;
     let rounds = review::rounds(

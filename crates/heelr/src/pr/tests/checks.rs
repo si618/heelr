@@ -553,7 +553,9 @@ fn a_check_stopped_before_the_checks_answer_keeps_the_push_and_drops_the_old_che
     let stopped = at(3 * MINUTE);
 
     assert_eq!(running.new, pushed(Some(1), false));
+    // The old ones stay until the new ones come, with their own time.
     assert!(running.checks.is_some());
+    assert_eq!(running.answered, Some(0));
     assert_eq!((stopped.checks, stopped.why), (None, None));
     let late = Some("GitHub didn't answer in time");
     assert_eq!(stopped.checks_why.as_deref(), late);
@@ -675,22 +677,34 @@ fn an_answer_counts_from_when_the_checks_came() {
 }
 
 #[test]
-fn the_old_checks_keep_their_time_until_the_new_ones_come() {
+fn a_refresh_that_waited_takes_the_failure_it_waited_for_and_asks_nothing() {
     let site = Site::new();
-    let opened = site.open_at(7, 1);
-    let head = diff_of(&opened).snapshot;
-    site.gives_checks(Some(&["FAILURE"]));
-    let shown = || {
-        let it = pushes(&opened.record.folder, &head, 3 * MINUTE);
-        (it.checks.unwrap().list.len(), it.answered)
+    let opened = site.open_at(0, 1);
+    fs::create_dir_all(site.checks_file()).unwrap();
+    let kept = opened.record.folder.parent().unwrap();
+    let fake = Provider::Fake(site.folder.path().to_path_buf());
+    let looks = AtomicU64::new(0);
+    let clock = || {
+        looks.fetch_add(1, Ordering::Relaxed);
+        MINUTE
     };
-    let mut during = None;
+    let checks = |link: &Link, commit: &str| {
+        // The one that asks looks once, so by the third the other one waits.
+        while looks.load(Ordering::Relaxed) < 3 {
+            thread::yield_now();
+        }
+        fake.checks(link, commit)
+    };
+    let pull = |link: &Link| fake.pull_request(link);
+    let refresh = || check(kept, 2 * MINUTE, Asks::AtOnce, clock, pull, checks);
 
-    let after = || during = Some(shown());
-    site.ask(&opened, Asks::WhenDue, 3 * MINUTE, || {}, after);
+    let asked = thread::scope(|scope| {
+        let both = [scope.spawn(refresh), scope.spawn(refresh)];
+        both.map(|it| it.join().unwrap().unwrap().asked)
+    });
 
-    assert_eq!(during, Some((0, Some(7))));
-    assert_eq!(shown(), (1, Some(3 * MINUTE)));
+    assert_ne!(asked[0], asked[1]);
+    assert!(site.refresh(&opened, MINUTE + 1));
 }
 
 #[cfg(unix)]

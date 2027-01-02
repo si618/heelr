@@ -885,7 +885,7 @@ export default class HeelrReview extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       const least = cx.sleep(REFRESHING_MS);
-      // It waits for a check that's running, and then might ask by itself.
+      // It takes the answer of a check that's running, and asks by itself when there's none.
       await this.askGitHub(where, args, 2 * CHECK_MS, cx);
       await least;
       this.refreshing = false;
