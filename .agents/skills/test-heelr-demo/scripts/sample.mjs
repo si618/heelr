@@ -32,10 +32,11 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
                              or replace its latest one, end it, hide its repository, or have
                              each answer fail, or work again. The sample checks every 5 s
   every <seconds>            check both of them that often instead, from the next check on
-  checks none|running|fails|rerun|many|more|unread
+  checks none|running|fails|steps|rerun|many|more|unread
                              change what it says of the checks of number 1's latest commit:
-                             one that fails, one that was cancelled and then passed, 30 of
-                             them, more than it gives, or an answer that can't be read
+                             one that fails, three that name a step or say why, one that
+                             was cancelled and then passed, 30 of them, more than it gives,
+                             or an answer that can't be read
   look light|dark            change the app's colours
   links                      print each link the app opened
   end                        end the demo, the window, and every terminal of the sample`;
@@ -573,7 +574,7 @@ const commands = {
     const from = fs.existsSync(answered) ? answered : join(kept, "1.json");
     if (!fs.existsSync(from)) stopWith("run `pr` first");
     const { head } = JSON.parse(fs.readFileSync(from, "utf8"));
-    const run = (name, conclusion, minute = 1) => ({
+    const run = (name, conclusion, minute = 1, more = {}) => ({
       __typename: "CheckRun",
       name,
       status: conclusion ? "COMPLETED" : "IN_PROGRESS",
@@ -581,7 +582,28 @@ const commands = {
       detailsUrl: `https://example.com/runs/${minute}`,
       startedAt: `2027-01-02T01:0${minute}:00Z`,
       checkSuite: { workflowRun: { event: "push", workflow: { name: "CI" } } },
+      ...more,
     });
+    // As GitHub gives the steps of a job, with what it says of a step that failed.
+    const steps = (...names) => ({
+      title: null,
+      steps: {
+        nodes: ["Set up job", ...names].map((name, at) => ({
+          name,
+          conclusion: at === 0 ? "SUCCESS" : "FAILURE",
+          number: at + 1,
+        })),
+      },
+      annotations: {
+        nodes: [
+          {
+            message: "Process completed with exit code 101.",
+            annotationLevel: "FAILURE",
+          },
+        ],
+      },
+    });
+    const title = `2 of 41 tests failed: ${"the header is 48 high and not 44, ".repeat(9)}as ada\u202e said`;
     const deploy = {
       __typename: "StatusContext",
       context: "preview",
@@ -594,6 +616,12 @@ const commands = {
       none: [],
       running: [run("build", null), run("lint", "SUCCESS"), deploy],
       fails: [run("build", "FAILURE"), run("lint", "SUCCESS"), deploy],
+      steps: [
+        run("test", "FAILURE", 1, { ...steps("Run half of the tests"), title }),
+        run("e2e", "FAILURE", 2, steps("Open the page", "Keep its shots")),
+        run("lint", "SUCCESS", 3),
+        { ...deploy, state: "ERROR", description: "The preview is gone" },
+      ],
       rerun: [run("build", "CANCELLED"), run("build", "SUCCESS", 2), deploy],
       many: [
         ...[

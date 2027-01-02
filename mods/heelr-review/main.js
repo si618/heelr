@@ -160,6 +160,7 @@ import {
   footText,
   asksPushes,
   CHECK_MS,
+  CHECK_PART,
   checkedSays,
   checkRows,
   checksSays,
@@ -225,6 +226,7 @@ import {
   frontMark,
   frontPlace,
   heldRow,
+  openPlace,
   frontRowAt,
   frontRowsOn,
   OVERVIEW,
@@ -344,8 +346,8 @@ const CHIP_GAP = 6;
 // How wide the column of a commit's short id is.
 const COMMIT_ID = 88;
 
-// How wide the column of a check's state is, and how high its row.
-const CHECK = { state: 88, row: 24 };
+// How wide the columns of a check's mark and its state are, and how high its row.
+const CHECK = { mark: 16, state: 88, row: 24 };
 
 // The colour of each state of a check.
 const CHECK_INK = {
@@ -475,6 +477,9 @@ export default class HeelrReview extends View {
     // Whether the overview lists each check.
     /** @type {boolean} */
     this.allChecks = false;
+    // Which checks are open there, by the key of each one's row.
+    /** @type {Record<string, boolean>} */
+    this.openChecks = {};
     // Why the last check ended with nothing kept of it, when, and for which review, or null.
     /** @type {ReturnType<typeof checkError>} */
     this.checkFailed = null;
@@ -1112,6 +1117,7 @@ export default class HeelrReview extends View {
       this.rounds = [];
       this.commits = { all: false, open: {}, tall: {} };
       this.allChecks = false;
+      this.openChecks = {};
     }
     const key = this.key(where);
     if (key !== this.asked) {
@@ -1196,10 +1202,11 @@ export default class HeelrReview extends View {
       }
       this.printed = result && parsed.ok === true ? result.stdout : null;
       const before = this.diff?.round ?? null;
-      const listed = this.checkKeys();
+      const listed = JSON.stringify(this.listedChecks());
       this.diff = parsed.ok === true ? parsed.diff : null;
       // Checks that come or go over what you're reading leave it where it is.
-      if (this.fronted && listed !== this.checkKeys()) this.stay();
+      const lists = JSON.stringify(this.listedChecks());
+      if (this.fronted && listed !== lists) this.stay();
       // An older heelr lists no rounds.
       if (this.diff) this.rounds = this.diff.rounds ?? [];
       if (this.diff) {
@@ -1254,11 +1261,14 @@ export default class HeelrReview extends View {
     });
   }
 
-  /** Keeps your place on the overview: one that's still settling, or else where you are now. */
+  /** Keeps your place on the overview: one that's still settling, an open check, or the top row. */
   stay() {
     const on = this.held ?? this.frontAt;
     if (on && Date.now() - on.when < SETTLES_MS) on.when = Date.now();
-    else this.hold();
+    else
+      this.hold(
+        openPlace(this.rows, this.heights, this.describedTall, this.frontOn()),
+      );
   }
 
   /**
@@ -1497,10 +1507,15 @@ export default class HeelrReview extends View {
     cx.notify();
   }
 
-  // Keeps the comments that are on the overview's screen where they are, as its height changes.
-  hold() {
+  /**
+   * Keeps what's on the overview's screen where it is, as its height changes: the row at `on`, or
+   * the first one.
+   * @param {ReturnType<typeof openPlace>} [on]
+   */
+  hold(on = null) {
     if (!this.describedTall) return;
-    const place = frontPlace(this.heights, this.describedTall, this.frontOn());
+    const place =
+      on ?? frontPlace(this.heights, this.describedTall, this.frontOn());
     this.frontAt = null;
     this.held = place && { was: this.rows, ...place, when: Date.now() };
   }
@@ -4956,10 +4971,11 @@ export default class HeelrReview extends View {
       );
   }
 
-  // Which checks the overview lists, as one string.
-  checkKeys() {
-    const rows = this.diff ? checkRows(this.diff, this.allChecks) : [];
-    return rows.map(({ key }) => key).join("\n");
+  // The rows of the list of checks, as it shows now.
+  listedChecks() {
+    const width = this.width - CHECK.mark - 48;
+    const view = { all: this.allChecks, open: this.openChecks, width };
+    return this.diff ? checkRows(this.diff, view) : [];
   }
 
   /**
@@ -4992,17 +5008,17 @@ export default class HeelrReview extends View {
    * @returns {Line[]}
    */
   checkLines(t) {
-    const { diff } = this;
-    const listed = diff ? checkRows(diff, this.allChecks) : [];
-    if (!diff || listed.length === 0) return [];
-    const rows = listed.map(({ key, text, check, folds }) => {
-      const { url = null, workflow = null } = check ?? {};
+    const listed = this.listedChecks();
+    if (listed.length === 0) return [];
+    const rows = listed.map(({ key, text, check, open, part, folds }) => {
+      if (part) return this.checkPart(key, part, t);
       const press = (/** @type {Context} */ cx) => {
         if (folds) this.allChecks = !this.allChecks;
-        else this.linked = { ...linkAsked(url ?? ""), round: diff.round };
+        else this.openChecks[key] = !open;
         cx.notify();
       };
-      const click = folds || url !== null ? press : undefined;
+      const click = folds || open !== undefined ? press : undefined;
+      const does = `${open ? "Hide" : "Show"} its details`;
       const draw = () =>
         h_flex()
           .id(key)
@@ -5016,9 +5032,23 @@ export default class HeelrReview extends View {
           .when(click !== undefined, (el) =>
             el.cursor_pointer().hover((el) => el.bg(t.hover)),
           )
+          .when(check !== undefined, (el) =>
+            el
+              // A narrow row cuts the text at its end, so the step goes before the name.
+              .tooltip(text)
+              .accessibility_label(
+                [check?.says, text, ...(click ? [does] : [])].join(", "),
+              ),
+          )
           .children(
             check
               ? [
+                  div()
+                    .w(CHECK.mark)
+                    .flex_none()
+                    .text_size(11)
+                    .text_color(t.muted)
+                    .child(click ? (open ? "▾" : "▸") : ""),
                   div()
                     .w(CHECK.state)
                     .flex_none()
@@ -5037,11 +5067,48 @@ export default class HeelrReview extends View {
               .truncate()
               .text_size(11)
               .text_color(t.muted)
-              .child(workflow ?? ""),
+              .child(check?.workflow ?? ""),
           );
       return { key, height: CHECK.row, draw, click };
     });
     return this.part("Checks", rows, t);
+  }
+
+  /**
+   * What an open check shows under its row.
+   * @param {string} key
+   * @param {NonNullable<import("./logic.js").CheckRow["part"]>} part
+   * @param {Theme} t
+   * @returns {Line}
+   */
+  checkPart(key, { said, opens, height }, t) {
+    const texts = said.map(({ rows, tall, muted }, at) =>
+      div()
+        .id(`${key}-${at}`)
+        .h(tall)
+        .flex_none()
+        .overflow_y_scrollbar()
+        .text_color(muted ? t.muted : t.foreground)
+        .children(rows.map((row) => div().truncate().child(row))),
+    );
+    const open = (/** @type {unknown} */ _, /** @type {Context} */ cx) =>
+      cx.open_url(opens ?? "");
+    const draw = () =>
+      v_flex()
+        .w_full()
+        .h(height)
+        .pl(24 + CHECK.mark)
+        .pr(24)
+        .gap(CHECK_PART.gap)
+        .text_size(12)
+        .line_height(`${CHECK_PART.row}px`)
+        .children(texts)
+        .when(opens !== null, (el) =>
+          el.child(
+            h_flex().child(this.push("Open in browser", t, open, { id: key })),
+          ),
+        );
+    return { key, height, draw };
   }
 
   // The rows of the list of commits, as it shows now.

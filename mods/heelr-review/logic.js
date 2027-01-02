@@ -923,13 +923,56 @@ export function checkedSays({ pushes }, asking, failed = null, review = null) {
 /** The most checks the overview lists before you ask for the rest. */
 export const CHECKS_SHOWN = 8;
 
+/** How high a row of an opened check's text is, how many show before it scrolls, and the gap under it. */
+export const CHECK_PART = { row: 18, most: 12, gap: 6, button: 24 };
+
 /**
- * The checks on the overview. The ones that passed or were skipped are folded until `all`.
- * @param {ReviewDiff} diff
- * @param {boolean} all
- * @returns {{ key: string, text: string, check?: import("../types/heelr").Check, folds?: boolean }[]}
+ * What an opened check shows, in `width` pixels: its message, why its address can't be opened, and
+ * the address, each as its rows and the height they get. `opens` is the address a button opens.
+ * @param {import("../types/heelr").Check} check
+ * @param {number} width
  */
-export function checkRows(diff, all) {
+function checkPart({ url, message }, width) {
+  const link = url ? linkAsked(url) : null;
+  const { row, most, gap, button } = CHECK_PART;
+  const texts = [message, link?.opens ? null : link?.says, link?.address];
+  const said = texts.flatMap((text, at) => {
+    if (!text) return [];
+    const rows = titleRows(text, width);
+    return [{ rows, tall: Math.min(rows.length, most) * row, muted: at > 0 }];
+  });
+  const opens = link?.opens ? link.address : null;
+  const tall = said.reduce((all, { tall }) => all + tall + gap, 0);
+  return { said, opens, height: tall + (opens ? button + gap : 0) };
+}
+
+/**
+ * A row of the list of checks. One whose check has more to show says whether it's `open`, and an
+ * open one has a row with its `part` under it.
+ * @typedef {{ key: string, text: string, check?: import("../types/heelr").Check, open?: boolean, part?: ReturnType<typeof checkPart>, folds?: boolean }} CheckRow
+ */
+
+// A check by its name and workflow, which a new run of it keeps. Two that share both have their
+// addresses too.
+const checkKeys = (/** @type {import("../types/heelr").Check[]} */ list) => {
+  const names = list.map((it) => JSON.stringify([it.name, it.workflow]));
+  return new Map(
+    list.map((check, at) => {
+      const alone = names.indexOf(names[at]) === names.lastIndexOf(names[at]);
+      return [check, `check|${names[at]}${alone ? "" : check.url}`];
+    }),
+  );
+};
+
+/**
+ * The checks on the overview. The ones that passed or were skipped are folded until `all`, but for
+ * the open ones.
+ * @param {ReviewDiff} diff
+ * @param {{ all: boolean, open: Record<string, boolean>, width: number }} view `width` is the
+ * text's, and `open` has the key of each open check.
+ * @returns {CheckRow[]}
+ */
+export function checkRows(diff, { all, open, width }) {
   if (!diff.pull || !isLatest(diff)) return [];
   const { checks, checks_why: why } = diff.pushes ?? {};
   const line = (/** @type {string} */ text) => ({ key: "checks-line", text });
@@ -940,8 +983,12 @@ export function checkRows(diff, all) {
   const { list, more } = checks;
   if (list.length === 0) return [line("This commit has none")];
   const urgent = list.filter((it) => !/^(passed|skipped)$/.test(it.state));
-  const shown = urgent.slice(0, CHECKS_SHOWN);
-  const rest = list.slice(shown.length);
+  const keys = checkKeys(list);
+  const first = new Set(urgent.slice(0, CHECKS_SHOWN));
+  const isOpen = (/** @type {typeof list[0]} */ check) =>
+    open[keys.get(check) ?? ""] === true;
+  const shown = list.filter((check) => first.has(check) || isOpen(check));
+  const rest = list.filter((check) => !shown.includes(check));
   const held = ["failed", "running", "unknown", "passed", "skipped"].map(
     (state) =>
       /** @type {[number, string]} */ ([
@@ -953,11 +1000,20 @@ export function checkRows(diff, all) {
     ? "Show fewer checks"
     : `Show ${plural(rest.length, "check")}: ${counts(held)}`;
   return [
-    ...(all ? list : shown).map((check) => ({
-      key: `check|${JSON.stringify([check.name, check.workflow, check.url])}`,
-      text: check.name,
-      check,
-    })),
+    ...(all ? list : shown).flatMap(
+      /** @returns {CheckRow[]} */ (check) => {
+        const key = keys.get(check) ?? "";
+        const { name, step, more_steps: more, url, message } = check;
+        const others = more > 0 ? ` and ${more} more` : "";
+        const text = step ? `${name} · ${step}${others}` : name;
+        if (!url && !message) return [{ key, text, check }];
+        const row = { key, text, check, open: isOpen(check) };
+        const part = checkPart(check, width);
+        return row.open
+          ? [row, { key: `opened|${key}`, text: "", part }]
+          : [row];
+      },
+    ),
     ...(rest.length > 0
       ? [{ key: "checks-more", text: folds, folds: true }]
       : []),
@@ -5135,6 +5191,21 @@ export function frontPlace(heights, above, { offset, viewport }) {
   let row = 0;
   while (top < offset && row < heights.length - 1) top += heights[row++];
   return { row, from: top - offset };
+}
+
+/**
+ * The place of the first open check on the overview's screen, as [`frontPlace`] gives one, or null.
+ * @param {{ key: string }[]} rows
+ * @param {number[]} heights
+ * @param {number} above As [`frontRowAt`] has it.
+ * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
+ */
+export function openPlace(rows, heights, above, at) {
+  const [from, to] = frontRowsOn(heights, above, at);
+  const on = rows.slice(from, to).findIndex(({ key }) => /^opened/.test(key));
+  const row = from + on;
+  const top = heights.slice(0, row).reduce((all, tall) => all + tall, above);
+  return on < 0 ? null : { row, from: top - at.offset };
 }
 
 /**
