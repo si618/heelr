@@ -295,16 +295,25 @@ fn output_within(command: &mut Command, limit: Duration) -> io::Result<Option<Ou
         let left = limit.saturating_sub(started.elapsed());
         from.recv_timeout(left).ok().transpose()
     };
-    let (Some(stdout), Some(stderr)) = (text(stdout)?, text(stderr)?) else {
-        let _ = child.kill();
-        child.wait()?;
-        return Ok(None);
-    };
-    Ok(Some(Output {
-        status: child.wait()?,
-        stdout,
-        stderr,
-    }))
+    if let (Some(stdout), Some(stderr)) = (text(stdout)?, text(stderr)?) {
+        // A program can close its output and go on, so the limit is on its end too.
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Ok(Some(Output {
+                    status,
+                    stdout,
+                    stderr,
+                }));
+            }
+            if started.elapsed() >= limit {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let _ = child.kill();
+    child.wait()?;
+    Ok(None)
 }
 
 /// Why `gh` gave no pull request, from what it printed. It ends GitHub's message with the status:
@@ -640,6 +649,26 @@ mod tests {
     #[ignore = "a helper that only sleeps"]
     fn sleeps_as_the_child_of_another_test() {
         thread::sleep(Duration::from_secs(20));
+    }
+
+    /// Not a test of its own: a program that closes its output and goes on.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "a helper that gives its place to one that sleeps"]
+    fn sleeps_without_output_as_the_child_of_another_test() {
+        let mut sleeper = helper("sleeps_as_the_child_of_another_test");
+        let silent = sleeper.stdout(Stdio::null()).stderr(Stdio::null());
+        panic!("{}", std::os::unix::process::CommandExt::exec(silent));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_within_ends_a_program_that_closed_its_output_and_goes_on() {
+        let mut silent = helper("sleeps_without_output_as_the_child_of_another_test");
+
+        let late = output_within(&mut silent, Duration::from_secs(1)).unwrap();
+
+        assert!(late.is_none());
     }
 
     /// Not a test of its own: a program that fills both pipes, then fails.
