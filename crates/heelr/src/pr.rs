@@ -391,6 +391,12 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
     let repos = reavr.join("repos");
     // Two commands at once would each make a folder for the same repository.
     let _lock = state::lock_file(&reavr.join("repos.lock"))?;
+    // A removal can leave a folder with at most its lock. One that's being made isn't seen here.
+    for folder in folders(&repos)? {
+        if state::names(&folder).is_ok_and(|names| names.iter().all(|name| name == "lock")) {
+            let _ = state::remove_all(&folder);
+        }
+    }
     if let Some(folder) = find_repository(reavr, repository)? {
         return Ok(folder);
     }
@@ -422,7 +428,9 @@ fn lock_repository(reavr: &Path, repository: &str) -> anyhow::Result<(PathBuf, f
         if folder.join("repo.json").exists() {
             return Ok((folder, lock));
         }
-        // Taking the lock made the folder again, with nothing else in it.
+        // Taking the lock made the folder again, with nothing else in it. Windows keeps a folder
+        // while a file in it is open, and no command needs this lock once `repo.json` is gone.
+        drop(lock);
         let _ = state::remove_all(&folder);
     }
 }

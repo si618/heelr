@@ -171,6 +171,23 @@ fn a_review_that_waited_while_its_repository_was_removed_starts_it_again() {
 }
 
 #[test]
+fn a_review_clears_what_a_removal_left_of_a_repository_and_nothing_else() {
+    let site = Site::new();
+    site.open();
+    let repository = site.clone().parent().unwrap().to_path_buf();
+    for name in ["clone", "repo.json"] {
+        state::remove_all(&repository.join(name)).unwrap();
+    }
+    let other = repository.with_file_name("repo-other");
+    fs::create_dir_all(other.join("clone")).unwrap();
+
+    open_second(&site);
+
+    assert!(!repository.exists());
+    assert!(other.join("clone").exists());
+}
+
+#[test]
 fn remove_takes_the_repository_that_an_earlier_removal_left() {
     let site = Site::new();
     let opened = site.open();
