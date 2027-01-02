@@ -465,10 +465,14 @@ fn a_check_reads_the_checks_of_the_latest_round_and_not_of_a_push_that_waits() {
     site.check(&opened, 2 * MINUTE);
     let waiting = (said_checks(&opened), pushes_of(&opened).new);
     site.open_at(3 * MINUTE, 2);
+    let shown = said_checks(&opened);
+    site.gives_checks(Some(&["SKIPPED"]));
+    site.check(&opened, 5 * MINUTE);
 
     assert_eq!(before, said(&[]));
     assert_eq!(waiting, (said(&["passed"]), pushed(Some(1), false)));
-    assert_eq!(said_checks(&opened), said(&["failed"]));
+    assert_eq!(shown, said(&["failed"]));
+    assert_eq!(said_checks(&opened), said(&["skipped"]));
 }
 
 #[test]

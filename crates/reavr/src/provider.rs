@@ -23,9 +23,8 @@ pub const FAKE_VARIABLE: &str = "REAVR_FAKE";
 pub enum Provider {
     /// GitHub, through `gh`.
     Gh,
-    /// A folder with `<owner>/<repository>/<number>.json`, GitHub's answer, and the bare
-    /// repository `<owner>/<repository>.git`. The checks of a commit are GitHub's answer in
-    /// `<owner>/<repository>/checks/<commit>.json`, and one with no such file has none.
+    /// A folder with the bare repository `<owner>/<repository>.git`, and GitHub's answers in
+    /// `<number>.json` and `checks/<commit>.json` under `<owner>/<repository>/`.
     Fake(PathBuf),
 }
 

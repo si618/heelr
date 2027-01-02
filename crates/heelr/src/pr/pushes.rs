@@ -261,8 +261,7 @@ pub(super) fn wait(provider: &Provider) -> u64 {
 }
 
 /// Keeps what GitHub said as the pull request was opened at `now`, which counts as a check.
-/// `head` is the commit that was fetched, which might be newer than what GitHub said, and
-/// `checks` are that commit's.
+/// `checks` are those of `head`, the commit that was fetched, which might be newer than `said`.
 pub(super) fn opened(
     kept: &Path,
     provider: &Provider,
