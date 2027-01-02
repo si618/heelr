@@ -19,6 +19,7 @@ use std::{env, fs, io, iter};
 use reavr::{Link, Provider, PullRequest};
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Clock;
 use crate::error::Error;
 use crate::git::{self, lent, pull};
 use crate::hc::Hc;
@@ -341,12 +342,17 @@ pub fn which(folder: Option<&Path>, typed: Option<&str>) -> anyhow::Result<Which
 /// Returns an error of [`reavr::Error`] when `text` names no public pull request, or GitHub can't
 /// be asked, and [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures
 /// of git and the state folder.
-pub fn review(hc: &impl Hc, folder: Option<&Path>, text: &str, now: u64) -> anyhow::Result<Opened> {
+pub fn review(
+    hc: &impl Hc,
+    folder: Option<&Path>,
+    text: &str,
+    clock: &impl Clock,
+) -> anyhow::Result<Opened> {
     let var = |name: &str| env::var_os(name);
     let reavr = root(Platform::current(), var)?;
     let link = Link::read(text, here(folder)?.as_deref())?;
     let provider = Provider::from_env(var);
-    open(&reavr, &provider, &link, now, |said, clone| {
+    open(&reavr, &provider, &link, clock, |said, clone| {
         lend(hc, folder, said, clone)
     })
 }
@@ -462,9 +468,10 @@ fn open(
     reavr: &Path,
     provider: &Provider,
     link: &Link,
-    now: u64,
+    clock: &impl Clock,
     lend: impl FnOnce(&PullRequest, &Path) -> bool,
 ) -> anyhow::Result<Opened> {
+    let now = clock.now();
     // GitHub is asked first, so nothing is written for a pull request that's refused.
     let said = provider.pull_request(link)?;
     let (repository, _lock) = lock_repository(reavr, &said.link.repository())?;
@@ -493,6 +500,8 @@ fn open(
     // Asked for before the round is written, so a slow answer can't make its commits look new.
     // A pull request opens without its checks when they can't be read.
     let checks = provider.checks(link, &head);
+    // The first download can take minutes, so the command's start is no time for the answer.
+    let answered = clock.now();
     let tip = git::commit(&clone, &refs[1].1)?.unwrap_or_else(|| base.clone());
     let kept = prs.join(&key);
     let checkout = kept.join(&key);
@@ -515,7 +524,7 @@ fn open(
         review::start_pull(&state, SPACE_ID, &folder, base, head.clone(), now)?;
     // An earlier round keeps the one that was read last before this round opened.
     state::write_whole(&description_file(&kept, round), &said.description)?;
-    pushes::opened(&kept, provider, &said, head, checks, now)?;
+    pushes::opened(&kept, provider, &said, head, (checks, answered), now)?;
     Ok(Opened {
         schema: SCHEMA,
         round,

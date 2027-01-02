@@ -817,6 +817,13 @@ export function asksPushes(diff, now) {
 export const REFRESHING_MS = 600;
 
 /**
+ * Whether `Refresh` can ask GitHub. Fetching a push asks it too, so a press then would do nothing.
+ * @param {{ refreshing?: boolean, fetching?: boolean }} pane
+ */
+export const canRefresh = ({ refreshing, fetching }) =>
+  !refreshing && !fetching;
+
+/**
  * The arguments that ask GitHub about the pull request whose checkout is `folder`, when it's due
  * or at once.
  * @param {string} folder
@@ -870,7 +877,7 @@ export function checksSays(diff) {
 }
 
 /**
- * When GitHub last answered, by your clock, or that it's being asked.
+ * When GitHub last answered about the checks, by your clock, or that it's being asked.
  * @param {ReviewDiff} diff
  * @param {boolean} asking
  */

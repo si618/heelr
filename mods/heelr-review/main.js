@@ -163,6 +163,7 @@ import {
   checkRows,
   checksSays,
   REFRESHING_MS,
+  canRefresh,
   checkError,
   FETCH_MS,
   fetchArgs,
@@ -878,7 +879,7 @@ export default class HeelrReview extends View {
    */
   askNow(cx) {
     const where = target(props(), spaces());
-    if (!where?.folder || this.refreshing || this.fetching) return;
+    if (!where?.folder || !canRefresh(this)) return;
     const args = pushedArgs(where.folder, true);
     this.refreshing = true;
     cx.notify();
@@ -900,6 +901,7 @@ export default class HeelrReview extends View {
    */
   checksControl(diff, t) {
     const says = checksSays(diff);
+    const can = canRefresh(this);
     const ask = (/** @type {unknown} */ _, /** @type {Context} */ cx) =>
       this.askNow(cx);
     return (
@@ -945,11 +947,7 @@ export default class HeelrReview extends View {
             .children(this.refreshing ? [spinner(t)] : [])
             .child(checkedSays(diff, this.refreshing)),
         )
-        .child(
-          this.push("Refresh", t, this.refreshing ? null : ask).opacity(
-            this.refreshing ? 0.5 : 1,
-          ),
-        )
+        .child(this.push("Refresh", t, can ? ask : null).opacity(can ? 1 : 0.5))
     );
   }
 

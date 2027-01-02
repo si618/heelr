@@ -199,6 +199,7 @@ import {
   afterSend,
   footText,
   asksPushes,
+  canRefresh,
   checkedSays,
   checkRows,
   checksSays,
@@ -7351,6 +7352,15 @@ test("checkRows says why it lists none, and that there are more than heelr reads
   assert.match(only(checked(["failed"], true)) ?? "", /more than the 100/);
   assert.deepEqual(checkRows(earlier(checked(["failed"])), false), []);
   assert.deepEqual(checkRows(diff([changed]), false), []);
+});
+
+test("canRefresh is false while GitHub is asked, and while a push is fetched", () => {
+  const can = (refreshing = false, fetching = false) =>
+    canRefresh({ refreshing, fetching });
+
+  assert.equal(can(), true);
+  assert.equal(can(true), false);
+  assert.equal(can(false, true), false);
 });
 
 test("checkedSays gives the time of the last answer, and says when a later check failed", () => {

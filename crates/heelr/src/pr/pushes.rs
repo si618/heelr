@@ -66,7 +66,7 @@ pub struct Pushes {
     pub new: Option<Pushed>,
     /// Why the last check failed, or why there are no more. Null when it went well.
     pub why: Option<String>,
-    /// When GitHub last answered. Null for a review opened before Heelr kept it.
+    /// When GitHub last answered about the checks. Null for a review opened before Heelr kept it.
     pub answered: Option<u64>,
     /// The checks of the latest round's commit. Null until they're read, and when they can't be.
     pub checks: Option<Checks>,
@@ -152,7 +152,7 @@ struct Kept {
     opened: Option<Said>,
     /// What it said last.
     said: Option<Said>,
-    /// When it last answered.
+    /// When it last answered about the checks, so it's never newer than they are.
     answered: Option<u64>,
     /// The commit whose checks were last read, with them.
     checks: Option<(String, Checks)>,
@@ -195,19 +195,20 @@ impl Kept {
         since.is_some_and(|since| since < FRESH)
     }
 
-    /// Takes in what GitHub said at `at`, and says when to ask next.
-    fn hear(&mut self, said: &PullRequest, at: u64, wait: u64) {
+    /// Takes in what GitHub said of the pull request, and says when to ask next.
+    fn hear(&mut self, said: &PullRequest, wait: u64) {
         self.failures = 0;
         self.unanswered = false;
-        self.answered = Some(at);
         self.over = said.over;
         self.why = None;
         self.next = self.over.is_none().then_some(self.asked + wait);
     }
 
-    /// Takes in the checks of the commit `head`, or why there are none. Older ones go either way.
-    fn hear_checks(&mut self, head: String, read: Result<reavr::Checks, reavr::Error>) {
+    /// Takes in what GitHub said at `at` of the checks of the commit `head`, or why there are none.
+    /// Older ones go either way.
+    fn hear_checks(&mut self, head: String, read: Result<reavr::Checks, reavr::Error>, at: u64) {
         self.checks_unanswered = false;
+        self.answered = Some(at);
         (self.checks, self.checks_why) = match read {
             Ok(checks) => (Some((head, checks.into())), None),
             Err(error) => (None, Some(format!("{:#}", anyhow::Error::from(error)))),
@@ -261,13 +262,13 @@ pub(super) fn wait(provider: &Provider) -> u64 {
 }
 
 /// Keeps what GitHub said as the pull request was opened at `now`, which counts as a check.
-/// `checks` are those of `head`, the commit that was fetched, which might be newer than `said`.
+/// `checks` came at `answered`, for `head`, the commit fetched, which might be newer than `said`.
 pub(super) fn opened(
     kept: &Path,
     provider: &Provider,
     said: &PullRequest,
     head: String,
-    checks: Result<reavr::Checks, reavr::Error>,
+    (checks, answered): (Result<reavr::Checks, reavr::Error>, u64),
     now: u64,
 ) -> anyhow::Result<()> {
     let commits = said
@@ -284,8 +285,8 @@ pub(super) fn opened(
         said: latest,
         ..Kept::default()
     };
-    record.hear(said, now, wait(provider));
-    record.hear_checks(head, checks);
+    record.hear(said, wait(provider));
+    record.hear_checks(head, checks, answered);
     let _lock = lock(kept)?;
     record.write(kept)
 }
@@ -399,7 +400,7 @@ pub(super) fn check(
     let head = head.filter(|_| answer.is_ok());
     let goes_on = keep(kept, now, |latest| match answer {
         Ok(said) => {
-            latest.hear(&said, clock(), wait);
+            latest.hear(&said, wait);
             latest.checks_unanswered = head.is_some();
             latest.said = said.head_commit.map(|head| Said {
                 head,
@@ -417,10 +418,8 @@ pub(super) fn check(
     })?;
     if let Some(head) = head.filter(|_| goes_on) {
         let read = ask_checks(&link, &head);
-        keep(kept, now, |latest| {
-            latest.answered = Some(clock());
-            latest.hear_checks(head, read);
-        })?;
+        let answered = clock();
+        keep(kept, now, |latest| latest.hear_checks(head, read, answered))?;
     }
     Ok(checked(true))
 }

@@ -143,7 +143,7 @@ impl Site {
     ) -> anyhow::Result<Opened> {
         let provider = Provider::Fake(self.folder.path().to_path_buf());
         let now = self.now.fetch_add(1, Ordering::Relaxed);
-        open(&self.reavr(), &provider, link, now, lend)
+        open(&self.reavr(), &provider, link, &now, lend)
     }
 
     fn open(&self) -> Opened {

@@ -97,6 +97,18 @@ impl Site {
         );
         state::write_whole(&self.folder.path().join(file), &text).unwrap();
     }
+
+    /// Makes GitHub's answer for the checks wait until the test opens the pipe this gives.
+    #[cfg(unix)]
+    fn holds_checks(&self) -> PathBuf {
+        let head = git::commit(&self.bare(), "refs/pull/1/head").unwrap();
+        let answers = self.folder.path().join("contoso/site/checks");
+        fs::create_dir_all(&answers).unwrap();
+        let pipe = answers.join(format!("{}.json", head.unwrap()));
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        pipe
+    }
 }
 
 /// What each check kept for `opened` came to, or `None` when none are.
@@ -667,19 +679,55 @@ fn an_answer_counts_from_when_the_checks_came() {
     assert_eq!(pushes_of(&opened).answered, Some(2 * MINUTE + 12_000));
 }
 
+#[test]
+fn the_old_checks_keep_their_time_until_the_new_ones_come() {
+    let site = Site::new();
+    let opened = site.open_at(7, 1);
+    let head = diff_of(&opened).snapshot;
+    site.gives_checks(Some(&["FAILURE"]));
+    let shown = || {
+        let it = pushes(&opened.record.folder, &head, 3 * MINUTE);
+        (it.checks.unwrap().list.len(), it.answered)
+    };
+    let mut during = None;
+
+    let after = || during = Some(shown());
+    site.ask(&opened, Asks::WhenDue, 3 * MINUTE, || {}, after);
+
+    assert_eq!(during, Some((0, Some(7))));
+    assert_eq!(shown(), (1, Some(3 * MINUTE)));
+}
+
+#[cfg(unix)]
+#[test]
+fn opening_dates_the_checks_from_their_answer_and_not_from_its_start() {
+    let site = Site::new();
+    let pipe = site.holds_checks();
+    let provider = Provider::Fake(site.folder.path().to_path_buf());
+    let now = AtomicU64::new(MINUTE);
+    let clock = || now.load(Ordering::Relaxed);
+
+    let opened = thread::scope(|scope| {
+        let opens =
+            scope.spawn(|| open(&site.reavr(), &provider, &site.link, &clock, |_, _| false));
+        let answer = fs::File::options().write(true).open(&pipe).unwrap();
+        now.store(4 * MINUTE, Ordering::Relaxed);
+        drop(answer);
+        opens.join().unwrap().unwrap()
+    });
+
+    let pushes = pushes_of(&opened);
+    assert_eq!(pushes.answered, Some(4 * MINUTE));
+    assert_eq!(pushes.asked, MINUTE);
+}
+
 #[cfg(unix)]
 #[test]
 fn opening_again_shows_nothing_new_while_github_is_slow_to_give_the_checks() {
     let site = Site::new();
     let opened = site.open_at(0, 1);
     site.push_another(2);
-    let head = git::commit(&site.bare(), "refs/pull/1/head").unwrap();
-    let answers = site.folder.path().join("contoso/site/checks");
-    fs::create_dir_all(&answers).unwrap();
-    // Reading a pipe waits until the test writes to it.
-    let pipe = answers.join(format!("{}.json", head.unwrap()));
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+    let pipe = site.holds_checks();
 
     let (during, again) = thread::scope(|scope| {
         let opens = scope.spawn(|| site.open_at(MINUTE, 2));
