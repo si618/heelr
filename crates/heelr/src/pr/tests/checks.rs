@@ -666,3 +666,29 @@ fn an_answer_counts_from_when_the_checks_came() {
 
     assert_eq!(pushes_of(&opened).answered, Some(2 * MINUTE + 12_000));
 }
+
+#[cfg(unix)]
+#[test]
+fn opening_again_shows_nothing_new_while_github_is_slow_to_give_the_checks() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    site.push_another(2);
+    let head = git::commit(&site.bare(), "refs/pull/1/head").unwrap();
+    let answers = site.folder.path().join("contoso/site/checks");
+    fs::create_dir_all(&answers).unwrap();
+    // Reading a pipe waits until the test writes to it.
+    let pipe = answers.join(format!("{}.json", head.unwrap()));
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+
+    let (during, again) = thread::scope(|scope| {
+        let opens = scope.spawn(|| site.open_at(MINUTE, 2));
+        let answer = fs::File::options().write(true).open(&pipe).unwrap();
+        let during = diff_of(&opened);
+        drop(answer);
+        (during, opens.join().unwrap())
+    });
+
+    assert_eq!((during.round, during.pushes.unwrap().new), (1, None));
+    assert_eq!((again.round, pushes_of(&again).new), (2, None));
+}

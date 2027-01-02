@@ -490,6 +490,9 @@ fn open(
         refs = fetch(&key)?;
     }
     let (base, head) = commits(&clone, &said, &refs)?;
+    // Asked for before the round is written, so a slow answer can't make its commits look new.
+    // A pull request opens without its checks when they can't be read.
+    let checks = provider.checks(link, &head);
     let tip = git::commit(&clone, &refs[1].1)?.unwrap_or_else(|| base.clone());
     let kept = prs.join(&key);
     let checkout = kept.join(&key);
@@ -512,8 +515,6 @@ fn open(
         review::start_pull(&state, SPACE_ID, &folder, base, head.clone(), now)?;
     // An earlier round keeps the one that was read last before this round opened.
     state::write_whole(&description_file(&kept, round), &said.description)?;
-    // A pull request opens without its checks when they can't be read.
-    let checks = provider.checks(link, &head);
     pushes::opened(&kept, provider, &said, head, checks, now)?;
     Ok(Opened {
         schema: SCHEMA,
