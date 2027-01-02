@@ -313,7 +313,7 @@ fn each_failure_waits_longer_up_to_an_hour_and_an_answer_goes_back_to_two_minute
 
     assert_eq!(late.as_ref(), Some(&why));
     assert_eq!(waited, [4, 8, 16, 32, 60, 60]);
-    assert!(why.starts_with("can't read what GitHub said"), "{why}");
+    assert!(why.starts_with("can't read GitHub's answer"), "{why}");
     assert_eq!(answered, (Some(2), None));
     assert_eq!(waits(&opened), Some(4));
 }
@@ -447,7 +447,7 @@ fn opening_reads_the_checks_and_opens_without_them_when_they_cant_be_read() {
     site.open_at(1, 1);
 
     let why = unread.checks_why.unwrap();
-    assert!(why.starts_with("can't read what GitHub said"), "{why}");
+    assert!(why.starts_with("can't read GitHub's answer"), "{why}");
     assert_eq!((unread.checks, unread.why), (None, None));
     assert_eq!(said_checks(&opened), said(&["failed"]));
     assert_eq!(pushes_of(&opened).checks_why, None);

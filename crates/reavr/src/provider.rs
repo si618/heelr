@@ -581,10 +581,7 @@ mod tests {
 
         let error = pull.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Answer);
-        assert_eq!(
-            error.to_string(),
-            "can't read what GitHub said of the pull request"
-        );
+        assert_eq!(error.to_string(), "can't read GitHub's answer");
         assert!(std::error::Error::source(&error).is_some_and(|it| it.is::<serde_json::Error>()));
     }
 
@@ -624,6 +621,8 @@ mod tests {
 
         assert_eq!(none, Checks::default());
         assert_eq!(unread.kind(), ErrorKind::Answer);
+        // The same words serve the pull request's answer, so they name neither.
+        assert_eq!(unread.to_string(), "can't read GitHub's answer");
     }
 
     #[cfg(unix)]
