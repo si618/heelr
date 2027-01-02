@@ -902,41 +902,55 @@ export default class HeelrReview extends View {
     const says = checksSays(diff);
     const ask = (/** @type {unknown} */ _, /** @type {Context} */ cx) =>
       this.askNow(cx);
-    return h_flex()
-      .id("review-checks")
-      .w(CHECKS_WIDE)
-      .flex_none()
-      .gap(10)
-      .items_center()
-      .justify_end()
-      .text_size(11)
-      .text_color(t.muted)
-      .children(
-        says
-          ? [
-              div()
-                .id("review-checks-say")
-                .min_w(0)
-                .truncate()
-                .cursor_pointer()
-                .text_color(t[CHECK_INK[says.state]])
-                .hover((el) => el.text_color(t.foreground))
-                .tooltip(`${says.text}. Show the list`)
-                .on_click((_event, cx) => {
-                  this.show(null, cx);
-                  this.want = "checks";
-                })
-                .child(says.text),
-            ]
-          : [],
-      )
-      .children(this.refreshing ? [spinner(t)] : [])
-      .child(div().flex_none().child(checkedSays(diff, this.refreshing)))
-      .child(
-        this.push("Refresh", t, this.refreshing ? null : ask).opacity(
-          this.refreshing ? 0.5 : 1,
-        ),
-      );
+    return (
+      h_flex()
+        .id("review-checks")
+        .flex_none()
+        .gap(10)
+        .items_center()
+        // A pane too narrow for it gives it a row of its own, on as many lines as it takes.
+        .map((el) =>
+          this.headerWide < CHECKS_WIDE + 28
+            ? el.w_full().flex_wrap()
+            : el.w(CHECKS_WIDE).justify_end(),
+        )
+        .text_size(11)
+        .text_color(t.muted)
+        .children(
+          says
+            ? [
+                div()
+                  .id("review-checks-say")
+                  .min_w(0)
+                  .truncate()
+                  .cursor_pointer()
+                  .text_color(t[CHECK_INK[says.state]])
+                  .hover((el) => el.text_color(t.foreground))
+                  .tooltip(`${says.text}. Show the list`)
+                  .on_click((_event, cx) => {
+                    this.show(null, cx);
+                    this.want = "checks";
+                  })
+                  .child(says.text),
+              ]
+            : [],
+        )
+        .child(
+          // As wide while it asks, so the words beside it stay where they are.
+          h_flex()
+            .min_w(106)
+            .flex_none()
+            .gap(6)
+            .justify_end()
+            .children(this.refreshing ? [spinner(t)] : [])
+            .child(checkedSays(diff, this.refreshing)),
+        )
+        .child(
+          this.push("Refresh", t, this.refreshing ? null : ask).opacity(
+            this.refreshing ? 0.5 : 1,
+          ),
+        )
+    );
   }
 
   /**
@@ -4540,12 +4554,13 @@ export default class HeelrReview extends View {
           el.child(
             h_flex()
               .flex_none()
+              .flex_wrap()
               .px(14)
               .py(6)
               .gap(10)
               .border_b(1)
               .border_color(t.border)
-              .child(headlineRow.whitespace_normal())
+              .child(headlineRow.flex_1().min_w(160).whitespace_normal())
               .children(web),
           ),
         )
