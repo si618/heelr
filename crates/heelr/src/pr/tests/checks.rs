@@ -749,3 +749,33 @@ fn opening_again_shows_nothing_new_while_github_is_slow_to_give_the_checks() {
     assert_eq!((during.round, during.pushes.unwrap().new), (1, None));
     assert_eq!((again.round, pushes_of(&again).new), (2, None));
 }
+
+#[test]
+fn a_check_keeps_its_step_and_message_and_one_kept_before_them_still_loads() {
+    let site = Site::new();
+    site.gives_checks(Some(&["FAILURE"]));
+    let file = site.checks_file();
+    let mut answer: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let node = "/data/repository/object/statusCheckRollup/contexts/nodes/0";
+    let node = answer.pointer_mut(node).unwrap();
+    let step = |number: u32| json!({"name": "Test", "conclusion": "FAILURE", "number": number});
+    node["steps"] = json!({"nodes": [step(1), step(2)]});
+    node["title"] = json!("2 tests failed");
+    fs::write(&file, answer.to_string()).unwrap();
+
+    let opened = site.open_at(0, 1);
+
+    let new = pushes_of(&opened).checks.unwrap().list.remove(0);
+    let kept = opened.record.folder.with_file_name("pushes.json");
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+    let check = old.pointer_mut("/checks/1/list/0").unwrap();
+    for field in ["step", "more_steps", "message"] {
+        check.as_object_mut().unwrap().remove(field).unwrap();
+    }
+    fs::write(&kept, old.to_string()).unwrap();
+    let old = pushes_of(&opened).checks.unwrap().list.remove(0);
+    assert_eq!((new.step.as_deref(), new.more_steps), (Some("Test"), 1));
+    assert_eq!(new.message.as_deref(), Some("2 tests failed"));
+    assert_eq!((old.step, old.more_steps, old.message), (None, 0, None));
+    assert_eq!(old.says, "failed");
+}

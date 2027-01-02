@@ -134,14 +134,19 @@ pub(crate) fn plain(text: &str) -> String {
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The description in `body`, with one kind of line end, cut to [`DESCRIPTION_MOST`].
-fn description(body: &str) -> String {
-    let mut text = body.replace("\r\n", "\n").replace('\r', "\n");
-    if let Some((end, _)) = text.char_indices().nth(DESCRIPTION_MOST) {
+/// `text` up to its first `most` characters, with a `…` after them when there are more.
+pub(crate) fn cut(mut text: String, most: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(most) {
         text.truncate(end);
         text.push('…');
     }
     text
+}
+
+/// The description in `body`, with one kind of line end, cut to [`DESCRIPTION_MOST`].
+fn description(body: &str) -> String {
+    let text = body.replace("\r\n", "\n").replace('\r', "\n");
+    cut(text, DESCRIPTION_MOST)
 }
 
 /// Whether git allows `name` for a branch, by the rules of `git check-ref-format`, and it

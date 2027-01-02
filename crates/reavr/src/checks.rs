@@ -6,7 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::error::Repr;
-use crate::provider::plain;
+use crate::provider::{cut, plain};
+
+/// The most characters of a check's message that are kept, and of a step's name.
+const MESSAGE_MOST: usize = 500;
+const STEP_MOST: usize = 100;
 
 /// Asks for the first 100 checks of `$commit`, which is the most one page holds.
 pub(crate) const QUERY: &str = "\
@@ -23,8 +27,11 @@ query($owner: String!, $name: String!, $commit: GitObjectID!) {
               ... on CheckRun {
                 name status conclusion detailsUrl databaseId startedAt completedAt
                 checkSuite { workflowRun { event workflow { name } } }
+                title
+                steps(first: 50) { nodes { name conclusion number } }
+                annotations(first: 3) { nodes { message annotationLevel } }
               }
-              ... on StatusContext { context state targetUrl }
+              ... on StatusContext { context state targetUrl description }
             }
           }
         }
@@ -56,6 +63,12 @@ pub struct Check {
     pub says: String,
     /// Its page, as a stranger gave it, so it might be no web address.
     pub url: Option<String>,
+    /// The first step that failed, in a check that did.
+    pub step: Option<String>,
+    /// How many steps failed after that one.
+    pub more_steps: usize,
+    /// What the check says of itself, unless that's only an exit code.
+    pub message: Option<String>,
 }
 
 /// The checks of a commit, the failures first.
@@ -127,6 +140,29 @@ struct Run {
     started_at: Option<String>,
     completed_at: Option<String>,
     check_suite: Suite,
+    title: Option<String>,
+    steps: Option<Nodes<Step>>,
+    annotations: Option<Nodes<Annotation>>,
+}
+
+/// A list that GitHub may leave out, whole or in part.
+#[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Option<Vec<Option<T>>>,
+}
+
+#[derive(Deserialize)]
+struct Step {
+    name: String,
+    conclusion: Option<String>,
+    number: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Annotation {
+    message: String,
+    annotation_level: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -153,6 +189,7 @@ struct Status {
     context: String,
     state: String,
     target_url: Option<String>,
+    description: Option<String>,
 }
 
 /// What GitHub's name for a state means, and its words. A check that can no longer pass without
@@ -180,6 +217,53 @@ fn meaning(state: &str) -> (CheckState, String) {
     (means, says.to_string())
 }
 
+/// What's in `list`, which might be nothing.
+fn listed<T>(list: Option<Nodes<T>>) -> impl Iterator<Item = T> {
+    let nodes = list.and_then(|list| list.nodes);
+    nodes.into_iter().flatten().flatten()
+}
+
+/// Whether `text` says an exit code and nothing else, as `Process completed with exit code 1.` does.
+fn is_exit_code(text: &str) -> bool {
+    const AROUND: [&str; 10] = [
+        "the",
+        "process",
+        "command",
+        "completed",
+        "failed",
+        "error",
+        "with",
+        "exit",
+        "code",
+        "status",
+    ];
+    let text = text.to_lowercase().replace("exited", "exit");
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let (numbers, words): (Vec<_>, Vec<_>) = words
+        .filter(|word| !word.is_empty())
+        .partition(|word| word.bytes().all(|byte| byte.is_ascii_digit()));
+    !numbers.is_empty() && words.contains(&"exit") && words.iter().all(|it| AROUND.contains(it))
+}
+
+/// The first of `texts` that says something, as one plain line.
+fn message(texts: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut plain = texts.into_iter().map(|text| plain(&text));
+    let says = plain.find(|text| !text.is_empty() && !is_exit_code(text));
+    says.map(|text| cut(text, MESSAGE_MOST))
+}
+
+/// The names of the `steps` that failed, in the order they ran.
+fn failed(steps: Option<Nodes<Step>>) -> Vec<String> {
+    let is_failed = |step: &Step| {
+        let conclusion = step.conclusion.as_deref();
+        conclusion.is_some_and(|it| meaning(it).0 == CheckState::Failed)
+    };
+    let mut steps: Vec<Step> = listed(steps).filter(is_failed).collect();
+    steps.sort_by_key(|step| step.number);
+    let names = steps.iter().map(|step| cut(plain(&step.name), STEP_MOST));
+    names.filter(|name| !name.is_empty()).collect()
+}
+
 impl Run {
     /// Which run of a check is the latest: the one with the highest id. GitHub may leave that out,
     /// so then it's one still to start, or the last to start, or to end without a start.
@@ -203,12 +287,23 @@ impl Run {
         };
         let (state, says) = meaning(&state);
         let workflow = self.check_suite.workflow_run;
+        let mut steps = Vec::new();
+        if state == CheckState::Failed {
+            steps = failed(self.steps);
+        }
+        // A warning, such as one about an old action, isn't why a check failed.
+        let errors = listed(self.annotations)
+            .filter(|it| it.annotation_level.as_deref() == Some("FAILURE"))
+            .map(|it| it.message);
         Check {
             name: plain(&self.name),
             workflow: workflow.map(|run| plain(&format!("{} ({})", run.workflow.name, run.event))),
             state,
             says,
             url: self.details_url,
+            more_steps: steps.len().saturating_sub(1),
+            step: steps.into_iter().next(),
+            message: message(self.title.into_iter().chain(errors)),
         }
     }
 }
@@ -222,6 +317,9 @@ impl From<Status> for Check {
             state,
             says,
             url: status.target_url,
+            step: None,
+            more_steps: 0,
+            message: message(status.description),
         }
     }
 }
@@ -432,6 +530,104 @@ mod tests {
 
         assert_eq!(read.checks[0].name, "build [31m");
         assert_eq!(read.checks[0].workflow.as_deref(), Some("CI (push)"));
+    }
+
+    /// The check read of a failed run with the `fields` too.
+    fn failed_with(fields: &Value) -> Check {
+        let mut run = done("FAILURE", EARLY);
+        let all = fields.as_object().unwrap().clone();
+        run.as_object_mut().unwrap().extend(all);
+        read_of(&answer(&[run])).unwrap().checks.remove(0)
+    }
+
+    #[test]
+    fn read_names_the_first_step_that_failed_and_counts_the_others() {
+        let step = |number: u32, name: &str, conclusion: Value| json!({"name": name, "conclusion": conclusion, "number": number});
+        let steps = json!({"nodes": [
+            step(4, "Upload", json!("TIMED_OUT")),
+            step(3, "Skip", json!("SKIPPED")),
+            step(2, "Run\u{202e} half\nof them", json!("FAILURE")),
+            step(1, "Set up", json!("SUCCESS")),
+            null,
+            step(5, "Late", Value::Null),
+        ]});
+        let check = failed_with(&json!({"steps": steps}));
+        let passed = json!({"steps": steps, "conclusion": "SUCCESS"});
+        let long = json!({"steps": {"nodes": [step(1, &"é".repeat(101), json!("FAILURE"))]}});
+
+        assert_eq!(check.step.as_deref(), Some("Run half of them"));
+        assert_eq!(check.more_steps, 1);
+        assert_eq!(failed_with(&passed).step, None);
+        assert_eq!(failed_with(&passed).more_steps, 0);
+        assert_eq!(
+            failed_with(&long).step,
+            Some(format!("{}…", "é".repeat(100)))
+        );
+        for none in [
+            json!({}),
+            json!({"steps": null}),
+            json!({"steps": {"nodes": null}}),
+        ] {
+            assert_eq!(failed_with(&none).step, None, "{none}");
+        }
+    }
+
+    #[test]
+    fn read_takes_the_title_then_the_first_error_that_says_more_than_an_exit_code() {
+        let note =
+            |level: &str, message: &str| json!({"annotationLevel": level, "message": message});
+        let exit = "Process completed with exit code 101.";
+        let notes = json!({"nodes": [
+            note("WARNING", "Node.js 20 is old"),
+            note("FAILURE", exit),
+            note("FAILURE", "header.rs:\n\u{202e}not  formatted"),
+        ]});
+        let message = |title: Value, notes: &Value| {
+            failed_with(&json!({"title": title, "annotations": notes})).message
+        };
+
+        let titled = message(json!("2 tests failed"), &notes);
+        let noted = message(json!("\u{200b} "), &notes);
+        let long = message(json!("é".repeat(501)), &Value::Null);
+
+        assert_eq!(titled.as_deref(), Some("2 tests failed"));
+        assert_eq!(noted.as_deref(), Some("header.rs: not formatted"));
+        assert_eq!(long, Some(format!("{}…", "é".repeat(500))));
+        let only = json!({"nodes": [note("WARNING", "old"), note("FAILURE", exit)]});
+        assert_eq!(message(Value::Null, &only), None);
+    }
+
+    #[test]
+    fn is_exit_code_is_true_of_a_text_that_says_nothing_else() {
+        for text in [
+            "Process completed with exit code 101.",
+            "Error: the command exited with status 2",
+        ] {
+            assert!(is_exit_code(text), "{text}");
+        }
+        for text in [
+            "cargo failed with exit code 1",
+            "Error 404",
+            "Failed with exit status",
+            "3",
+        ] {
+            assert!(!is_exit_code(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn read_takes_a_commit_status_description_as_its_message() {
+        let status = json!({
+            "__typename": "StatusContext", "context": "preview", "state": "ERROR",
+            "targetUrl": null, "description": "The preview\nis\u{202e} gone",
+        });
+
+        let read = read_of(&answer(&[status])).unwrap();
+
+        assert_eq!(
+            read.checks[0].message.as_deref(),
+            Some("The preview is gone")
+        );
     }
 
     #[test]
