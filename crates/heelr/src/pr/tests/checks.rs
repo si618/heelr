@@ -630,3 +630,35 @@ fn what_an_earlier_heelr_kept_still_counts_a_push_and_gets_its_checks() {
     assert_eq!(pushes_of(&opened).new, pushed(Some(1), false));
     assert_eq!(said_checks(&opened), said(&["passed"]));
 }
+
+#[test]
+fn a_pull_request_removed_before_its_checks_are_read_has_none_asked_for() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    let kept = opened.record.folder.parent().unwrap();
+    let remove = || fs::remove_dir_all(kept).unwrap();
+    let mut read = false;
+
+    site.ask(&opened, Asks::WhenDue, 2 * MINUTE, remove, || read = true);
+
+    assert!(!read);
+}
+
+#[test]
+fn an_answer_counts_from_when_the_checks_came() {
+    let site = Site::new();
+    let opened = site.open_at(0, 1);
+    let fake = Provider::Fake(site.folder.path().to_path_buf());
+    let kept = opened.record.folder.parent().unwrap();
+    let now = AtomicU64::new(2 * MINUTE);
+
+    let checks = |link: &Link, commit: &str| {
+        now.fetch_add(12_000, Ordering::Relaxed);
+        fake.checks(link, commit)
+    };
+    let clock = || now.load(Ordering::Relaxed);
+    let pull = |link: &Link| fake.pull_request(link);
+    check(kept, 2 * MINUTE, Asks::WhenDue, clock, pull, checks).unwrap();
+
+    assert_eq!(pushes_of(&opened).answered, Some(2 * MINUTE + 12_000));
+}
