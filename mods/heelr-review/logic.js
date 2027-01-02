@@ -877,7 +877,7 @@ export function checksSays(diff) {
 }
 
 /**
- * When the last request for the checks ended, by your clock, or that GitHub is being asked.
+ * When GitHub last answered about the checks, by your clock, or that it's being asked.
  * @param {ReviewDiff} diff
  * @param {boolean} asking
  */
@@ -887,7 +887,10 @@ export function checkedSays({ pushes }, asking) {
   const at = new Date(pushes.answered);
   const [hour, ...rest] = [at.getHours(), at.getMinutes(), at.getSeconds()];
   const time = [hour, ...rest].map((part) => `${part}`.padStart(2, "0"));
-  return `${pushes.why ? "Last checked" : "Checked"} at ${time.join(":")}`;
+  // An answer that can't be read has a reason too, and came after GitHub was asked.
+  const unanswered = pushes.checks_why && pushes.answered < pushes.asked;
+  const says = pushes.why || unanswered ? "Last checked" : "Checked";
+  return `${says} at ${time.join(":")}`;
 }
 
 /** The most checks the overview lists before you ask for the rest. */

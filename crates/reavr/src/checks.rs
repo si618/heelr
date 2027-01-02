@@ -442,5 +442,6 @@ mod tests {
         let refused = read_of(&gone).unwrap_err();
 
         assert_eq!(refused.to_string(), "GitHub no longer has the commit");
+        assert!(refused.is_answer() && !Error::from(Repr::Late).is_answer());
     }
 }

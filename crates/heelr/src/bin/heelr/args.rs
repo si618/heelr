@@ -1178,7 +1178,7 @@ pub(crate) enum PrCommand {
         /// The folder `heelr pr review` named
         #[arg(long)]
         folder: PathBuf,
-        /// Ask without waiting for the 2 minutes, unless the last request for the checks ended under 10 seconds ago
+        /// Ask without waiting for the 2 minutes, unless GitHub answered about the checks in the last 10 seconds
         #[arg(long)]
         now: bool,
     },

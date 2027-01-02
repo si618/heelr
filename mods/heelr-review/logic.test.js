@@ -7355,21 +7355,21 @@ test("checkRows says why it lists none, and that there are more than heelr reads
 });
 
 test("canRefresh is false while GitHub is asked, and while a push is fetched", () => {
-  const can = (refreshing = false, fetching = false) =>
-    canRefresh({ refreshing, fetching });
-
-  assert.equal(can(), true);
-  assert.equal(can(true), false);
-  assert.equal(can(false, true), false);
+  assert.equal(canRefresh({}), true);
+  assert.equal(canRefresh({ refreshing: true }), false);
+  assert.equal(canRefresh({ fetching: true }), false);
 });
 
-test("checkedSays gives the time the last request ended, and says when a later check failed", () => {
+test("checkedSays gives the time of the last answer, and says when a later check had none", () => {
   const answered = new Date(2027, 0, 2, 9, 5, 7).getTime();
   const says = (/** @type {object} */ some, asking = false) =>
     checkedSays(pushes({ answered, ...some }), asking);
 
   assert.equal(says({}), "Checked at 09:05:07");
   assert.equal(says({ why: "gh is signed out" }), "Last checked at 09:05:07");
+  const late = { asked: answered + 1, checks_why: "late" };
+  assert.equal(says(late), "Last checked at 09:05:07");
+  assert.equal(says({ checks_why: "unread" }), "Checked at 09:05:07");
   assert.equal(says({}, true), "Checking");
   assert.equal(says({ answered: null }), "");
 });

@@ -25,7 +25,7 @@ const MOST: u64 = 30;
 /// then, as `CHECK_MS` in its `logic.js`.
 const ANSWERS_WITHIN: u64 = 60 * 1000;
 
-/// How long after a request for the checks ended asking at once asks nothing, in milliseconds.
+/// How long after an answer about the checks asking at once asks nothing, in milliseconds.
 const FRESH: u64 = 10 * 1000;
 
 /// How often to look whether another window's check has its answer.
@@ -66,8 +66,8 @@ pub struct Pushes {
     pub new: Option<Pushed>,
     /// Why the last check failed, or why there are no more. Null when it went well.
     pub why: Option<String>,
-    /// When the last request for the checks ended, whether or not GitHub answered it. Null for a
-    /// review opened before Heelr kept it.
+    /// When GitHub last answered about the checks, even with what can't be read. Null when no
+    /// answer is kept.
     pub answered: Option<u64>,
     /// The checks of the latest round's commit. Null until they're read, and when they can't be.
     pub checks: Option<Checks>,
@@ -153,7 +153,7 @@ struct Kept {
     opened: Option<Said>,
     /// What it said last.
     said: Option<Said>,
-    /// When the last request for the checks ended, whether or not GitHub answered it.
+    /// When GitHub last answered about the checks, even with what can't be read.
     answered: Option<u64>,
     /// The commit whose checks were last read, with them.
     checks: Option<(String, Checks)>,
@@ -190,7 +190,7 @@ impl Kept {
         (self.unanswered || self.checks_unanswered) && within.contains(&now)
     }
 
-    /// Whether the last request for the checks ended too recently to ask at once again at `now`.
+    /// Whether GitHub answered about the checks too recently to ask at once again at `now`.
     fn is_fresh(&self, now: u64) -> bool {
         let since = self.answered.and_then(|at| now.checked_sub(at));
         since.is_some_and(|since| since < FRESH)
@@ -206,10 +206,12 @@ impl Kept {
     }
 
     /// Takes in the checks of the commit `head`, or why there are none, from a request that ended
-    /// at `at`. Older ones go either way.
+    /// at `at`. Older ones go either way, and their time stays when GitHub didn't answer.
     fn hear_checks(&mut self, head: String, read: Result<reavr::Checks, reavr::Error>, at: u64) {
         self.checks_unanswered = false;
-        self.answered = Some(at);
+        if read.as_ref().map_or_else(reavr::Error::is_answer, |_| true) {
+            self.answered = Some(at);
+        }
         (self.checks, self.checks_why) = match read {
             Ok(checks) => (Some((head, checks.into())), None),
             Err(error) => (None, Some(format!("{:#}", anyhow::Error::from(error)))),
@@ -263,13 +265,13 @@ pub(super) fn wait(provider: &Provider) -> u64 {
 }
 
 /// Keeps what GitHub said as the pull request was opened at `now`, and `checks`, whose request
-/// ended at `answered`. They're of `head`, the commit fetched, which might be newer than `said`.
+/// ended at `ended`. They're of `head`, the commit fetched, which might be newer than `said`.
 pub(super) fn opened(
     kept: &Path,
     provider: &Provider,
     said: &PullRequest,
     head: String,
-    (checks, answered): (Result<reavr::Checks, reavr::Error>, u64),
+    (checks, ended): (Result<reavr::Checks, reavr::Error>, u64),
     now: u64,
 ) -> anyhow::Result<()> {
     let commits = said
@@ -287,7 +289,7 @@ pub(super) fn opened(
         ..Kept::default()
     };
     record.hear(said, wait(provider));
-    record.hear_checks(head, checks, answered);
+    record.hear_checks(head, checks, ended);
     let _lock = lock(kept)?;
     record.write(kept)
 }
@@ -316,7 +318,7 @@ enum Turn {
     Ask(u64),
     /// Wait for another check, whose answer serves both.
     Wait,
-    /// Nothing, because it's not due, or the last request for the checks just ended.
+    /// Nothing, because it's not due, or GitHub just answered about the checks.
     Rest,
 }
 
@@ -419,8 +421,8 @@ pub(super) fn check(
     })?;
     if let Some(head) = head.filter(|_| goes_on) {
         let read = ask_checks(&link, &head);
-        let answered = clock();
-        keep(kept, now, |latest| latest.hear_checks(head, read, answered))?;
+        let ended = clock();
+        keep(kept, now, |latest| latest.hear_checks(head, read, ended))?;
     }
     Ok(checked(true))
 }

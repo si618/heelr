@@ -83,6 +83,16 @@ impl Error {
             Repr::Private { .. } => ErrorKind::Private,
         }
     }
+
+    /// Whether the provider's answer came, though it isn't what was asked for. It didn't when `gh`
+    /// failed or took too long, whatever `gh` gives as the reason.
+    #[must_use]
+    pub fn is_answer(&self) -> bool {
+        matches!(
+            *self.0,
+            Repr::Answer { .. } | Repr::NoCommit | Repr::Branch | Repr::Private { .. }
+        )
+    }
 }
 
 impl From<Repr> for Error {

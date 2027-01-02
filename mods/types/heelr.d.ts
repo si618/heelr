@@ -1134,8 +1134,8 @@ new: Pushed | null,
  */
 why: string | null, 
 /**
- * When the last request for the checks ended, whether or not GitHub answered it. Null for a
- * review opened before Heelr kept it.
+ * When GitHub last answered about the checks, even with what can't be read. Null when no
+ * answer is kept.
  */
 answered: number | null, 
 /**

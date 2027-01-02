@@ -72,11 +72,16 @@ impl Site {
         checked.unwrap().asked
     }
 
+    /// Where GitHub's answer for the checks of the pull request's commit is.
+    fn checks_file(&self) -> PathBuf {
+        let head = git::commit(&self.bare(), "refs/pull/1/head").unwrap();
+        let answers = self.folder.path().join("contoso/site/checks");
+        answers.join(format!("{}.json", head.unwrap()))
+    }
+
     /// Writes GitHub's answer for the checks of the pull request's commit: one for each
     /// conclusion, or one that can't be read for `None`.
     fn gives_checks(&self, conclusions: Option<&[&str]>) {
-        let head = git::commit(&self.bare(), "refs/pull/1/head").unwrap();
-        let file = format!("contoso/site/checks/{}.json", head.unwrap());
         let nodes = conclusions.map(|all| {
             let run = |(n, it): (usize, &&str)| {
                 json!({
@@ -95,16 +100,14 @@ impl Site {
                 json!({"data": {"repository": repository}}).to_string()
             },
         );
-        state::write_whole(&self.folder.path().join(file), &text).unwrap();
+        state::write_whole(&self.checks_file(), &text).unwrap();
     }
 
     /// Makes GitHub's answer for the checks wait until the test opens the pipe this gives.
     #[cfg(unix)]
     fn holds_checks(&self) -> PathBuf {
-        let head = git::commit(&self.bare(), "refs/pull/1/head").unwrap();
-        let answers = self.folder.path().join("contoso/site/checks");
-        fs::create_dir_all(&answers).unwrap();
-        let pipe = answers.join(format!("{}.json", head.unwrap()));
+        let pipe = self.checks_file();
+        fs::create_dir_all(pipe.parent().unwrap()).unwrap();
         let made = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(made.unwrap().success());
         pipe
@@ -426,14 +429,17 @@ fn a_pull_request_opened_during_a_check_keeps_what_that_read() {
 }
 
 #[test]
-fn a_pull_request_removed_during_a_check_is_not_written_again() {
+fn a_pull_request_removed_during_a_check_is_not_written_again_or_asked_about() {
     let site = Site::new();
     let opened = site.open_at(0, 1);
     let kept = opened.record.folder.parent().unwrap();
+    let remove = || fs::remove_dir_all(kept).unwrap();
+    let mut read = false;
 
-    site.check_while(&opened, 2 * MINUTE, || fs::remove_dir_all(kept).unwrap());
+    site.ask(&opened, Asks::WhenDue, 2 * MINUTE, remove, || read = true);
 
     assert!(!kept.exists());
+    assert!(!read);
 }
 
 #[test]
@@ -537,16 +543,8 @@ fn a_check_stopped_before_the_checks_answer_keeps_the_push_and_drops_the_old_che
     site.push_another(2);
     let pushes_file = opened.record.folder.with_file_name("pushes.json");
     let mut left = String::new();
-    let asks = Asks::WhenDue;
-    site.ask(
-        &opened,
-        asks,
-        2 * MINUTE,
-        || {},
-        || {
-            left = fs::read_to_string(&pushes_file).unwrap();
-        },
-    );
+    let keep = || left = fs::read_to_string(&pushes_file).unwrap();
+    site.ask(&opened, Asks::WhenDue, 2 * MINUTE, || {}, keep);
     fs::write(&pushes_file, left).unwrap();
     let head = diff_of(&opened).snapshot;
     let at = |now| pushes(&opened.record.folder, &head, now);
@@ -584,6 +582,16 @@ fn a_refresh_asks_at_once_unless_an_answer_is_under_ten_seconds_old() {
     assert!(site.refresh(&opened, 10_000));
     assert!(!site.refresh(&opened, 19_999));
     assert_eq!(pushes_of(&opened).next, Some(10_000 + 2 * MINUTE));
+    // An answer that can't be read is still one. A folder in its place gives none.
+    site.gives_checks(None);
+    assert!(site.refresh(&opened, 20_000));
+    assert!(!site.refresh(&opened, 29_999));
+    fs::remove_file(site.checks_file()).unwrap();
+    fs::create_dir(site.checks_file()).unwrap();
+    assert!(site.refresh(&opened, 30_000));
+    assert!(site.refresh(&opened, 30_001));
+    let last = pushes_of(&opened);
+    assert_eq!((last.answered, last.checks), (Some(20_000), None));
 }
 
 #[test]
@@ -648,19 +656,6 @@ fn what_an_earlier_heelr_kept_still_counts_a_push_and_gets_its_checks() {
 }
 
 #[test]
-fn a_pull_request_removed_before_its_checks_are_read_has_none_asked_for() {
-    let site = Site::new();
-    let opened = site.open_at(0, 1);
-    let kept = opened.record.folder.parent().unwrap();
-    let remove = || fs::remove_dir_all(kept).unwrap();
-    let mut read = false;
-
-    site.ask(&opened, Asks::WhenDue, 2 * MINUTE, remove, || read = true);
-
-    assert!(!read);
-}
-
-#[test]
 fn an_answer_counts_from_when_the_checks_came() {
     let site = Site::new();
     let opened = site.open_at(0, 1);
@@ -716,9 +711,8 @@ fn opening_dates_the_checks_from_their_answer_and_not_from_its_start() {
         opens.join().unwrap().unwrap()
     });
 
-    let pushes = pushes_of(&opened);
-    assert_eq!(pushes.answered, Some(4 * MINUTE));
-    assert_eq!(pushes.asked, MINUTE);
+    let last = pushes_of(&opened);
+    assert_eq!((last.asked, last.answered), (MINUTE, Some(4 * MINUTE)));
 }
 
 #[cfg(unix)]
