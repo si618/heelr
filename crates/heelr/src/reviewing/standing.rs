@@ -34,8 +34,10 @@ pub struct Standing {
     /// What a header has in place of `Finish review`, such as `Sent · waiting for round 5`. Null
     /// when finishing the review is what's next.
     pub status: Option<String>,
-    /// Whether the worker is working on what it was sent, as far as Heelr knows.
-    pub working: bool,
+    /// Whether the worker is working on the changes it owes, as far as Heelr knows.
+    pub fixing: bool,
+    /// Whether it's working on the engineer's questions, one of which might have just gone.
+    pub answering: bool,
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     facts: Facts,
@@ -351,13 +353,6 @@ impl Facts {
         })
     }
 
-    /// Whether the worker works on a change it owes, or else on a question.
-    fn is_working(&self) -> bool {
-        let owes = self.owed.as_ref().map(|owed| owed.worker);
-        let worker = owes.or_else(|| self.asks.as_ref().map(|asks| asks.worker));
-        worker == Some(Worker::Works)
-    }
-
     fn to_status(&self) -> Option<String> {
         if self.to_send > 0 {
             return None;
@@ -384,7 +379,8 @@ impl Standing {
         Self {
             line: facts.to_line(),
             status: facts.to_status(),
-            working: facts.is_working(),
+            fixing: matches!(&facts.owed, Some(owed) if owed.worker == Worker::Works),
+            answering: matches!(&facts.asks, Some(asks) if asks.worker == Worker::Works),
             facts,
         }
     }
@@ -1013,37 +1009,51 @@ mod tests {
         );
     }
 
-    #[test]
-    fn working_is_true_only_while_the_worker_works_on_what_it_was_sent() {
-        let (_state, repo, space) = handed_back();
-        let (_asked_state, asked_repo, asked_space) = answered(Proposal::Wontfix);
-        let question = r#"{"record":"follow-up","on":"C1","at":9,"body":"why?","asked":true}"#;
-        log(&asked_space, &asked_repo, &[question]);
-        let works = |space, repo, state: Option<&str>, at| {
-            let mut standing = standing_in(space, repo);
-            standing.see(state.map(|state| reported(state).state).as_ref(), at);
-            standing.working
-        };
+    /// Asks the worker about `on` at [`LATER`].
+    fn question(space: &Space, repo: &TempDir, on: &str) {
+        let asked = r#"{"record":"follow-up","on":"ID","at":AT,"body":"why?","asked":true}"#;
+        let asked = asked.replace("ID", on).replace("AT", &LATER.to_string());
+        log(space, repo, &[&asked]);
+    }
 
-        for (space, repo) in [(&space, &repo), (&asked_space, &asked_repo)] {
-            assert!(works(space, repo, Some("working"), LATER));
-            assert!(works(space, repo, Some("idle"), LATER - 1));
-            for state in [Some("idle"), Some("done"), Some("error"), None] {
-                assert!(!works(space, repo, state, LATER), "{state:?}");
-            }
-            assert!(!works(space, repo, Some("blocked"), 10));
-        }
+    /// Whether the worker is fixing and answering, once it reports `state` at `at`.
+    fn works(space: &Space, repo: &TempDir, state: Option<&str>, at: u64) -> (bool, bool) {
+        let mut standing = standing_in(space, repo);
+        standing.see(state.map(|state| reported(state).state).as_ref(), at);
+        (standing.fixing, standing.answering)
     }
 
     #[test]
-    fn working_is_false_with_nothing_sent_and_once_the_run_is_done() {
-        let (_state, repo, space) = delivered();
-        let nothing = standing_in(&space, &repo).working;
+    fn a_worker_is_fixing_and_answering_only_while_it_works_or_was_just_sent_each() {
         let (_state, repo, space) = handed_back();
-        end_run(&space);
+        question(&space, &repo, "F1");
 
-        assert!(!nothing);
-        assert!(!standing_in(&space, &repo).working);
+        for (state, at, on) in [
+            (Some("idle"), LATER - 1, (true, false)),
+            (Some("idle"), LATER, (false, true)),
+            (Some("working"), LATER, (true, true)),
+            (Some("blocked"), LATER, (false, false)),
+            (Some("done"), LATER + GRACE_MS, (false, false)),
+            (None, LATER + GRACE_MS, (false, false)),
+        ] {
+            assert_eq!(works(&space, &repo, state, at), on, "{state:?} at {at}");
+        }
+        end_run(&space);
+        assert_eq!(works(&space, &repo, Some("working"), LATER), (false, false));
+    }
+
+    #[test]
+    fn ask_reads_the_worker_for_a_question_alone() {
+        let (_state, repo, space) = answered(Proposal::Wontfix);
+        let before = works(&space, &repo, Some("working"), LATER);
+        question(&space, &repo, "C1");
+        let mut hc = with_worker();
+        hc.terminals.last_mut().unwrap().status = Some(reported("done"));
+        let mut standing = standing_in(&space, &repo);
+
+        assert_eq!((before, standing.answering), ((false, false), true));
+        standing.ask(&hc, "sp1", LATER + GRACE_MS);
+        assert!(!standing.answering);
     }
 
     /// The header's status once `hc`, which has `terminals`, is asked about the worker.

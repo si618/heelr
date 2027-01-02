@@ -7455,12 +7455,18 @@ test("pushedArgs asks at once only when told to", () => {
 });
 
 test("spins is true for a thread the worker has, and only while the worker works", () => {
-  const waits = thread("F1", { group: "waiting" });
+  const fix = thread("F1", { group: "waiting" });
+  const ask = thread("F2", { group: "waiting", asking: true });
+  const fixing = { fixing: true, answering: false };
+  const answering = { fixing: false, answering: true };
 
-  assert.equal(spins(waits, { working: true }), true);
-  assert.equal(spins(waits, { working: false }), false);
-  assert.equal(spins(waits, undefined), true);
-  assert.equal(spins(thread("F2"), { working: true }), false);
+  assert.deepEqual([spins(fix, fixing), spins(ask, fixing)], [true, false]);
+  assert.deepEqual(
+    [spins(fix, answering), spins(ask, answering)],
+    [false, true],
+  );
+  assert.equal(spins(fix, undefined), true);
+  assert.equal(spins(thread("F3"), fixing), false);
 });
 
 test("checkRows names the step that failed after the check, and counts the others", () => {
