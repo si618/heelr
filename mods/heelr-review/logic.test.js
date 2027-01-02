@@ -200,6 +200,7 @@ import {
   footText,
   asksPushes,
   canRefresh,
+  spins,
   checkedSays,
   checkRows,
   checksSays,
@@ -7411,4 +7412,13 @@ test("pushedArgs asks at once only when told to", () => {
 
   assert.deepEqual(pushedArgs("/pr"), due);
   assert.deepEqual(pushedArgs("/pr", true), [...due, "--now"]);
+});
+
+test("spins is true for a thread the worker has, and only while the worker works", () => {
+  const waits = thread("F1", { group: "waiting" });
+
+  assert.equal(spins(waits, { working: true }), true);
+  assert.equal(spins(waits, { working: false }), false);
+  assert.equal(spins(waits, undefined), true);
+  assert.equal(spins(thread("F2"), { working: true }), false);
 });

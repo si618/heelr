@@ -147,6 +147,7 @@ import {
   snapAt,
   snapped,
   resized,
+  spins,
   roundLabel,
   roundRows,
   roundsKey,
@@ -3259,7 +3260,7 @@ export default class HeelrReview extends View {
                   ),
               )
               .children(chips.map((chip) => this.chip(chip, t)))
-              .when(last && thread.group === "waiting", (el) =>
+              .when(last && spins(thread, diff.standing), (el) =>
                 el.child(spinner(t)),
               )
               .when(shut && last, (el) =>

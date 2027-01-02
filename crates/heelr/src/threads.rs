@@ -125,6 +125,9 @@ pub struct Thread {
     /// told to leave it.
     #[serde(skip)]
     pub(crate) given_at: Option<u64>,
+    /// When a question in it last went to the worker.
+    #[serde(skip)]
+    pub(crate) asked_at: Option<u64>,
     /// Whether the worker has it to fix, whatever decision waits to be sent.
     #[serde(skip)]
     pub(crate) owed: bool,
@@ -173,6 +176,8 @@ struct Standing {
     fixed_at: Option<u64>,
     /// When the worker was last given the fix. None once it's told to leave it.
     given_at: Option<u64>,
+    /// When a question in it last went to the worker.
+    asked_at: Option<u64>,
 }
 
 impl Standing {
@@ -315,6 +320,7 @@ fn thread(
     let mut now = Standing {
         owed: handed,
         asking: asked,
+        asked_at: comment.filter(|_| asked).map(|comment| comment.at),
         engaged: comment.is_some(),
         pending: comment.is_some() && !asked,
         ..Standing::default()
@@ -353,7 +359,7 @@ fn thread(
             }
             Entry::Question(question) if ids.contains(&question.on) => {
                 let did = if question.asked {
-                    now.asking = true;
+                    (now.asking, now.asked_at) = (true, Some(question.at));
                     "asked"
                 } else {
                     now.unsent = true;
@@ -436,7 +442,7 @@ fn thread(
                     if marked_up && !names(&sent.follow_ups) {
                         (now.owed, now.given_at) = (true, Some(sent.at));
                     } else {
-                        now.asking = true;
+                        (now.asking, now.asked_at) = (true, Some(sent.at));
                     }
                 }
                 if names(&sent.agreed) && sent.finish == Finish::Send {
@@ -489,6 +495,7 @@ fn thread(
         answered_at: now.answered,
         fixed_at: now.fixed_at,
         given_at: now.given_at,
+        asked_at: now.asked_at,
         owed: now.owed,
         fixed: now.fixed,
         decided_last: now.decided_last,

@@ -34,6 +34,8 @@ pub struct Standing {
     /// What a header has in place of `Finish review`, such as `Sent · waiting for round 5`. Null
     /// when finishing the review is what's next.
     pub status: Option<String>,
+    /// Whether the worker is working on what it was sent, as far as Heelr knows.
+    pub working: bool,
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     facts: Facts,
@@ -63,6 +65,8 @@ struct Facts {
     moved_at: Option<u64>,
     /// How many of the engineer's questions have no answer.
     asked: usize,
+    /// The worker that has them to answer, while its run is open.
+    asks: Option<Asks>,
     reading: Vec<Reviewer>,
     /// The reviewers whose terminal ended before they finished the round.
     ended: Vec<Reviewer>,
@@ -126,7 +130,15 @@ pub(crate) struct Owed {
     pub(crate) worker: Worker,
 }
 
-/// What `hc` says of the worker that owes a change.
+/// The worker that has a question to answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Asks {
+    run: String,
+    went_at: u64,
+    worker: Worker,
+}
+
+/// What `hc` says of the worker that was sent something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Worker {
     /// It works, or `hc` wasn't asked.
@@ -145,6 +157,16 @@ impl Worker {
             Some(AgentState::Blocked) => Self::Blocked,
             Some(AgentState::Idle | AgentState::Done) => Self::Ended,
             Some(AgentState::Error) | None => Self::Stopped,
+        }
+    }
+
+    /// Takes in what it `reports` at `at`, when it was last sent something at `went_at`.
+    const fn hear(&mut self, reports: Self, went_at: u64, at: u64) {
+        // An agent takes a moment to start its turn on what it was just sent.
+        // A submission that still waits is dated in the future, because it never went.
+        let is_fresh = matches!(at.checked_sub(went_at), Some(since) if since < GRACE_MS);
+        if matches!(reports, Self::Blocked) || !is_fresh {
+            *self = reports;
         }
     }
 }
@@ -329,6 +351,13 @@ impl Facts {
         })
     }
 
+    /// Whether the worker works on a change it owes, or else on a question.
+    fn is_working(&self) -> bool {
+        let owes = self.owed.as_ref().map(|owed| owed.worker);
+        let worker = owes.or_else(|| self.asks.as_ref().map(|asks| asks.worker));
+        worker == Some(Worker::Works)
+    }
+
     fn to_status(&self) -> Option<String> {
         if self.to_send > 0 {
             return None;
@@ -355,6 +384,7 @@ impl Standing {
         Self {
             line: facts.to_line(),
             status: facts.to_status(),
+            working: facts.is_working(),
             facts,
         }
     }
@@ -409,11 +439,12 @@ impl Standing {
 
     /// The part of [`Standing::ask`] about the worker.
     pub(crate) fn ask_worker(&mut self, hc: &impl Hc, space: &str, at: u64) {
-        let Some(owed) = &self.facts.owed else {
+        let owes = self.facts.owed.as_ref().map(|owed| &owed.run);
+        let Some(run) = owes.or_else(|| self.facts.asks.as_ref().map(|asks| &asks.run)) else {
             return;
         };
         // One listing of the run and not of the space, because a pane asks every few seconds.
-        let Ok(listed) = hc.run_terminals(&owed.run) else {
+        let Ok(listed) = hc.run_terminals(run) else {
             return;
         };
         let mut status = None;
@@ -430,16 +461,12 @@ impl Standing {
 
     /// [`Standing::ask_worker`], for a caller that has the worker's `status`.
     pub(crate) fn see(&mut self, status: Option<&AgentState>, at: u64) {
-        let Some(owed) = &mut self.facts.owed else {
-            return;
-        };
-        let worker = Worker::of(status);
-        // An agent takes a moment to start its turn on what it was just sent.
-        // A submission that still waits is dated in the future, because it never went.
-        let since = at.checked_sub(owed.went_at);
-        let is_fresh = since.is_some_and(|since| since < GRACE_MS);
-        if worker == Worker::Blocked || !is_fresh {
-            owed.worker = worker;
+        let reports = Worker::of(status);
+        if let Some(owed) = &mut self.facts.owed {
+            owed.worker.hear(reports, owed.went_at, at);
+        }
+        if let Some(asks) = &mut self.facts.asks {
+            asks.worker.hear(reports, asks.went_at, at);
         }
         let facts = std::mem::take(&mut self.facts);
         *self = Self::new(facts);
@@ -504,6 +531,13 @@ pub(crate) fn standing(
     {
         button.owed = debt.as_ref().and_then(|(_, debt)| refusal(debt, threads));
     }
+    let asked = threads.iter().filter(|it| it.asking);
+    let asked_at = asked.filter_map(|it| it.asked_at).max();
+    let asks = debt.as_ref().zip(asked_at).map(|((run, _), went_at)| Asks {
+        run: run.clone(),
+        went_at,
+        worker: Worker::Works,
+    });
     let owed = debt.and_then(|(run, debt)| Owed::of(run, &debt, threads));
     let (judged, done) = findings::threads(space, worktree, last.n)?;
     let lacks_verdicts = judged.iter().any(findings::Judged::awaits_verdict);
@@ -539,6 +573,7 @@ pub(crate) fn standing(
         is_judging: lacks_verdicts && verifier.exists(),
         moved_at,
         asked: count(|it| it.asking),
+        asks,
         reading,
         ended: Vec::new(),
         is_approved,
@@ -631,7 +666,7 @@ mod tests {
     use crate::reviewer::fixture::{name_of, reviewed};
     use crate::run::Progress;
     use crate::submit::fixture::{approve, approve_anyway, send};
-    use crate::threads::fixture::{answered, comment, decide, delivered};
+    use crate::threads::fixture::{answered, comment, decide, delivered, log};
 
     const FIXING: &str = "the worker is fixing F1 · nothing for you to decide";
 
@@ -812,10 +847,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_delivery_of_a_run_that_is_done_waits_for_no_round() {
-        let (_state, repo, space) = delivered();
-        deliver_a_fix(&space, &repo, 9);
+    fn end_run(space: &Space) {
         let done = crate::watch::News {
             at: 10,
             kind: crate::watch::Kind::Done,
@@ -824,6 +856,13 @@ mod tests {
             detail: None,
         };
         space.news().append(&done).unwrap();
+    }
+
+    #[test]
+    fn a_delivery_of_a_run_that_is_done_waits_for_no_round() {
+        let (_state, repo, space) = delivered();
+        deliver_a_fix(&space, &repo, 9);
+        end_run(&space);
 
         assert_eq!(
             stands(&space, &repo),
@@ -972,6 +1011,39 @@ mod tests {
             line(Some("blocked")).1.as_deref(),
             Some("Worker blocked · waiting for round 2")
         );
+    }
+
+    #[test]
+    fn working_is_true_only_while_the_worker_works_on_what_it_was_sent() {
+        let (_state, repo, space) = handed_back();
+        let (_asked_state, asked_repo, asked_space) = answered(Proposal::Wontfix);
+        let question = r#"{"record":"follow-up","on":"C1","at":9,"body":"why?","asked":true}"#;
+        log(&asked_space, &asked_repo, &[question]);
+        let works = |space, repo, state: Option<&str>, at| {
+            let mut standing = standing_in(space, repo);
+            standing.see(state.map(|state| reported(state).state).as_ref(), at);
+            standing.working
+        };
+
+        for (space, repo) in [(&space, &repo), (&asked_space, &asked_repo)] {
+            assert!(works(space, repo, Some("working"), LATER));
+            assert!(works(space, repo, Some("idle"), LATER - 1));
+            for state in [Some("idle"), Some("done"), Some("error"), None] {
+                assert!(!works(space, repo, state, LATER), "{state:?}");
+            }
+            assert!(!works(space, repo, Some("blocked"), 10));
+        }
+    }
+
+    #[test]
+    fn working_is_false_with_nothing_sent_and_once_the_run_is_done() {
+        let (_state, repo, space) = delivered();
+        let nothing = standing_in(&space, &repo).working;
+        let (_state, repo, space) = handed_back();
+        end_run(&space);
+
+        assert!(!nothing);
+        assert!(!standing_in(&space, &repo).working);
     }
 
     /// The header's status once `hc`, which has `terminals`, is asked about the worker.
