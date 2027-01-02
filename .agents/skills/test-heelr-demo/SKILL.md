@@ -44,13 +44,13 @@ Do setup that takes time while you look at something else: `lab` runs beside a d
 
 Run `demo $F --live`, so the drover goes on by itself, and take a shot about every 10 seconds.
 
-- [ ] The panel shows both workers' progress, then their reviewers, then `ready` with a `review` link.
+- [ ] The panel shows both workers' progress, then their reviewers, then `ready` with a `Review` link.
 - [ ] The drover sends each run back once, approves each, and ends `alpha`. `news` ends with `approved` for both and `done` for `alpha`.
 - [ ] At the end the panel says `Nothing to do`, and `beta` is its one worker.
 
 ## 2. Findings
 
-Run `demo` and `wait`, then click `review` on `alpha`.
+Run `demo` and `wait`, then click `Review` on `alpha`.
 
 - [ ] The header says what waits, and `F2` is under `To decide`. `F3` is under `Marked fixed by the worker`.
 - [ ] `n` marks `F2`. `f` decides it, and `Finish review` counts 1. The mark stays, because no other thread is left to decide. `u` takes it back.

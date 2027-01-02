@@ -195,7 +195,7 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
    - Done: {done}, and `heelr run deliver` passed.
 4. Wait for the news. Don't start anything else. {reviewers} each run once it's delivered, so the news that a run is ready comes when its review ends.
 5. When the news says {are} ready, check that each run changed its task's file: `git -C {worktree} status --short` lists {files}. Then tell the engineer what each review found, and that {wait} for a review of their own. Give them both ways to do it:
-   - In the Herdr app, with space `{space}` shown: `review` on a run in the `heelr` panel's inbox opens its diff. A click on a line asks for a fix there, and `Finish` lists what goes, with one button that sends the fixes or approves the round.
+   - In the Herdr app, with space `{space}` shown: `Review` on a run in the `heelr` panel's inbox opens its diff. A click on a line asks for a fix there, and `Finish` lists what goes, with one button that sends the fixes or approves the round.
    - In a terminal Heelr didn't start, such as your own shell, and not with `!` in a Heelr terminal: `heelr review comment --body '<text>' --file <file> --line <n> --folder {worktree} --space {space}` asks for a fix, and `heelr review finish --folder {worktree} --space {space}` prints what goes and the command that sends it, which takes the same `--folder` and `--space`.
    Write each command out in full for each run, with nothing left for them to fill in: a real comment with no apostrophe in it, such as `say in the error what was refused`, the run's task file, and a line the run added, which `git -C {worktree} diff` shows. A command they paste as it is then asks for a change the worker can make.
    Suggest they {suggest}, so they see both. Never run `heelr review comment`, `heelr review send`, or `heelr review approve` yourself: the verdict is the engineer's.
@@ -626,7 +626,7 @@ mod tests {
         assert!(route.contains(&comment), "{route}");
         assert!(route.contains(&finish), "{route}");
         assert!(
-            route.contains("`review` on a run in the `heelr` panel's inbox opens its diff"),
+            route.contains("`Review` on a run in the `heelr` panel's inbox opens its diff"),
             "{route}"
         );
     }
