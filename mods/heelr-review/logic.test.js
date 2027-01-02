@@ -7561,13 +7561,14 @@ test("an opened check's long text keeps every word, and scrolls past 12 rows", (
   assert.deepEqual([words.tall, address.tall], [18 * words.rows.length, 216]);
 });
 
-test("openPlace is where the first open check on the screen starts, and null with none", () => {
+test("openPlace is where the open check you read starts, and never a short end of one", () => {
   const rows = ["a", "opened|a", "b", "opened|b"].map((key) => ({ key }));
   const place = (/** @type {number} */ offset, viewport = 100) =>
     openPlace(rows, [24, 48, 24, 48], 10, { offset, viewport });
 
   assert.deepEqual(place(0), { row: 1, from: 34 });
-  assert.deepEqual(place(50), { row: 1, from: -16 });
+  assert.deepEqual(place(50), { row: 3, from: 56 });
+  assert.deepEqual(place(50, 60), { row: 1, from: -16 });
   assert.deepEqual(place(82), { row: 3, from: 24 });
   assert.equal(place(0, 30), null);
 });

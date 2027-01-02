@@ -5195,18 +5195,22 @@ export function frontPlace(heights, above, { offset, viewport }) {
 }
 
 /**
- * The place of the first open check on the overview's screen, as [`frontPlace`] gives one, or null.
+ * The place of the first open check you're reading, as [`frontPlace`] gives one, or null. That's one
+ * that starts on the screen, or takes over half of it: under a shorter end you read the rows below.
  * @param {{ key: string }[]} rows
  * @param {number[]} heights
  * @param {number} above As [`frontRowAt`] has it.
  * @param {{ offset: number, viewport: number }} at As [`documentMark`] has it.
  */
 export function openPlace(rows, heights, above, at) {
-  const [from, to] = frontRowsOn(heights, above, at);
-  const on = rows.slice(from, to).findIndex(({ key }) => /^opened/.test(key));
-  const row = from + on;
-  const top = heights.slice(0, row).reduce((all, tall) => all + tall, above);
-  return on < 0 ? null : { row, from: top - at.offset };
+  let foot = above - at.offset;
+  const tops = heights.map((tall) => (foot += tall) - tall);
+  const row = rows.findIndex(({ key }, n) => {
+    const end = Math.min(tops[n] + heights[n], at.viewport);
+    const least = tops[n] < 0 ? at.viewport / 2 : 0;
+    return /^opened/.test(key) && end - Math.max(tops[n], 0) > least;
+  });
+  return row < 0 ? null : { row, from: tops[row] };
 }
 
 /**
