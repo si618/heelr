@@ -345,7 +345,7 @@ The first was built on 2026-12-22: [Decisions as built](docs/review.md#decisions
 
 #### Reviewing any pull request
 
-Decided by the engineer on 2026-12-22. The first part of the first level is built: `heelr pr review` fetches a pull request and freezes it as a round, and from 2026-12-29 `Review a pull request` in the Heelr menu opens it in the pane. From 2027-01-01 both take a number as well as a link, and an open review says when its pull request has new commits. The checks aren't built. [docs/pull-requests.md](docs/pull-requests.md) has what's built and what isn't. What decides how a pull request is reviewed is whether a worker can change it, and not who wrote it. A Renovate pull request, one the engineer made by hand, and a colleague's are reviewed alike.
+Decided by the engineer on 2026-12-22. The first part of the first level is built: `heelr pr review` fetches a pull request and freezes it as a round, and from 2026-12-29 `Review a pull request` in the Heelr menu opens it in the pane. From 2027-01-01 both take a number as well as a link, and an open review says when its pull request has new commits. From 2027-01-02 it also shows GitHub's checks: each one's name, workflow, and state. Their logs, and GitHub's comments, aren't read. [docs/pull-requests.md](docs/pull-requests.md) has what's built and what isn't. What decides how a pull request is reviewed is whether a worker can change it, and not who wrote it. A Renovate pull request, one the engineer made by hand, and a colleague's are reviewed alike.
 
 `heelr pr review` has two levels, and the engineer can go from the first to the second and keep their comments:
 
