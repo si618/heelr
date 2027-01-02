@@ -18,10 +18,10 @@ pub enum ErrorKind {
     NotStarted,
     /// The provider has no such pull request, or doesn't show it to you because it's private.
     Gone,
-    /// GitHub gave no pull request for another reason, or the `fake` provider's folder can't be
-    /// read.
+    /// GitHub gave no pull request, or no checks, for another reason, or the `fake` provider's
+    /// folder can't be read.
     Refused,
-    /// The provider's answer isn't a pull request that Reavr can use.
+    /// The provider's answer, about a pull request or its checks, isn't one that Reavr can use.
     Answer,
     /// The base branch's name is one git refuses, or hides text.
     Branch,
@@ -46,6 +46,14 @@ pub(crate) enum Repr {
     Refused {
         why: String,
     },
+    /// Why GitHub gave no checks.
+    NoChecks {
+        why: String,
+    },
+    /// The repository lacks the commit whose checks were asked for.
+    NoCommit,
+    /// `gh` was ended, because it took too long.
+    Late,
     Answer {
         source: serde_json::Error,
     },
@@ -65,11 +73,25 @@ impl Error {
             Repr::NotStarted { .. } => ErrorKind::NotStarted,
             Repr::Gone { .. } => ErrorKind::Gone,
             Repr::Fake(_, ref source) if is_missing(source) => ErrorKind::Gone,
-            Repr::Refused { .. } | Repr::Fake(..) => ErrorKind::Refused,
+            Repr::Refused { .. }
+            | Repr::Fake(..)
+            | Repr::NoChecks { .. }
+            | Repr::NoCommit
+            | Repr::Late => ErrorKind::Refused,
             Repr::Answer { .. } => ErrorKind::Answer,
             Repr::Branch => ErrorKind::Branch,
             Repr::Private { .. } => ErrorKind::Private,
         }
+    }
+
+    /// Whether the provider's answer came, though it isn't what was asked for. It didn't when `gh`
+    /// failed or took too long, whatever `gh` gives as the reason.
+    #[must_use]
+    pub fn is_answer(&self) -> bool {
+        matches!(
+            *self.0,
+            Repr::Answer { .. } | Repr::NoCommit | Repr::Branch | Repr::Private { .. }
+        )
     }
 }
 
@@ -110,7 +132,10 @@ impl fmt::Display for Error {
                 "GitHub shows no such pull request, so it's gone, or its repository is private: {why}"
             ),
             Repr::Refused { why } => write!(f, "GitHub gave no pull request: {why}"),
-            Repr::Answer { .. } => f.write_str("can't read what GitHub said of the pull request"),
+            Repr::NoChecks { why } => write!(f, "GitHub gave none: {why}"),
+            Repr::NoCommit => f.write_str("GitHub no longer has the commit"),
+            Repr::Late => f.write_str("GitHub didn't answer in time"),
+            Repr::Answer { .. } => f.write_str("can't read GitHub's answer"),
             Repr::Branch => f.write_str("the pull request's base branch has a name git refuses, or one that hides text"),
             Repr::Private { repository } => write!(
                 f,
@@ -131,6 +156,9 @@ impl std::error::Error for Error {
             | Repr::Fake(..)
             | Repr::Gone { .. }
             | Repr::Refused { .. }
+            | Repr::NoChecks { .. }
+            | Repr::NoCommit
+            | Repr::Late
             | Repr::Branch
             | Repr::Private { .. } => None,
         }

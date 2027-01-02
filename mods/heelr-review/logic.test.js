@@ -199,6 +199,11 @@ import {
   afterSend,
   footText,
   asksPushes,
+  canRefresh,
+  checkedSays,
+  checkRows,
+  checksSays,
+  CHECKS_SHOWN,
   checkError,
   fetchArgs,
   pushedArgs,
@@ -7256,6 +7261,8 @@ test("pushesLine says why the checks stopped, beside a push to show", () => {
     pushesLine(pushes({ why, next: null, new: pushed })).text,
     `2 new commits · ${stopped}`,
   );
+  const over = pushesLine(pushes({ why, next: null, over: "merged" }));
+  assert.equal(over?.text, `Can't ask GitHub: ${why}`);
 });
 
 test("pushesLine says nothing with no news, and nothing for a run", () => {
@@ -7269,4 +7276,139 @@ test("headline says that a pull request is over, after its number", () => {
 
   assert.equal(line, "contoso/site#1 · merged · by ada · fix → main");
   assert.equal(steady, headline(pushes()).line);
+});
+
+/** A diff with one check for each state, named by its place, as heelr sorts them. */
+const checked = (/** @type {string[]} */ states, more = false, some = {}) =>
+  pushes({
+    checks: {
+      list: states.map((state, at) => ({
+        name: `check ${at}`,
+        workflow: "CI (push)",
+        state,
+        says: state,
+        url: `https://example.com/${at}`,
+      })),
+      more,
+    },
+    ...some,
+  });
+const many = (/** @type {string} */ state, /** @type {number} */ count) =>
+  Array(count).fill(state);
+/** The same diff with a round after the one it shows. */
+const earlier = (/** @type {any} */ of) => ({
+  ...of,
+  rounds: [{ n: of.round }, { n: of.round + 1 }],
+});
+
+test("checksSays counts the most urgent state alone, and nothing with no checks", () => {
+  const says = (/** @type {string[]} */ ...states) =>
+    checksSays(checked(states));
+
+  assert.deepEqual(says("failed", "failed", "running", "passed"), {
+    state: "failed",
+    text: "2 checks failed",
+  });
+  assert.equal(says("running", "unknown", "passed")?.text, "1 check running");
+  assert.equal(says("unknown", "passed")?.text, "1 check unclear");
+  assert.equal(says("passed", "skipped")?.text, "Checks passed");
+  assert.equal(says("skipped")?.text, "Checks skipped");
+  for (const none of [says(), checksSays(pushes()), checksSays(diff([]))])
+    assert.equal(none, null);
+});
+
+test("checksSays says when it read a part, and nothing of another round's commit", () => {
+  const part = checksSays(checked(["passed"], true));
+
+  assert.equal(part?.text, "Checks passed in the first 100");
+  assert.equal(checksSays(earlier(checked(["passed"]))), null);
+});
+
+test("checkRows lists what failed or runs, and folds the rest under its counts", () => {
+  const states = ["failed", "running", ...many("passed", 27), "skipped"];
+
+  const rows = checkRows(checked(states), false);
+  const all = checkRows(checked(states), true);
+
+  const folded = "Show 28 checks: 27 passed, 1 skipped";
+  assert.deepEqual(texts(rows), ["check 0", "check 1", folded]);
+  assert.equal(rows[0].check?.says, "failed");
+  assert.equal(new Set(all.map(({ key }) => key)).size, 31);
+  assert.equal(all.at(-1)?.text, "Show fewer checks");
+});
+
+test("checkRows lists a few of many failures, and counts the others", () => {
+  const rows = checkRows(checked([...many("failed", 30), "unknown"]), false);
+
+  assert.equal(rows.length, CHECKS_SHOWN + 1);
+  assert.equal(rows.at(-1)?.text, "Show 23 checks: 22 failed, 1 unknown");
+  assert.equal(checkRows(checked(["failed"]), false).length, 1);
+});
+
+test("checkRows says why it lists none, and that there are more than heelr reads", () => {
+  const only = (/** @type {any} */ of) => texts(checkRows(of, false)).at(-1);
+
+  assert.equal(only(checked([])), "This commit has none");
+  assert.equal(only(pushes()), "Heelr hasn't read them yet");
+  assert.equal(only(pushes({ checks_why: "no" })), "Heelr couldn't read them");
+  assert.match(only(checked(["failed"], true)) ?? "", /more than the 100/);
+  assert.deepEqual(checkRows(earlier(checked(["failed"])), false), []);
+  assert.deepEqual(checkRows(diff([changed]), false), []);
+});
+
+test("canRefresh is false while GitHub is asked of this review, and while a push is fetched", () => {
+  const refreshing = new Map([["one", false]]);
+
+  assert.equal(canRefresh({ refreshing }, "one"), false);
+  assert.equal(canRefresh({ refreshing }, "two"), true);
+  assert.equal(canRefresh({ refreshing, fetching: true }, "two"), false);
+});
+
+test("checkedSays gives the time of the last checks, or that it couldn't check, and why", () => {
+  const read_at = new Date(2027, 0, 2, 9, 5, 7).getTime();
+  const says = (/** @type {object} */ some, .../** @type {any[]} */ rest) =>
+    Object.values(checkedSays(pushes({ read_at, ...some }), ...rest));
+  const late = [{ why: "no home.", at: 1000, review: "one" }, "one"];
+
+  const [good, last] = ["Checked at 09:05:07", "Last checked at 09:05:07"];
+  const cant = "Couldn't check";
+  assert.deepEqual(says({}, false), [good, null]);
+  assert.deepEqual(says({ why: "a", checks_why: "b" }), [cant, `a. ${last}`]);
+  assert.deepEqual(says({ checks_why: "b", read_at: null }), [cant, "b"]);
+  assert.deepEqual(says({}, false, ...late), [cant, `no home. ${last}`]);
+  assert.deepEqual(says({ why: "a" }, true), ["Checking", null]);
+  assert.deepEqual(says({ read_at: null }), ["", null]);
+});
+
+test("pushesLine says the checks can't be read, beside a push and under no other failure", () => {
+  const unread = { checks_why: "GitHub gave none" };
+  const says = "Can't read the checks: GitHub gave none";
+  const pushed = { commits: 2, forced: false };
+
+  const alone = pushesLine(pushes(unread));
+  const beside = pushesLine(pushes({ ...unread, new: pushed }));
+  const under = pushesLine(pushes({ ...unread, why: "no" }));
+
+  assert.deepEqual(alone, { text: says, shows: false });
+  assert.deepEqual(beside, { text: `2 new commits · ${says}`, shows: true });
+  assert.equal(under?.text.includes(says), false);
+});
+
+test("pushesLine says it's checking in place of a failure while you refresh", () => {
+  const says = (/** @type {object} */ some, had = true) =>
+    pushesLine(pushes({ checks_why: "a", ...some }), null, null, had)?.text;
+  const pushed = { commits: 2, forced: false };
+
+  assert.equal(says({}), "Checking");
+  assert.equal(says({}, false), undefined);
+  assert.equal(says({ checks_why: null }), "Checking");
+  assert.equal(says({ new: pushed }), "2 new commits");
+  assert.equal(says({ new: pushed, why: "b", next: null }), "2 new commits");
+});
+
+test("pushedArgs asks at once only when told to", () => {
+  const due = ["pr", "pushed", "--folder", "/pr"];
+
+  assert.deepEqual(pushedArgs("/pr"), due);
+  assert.deepEqual(pushedArgs("/pr", true), [...due, "--now"]);
 });

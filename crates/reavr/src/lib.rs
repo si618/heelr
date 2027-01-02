@@ -4,10 +4,12 @@
 
 #![warn(clippy::indexing_slicing, clippy::unwrap_used)]
 
+mod checks;
 mod error;
 mod link;
 mod provider;
 
+pub use checks::{Check, CheckState, Checks};
 pub use error::{Error, ErrorKind};
 pub use link::Link;
 pub use provider::{FAKE_VARIABLE, Over, Provider, PullRequest};

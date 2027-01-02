@@ -44,13 +44,13 @@ Do setup that takes time while you look at something else: `lab` runs beside a d
 
 Run `demo $F --live`, so the drover goes on by itself, and take a shot about every 10 seconds.
 
-- [ ] The panel shows both workers' progress, then their reviewers, then `ready` with a `review` link.
+- [ ] The panel shows both workers' progress, then their reviewers, then `ready` with a `Review` link.
 - [ ] The drover sends each run back once, approves each, and ends `alpha`. `news` ends with `approved` for both and `done` for `alpha`.
 - [ ] At the end the panel says `Nothing to do`, and `beta` is its one worker.
 
 ## 2. Findings
 
-Run `demo` and `wait`, then click `review` on `alpha`.
+Run `demo` and `wait`, then click `Review` on `alpha`.
 
 - [ ] The header says what waits, and `F2` is under `To decide`. `F3` is under `Marked fixed by the worker`.
 - [ ] `n` marks `F2`. `f` decides it, and `Finish review` counts 1. The mark stays, because no other thread is left to decide. `u` takes it back.
@@ -116,7 +116,9 @@ Use `lab-1`, and take a shot after each command.
 - [ ] **A pull request by its number:** after `pr $F` and `lab $F lab-4`, run `run -- git -C $F/work/lab-4 remote add origin https://github.com/contoso/site.git`. With `lab-4` shown, the line under the box names `contoso/site`, and `1`, `#1`, and the link open one tab. After `remote remove origin`, the line says a number needs a clone, and `1` is refused with what to type.
 - [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. A click on its title previews `Overview` as a run's name does, with the description over `No comments yet`, and no image. `pr $F --sections 12` opens `https://github.com/contoso/docs/pull/2`, whose long description `Description` and `b` hide and show. A click on a link in it shows the address under the header, and `links` prints it only after `Open in browser`. `the script` has no such button. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
 - [ ] **New commits:** with the tab of `pr $F` open, run `push $F` twice. Within 10 seconds of each, a line at the foot says `1 new commit`, then `2 new commits`, and the page, the round, and a comment you're writing stay where they are. `Show them` opens round 2. After `push $F force` the line names the force-push. After `push $F fails` and `Show them`, the foot says why. With no commits to show, `fails` leaves one small line, which `push $F works` takes away within 40 seconds. `push $F merged` and `closed` each show in the header, and `push $F private` says that Heelr no longer looks. After each of those three, run `push $F works` and open the link again.
-- [ ] **Reavr's panel:** it lists what `pr` opened. A click on a row goes to the tab, or opens it again once it's closed. `Remove` names what goes, `Cancel` keeps it, and `Delete` closes the tab, and the `Reavr` space with its last one. The `Reavr` button hides the panel, and with Heelr's hidden too, no empty strip stays.
+- [ ] **GitHub's checks:** with the same tab open, run `checks $F` with each of its words, and wait 10 seconds after each. The header and `Overview` agree each time, and `many` stays folded. After `unread`, the header says `Couldn't check`, its tooltip says why and when the checks were last read, and the foot says why. `push $F merged` ends the sample's own checks, and `Refresh` still asks. At `size 900 700`, no word in the header is cut or broken, `Couldn't check` included.
+- [ ] **`Refresh` alone:** after `push $F works` and opening the link again, run `every $F 600` and wait 20 seconds, so the sample's own checks are 10 minutes apart. Run `checks $F fails`, and wait 15 seconds: the header doesn't change. Press `Refresh`: it says `1 check failed` with a new time. Run `checks $F running` and press `Refresh` at once: nothing changes, because GitHub answered under 10 seconds ago. Press it again 10 seconds later, and it does. Run `every $F 5` and open the link again after.
+- [ ] **Reavr's panel:** it lists what `pr` opened. A click on a row goes to the tab, or opens it again once it's closed. `Remove` names what goes, `Cancel` keeps it, and `Delete` closes the tab, and the `PR Reavr` space with its last one. The `Reavr` button hides the panel, and with Heelr's hidden too, no empty strip stays.
 
 **Can't be tested here:** a pull request's review on GitHub. The words of a real agent, and how long one takes, need a model.
 

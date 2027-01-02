@@ -19,6 +19,7 @@ use std::{env, fs, io, iter};
 use reavr::{Link, Provider, PullRequest};
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Clock;
 use crate::error::Error;
 use crate::git::{self, lent, pull};
 use crate::hc::Hc;
@@ -29,7 +30,7 @@ mod pushes;
 mod remove;
 
 pub(crate) use pushes::pushes;
-pub use pushes::{Checked, Pushed, Pushes};
+pub use pushes::{Asks, Check, Checked, Checks, Pushed, Pushes};
 pub use remove::{Removal, remove};
 
 /// The version of the JSON that `heelr pr` prints.
@@ -341,32 +342,42 @@ pub fn which(folder: Option<&Path>, typed: Option<&str>) -> anyhow::Result<Which
 /// Returns an error of [`reavr::Error`] when `text` names no public pull request, or GitHub can't
 /// be asked, and [`Error::PullUnchanged`] when it has no change of its own. Passes on the failures
 /// of git and the state folder.
-pub fn review(hc: &impl Hc, folder: Option<&Path>, text: &str, now: u64) -> anyhow::Result<Opened> {
+pub fn review(
+    hc: &impl Hc,
+    folder: Option<&Path>,
+    text: &str,
+    clock: &impl Clock,
+) -> anyhow::Result<Opened> {
     let var = |name: &str| env::var_os(name);
     let reavr = root(Platform::current(), var)?;
     let link = Link::read(text, here(folder)?.as_deref())?;
     let provider = Provider::from_env(var);
-    open(&reavr, &provider, &link, now, |said, clone| {
+    open(&reavr, &provider, &link, clock, |said, clone| {
         lend(hc, folder, said, clone)
     })
 }
 
-/// Asks GitHub whether the pull request whose checkout `folder` is in was pushed to, unless it
-/// was asked too recently by `clock`, or the pull request is over. The review's diff has the answer.
+/// Asks GitHub whether the pull request whose checkout `folder` is in was pushed to, and how its
+/// checks stand, when `asks` may by `clock`. The review's diff has the answer.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NoReview`] when `folder` is in no pull request's checkout, and
 /// [`Error::State`] when its files can't be read or written. What GitHub refuses isn't an error.
-pub fn pushed(folder: &Path, clock: impl FnOnce() -> u64) -> anyhow::Result<Checked> {
+pub fn pushed(folder: &Path, asks: Asks, clock: impl Fn() -> u64) -> anyhow::Result<Checked> {
     let Some(kept) = kept_of(folder)? else {
         let worktree = folder.display().to_string();
         return Err(Error::NoReview { worktree }.into());
     };
     let provider = Provider::from_env(|name| env::var_os(name));
-    pushes::check(&kept, pushes::wait(&provider), clock, |link| {
-        provider.pull_request(link)
-    })
+    pushes::check(
+        &kept,
+        pushes::wait(&provider),
+        asks,
+        clock,
+        |link| provider.pull_request(link),
+        |link, commit| provider.checks(link, commit),
+    )
 }
 
 /// A new key that starts with `prefix`. It's random, so a path names nothing of the work.
@@ -380,6 +391,12 @@ fn repository_folder(reavr: &Path, repository: &str) -> anyhow::Result<PathBuf> 
     let repos = reavr.join("repos");
     // Two commands at once would each make a folder for the same repository.
     let _lock = state::lock_file(&reavr.join("repos.lock"))?;
+    // A removal can leave a folder with at most its lock. One that's being made isn't seen here.
+    for folder in folders(&repos)? {
+        if state::names(&folder).is_ok_and(|names| names.iter().all(|name| name == "lock")) {
+            let _ = state::remove_all(&folder);
+        }
+    }
     if let Some(folder) = find_repository(reavr, repository)? {
         return Ok(folder);
     }
@@ -411,7 +428,9 @@ fn lock_repository(reavr: &Path, repository: &str) -> anyhow::Result<(PathBuf, f
         if folder.join("repo.json").exists() {
             return Ok((folder, lock));
         }
-        // Taking the lock made the folder again, with nothing else in it.
+        // Taking the lock made the folder again, with nothing else in it. Windows keeps a folder
+        // while a file in it is open, and no command needs this lock once `repo.json` is gone.
+        drop(lock);
         let _ = state::remove_all(&folder);
     }
 }
@@ -457,9 +476,10 @@ fn open(
     reavr: &Path,
     provider: &Provider,
     link: &Link,
-    now: u64,
+    clock: &impl Clock,
     lend: impl FnOnce(&PullRequest, &Path) -> bool,
 ) -> anyhow::Result<Opened> {
+    let now = clock.now();
     // GitHub is asked first, so nothing is written for a pull request that's refused.
     let said = provider.pull_request(link)?;
     let (repository, _lock) = lock_repository(reavr, &said.link.repository())?;
@@ -485,6 +505,11 @@ fn open(
         refs = fetch(&key)?;
     }
     let (base, head) = commits(&clone, &said, &refs)?;
+    // Asked for before the round is written, so a slow answer can't make its commits look new.
+    // A pull request opens without its checks when they can't be read.
+    let checks = provider.checks(link, &head);
+    // The first download can take minutes, so that request ends long after the command starts.
+    let ended = clock.now();
     let tip = git::commit(&clone, &refs[1].1)?.unwrap_or_else(|| base.clone());
     let kept = prs.join(&key);
     let checkout = kept.join(&key);
@@ -507,7 +532,7 @@ fn open(
         review::start_pull(&state, SPACE_ID, &folder, base, head.clone(), now)?;
     // An earlier round keeps the one that was read last before this round opened.
     state::write_whole(&description_file(&kept, round), &said.description)?;
-    pushes::opened(&kept, provider, &said, head, now)?;
+    pushes::opened(&kept, provider, &said, head, (checks, ended), now)?;
     Ok(Opened {
         schema: SCHEMA,
         round,

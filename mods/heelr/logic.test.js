@@ -2589,7 +2589,7 @@ test("rows gives where a worker's review stands, first once its turn is over", (
 const opened = { folder: "/pr/1", repository: "contoso/site", number: 1 };
 const reavr = (extra = {}) => ({
   id: "sp1",
-  name: "Reavr",
+  name: "PR Reavr",
   machine: null,
   tabs: [{ id: "tb1" }],
   ...extra,
@@ -2625,9 +2625,12 @@ test("reavrAt finds the space and the tab by the ids heelr recorded", () => {
   const record = { space: "sp1", tabs: { "/pr/1": "tb1", "/pr/2": "gone" } };
 
   const found = reavrAt(record, [reavr()], "/pr/1");
+  const named = reavrAt(record, [reavr({ name: "Reavr" })], "/pr/1");
   const closedTab = reavrAt(record, [reavr()], "/pr/2");
 
   assert.deepEqual(found, { space: "sp1", tab: "tb1" });
+  // One that was made under the old name.
+  assert.deepEqual(named, found);
   assert.deepEqual(closedTab, { space: "sp1", tab: null });
 });
 
@@ -2658,6 +2661,7 @@ test("madeReavr is the one new space here with the name and a tab", () => {
     reavr({ id: "sp3", name: "web" }),
     reavr({ id: "sp4", machine: "box" }),
     reavr({ id: "sp5", tabs: [] }),
+    reavr({ id: "sp7", name: "Reavr" }),
   ];
 
   assert.equal(madeReavr(["sp1"], [...others, made]), made);

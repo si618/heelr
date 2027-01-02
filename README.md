@@ -118,7 +118,7 @@ A round leaves out a new file over 1 MiB, or one named like a secret, such as `.
 
 The review ends when a round leaves nothing to fix, and the run is then ready for you. After three rounds in a row with findings, or with a finding of `should` or `must` that no verifier judged, it stops and waits for you. `Fix it` and `Send` give the worker up to three more.
 
-You review a run in the Herdr app: click `review` on the run in the panel's inbox. The pane shows the round's files as a tree, and the file you choose as a diff, with each finding and comment under its line. The list on the left says what you still have to decide.
+You review a run in the Herdr app: click `Review` on the run in the panel's inbox. The pane shows the round's files as a tree, and the file you choose as a diff, with each finding and comment under its line. The list on the left says what you still have to decide.
 
 - **Decide:** `Fix it` asks for the change, `Leave it` asks for none, and `Ask` sends a question at once. No answer changes code until you choose `Fix it`.
 - **Comment:** click a line and type. A click on another line makes a range.

@@ -118,6 +118,8 @@ fn rendered() -> String {
         diff::Diff,
         pr::Pull,
         pr::Pushes,
+        pr::Checks,
+        pr::Check,
         pr::Pushed,
         review::After,
         review::Summary,

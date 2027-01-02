@@ -813,11 +813,28 @@ export function asksPushes(diff, now) {
   return next !== null && (now >= next || now < asked);
 }
 
+/** How long a refresh shows its spinner at least, in ms, as `CHECKING_FLOOR_MS` in `heelr-menu`. */
+export const REFRESHING_MS = 600;
+
 /**
- * The arguments that ask GitHub about the pull request whose checkout is `folder`.
- * @param {string} folder
+ * Whether `Refresh` can ask GitHub about `review`. Fetching a push asks it too, so a press then
+ * would do nothing.
+ * @param {{ refreshing: Map<string | null, boolean>, fetching?: boolean }} pane
+ * @param {string | null} review
  */
-export const pushedArgs = (folder) => ["pr", "pushed", "--folder", folder];
+export const canRefresh = ({ refreshing, fetching }, review) =>
+  !refreshing.has(review) && !fetching;
+
+/**
+ * The arguments that ask GitHub about the pull request whose checkout is `folder`, when it's due
+ * or at once.
+ * @param {string} folder
+ * @param {boolean} [atOnce]
+ */
+export const pushedArgs = (folder, atOnce = false) => [
+  ...["pr", "pushed", "--folder", folder],
+  ...(atOnce ? ["--now"] : []),
+];
 
 /**
  * Why a check ended with nothing kept of it, such as a state folder that can't be written, or
@@ -836,6 +853,109 @@ export const checkError = (result, at, review) =>
  * @param {string} url
  */
 export const fetchArgs = (url) => ["pr", "review", "--json", url];
+
+// Whether the round shown is the latest, whose commit the checks are of.
+const isLatest = (/** @type {ReviewDiff} */ { round, rounds }) =>
+  !(rounds ?? []).some(({ n }) => n > round);
+
+/**
+ * What the header says of the checks, by the most urgent of them. Null with none to speak of.
+ * @param {ReviewDiff} diff
+ */
+export function checksSays(diff) {
+  const { list = [], more = false } = diff.pushes?.checks ?? {};
+  if (list.length === 0 || !isLatest(diff)) return null;
+  // heelr puts the most urgent first.
+  const { state } = list[0];
+  const alike = list.filter((check) => check.state === state).length;
+  const says = {
+    failed: `${plural(alike, "check")} failed`,
+    running: `${plural(alike, "check")} running`,
+    unknown: `${plural(alike, "check")} unclear`,
+    passed: "Checks passed",
+    skipped: "Checks skipped",
+  }[state];
+  return { state, text: more ? `${says} in the first 100` : says };
+}
+
+/**
+ * Why the last request failed, for the pull request or else for its checks, or null.
+ * @param {NonNullable<ReviewDiff["pushes"]>} pushes
+ * @param {ReturnType<typeof checkError>} failed What `checkError` gave for the last check.
+ * It's out of date once GitHub was asked later, as opening the link again does.
+ * @param {string | null} review The review shown. Another's error says nothing of it.
+ */
+function whyFailed({ why, checks_why: unread, asked }, failed, review) {
+  const stands = failed?.review === review && asked <= failed.at;
+  const pull = why ?? (stands ? failed.why : null);
+  return { pull, last: pull ?? unread ?? null };
+}
+
+/**
+ * When the checks were last read, by your clock, or that GitHub is being asked. After a request
+ * that failed, that it did, and in `tip` why, with that time.
+ * @param {ReviewDiff} diff
+ * @param {boolean} asking
+ * @param {ReturnType<typeof checkError>} [failed]
+ * @param {string | null} [review]
+ * @returns {{ text: string, tip: string | null }}
+ */
+export function checkedSays({ pushes }, asking, failed = null, review = null) {
+  if (asking || !pushes) return { text: asking ? "Checking" : "", tip: null };
+  const at = pushes.read_at ? new Date(pushes.read_at) : null;
+  const time = at && [at.getHours(), at.getMinutes(), at.getSeconds()];
+  const clock = time?.map((part) => `${part}`.padStart(2, "0")).join(":");
+  const why = whyFailed(pushes, failed, review).last;
+  if (why === null)
+    return { text: clock ? `Checked at ${clock}` : "", tip: null };
+  const last = clock ? `. Last checked at ${clock}` : "";
+  return { text: "Couldn't check", tip: why.replace(/\.$/, "") + last };
+}
+
+/** The most checks the overview lists before you ask for the rest. */
+export const CHECKS_SHOWN = 8;
+
+/**
+ * The checks on the overview. The ones that passed or were skipped are folded until `all`.
+ * @param {ReviewDiff} diff
+ * @param {boolean} all
+ * @returns {{ key: string, text: string, check?: import("../types/heelr").Check, folds?: boolean }[]}
+ */
+export function checkRows(diff, all) {
+  if (!diff.pull || !isLatest(diff)) return [];
+  const { checks, checks_why: why } = diff.pushes ?? {};
+  const line = (/** @type {string} */ text) => ({ key: "checks-line", text });
+  if (!checks)
+    return [
+      line(`Heelr ${why ? "couldn't read them" : "hasn't read them yet"}`),
+    ];
+  const { list, more } = checks;
+  if (list.length === 0) return [line("This commit has none")];
+  const urgent = list.filter((it) => !/^(passed|skipped)$/.test(it.state));
+  const shown = urgent.slice(0, CHECKS_SHOWN);
+  const rest = list.slice(shown.length);
+  const held = ["failed", "running", "unknown", "passed", "skipped"].map(
+    (state) =>
+      /** @type {[number, string]} */ ([
+        rest.filter((check) => check.state === state).length,
+        state,
+      ]),
+  );
+  const folds = all
+    ? "Show fewer checks"
+    : `Show ${plural(rest.length, "check")}: ${counts(held)}`;
+  return [
+    ...(all ? list : shown).map((check) => ({
+      key: `check|${JSON.stringify([check.name, check.workflow, check.url])}`,
+      text: check.name,
+      check,
+    })),
+    ...(rest.length > 0
+      ? [{ key: "checks-more", text: folds, folds: true }]
+      : []),
+    ...(more ? [line("GitHub has more than the 100 that Heelr reads")] : []),
+  ];
+}
 
 /**
  * What to say when that started a new review in another folder, as it does when commits of this
@@ -859,15 +979,23 @@ export function startedAnew(stdout, folder, url) {
  * What the line over the foot says of a push that isn't a round yet, or of a check that didn't
  * work, and whether there's a push to show. Null when there's nothing to say.
  * @param {Pick<ReviewDiff, "pushes">} diff
- * @param {ReturnType<typeof checkError>} [failed] What `checkError` gave for the last check.
- * It's out of date once GitHub was asked later, as opening the link again does.
- * @param {string | null} [review] The review shown. Another's error says nothing of it.
+ * @param {ReturnType<typeof checkError>} [failed]
+ * @param {string | null} [review]
+ * @param {boolean} [had] While you refresh this review, whether the line showed as you pressed.
+ * A failure then says `Checking`, or nothing where there was no line, so the page doesn't jump.
  */
-export function pushesLine({ pushes }, failed = null, review = null) {
+export function pushesLine(
+  { pushes },
+  failed = null,
+  review = null,
+  had = undefined,
+) {
   if (!pushes) return null;
-  const { new: pushed, next } = pushes;
-  const stands = failed?.review === review && pushes.asked <= failed.at;
-  const why = pushes.why ?? (stands ? failed.why : null);
+  const { new: pushed, next, over } = pushes;
+  const asking = had !== undefined;
+  if (asking && !pushed) return had ? { text: "Checking", shows: false } : null;
+  const why = asking ? null : whyFailed(pushes, failed, review).pull;
+  const unread = asking ? null : pushes.checks_why;
   const count = pushed?.commits ?? null;
   const says = [
     ...(!pushed
@@ -876,11 +1004,14 @@ export function pushesLine({ pushes }, failed = null, review = null) {
         ? [`${count} new commit${count === 1 ? "" : "s"}`]
         : [`New commits${pushed.forced ? ", after a force-push" : ""}`]),
     ...(why && next === null
-      ? [`Heelr no longer looks for new commits: ${why}`]
+      ? [
+          `${over ? "Can't ask GitHub" : "Heelr no longer looks for new commits"}: ${why}`,
+        ]
       : // A check that fails is no news while there's a push to show.
         why && !pushed
         ? [`Can't look for new commits, and tries again later: ${why}`]
         : []),
+    ...(unread && !why ? [`Can't read the checks: ${unread}`] : []),
   ];
   return says.length === 0
     ? null
@@ -1743,15 +1874,15 @@ export function receiptCloses({ result }, diff) {
  * @param {ReviewDiff} diff
  * @returns {Above | null}
  */
-export function descriptionOf({ pull, description, round, rounds }) {
+export function descriptionOf(diff) {
+  const { pull, description } = diff;
   if (!pull) return null;
   if (typeof description === "string")
     return description.trim()
       ? { markdown: markdownShown(description) }
       : { says: "No description" };
-  const isLatest = !(rounds ?? []).some(({ n }) => n > round);
   return {
-    says: isLatest
+    says: isLatest(diff)
       ? "Heelr hasn't read the description yet. To read it, open the pull request's link again"
       : "Heelr kept no description for this round",
   };

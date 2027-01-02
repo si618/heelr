@@ -182,10 +182,11 @@ pub(super) fn remove_in(reavr: &Path, link: &Link, yes: bool) -> anyhow::Result<
     if !shared {
         // Until this goes, a review of this repository finds its folder and waits for the lock.
         state::remove_all(&repository.join("repo.json"))?;
+        // Windows keeps a folder while a file in it is open.
+        drop(lock);
         // Only the lock is left, which names nothing, so it's no reason to fail.
         let _ = state::remove_all(&repository);
     }
-    drop(lock);
     Ok(removal)
 }
 

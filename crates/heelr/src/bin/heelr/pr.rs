@@ -17,7 +17,7 @@ pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> 
             // A removed folder stops no link. A number needs the folder's remotes, so it's refused.
             let folder = env::current_dir().ok();
             let limited = HcCli::from_env().within(CLI_LIMIT);
-            let opened = pr::review(&limited, folder.as_deref(), &pull, run::now())?;
+            let opened = pr::review(&limited, folder.as_deref(), &pull, &run::now)?;
             Ok(render(&opened, json, pr::Opened::to_text))
         }
         PrCommand::Remove { pull, yes, json } => {
@@ -26,9 +26,14 @@ pub(crate) fn command(hc: &HcCli, command: PrCommand) -> anyhow::Result<String> 
             let removal = pr::remove(folder.as_deref(), &pull, yes)?;
             Ok(render(&removal, json, pr::Removal::to_text))
         }
-        PrCommand::Pushed { folder } => {
+        PrCommand::Pushed { folder, now } => {
             roles::check(hc, roles::Command::PrPushed, None)?;
-            let checked = pr::pushed(&folder, run::now)?;
+            let asks = if now {
+                pr::Asks::AtOnce
+            } else {
+                pr::Asks::WhenDue
+            };
+            let checked = pr::pushed(&folder, asks, run::now)?;
             Ok(render(&checked, true, |_| String::new()))
         }
         PrCommand::Which { pull, folder } => {

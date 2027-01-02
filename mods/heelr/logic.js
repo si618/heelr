@@ -718,7 +718,10 @@ export const PULL_ASK_KEY = "heelr-pull";
 /** Each link's state by its key: null while heelr reads it, and why it failed after that. */
 export const PULLS_KEY = "heelr-pulls";
 
-/** The `Reavr` space heelr made, and each review's tab in it by its folder. */
+/** The name of the space heelr makes for pull requests. */
+export const REAVR_SPACE = "PR Reavr";
+
+/** That space, and each review's tab in it by its folder. */
 export const REAVR_KEY = "heelr-reavr";
 
 /** The review Reavr's panel last asked to show, `{ folder, repository, number, at }`. */
@@ -755,7 +758,7 @@ export function pullOutcome(ran, took) {
 
 /**
  * The space that holds reviews, and the tab `folder`'s has there. It's found by the id heelr
- * recorded and never by its name, because a space of your own can be named `Reavr`.
+ * recorded and never by its name, because one of your own can share it, and an older one differs.
  * @param {any} record What `REAVR_KEY` holds.
  * @param {TabbedSpace[]} open
  * @param {string} folder
@@ -775,7 +778,7 @@ export function madeReavr(before, open) {
   const made = open.filter(
     (one) =>
       !before.includes(one.id) &&
-      one.name === "Reavr" &&
+      one.name === REAVR_SPACE &&
       one.machine === null &&
       one.tabs.length > 0,
   );

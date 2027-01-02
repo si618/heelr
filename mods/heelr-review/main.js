@@ -159,6 +159,11 @@ import {
   footText,
   asksPushes,
   CHECK_MS,
+  checkedSays,
+  checkRows,
+  checksSays,
+  REFRESHING_MS,
+  canRefresh,
   checkError,
   FETCH_MS,
   fetchArgs,
@@ -337,6 +342,21 @@ const CHIP_GAP = 6;
 // How wide the column of a commit's short id is.
 const COMMIT_ID = 88;
 
+// How wide the column of a check's state is, and how high its row.
+const CHECK = { state: 88, row: 24 };
+
+// The colour of each state of a check.
+const CHECK_INK = {
+  failed: "blocked",
+  running: "working",
+  unknown: "ansi3",
+  passed: "ansi2",
+  skipped: "dim",
+};
+
+// The header's room for the checks, which stays as wide whatever they say, so nothing moves.
+const CHECKS_WIDE = 380;
+
 // The radius of a box's corners.
 const CORNER = 8;
 
@@ -443,6 +463,13 @@ export default class HeelrReview extends View {
     // Whether GitHub is being asked about a push, and whether one is being fetched.
     this.checking = false;
     this.fetching = false;
+    // Each review you asked GitHub about yourself, until the page has the answer, as `marked`
+    // names it, with whether the line at the foot showed as you pressed.
+    /** @type {Map<string | null, boolean>} */
+    this.refreshing = new Map();
+    // Whether the overview lists each check.
+    /** @type {boolean} */
+    this.allChecks = false;
     // Why the last check ended with nothing kept of it, when, and for which review, or null.
     /** @type {ReturnType<typeof checkError>} */
     this.checkFailed = null;
@@ -822,21 +849,128 @@ export default class HeelrReview extends View {
   checkPushes(cx) {
     const where = target(props(), spaces());
     const { folder } = where ?? {};
-    if (!where || !folder || this.checking || this.fetching) return;
+    const busy = this.checking || !canRefresh(this, JSON.stringify(where));
+    if (!where || !folder || busy) return;
     if (!asksPushes(this.diff, Date.now())) return;
     this.checking = true;
-    const review = JSON.stringify(where);
     cx.spawn(async (cx) => {
-      // The next diff has what it found, or why GitHub gave no answer. An error that heelr
-      // couldn't keep is in `checkFailed` alone.
-      const args = pushedArgs(folder);
-      const { result } = await this.heelr(where, args, CHECK_MS);
-      const failed = checkError(result, Date.now(), review);
-      if (failed !== this.checkFailed) cx.notify();
-      this.checkFailed = failed;
+      await this.askGitHub(where, pushedArgs(folder), CHECK_MS, cx);
       this.checking = false;
-      this.refresh(cx, true);
     });
+  }
+
+  /**
+   * Runs heelr's check. The next diff has what it found, or why GitHub gave no answer. An error
+   * that heelr couldn't keep is in `checkFailed` alone.
+   * @param {Where} where
+   * @param {string[]} args
+   * @param {number} timeout
+   * @param {Context} cx
+   */
+  async askGitHub(where, args, timeout, cx) {
+    const { result } = await this.heelr(where, args, timeout);
+    const failed = checkError(result, Date.now(), JSON.stringify(where));
+    if (failed !== this.checkFailed) cx.notify();
+    this.checkFailed = failed;
+    this.refresh(cx, true);
+  }
+
+  /**
+   * Asks GitHub at once, which `Refresh` in the header does.
+   * @param {Context} cx
+   */
+  askNow(cx) {
+    const where = target(props(), spaces());
+    const review = JSON.stringify(where);
+    if (!where?.folder || !canRefresh(this, review)) return;
+    const args = pushedArgs(where.folder, true);
+    this.refreshing.set(review, this.pushesSay() !== null);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const least = cx.sleep(REFRESHING_MS);
+      // It takes the answer of a check that's running, and asks by itself when there's none.
+      await this.askGitHub(where, args, 2 * CHECK_MS, cx);
+      await least;
+      // Without the new diff, the page would show the old failure again for a moment.
+      while (this.loading) await cx.sleep(50);
+      this.refreshing.delete(review);
+      cx.notify();
+    });
+  }
+
+  /** What the line at the foot says of the diff shown, or null. */
+  pushesSay() {
+    const had = this.refreshing.get(this.marked);
+    const { diff, checkFailed, marked } = this;
+    return diff && pushesLine(diff, checkFailed, marked, had);
+  }
+
+  /**
+   * How the checks stand, when they were last checked, and `Refresh`. A click on the first goes to
+   * the list.
+   * @param {import("../types/heelr").ReviewDiff} diff
+   * @param {Theme} t
+   */
+  checksControl(diff, t) {
+    const says = checksSays(diff);
+    const can = canRefresh(this, this.marked);
+    const asking = this.refreshing.has(this.marked);
+    const at = checkedSays(diff, asking, this.checkFailed, this.marked);
+    const ask = (/** @type {unknown} */ _, /** @type {Context} */ cx) =>
+      this.askNow(cx);
+    return (
+      h_flex()
+        .id("review-checks")
+        .flex_none()
+        .gap(10)
+        .items_center()
+        // A pane too narrow for it gives it a row of its own, on as many lines as it takes.
+        .map((el) =>
+          this.headerWide < CHECKS_WIDE + 28
+            ? el.w_full().flex_wrap()
+            : el.w(CHECKS_WIDE).justify_end(),
+        )
+        .text_size(11)
+        .text_color(t.muted)
+        .children(
+          says
+            ? [
+                div()
+                  .id("review-checks-say")
+                  .min_w(0)
+                  .truncate()
+                  .cursor_pointer()
+                  .text_color(t[CHECK_INK[says.state]])
+                  .hover((el) => el.text_color(t.foreground))
+                  .tooltip(`${says.text}. Show the list`)
+                  .on_click((_event, cx) => {
+                    this.show(null, cx);
+                    this.want = "checks";
+                  })
+                  .child(says.text),
+              ]
+            : [],
+        )
+        .child(
+          // As wide while it asks, so the words beside it stay where they are.
+          h_flex()
+            .min_w(106)
+            .flex_none()
+            .gap(6)
+            .justify_end()
+            .children(asking ? [spinner(t)] : [])
+            .child(
+              at.tip === null
+                ? at.text
+                : div()
+                    .id("review-checks-failed")
+                    .text_color(t.ansi3)
+                    .tooltip(at.tip)
+                    .child(at.text),
+            ),
+        )
+        .child(this.push("Refresh", t, can ? ask : null).opacity(can ? 1 : 0.5))
+    );
   }
 
   /**
@@ -967,6 +1101,7 @@ export default class HeelrReview extends View {
       this.round = null;
       this.rounds = [];
       this.commits = { all: false, open: {}, tall: {} };
+      this.allChecks = false;
     }
     const key = this.key(where);
     if (key !== this.asked) {
@@ -1048,7 +1183,10 @@ export default class HeelrReview extends View {
       }
       this.printed = result && parsed.ok === true ? result.stdout : null;
       const before = this.diff?.round ?? null;
+      const listed = this.checkKeys();
       this.diff = parsed.ok === true ? parsed.diff : null;
+      // Checks that come or go over what you're reading leave it where it is.
+      if (this.fronted && listed !== this.checkKeys()) this.stay();
       // An older heelr lists no rounds.
       if (this.diff) this.rounds = this.diff.rounds ?? [];
       if (this.diff) {
@@ -1098,12 +1236,16 @@ export default class HeelrReview extends View {
         : result.code === 0
           ? parseBrief(result.stdout)
           : { error: result.stderr.trim() };
-      // A place that's still settling goes on from here, and any other is where you are now.
-      const on = this.held ?? this.frontAt;
-      if (on && Date.now() - on.when < SETTLES_MS) on.when = Date.now();
-      else this.hold();
+      this.stay();
       cx.notify();
     });
+  }
+
+  /** Keeps your place on the overview: one that's still settling, or else where you are now. */
+  stay() {
+    const on = this.held ?? this.frontAt;
+    if (on && Date.now() - on.when < SETTLES_MS) on.when = Date.now();
+    else this.hold();
   }
 
   /**
@@ -4231,7 +4373,9 @@ export default class HeelrReview extends View {
     const rows = rendered
       ? []
       : items.flatMap((item, index) => [
-          ...(front && index === 0 ? this.commitLines(t) : []),
+          ...(front && index === 0
+            ? [...this.checkLines(t), ...this.commitLines(t)]
+            : []),
           ...this.item(item, diff, t, size, gutter).map((row) => ({
             ...row,
             lines: linesOf(item),
@@ -4354,7 +4498,8 @@ export default class HeelrReview extends View {
       finishing.status ?? finishing.label,
       ...(pull ? [OPEN_PULL] : []),
     ];
-    const fits = lineFits(stands.steady, words, this.headerWide);
+    const room = this.headerWide - (pull ? CHECKS_WIDE : 0);
+    const fits = lineFits(stands.steady, words, room);
     const headlineRow = div()
       .id("headline")
       .min_w(0)
@@ -4364,12 +4509,15 @@ export default class HeelrReview extends View {
       .child(stands.line);
     // A comment box at the foot stays put when the line is over it, in its column. Otherwise the
     // line is as wide as the pane, because a narrow pane has no room beside the list.
-    const pushes = pushesLine(diff, this.checkFailed, this.marked);
+    const pushes = this.pushesSay();
     const news = pushes && pull ? [this.pushesRow(pushes, pull.url, t)] : [];
     const docked = mode !== null && typed < 0;
     // heelr writes the address from the link's parts, so no text of a stranger's is in it.
     const web = pull
-      ? [this.link(OPEN_PULL, t, (_event, cx) => cx.open_url(pull.url))]
+      ? [
+          this.checksControl(diff, t),
+          this.link(OPEN_PULL, t, (_event, cx) => cx.open_url(pull.url)),
+        ]
       : [];
 
     return (
@@ -4426,12 +4574,13 @@ export default class HeelrReview extends View {
           el.child(
             h_flex()
               .flex_none()
+              .flex_wrap()
               .px(14)
               .py(6)
               .gap(10)
               .border_b(1)
               .border_color(t.border)
-              .child(headlineRow.whitespace_normal())
+              .child(headlineRow.flex_1().min_w(160).whitespace_normal())
               .children(web),
           ),
         )
@@ -4794,6 +4943,94 @@ export default class HeelrReview extends View {
       );
   }
 
+  // Which checks the overview lists, as one string.
+  checkKeys() {
+    const rows = this.diff ? checkRows(this.diff, this.allChecks) : [];
+    return rows.map(({ key }) => key).join("\n");
+  }
+
+  /**
+   * A part of the overview under its name.
+   * @param {string} name
+   * @param {Line[]} rows
+   * @param {Theme} t
+   * @returns {Line[]}
+   */
+  part(name, rows, t) {
+    const key = name.toLowerCase();
+    const line = (/** @type {string} */ key, /** @type {number} */ height) =>
+      h_flex().id(key).w_full().h(height).flex_none().px(24).items_center();
+    const foot = () =>
+      line(`${key}-foot`, 9).border_b(1).border_color(t.border);
+    return [
+      {
+        key,
+        height: 36,
+        draw: () => line(key, 36).font_semibold().child(name),
+      },
+      ...rows,
+      { key: `${key}-foot`, height: 9, draw: foot },
+    ];
+  }
+
+  /**
+   * The list of checks, over the commits on a pull request's overview.
+   * @param {Theme} t
+   * @returns {Line[]}
+   */
+  checkLines(t) {
+    const { diff } = this;
+    const listed = diff ? checkRows(diff, this.allChecks) : [];
+    if (!diff || listed.length === 0) return [];
+    const rows = listed.map(({ key, text, check, folds }) => {
+      const { url = null, workflow = null } = check ?? {};
+      const press = (/** @type {Context} */ cx) => {
+        if (folds) this.allChecks = !this.allChecks;
+        else this.linked = { ...linkAsked(url ?? ""), round: diff.round };
+        cx.notify();
+      };
+      const click = folds || url !== null ? press : undefined;
+      const draw = () =>
+        h_flex()
+          .id(key)
+          .w_full()
+          .h(CHECK.row)
+          .flex_none()
+          .px(24)
+          .items_center()
+          .text_size(check ? 13 : 11)
+          .text_color(check ? t.foreground : t.muted)
+          .when(click !== undefined, (el) =>
+            el.cursor_pointer().hover((el) => el.bg(t.hover)),
+          )
+          .children(
+            check
+              ? [
+                  div()
+                    .w(CHECK.state)
+                    .flex_none()
+                    .truncate()
+                    .text_size(11)
+                    .text_color(t[CHECK_INK[check.state]])
+                    .child(check.says),
+                ]
+              : [],
+          )
+          .child(div().min_w(0).truncate().child(text))
+          .child(
+            div()
+              .min_w(0)
+              .pl(10)
+              .truncate()
+              .text_size(11)
+              .text_color(t.muted)
+              .child(workflow ?? ""),
+          );
+      return { key, height: CHECK.row, draw, click };
+    });
+    return this.part("Checks", rows, t);
+  }
+
   // The rows of the list of commits, as it shows now.
   listedCommits() {
     const view = { ...this.commits, width: this.width - COMMIT_ID - 56 };
@@ -4857,14 +5094,7 @@ export default class HeelrReview extends View {
       const press = (/** @type {Context} */ cx) => this.pressCommit(key, cx);
       return { key, height, draw, click: does ? press : undefined };
     });
-    const title = () => line("commits", 36).font_semibold().child("Commits");
-    const foot = () =>
-      line("commits-foot", 9).border_b(1).border_color(t.border);
-    return [
-      { key: "commits", height: 36, draw: title },
-      ...rows,
-      { key: "commits-foot", height: 9, draw: foot },
-    ];
+    return this.part("Commits", rows, t);
   }
 
   /**

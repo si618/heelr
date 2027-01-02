@@ -677,7 +677,7 @@ export default class Heelr extends View {
                           cx.stop_propagation();
                           run(review.name, review.args);
                         })
-                        .child("review"),
+                        .child("Review"),
                     ],
               ),
             ),
