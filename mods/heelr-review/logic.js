@@ -1380,14 +1380,15 @@ const isSerious = (/** @type {Thread} */ thread) =>
   thread.finding !== null && thread.finding.finding.severity !== "note";
 
 /**
- * Whether a thread's box has a spinner: while the worker answers its question, or else fixes it. A
- * heelr that doesn't say whether the worker works leaves the spinner on.
+ * Whether a thread's box has a spinner: while the worker answers its question or fixes it. A heelr
+ * that doesn't say whether the worker works leaves the spinner on.
  * @param {Thread} thread
  * @param {Partial<ReviewDiff["standing"]>} [standing]
  */
-export const spins = ({ group, asking }, standing) =>
+export const spins = ({ group, asking, owed }, standing) =>
   group === "waiting" &&
-  (asking ? standing?.answering : standing?.fixing) !== false;
+  ((asking && standing?.answering !== false) ||
+    ((owed || !asking) && standing?.fixing !== false));
 
 /** The theme colour of a thread's id in the rail, and of its mark beside the scrollbar. */
 export const colourOf = (/** @type {Thread} */ thread) =>

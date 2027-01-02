@@ -129,7 +129,6 @@ pub struct Thread {
     #[serde(skip)]
     pub(crate) asked_at: Option<u64>,
     /// Whether the worker has it to fix, whatever decision waits to be sent.
-    #[serde(skip)]
     pub(crate) owed: bool,
     /// Whether the worker's answer to the latest thing it was given is that it's fixed.
     #[serde(skip)]

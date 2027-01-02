@@ -582,6 +582,18 @@ fn after(severity: Severity, steps: &str) -> Thread {
 
 // cspell:ignore LSQA LSQM LSQAL FSQA FSXQA
 #[test]
+fn thread_says_apart_in_json_whether_it_asks_and_whether_the_worker_has_the_fix() {
+    let said = |steps| {
+        let json = serde_json::to_value(after(Severity::Must, steps)).unwrap();
+        (json["asking"].clone(), json["owed"].clone())
+    };
+
+    assert_eq!(said("Q"), (true.into(), false.into()));
+    assert_eq!(said("f"), (false.into(), true.into()));
+    assert_eq!(said("Qf"), (true.into(), true.into()));
+}
+
+#[test]
 fn lacks_verdict_until_a_decision_is_the_last_word_or_the_worker_has_the_fix() {
     let stops = [
         "", "Q", "QA", "M", "QM", "QAM", "MQ", "MQA", // Nobody decided it.

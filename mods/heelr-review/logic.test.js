@@ -7469,6 +7469,17 @@ test("spins is true for a thread the worker has, and only while the worker works
   assert.equal(spins(thread("F3"), fixing), false);
 });
 
+test("spins is true for a question whose thread has a fix that the worker makes", () => {
+  const both = thread("F1", { group: "waiting", asking: true, owed: true });
+  const on = (
+    /** @type {boolean} */ fixing,
+    /** @type {boolean} */ answering,
+  ) => spins(both, { fixing, answering });
+
+  assert.deepEqual([on(true, false), on(false, true)], [true, true]);
+  assert.equal(on(false, false), false);
+});
+
 test("checkRows names the step that failed after the check, and counts the others", () => {
   const text = (/** @type {object} */ some) => rowsOf(checksOf(some))[0].text;
   const step = "Run half";

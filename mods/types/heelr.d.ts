@@ -1380,6 +1380,10 @@ asking: boolean,
  */
 unopened: boolean, said: Array<ThreadTurn>, 
 /**
+ * Whether the worker has it to fix, whatever decision waits to be sent.
+ */
+owed: boolean, 
+/**
  * The finding it starts with, with its verifiers' answers.
  */
 finding: Judged | null, 
