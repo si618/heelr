@@ -1134,10 +1134,9 @@ new: Pushed | null,
  */
 why: string | null, 
 /**
- * When GitHub last answered about the checks, even with what can't be read. Null when no
- * answer is kept.
+ * When the checks were last read. Null when they never were since the link was opened.
  */
-answered: number | null, 
+read_at: number | null, 
 /**
  * The checks of the latest round's commit. Null until they're read, and when they can't be.
  */

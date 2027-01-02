@@ -66,9 +66,8 @@ pub struct Pushes {
     pub new: Option<Pushed>,
     /// Why the last check failed, or why there are no more. Null when it went well.
     pub why: Option<String>,
-    /// When GitHub last answered about the checks, even with what can't be read. Null when no
-    /// answer is kept.
-    pub answered: Option<u64>,
+    /// When the checks were last read. Null when they never were since the link was opened.
+    pub read_at: Option<u64>,
     /// The checks of the latest round's commit. Null until they're read, and when they can't be.
     pub checks: Option<Checks>,
     /// Why the checks couldn't be read, when the pull request could.
@@ -155,6 +154,8 @@ struct Kept {
     said: Option<Said>,
     /// When GitHub last answered about the checks, even with what can't be read.
     answered: Option<u64>,
+    /// When the checks were last read, which an answer that can't be read leaves as it was.
+    read_at: Option<u64>,
     /// The commit whose checks were last read, with them.
     checks: Option<(String, Checks)>,
     checks_why: Option<String>,
@@ -206,12 +207,13 @@ impl Kept {
     }
 
     /// Takes in the checks of the commit `head`, or why there are none, from a request that ended
-    /// at `at`. Older ones go either way, and their time stays when GitHub didn't answer.
+    /// at `at`. Older ones go either way, and their time stays when these can't be read.
     fn hear_checks(&mut self, head: String, read: Result<reavr::Checks, reavr::Error>, at: u64) {
         self.checks_unanswered = false;
         if read.as_ref().map_or_else(reavr::Error::is_answer, |_| true) {
             self.answered = Some(at);
         }
+        self.read_at = read.as_ref().map_or(self.read_at, |_| Some(at));
         (self.checks, self.checks_why) = match read {
             Ok(checks) => (Some((head, checks.into())), None),
             Err(error) => (None, Some(format!("{:#}", anyhow::Error::from(error)))),
@@ -306,7 +308,7 @@ pub(crate) fn pushes(root: &Path, head: &str, now: u64) -> Pushes {
         next: kept.next,
         over: kept.over,
         why: kept.why,
-        answered: kept.answered,
+        read_at: kept.read_at,
         checks: checks.map(|(_, checks)| checks),
         checks_why: kept.checks_why,
     }

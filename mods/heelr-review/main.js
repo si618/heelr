@@ -905,6 +905,7 @@ export default class HeelrReview extends View {
     const says = checksSays(diff);
     const can = canRefresh(this, this.marked);
     const asking = this.refreshing.has(this.marked);
+    const at = checkedSays(diff, asking, this.checkFailed, this.marked);
     const ask = (/** @type {unknown} */ _, /** @type {Context} */ cx) =>
       this.askNow(cx);
     return (
@@ -948,7 +949,15 @@ export default class HeelrReview extends View {
             .gap(6)
             .justify_end()
             .children(asking ? [spinner(t)] : [])
-            .child(checkedSays(diff, asking)),
+            .child(
+              at.tip === null
+                ? at.text
+                : div()
+                    .id("review-checks-failed")
+                    .text_color(t.ansi3)
+                    .tooltip(at.tip)
+                    .child(at.text),
+            ),
         )
         .child(this.push("Refresh", t, can ? ask : null).opacity(can ? 1 : 0.5))
     );

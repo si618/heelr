@@ -296,7 +296,7 @@ fn a_check_makes_two_requests_however_many_ask_at_once() {
     assert!(second.ends_with(&named), "{second}");
     let why = "GitHub gave none: gh: Something went wrong";
     assert_eq!(diff["pushes"]["checks_why"], why);
-    assert_eq!(diff["pushes"]["answered"], Value::Null);
+    assert_eq!(diff["pushes"]["read_at"], Value::Null);
     assert_eq!(calls.matches("api --hostname").count(), 2);
 }
 

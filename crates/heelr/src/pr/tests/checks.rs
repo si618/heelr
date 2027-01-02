@@ -531,7 +531,7 @@ fn a_check_that_fails_keeps_the_checks_with_the_time_they_were_read() {
     site.check(&opened, 2 * MINUTE + 7);
 
     let pushes = pushes_of(&opened);
-    assert_eq!((pushes.asked, pushes.answered), (2 * MINUTE + 7, Some(7)));
+    assert_eq!((pushes.asked, pushes.read_at), (2 * MINUTE + 7, Some(7)));
     assert_eq!(said_checks(&opened), said(&["passed"]));
 }
 
@@ -555,7 +555,7 @@ fn a_check_stopped_before_the_checks_answer_keeps_the_push_and_drops_the_old_che
     assert_eq!(running.new, pushed(Some(1), false));
     // The old ones stay until the new ones come, with their own time.
     assert!(running.checks.is_some());
-    assert_eq!(running.answered, Some(0));
+    assert_eq!(running.read_at, Some(0));
     assert_eq!((stopped.checks, stopped.why), (None, None));
     let late = Some("GitHub didn't answer in time");
     assert_eq!(stopped.checks_why.as_deref(), late);
@@ -593,7 +593,7 @@ fn a_refresh_asks_at_once_unless_an_answer_is_under_ten_seconds_old() {
     assert!(site.refresh(&opened, 30_000));
     assert!(site.refresh(&opened, 30_001));
     let last = pushes_of(&opened);
-    assert_eq!((last.answered, last.checks), (Some(20_000), None));
+    assert_eq!((last.read_at, last.checks), (Some(10_000), None));
 }
 
 #[test]
@@ -643,7 +643,7 @@ fn what_an_earlier_heelr_kept_still_counts_a_push_and_gets_its_checks() {
     let opened = site.open_at(0, 1);
     let file = opened.record.folder.with_file_name("pushes.json");
     let mut old: serde_json::Value = state::read_record(&file).unwrap().unwrap();
-    for field in ["answered", "checks", "checks_why", "checks_unanswered"] {
+    for field in ["answered", "read_at", "checks", "checks_why"] {
         old.as_object_mut().unwrap().remove(field).unwrap();
     }
     fs::write(&file, old.to_string()).unwrap();
@@ -673,7 +673,7 @@ fn an_answer_counts_from_when_the_checks_came() {
     let pull = |link: &Link| fake.pull_request(link);
     check(kept, 2 * MINUTE, Asks::WhenDue, clock, pull, checks).unwrap();
 
-    assert_eq!(pushes_of(&opened).answered, Some(2 * MINUTE + 12_000));
+    assert_eq!(pushes_of(&opened).read_at, Some(2 * MINUTE + 12_000));
 }
 
 #[test]
@@ -721,12 +721,13 @@ fn opening_dates_the_checks_from_their_answer_and_not_from_its_start() {
             scope.spawn(|| open(&site.reavr(), &provider, &site.link, &clock, |_, _| false));
         let answer = fs::File::options().write(true).open(&pipe).unwrap();
         now.store(4 * MINUTE, Ordering::Relaxed);
-        drop(answer);
+        let none = json!({"visibility": "PUBLIC", "object": {"statusCheckRollup": null}});
+        serde_json::to_writer(answer, &json!({"data": {"repository": none}})).unwrap();
         opens.join().unwrap().unwrap()
     });
 
     let last = pushes_of(&opened);
-    assert_eq!((last.asked, last.answered), (MINUTE, Some(4 * MINUTE)));
+    assert_eq!((last.asked, last.read_at), (MINUTE, Some(4 * MINUTE)));
 }
 
 #[cfg(unix)]

@@ -7362,18 +7362,20 @@ test("canRefresh is false while GitHub is asked of this review, and while a push
   assert.equal(canRefresh({ refreshing, fetching: true }, "two"), false);
 });
 
-test("checkedSays gives the time of the last answer, and says when a later check had none", () => {
-  const answered = new Date(2027, 0, 2, 9, 5, 7).getTime();
-  const says = (/** @type {object} */ some, asking = false) =>
-    checkedSays(pushes({ answered, ...some }), asking);
+test("checkedSays gives the time of the last checks, or that it couldn't check, and why", () => {
+  const read_at = new Date(2027, 0, 2, 9, 5, 7).getTime();
+  const says = (/** @type {object} */ some, .../** @type {any[]} */ rest) =>
+    Object.values(checkedSays(pushes({ read_at, ...some }), ...rest));
+  const late = [{ why: "no home.", at: 1000, review: "one" }, "one"];
 
-  assert.equal(says({}), "Checked at 09:05:07");
-  assert.equal(says({ why: "gh is signed out" }), "Last checked at 09:05:07");
-  const late = { asked: answered + 1, checks_why: "late" };
-  assert.equal(says(late), "Last checked at 09:05:07");
-  assert.equal(says({ checks_why: "unread" }), "Checked at 09:05:07");
-  assert.equal(says({}, true), "Checking");
-  assert.equal(says({ answered: null }), "");
+  const [good, last] = ["Checked at 09:05:07", "Last checked at 09:05:07"];
+  const cant = "Couldn't check";
+  assert.deepEqual(says({}, false), [good, null]);
+  assert.deepEqual(says({ why: "a", checks_why: "b" }), [cant, `a. ${last}`]);
+  assert.deepEqual(says({ checks_why: "b", read_at: null }), [cant, "b"]);
+  assert.deepEqual(says({}, false, ...late), [cant, `no home. ${last}`]);
+  assert.deepEqual(says({ why: "a" }, true), ["Checking", null]);
+  assert.deepEqual(says({ read_at: null }), ["", null]);
 });
 
 test("pushesLine says the checks can't be read, beside a push and under no other failure", () => {

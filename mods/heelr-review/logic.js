@@ -879,20 +879,37 @@ export function checksSays(diff) {
 }
 
 /**
- * When GitHub last answered about the checks, by your clock, or that it's being asked.
+ * Why the last request failed, for the pull request or else for its checks, or null.
+ * @param {NonNullable<ReviewDiff["pushes"]>} pushes
+ * @param {ReturnType<typeof checkError>} failed What `checkError` gave for the last check.
+ * It's out of date once GitHub was asked later, as opening the link again does.
+ * @param {string | null} review The review shown. Another's error says nothing of it.
+ */
+function whyFailed({ why, checks_why: unread, asked }, failed, review) {
+  const stands = failed?.review === review && asked <= failed.at;
+  const pull = why ?? (stands ? failed.why : null);
+  return { pull, last: pull ?? unread ?? null };
+}
+
+/**
+ * When the checks were last read, by your clock, or that GitHub is being asked. After a request
+ * that failed, that it did, and in `tip` why, with that time.
  * @param {ReviewDiff} diff
  * @param {boolean} asking
+ * @param {ReturnType<typeof checkError>} [failed]
+ * @param {string | null} [review]
+ * @returns {{ text: string, tip: string | null }}
  */
-export function checkedSays({ pushes }, asking) {
-  if (asking) return "Checking";
-  if (!pushes?.answered) return "";
-  const at = new Date(pushes.answered);
-  const [hour, ...rest] = [at.getHours(), at.getMinutes(), at.getSeconds()];
-  const time = [hour, ...rest].map((part) => `${part}`.padStart(2, "0"));
-  // An answer that can't be read has a reason too, and came after GitHub was asked.
-  const unanswered = pushes.checks_why && pushes.answered < pushes.asked;
-  const says = pushes.why || unanswered ? "Last checked" : "Checked";
-  return `${says} at ${time.join(":")}`;
+export function checkedSays({ pushes }, asking, failed = null, review = null) {
+  if (asking || !pushes) return { text: asking ? "Checking" : "", tip: null };
+  const at = pushes.read_at ? new Date(pushes.read_at) : null;
+  const time = at && [at.getHours(), at.getMinutes(), at.getSeconds()];
+  const clock = time?.map((part) => `${part}`.padStart(2, "0")).join(":");
+  const why = whyFailed(pushes, failed, review).last;
+  if (why === null)
+    return { text: clock ? `Checked at ${clock}` : "", tip: null };
+  const last = clock ? `. Last checked at ${clock}` : "";
+  return { text: "Couldn't check", tip: why.replace(/\.$/, "") + last };
 }
 
 /** The most checks the overview lists before you ask for the rest. */
@@ -962,15 +979,13 @@ export function startedAnew(stdout, folder, url) {
  * What the line over the foot says of a push that isn't a round yet, or of a check that didn't
  * work, and whether there's a push to show. Null when there's nothing to say.
  * @param {Pick<ReviewDiff, "pushes">} diff
- * @param {ReturnType<typeof checkError>} [failed] What `checkError` gave for the last check.
- * It's out of date once GitHub was asked later, as opening the link again does.
- * @param {string | null} [review] The review shown. Another's error says nothing of it.
+ * @param {ReturnType<typeof checkError>} [failed]
+ * @param {string | null} [review]
  */
 export function pushesLine({ pushes }, failed = null, review = null) {
   if (!pushes) return null;
   const { new: pushed, next, over, checks_why: unread } = pushes;
-  const stands = failed?.review === review && pushes.asked <= failed.at;
-  const why = pushes.why ?? (stands ? failed.why : null);
+  const { pull: why } = whyFailed(pushes, failed, review);
   const count = pushed?.commits ?? null;
   const says = [
     ...(!pushed
