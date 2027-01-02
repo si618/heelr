@@ -5196,7 +5196,7 @@ export function frontPlace(heights, above, { offset, viewport }) {
 
 /**
  * The place of the first open check you're reading, as [`frontPlace`] gives one, or null. That's one
- * that starts on the screen, or takes over half of it: under a shorter end you read the rows below.
+ * that starts in the screen's top half, or starts above the screen and ends past its middle.
  * @param {{ key: string }[]} rows
  * @param {number[]} heights
  * @param {number} above As [`frontRowAt`] has it.
@@ -5206,9 +5206,9 @@ export function openPlace(rows, heights, above, at) {
   let foot = above - at.offset;
   const tops = heights.map((tall) => (foot += tall) - tall);
   const row = rows.findIndex(({ key }, n) => {
-    const end = Math.min(tops[n] + heights[n], at.viewport);
-    const least = tops[n] < 0 ? at.viewport / 2 : 0;
-    return /^opened/.test(key) && end - Math.max(tops[n], 0) > least;
+    const middle = at.viewport / 2;
+    const read = tops[n] < 0 ? tops[n] + heights[n] > middle : tops[n] < middle;
+    return /^opened/.test(key) && read;
   });
   return row < 0 ? null : { row, from: tops[row] };
 }
