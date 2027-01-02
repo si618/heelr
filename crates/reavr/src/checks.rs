@@ -338,25 +338,14 @@ mod tests {
 
     #[test]
     fn read_takes_a_newer_run_that_was_cancelled_before_it_started() {
-        let with = |mut run: Value, field: &str, value: Value| {
-            run[field] = value;
-            run
-        };
-        let never_started = run("COMPLETED", json!("CANCELLED"), Value::Null);
-
         // The older one waited so long that it started after the newer one was cancelled.
-        let old = with(
-            done("SUCCESS", LATER),
-            "databaseId",
-            json!(5_000_000_001_u64),
-        );
-        let new = with(
-            never_started.clone(),
-            "databaseId",
-            json!(5_000_000_002_u64),
-        );
-        let new = with(new, "completedAt", json!(EARLY));
-        let no_id = with(never_started, "completedAt", json!(LATER));
+        let mut old = done("SUCCESS", LATER);
+        old["databaseId"] = json!(5_000_000_001_u64);
+        let mut new = run("COMPLETED", json!("CANCELLED"), Value::Null);
+        let mut no_id = new.clone();
+        new["databaseId"] = json!(5_000_000_002_u64);
+        new["completedAt"] = json!(EARLY);
+        no_id["completedAt"] = json!(LATER);
 
         assert_eq!(says(&[new.clone(), old.clone()]), ["cancelled"]);
         assert_eq!(says(&[old, new]), ["cancelled"]);
