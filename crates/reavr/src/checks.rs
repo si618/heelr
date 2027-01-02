@@ -21,7 +21,7 @@ query($owner: String!, $name: String!, $commit: GitObjectID!) {
             nodes {
               __typename
               ... on CheckRun {
-                name status conclusion detailsUrl startedAt
+                name status conclusion detailsUrl databaseId startedAt completedAt
                 checkSuite { workflowRun { event workflow { name } } }
               }
               ... on StatusContext { context state targetUrl }
@@ -122,8 +122,10 @@ struct Run {
     status: String,
     conclusion: Option<String>,
     details_url: Option<String>,
+    database_id: Option<u64>,
     /// In UTC, so a later time sorts after an earlier one. `None` until it starts.
     started_at: Option<String>,
+    completed_at: Option<String>,
     check_suite: Suite,
 }
 
@@ -179,10 +181,12 @@ fn meaning(state: &str) -> (CheckState, String) {
 }
 
 impl Run {
-    /// Which run of a check is the latest. One that's still to start is newer than any that did.
-    fn age(&self) -> (bool, Option<&str>) {
+    /// Which run of a check is the latest: the one with the highest id. GitHub may leave that out,
+    /// so then it's one still to start, or the last to start, or to end without a start.
+    fn age(&self) -> (Option<u64>, bool, Option<&str>) {
+        let at = self.started_at.as_deref().or(self.completed_at.as_deref());
         let waits = self.started_at.is_none() && self.status != "COMPLETED";
-        (waits, self.started_at.as_deref())
+        (self.database_id, waits, at)
     }
 
     /// What makes another run one of the same check.
@@ -328,10 +332,35 @@ mod tests {
     #[test]
     fn read_takes_a_run_that_is_still_to_start_as_the_latest() {
         let queued = run("QUEUED", Value::Null, Value::Null);
-        let never_started = run("COMPLETED", json!("CANCELLED"), Value::Null);
 
         assert_eq!(says(&[queued, done("FAILURE", LATER)]), ["queued"]);
-        assert_eq!(says(&[done("SUCCESS", EARLY), never_started]), ["passed"]);
+    }
+
+    #[test]
+    fn read_takes_a_newer_run_that_was_cancelled_before_it_started() {
+        let with = |mut run: Value, field: &str, value: Value| {
+            run[field] = value;
+            run
+        };
+        let never_started = run("COMPLETED", json!("CANCELLED"), Value::Null);
+
+        // The older one waited so long that it started after the newer one was cancelled.
+        let old = with(
+            done("SUCCESS", LATER),
+            "databaseId",
+            json!(5_000_000_001_u64),
+        );
+        let new = with(
+            never_started.clone(),
+            "databaseId",
+            json!(5_000_000_002_u64),
+        );
+        let new = with(new, "completedAt", json!(EARLY));
+        let no_id = with(never_started, "completedAt", json!(LATER));
+
+        assert_eq!(says(&[new.clone(), old.clone()]), ["cancelled"]);
+        assert_eq!(says(&[old, new]), ["cancelled"]);
+        assert_eq!(says(&[no_id, done("SUCCESS", EARLY)]), ["cancelled"]);
     }
 
     #[test]
