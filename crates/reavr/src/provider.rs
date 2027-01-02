@@ -202,9 +202,9 @@ impl Provider {
     /// # Errors
     ///
     /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Gone` when
-    /// the provider has no such pull request, and `Refused` when it gives none for another reason.
-    /// It's `Private` for a repository that isn't public, and `Answer` or `Branch` for an answer
-    /// that can't be used.
+    /// the provider has no such pull request, and `Refused` when it gives none for another reason,
+    /// or `gh` takes over 25 seconds. It's `Private` for a repository that isn't public, and
+    /// `Answer` or `Branch` for an answer that can't be used.
     pub fn pull_request(&self, link: &Link) -> Result<PullRequest, Error> {
         read(link, &self.answer(link)?)
     }
@@ -230,8 +230,8 @@ impl Provider {
     /// # Errors
     ///
     /// The error's [`kind`](Error::kind) is `NotStarted` when `gh` can't start, `Refused` when
-    /// GitHub gives no checks, `Private` for a repository that isn't public, and `Answer` for an
-    /// answer that can't be used.
+    /// GitHub gives no checks or `gh` takes over 25 seconds, `Private` for a repository that isn't
+    /// public, and `Answer` for an answer that can't be used.
     pub fn checks(&self, link: &Link, commit: &str) -> Result<Checks, Error> {
         let (owner, name) = link.parts();
         let answer = if let Self::Fake(folder) = self {
