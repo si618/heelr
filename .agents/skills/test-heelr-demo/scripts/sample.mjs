@@ -31,6 +31,10 @@ const USAGE = `node sample.mjs <command> <folder>, where the command is one of:
                              change what the stand-in says of number 1: push a commit to it,
                              or replace its latest one, end it, hide its repository, or have
                              each answer fail, or work again. The sample checks every 5 s
+  checks none|running|fails|rerun|many|more|unread
+                             change what it says of the checks of number 1's latest commit:
+                             one that fails, one that was cancelled and then passed, 30 of
+                             them, more than it gives, or an answer that can't be read
   look light|dark            change the app's colours
   links                      print each link the app opened
   end                        end the demo, the window, and every terminal of the sample`;
@@ -555,6 +559,56 @@ const commands = {
     } else stopWith(USAGE);
     fs.writeFileSync(kept, JSON.stringify(answer));
     fs.writeFileSync(answered, JSON.stringify(answer));
+  },
+
+  async checks(sample) {
+    const kept = join(sample.env.REAVR_FAKE, "contoso/site");
+    const answered = join(sample.root, "stand-in-site.json");
+    const from = fs.existsSync(answered) ? answered : join(kept, "1.json");
+    if (!fs.existsSync(from)) stopWith("run `pr` first");
+    const { head } = JSON.parse(fs.readFileSync(from, "utf8"));
+    const run = (name, conclusion, minute = 1) => ({
+      __typename: "CheckRun",
+      name,
+      status: conclusion ? "COMPLETED" : "IN_PROGRESS",
+      conclusion,
+      detailsUrl: `https://example.com/runs/${minute}`,
+      startedAt: `2027-01-02T01:0${minute}:00Z`,
+      checkSuite: { workflowRun: { event: "push", workflow: { name: "CI" } } },
+    });
+    const deploy = {
+      __typename: "StatusContext",
+      context: "preview",
+      state: "SUCCESS",
+      targetUrl: "javascript:alert",
+    };
+    const passed = (count) =>
+      Array.from({ length: count }, (_, at) => run(`test ${at}`, "SUCCESS"));
+    const nodes = {
+      none: [],
+      running: [run("build", null), run("lint", "SUCCESS"), deploy],
+      fails: [run("build", "FAILURE"), run("lint", "SUCCESS"), deploy],
+      rerun: [run("build", "CANCELLED"), run("build", "SUCCESS", 2), deploy],
+      many: [
+        ...[
+          run("build", "FAILURE"),
+          run("lint", "TIMED_OUT"),
+          run("e2e", null),
+        ],
+        ...[run("docs", "SKIPPED"), ...passed(25), deploy],
+      ],
+      more: passed(100),
+      unread: [],
+    }[rest[0]];
+    if (!nodes) stopWith(USAGE);
+    const pageInfo = { hasNextPage: rest[0] === "more" };
+    const object = { statusCheckRollup: { contexts: { pageInfo, nodes } } };
+    const answer = { data: { repository: { visibility: "PUBLIC", object } } };
+    fs.mkdirSync(join(kept, "checks"), { recursive: true });
+    fs.writeFileSync(
+      join(kept, "checks", `${head.sha}.json`),
+      rest[0] === "unread" ? "{" : JSON.stringify(answer),
+    );
   },
 
   async look(sample) {

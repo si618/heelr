@@ -14,6 +14,7 @@ import {
   PULL_ASK_KEY,
   PULL_MS,
   REAVR_KEY,
+  REAVR_SPACE,
   madeReavr,
   madeTab,
   pullOutcome,
@@ -40,7 +41,7 @@ async function until(cx, find) {
 }
 
 /**
- * Finds a review's tab, or opens one, and gives its id. The first makes the `Reavr` space,
+ * Finds a review's tab, or opens one, and gives its id. The first makes Reavr's space,
  * and closes the terminal the app starts in it.
  * @param {Pick<Context, "sleep">} cx
  * @param {Pick<OpenedPull, "folder" | "repository" | "number">} pull
@@ -53,7 +54,7 @@ async function tabFor(cx, pull) {
   if (!space) {
     const before = spaces().map((one) => one.id);
     const folder = home();
-    run("space.new", { name: "Reavr", folder, machine: "", focus: false });
+    run("space.new", { name: REAVR_SPACE, folder, machine: "", focus: false });
     const made = await until(cx, () => madeReavr(before, spaces()));
     if (!made) return null;
     space = made.id;

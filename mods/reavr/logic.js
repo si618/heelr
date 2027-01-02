@@ -8,7 +8,7 @@ export const SCHEMA = 1;
 /** The keys this mod handles, which is none. `heelr-menu` holds a copy. @type {[string, string][]} */
 export const KEYS = [];
 
-/** The `Reavr` space and each review's tab in it by its folder, which the `heelr` mod keeps. */
+/** The `PR Reavr` space and each review's tab in it by its folder, which the `heelr` mod keeps. */
 export const REAVR_KEY = "heelr-reavr";
 
 /** Each link the `heelr` mod is opening, which changes when a pull request has opened. */
