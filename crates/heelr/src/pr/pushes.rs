@@ -25,7 +25,7 @@ const MOST: u64 = 30;
 /// then, as `CHECK_MS` in its `logic.js`.
 const ANSWERS_WITHIN: u64 = 60 * 1000;
 
-/// How long an answer counts as the latest for someone who asks at once, in milliseconds.
+/// How long after a request for the checks ended asking at once asks nothing, in milliseconds.
 const FRESH: u64 = 10 * 1000;
 
 /// How often to look whether another window's check has its answer.
@@ -66,7 +66,8 @@ pub struct Pushes {
     pub new: Option<Pushed>,
     /// Why the last check failed, or why there are no more. Null when it went well.
     pub why: Option<String>,
-    /// When GitHub last answered about the checks. Null for a review opened before Heelr kept it.
+    /// When the last request for the checks ended, whether or not GitHub answered it. Null for a
+    /// review opened before Heelr kept it.
     pub answered: Option<u64>,
     /// The checks of the latest round's commit. Null until they're read, and when they can't be.
     pub checks: Option<Checks>,
@@ -152,7 +153,7 @@ struct Kept {
     opened: Option<Said>,
     /// What it said last.
     said: Option<Said>,
-    /// When it last answered about the checks, so it's never newer than they are.
+    /// When the last request for the checks ended, whether or not GitHub answered it.
     answered: Option<u64>,
     /// The commit whose checks were last read, with them.
     checks: Option<(String, Checks)>,
@@ -189,7 +190,7 @@ impl Kept {
         (self.unanswered || self.checks_unanswered) && within.contains(&now)
     }
 
-    /// Whether GitHub's answer at `now` would be no newer to a reader than the last one.
+    /// Whether the last request for the checks ended too recently to ask at once again at `now`.
     fn is_fresh(&self, now: u64) -> bool {
         let since = self.answered.and_then(|at| now.checked_sub(at));
         since.is_some_and(|since| since < FRESH)
@@ -204,8 +205,8 @@ impl Kept {
         self.next = self.over.is_none().then_some(self.asked + wait);
     }
 
-    /// Takes in what GitHub said at `at` of the checks of the commit `head`, or why there are none.
-    /// Older ones go either way.
+    /// Takes in the checks of the commit `head`, or why there are none, from a request that ended
+    /// at `at`. Older ones go either way.
     fn hear_checks(&mut self, head: String, read: Result<reavr::Checks, reavr::Error>, at: u64) {
         self.checks_unanswered = false;
         self.answered = Some(at);
@@ -261,8 +262,8 @@ pub(super) fn wait(provider: &Provider) -> u64 {
     provider.trial_wait().unwrap_or(WAIT)
 }
 
-/// Keeps what GitHub said as the pull request was opened at `now`, which counts as a check.
-/// `checks` came at `answered`, for `head`, the commit fetched, which might be newer than `said`.
+/// Keeps what GitHub said as the pull request was opened at `now`, and `checks`, whose request
+/// ended at `answered`. They're of `head`, the commit fetched, which might be newer than `said`.
 pub(super) fn opened(
     kept: &Path,
     provider: &Provider,
@@ -315,7 +316,7 @@ enum Turn {
     Ask(u64),
     /// Wait for another check, whose answer serves both.
     Wait,
-    /// Nothing, because it's not due, or the last answer is new enough.
+    /// Nothing, because it's not due, or the last request for the checks just ended.
     Rest,
 }
 

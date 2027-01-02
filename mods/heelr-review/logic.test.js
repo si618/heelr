@@ -7363,7 +7363,7 @@ test("canRefresh is false while GitHub is asked, and while a push is fetched", (
   assert.equal(can(false, true), false);
 });
 
-test("checkedSays gives the time of the last answer, and says when a later check failed", () => {
+test("checkedSays gives the time the last request ended, and says when a later check failed", () => {
   const answered = new Date(2027, 0, 2, 9, 5, 7).getTime();
   const says = (/** @type {object} */ some, asking = false) =>
     checkedSays(pushes({ answered, ...some }), asking);

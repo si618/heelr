@@ -500,7 +500,7 @@ fn open(
     // Asked for before the round is written, so a slow answer can't make its commits look new.
     // A pull request opens without its checks when they can't be read.
     let checks = provider.checks(link, &head);
-    // The first download can take minutes, so the command's start is no time for the answer.
+    // The first download can take minutes, so that request ends long after the command starts.
     let answered = clock.now();
     let tip = git::commit(&clone, &refs[1].1)?.unwrap_or_else(|| base.clone());
     let kept = prs.join(&key);

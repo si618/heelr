@@ -877,7 +877,7 @@ export function checksSays(diff) {
 }
 
 /**
- * When GitHub last answered about the checks, by your clock, or that it's being asked.
+ * When the last request for the checks ended, by your clock, or that GitHub is being asked.
  * @param {ReviewDiff} diff
  * @param {boolean} asking
  */

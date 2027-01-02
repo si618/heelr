@@ -894,7 +894,7 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * How the checks stand, when GitHub last answered, and `Refresh`. A click on the first goes to
+   * How the checks stand, when they were last checked, and `Refresh`. A click on the first goes to
    * the list.
    * @param {import("../types/heelr").ReviewDiff} diff
    * @param {Theme} t
