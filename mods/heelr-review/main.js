@@ -157,6 +157,13 @@ import {
   roundToShow,
   stamps,
   footText,
+  asksPushes,
+  CHECK_MS,
+  checkError,
+  FETCH_MS,
+  fetchArgs,
+  pushedArgs,
+  pushesLine,
   stretches,
   STRIP,
   suggests,
@@ -199,6 +206,7 @@ import {
   BUTTON_GAP,
   KEY_OPACITY,
   boxOf,
+  startedAnew,
   startsOpen,
   answersOn,
   briefArgs,
@@ -239,6 +247,8 @@ import {
   wrapped,
   isNamed,
   threadOf,
+  withoutThread,
+  writesIn,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -405,6 +415,8 @@ const SETTLES_MS = 1000;
 
 // What opens a pull request in the browser.
 const OPEN_PULL = "Open on GitHub";
+// What shows the commits that were pushed since.
+const SHOW_PUSH = "Show them";
 
 // The page's width until the app says what it is.
 const WIDTH = 900;
@@ -428,6 +440,12 @@ export default class HeelrReview extends View {
     // How many times this copy has asked for the diff. Only the latest answer is drawn.
     /** @type {number} */
     this.calls = 0;
+    // Whether GitHub is being asked about a push, and whether one is being fetched.
+    this.checking = false;
+    this.fetching = false;
+    // Why the last check ended with nothing kept of it, when, and for which review, or null.
+    /** @type {ReturnType<typeof checkError>} */
+    this.checkFailed = null;
     // The round to show. null is the latest.
     /** @type {number | null} */
     this.round = null;
@@ -790,8 +808,101 @@ export default class HeelrReview extends View {
     });
     // A window you can see keeps up, even while another program has the keyboard.
     cx.timer.every(REFRESH_MS, (cx) => {
-      if (visible()) this.refresh(cx);
+      if (!visible()) return;
+      this.refresh(cx);
+      this.checkPushes(cx);
     });
+  }
+
+  /**
+   * Has heelr ask GitHub whether the pull request was pushed to, when that's due. It runs apart
+   * from the refresh, so a slow answer holds nothing up.
+   * @param {Context} cx
+   */
+  checkPushes(cx) {
+    const where = target(props(), spaces());
+    const { folder } = where ?? {};
+    if (!where || !folder || this.checking || this.fetching) return;
+    if (!asksPushes(this.diff, Date.now())) return;
+    this.checking = true;
+    const review = JSON.stringify(where);
+    cx.spawn(async (cx) => {
+      // The next diff has what it found, or why GitHub gave no answer. An error that heelr
+      // couldn't keep is in `checkFailed` alone.
+      const args = pushedArgs(folder);
+      const { result } = await this.heelr(where, args, CHECK_MS);
+      const failed = checkError(result, Date.now(), review);
+      if (failed !== this.checkFailed) cx.notify();
+      this.checkFailed = failed;
+      this.checking = false;
+      this.refresh(cx, true);
+    });
+  }
+
+  /**
+   * Fetches what was pushed, as opening the link again does, and shows the round it opens.
+   * @param {string} url
+   * @param {Context} cx
+   */
+  fetchPush(url, cx) {
+    const where = target(props(), spaces());
+    if (!where || this.fetching) return;
+    this.fetching = true;
+    this.notice = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const { result, failure } = await this.heelr(
+        where,
+        fetchArgs(url),
+        FETCH_MS,
+      );
+      this.fetching = false;
+      if (result?.code !== 0)
+        this.notice = result
+          ? result.stderr.trim()
+          : `couldn't run heelr: ${failure?.message ?? failure}`;
+      else this.notice = startedAnew(result.stdout, where.folder, url);
+      // The tab might show another review by now.
+      if (!this.notice && JSON.stringify(where) === this.marked)
+        this.round = null;
+      this.refresh(cx, true);
+      cx.notify();
+    });
+  }
+
+  /**
+   * The line that says the pull request was pushed to. It's at the foot, because a line over the
+   * page would move what you're reading.
+   * @param {NonNullable<ReturnType<typeof pushesLine>>} line
+   * @param {string} url
+   * @param {Theme} t
+   */
+  pushesRow({ text, shows }, url, t) {
+    return h_flex()
+      .id("review-pushes")
+      .flex_none()
+      .px(14)
+      .py(6)
+      .gap(10)
+      .items_center()
+      .border_t(1)
+      .border_color(t.border)
+      .child(
+        div()
+          .id("review-pushes-text")
+          .min_w(0)
+          .truncate()
+          .text_size(shows ? 12 : 11)
+          .text_color(shows ? t.foreground : t.muted)
+          .tooltip(text)
+          .child(text),
+      )
+      .when(shows && this.fetching, (el) => el.child(spinner(t)))
+      .when(shows && !this.fetching, (el) =>
+        el.child(
+          this.push(SHOW_PUSH, t, (_event, cx) => this.fetchPush(url, cx)),
+        ),
+      );
   }
 
   // What this copy shows, as one string: a change of it makes every earlier answer stale.
@@ -1823,7 +1934,15 @@ export default class HeelrReview extends View {
       if (name !== "remove") return;
       // A comment that's removed is gone for good, so it takes a second click.
       if (this.removing === id)
-        return this.run(cx, where, changeArgs(where, id, null));
+        return this.run(cx, where, changeArgs(where, id, null), (_, error) => {
+          const same = writesIn(this.mode, id);
+          this.follow({ same }, error);
+          if (error) this.showComposer ||= same;
+          else {
+            this.shut = withoutThread(this.shut, id);
+            this.unfolded = withoutThread(this.unfolded, id);
+          }
+        });
       this.removing = id;
       return cx.notify();
     }
@@ -3980,10 +4099,12 @@ export default class HeelrReview extends View {
       div().p(14).text_color(colour).child(text);
 
     if (!where) return root.child(header("")).child(message("No space", t.dim));
+    // A review whose clone is gone has no page, and the notice says where the new one is.
     if (!this.diff) {
       return root
         .child(header("").child(this.roundControl(t)))
         .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
+        .children(this.notice ? [message(this.notice, t.foreground)] : [])
         .child(
           this.error === null
             ? message("Asking heelr", t.dim)
@@ -4233,7 +4354,7 @@ export default class HeelrReview extends View {
       finishing.status ?? finishing.label,
       ...(pull ? [OPEN_PULL] : []),
     ];
-    const fits = lineFits(stands.line, words, this.headerWide);
+    const fits = lineFits(stands.steady, words, this.headerWide);
     const headlineRow = div()
       .id("headline")
       .min_w(0)
@@ -4241,6 +4362,11 @@ export default class HeelrReview extends View {
       .text_color(t.muted)
       .tooltip(stands.tooltip)
       .child(stands.line);
+    // A comment box at the foot stays put when the line is over it, in its column. Otherwise the
+    // line is as wide as the pane, because a narrow pane has no room beside the list.
+    const pushes = pushesLine(diff, this.checkFailed, this.marked);
+    const news = pushes && pull ? [this.pushesRow(pushes, pull.url, t)] : [];
+    const docked = mode !== null && typed < 0;
     // heelr writes the address from the link's parts, so no text of a stranger's is in it.
     const web = pull
       ? [this.link(OPEN_PULL, t, (_event, cx) => cx.open_url(pull.url))]
@@ -4489,13 +4615,15 @@ export default class HeelrReview extends View {
                                 el.child(this.marks(t)),
                               ),
                       )
-                      .when(mode !== null && typed < 0, (el) =>
+                      .children(docked ? news : [])
+                      .when(docked, (el) =>
                         mode ? el.child(this.composer(mode, t)) : el,
                       ),
                   ),
                 ),
             ),
         )
+        .children(docked ? [] : news)
         .when(foot !== null, (el) =>
           el.child(
             div()

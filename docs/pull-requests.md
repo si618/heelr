@@ -2,7 +2,7 @@
 
 What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) has the design, and [Review](review.md) has the engine that both a run and a pull request use. Built on 2026-12-24. A pull request needs no Heelr space, and no clone of yours. Until 2026-12-26, its review was in an open space that worked in a clone.
 
-`heelr pr review <number or link>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. Both take `--json`.
+`heelr pr review <number or link>` opens a public GitHub pull request as a review, and prints where the review is. It posts nothing and starts no agent. `heelr pr list` lists each pull request opened on the machine, the latest first. `heelr pr remove` [takes one off it](#removing-one). Each takes `--json`. With it, `heelr pr list` gives how many comments you wrote on each, from 2027-01-01.
 
 ## Opening one
 
@@ -12,7 +12,7 @@ What's built of reading a pull request from GitHub with `heelr pr`. [PLAN.md: Re
 4. **Git fetches the change** into `refs/heelr/reavr/<key>/` in that clone.
 5. **The review engine starts round 1,** from where the pull request left its base branch to its latest commit.
 
-Run it again after a push, or a force-push, and it opens a new round with a base of its own. Comments and viewed marks carry over as they do in a run. When nothing changed, it says so. A pull request that's merged, or whose branch was deleted, opens too, because GitHub keeps `refs/pull/<number>/head`. When a merged one's base branch was deleted, `heelr` fetches the commit GitHub names as its base.
+An open tab [says when there are new commits](#new-commits). Run `heelr pr review` again after a push, or a force-push, and it opens a new round with a base of its own. Comments and viewed marks carry over as they do in a run. When nothing changed, it says so. A pull request that's merged, or whose branch was deleted, opens too, because GitHub keeps `refs/pull/<number>/head`. When a merged one's base branch was deleted, `heelr` fetches the commit GitHub names as its base.
 
 If you delete the checkout or the clone, the next `heelr pr review` makes it again, and the review goes on with your comments. When the new clone lacks a commit of an earlier round, as it can after a force-push, a new review starts instead.
 
@@ -43,6 +43,23 @@ Run a `heelr review` command in the folder `heelr pr review` names, or give that
 
 `crates/heelr/tests/it/pr.rs` runs each of these with no `hc` and no space.
 
+## Removing one
+
+Built on 2027-01-01. `heelr pr remove <number or link>` takes what `heelr pr review` takes, and asks GitHub nothing. Without `--yes`, it says what would go and deletes nothing. With `--yes`, nothing brings back what it deletes. Only you can run it: in the terminal of an agent that Heelr started, it's refused with or without `--yes`.
+
+**It deletes, all inside Reavr's state folder:**
+
+- `prs/<key>/`, with your comments, the viewed marks, the rounds, the descriptions, and the checkout of the base branch. When a review couldn't go on and a new one started, both go, and the count of comments covers both.
+- The clone's listing of that checkout, and each ref under `refs/heelr/reavr/<key>/`.
+- `repos/<key>/`, with the clone, once no other pull request you opened is in that repository.
+
+**It leaves:**
+
+- **Anything outside Reavr's state folder.** It joins each path from that folder and the name of a folder in it, and never takes one from `pr.json`. It deletes a link and not what the link leads to. When a link puts a pull request's folder or the clone outside, it refuses and deletes nothing.
+- **The commits, in a clone that stays.** No ref reaches them, and git deletes them when it next prunes.
+
+**While another command works in the repository, it waits,** because it takes the lock that `heelr pr review` holds. A review that waits for a removal starts the repository's clone again. When a removal fails part-way, `pr.json` is still there, because it goes last. So `heelr pr list` still lists the pull request, and the same command finishes the removal. The repository's `repo.json` goes after that. If only the repository's folder is left, the same command says so and takes it. On Windows, a file that another program holds open can cause that.
+
 ## In the app
 
 Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab-bars-heelr-button) opens a dialog with one box for a number or a link. It runs `heelr pr review` on the machine the app runs on, then shows the review as a tab named `🔍 <owner>/<repository>#<number>`.
@@ -59,6 +76,17 @@ Built on 2026-12-29. `Review a pull request` in the [Heelr menu](dock.md#the-tab
 - **An error shows at the dialog's foot,** and the text stays. When `heelr` reports the error, the words are its own. The mods word any other, such as a `heelr` that can't run.
 - **It stops after 10 minutes,** the longest the app lets a program run. It then says to run `heelr pr review` in a terminal, which has no limit, and to open the link again.
 - **A pull request that's open already goes to its tab.** `heelr` runs first, so a push since then is there as a new round.
+
+### Reavr's panel
+
+Built on 2027-01-01. The `reavr` mod's panel lists the pull requests you've opened on the machine the app runs on, the latest first. It needs no drover and no space. [Docking the panel](dock.md#reavrs-panel) says where it goes, and [the tab bar's Reavr button](dock.md#the-tab-bars-reavr-button) hides and shows it.
+
+- **A row has the title,** then the repository's short name and the number, the author, and how many comments you've written. Its tooltip has the title in full, and the repository with its owner.
+- **A click shows the review.** It goes to the tab, or opens the tab again when you've closed it. The `heelr` mod's signal does that, and neither asks GitHub anything. So a closed review opens on the round it had.
+- **`Remove` asks first, under the row.** It names what goes: your comments with their count, the viewed marks, Heelr's copy, and the clone when no other pull request uses it. One whose removal is still running doesn't count, because this removal follows it. `Delete` runs [`heelr pr remove --yes`](#removing-one) and closes the tab. When that's the last tab of the `Reavr` space, the space closes too, without the app's own question. `Cancel` keeps everything.
+- **A removal that fails says why at the panel's foot,** until you click the message. The row stays.
+- **With none opened,** one line says to choose `Review a pull request` in the Heelr menu.
+- **It runs `heelr pr list --json` every 5 seconds** while the window shows, and as soon as a review opens. On 2027-01-01, a call took 5 ms on Linux with 52 pull requests opened. The list is read from Reavr's state folder, so it asks GitHub nothing.
 
 ### The `Reavr` space
 
@@ -81,6 +109,25 @@ The [review pane](review-surface.md) is the one a run has, with the same three l
 - **Your comments are private:** each says `Only you see it`. Their buttons are `Add comment`, `Save comment`, `Edit`, and `Remove`. They were named notes until 2026-12-30. `Fix it`, `Leave it`, and `Ask` need a worker, so neither they nor their keys are there, and Help leaves them out.
 - **`Finish review`** lists your comments, and says nothing is posted and that they stay.
 
+### New commits
+
+Built on 2027-01-01. While a pull request's tab is open and the window is visible, Heelr asks GitHub every 2 minutes whether it was pushed to. A line at the pane's foot then says what it found, such as `3 new commits`, with `Show them`.
+
+- **Nothing moves until you press `Show them`:** not the round, your place, or a comment you're writing. The button runs `heelr pr review`, as opening the link again does, and shows the round that opens. The comment keeps its text, and still goes to the round you wrote it in.
+  - **When a new review starts instead,** as it can once [the clone was deleted](#opening-one), the tab stays on the old one. The pane says so, and to open the link with `Review a pull request` in the Heelr menu.
+- **The count comes from the same answer.** It's how many more commits GitHub counts than when you opened the link, so it needs no second request and no fetch. When the count didn't grow, commits were replaced, and the line says `New commits, after a force-push`.
+  - **After a force-push that also adds commits, the number can be too low,** because GitHub's answer doesn't say that commits were replaced. Once the new round shows, `Overview` says that the branch was rewritten.
+  - **The line says `New commits` alone** when the base branch changed too, when a push landed while you opened the link, and for a review opened before 2027-01-01.
+- **The header says `merged` or `closed`,** after the number. Heelr then doesn't ask again until you open the link.
+- **An edited title or description isn't a push.** It shows once you open the link again.
+- **A check that fails says why once, in a small line,** and hides nothing. One that GitHub hasn't answered within a minute counts as a failure, and the line says so. The next waits 4 minutes, then 8, and up to an hour, and goes back to 2 once one works. While there are commits to show, the line leaves out a failure that the next check might not have.
+- **The checks stop when the repository turns private or is gone.** The line says why, after any commits there are to show, and the review stays on your machine.
+- **A renamed repository doesn't stop them,** whether it was renamed before you opened the link or after. GitHub sends a request for the old name on to the repository, and the review keeps the old name.
+  - **A link with the new name starts a new review,** because a review goes by its link.
+  - **Another repository that takes the old name ends that.** Heelr then reads that one's pull request with the same number, or says there's none.
+
+`heelr pr pushed` makes the check, and `pushes` in `heelr review diff --json` has what it found. It's hidden from `--help`, and refuses an agent's terminal. However many windows or copies of the mod run it, one of them asks GitHub: it takes its turn in `pushes.json` under a lock before it asks, and reads the clock once it has the lock. Opening a link counts as a check. The pane runs it apart from its refresh, so a slow answer holds up neither that nor a render.
+
 ### Strangers' text in the pane
 
 - **The title, the author, and the branches are drawn as plain text,** so a link or HTML in one is only its characters.
@@ -98,9 +145,10 @@ The [review pane](review-surface.md) is the one a run has, with the same three l
 
 Reavr's state folder is `reavr/` beside Heelr's, or the one `REAVR_STATE` names. Every role's [limits](drover.md#the-limits) deny its agent writes to the whole folder.
 
-- **`repos/<key>/`:** one for each repository. `clone/` is the clone, `repo.json` names the repository, and `lock` is held by the one `heelr pr review` that works in the clone.
-- **`repos.lock`:** held while `heelr pr review` finds or makes a repository's folder.
+- **`repos/<key>/`:** one for each repository. `clone/` is the clone, `repo.json` names the repository, and `lock` is held by the one `heelr pr review` or `heelr pr remove` that works in the clone.
+- **`repos.lock`:** held while either command finds or makes a repository's folder.
 - **`prs/<key>/pr.json`:** what GitHub said when the pull request was last opened, with the folder.
+- **`prs/<key>/pushes.json`:** what GitHub said of its latest commit when it was last opened and last checked, when that was, when to check again, how many checks in a row failed, and why the last one did. `unanswered` is true while a check has no answer. A check that was stopped leaves it true and adds no reason, so Heelr works out `GitHub didn't answer in time` as it reads the file. `pushes.lock` is held while a check or opening the link changes it. The diff reads it without the lock, because each write replaces the whole file.
 - **`prs/<key>/descriptions/<n>.md`:** the description of round `n`, as its author wrote it with each line end as `\n`. One over 65,536 characters, which is the most GitHub takes, is cut there and ends with `…`. A review opened before 2026-12-30 has none until you open its link again. `heelr review diff --json` gives the shown round's as `description`, and no other command prints it.
 - **`prs/<key>/reviews/`:** the rounds, the comments, and the viewed marks, in the files a space's `reviews/` has.
 - **`prs/<key>/<key>/`:** a worktree of the base branch, which gives the review its name. No file of the pull request is written outside git's own store.
@@ -134,8 +182,9 @@ Built on 2026-12-26. The first pull request of a repository reads a clone of you
 
 ## Not built yet
 
-- **No view lists the pull requests you've opened.** `heelr pr list` does, and `Review a pull request` with the same link goes back to a tab you closed. `heelr pr review` in a terminal opens no tab.
-- **The pane doesn't look for new pushes.** Open the link again for a round of what came since.
+- **`heelr pr review` in a terminal opens no tab.** A click on its row in [Reavr's panel](#reavrs-panel) does.
+- **Reavr's panel has no settings, debug, or clean-up at its foot.**
+- **`heelr pr remove` in a terminal leaves the review's tab open.** The tab then says the review is gone.
 - **Nothing reaches GitHub,** and its checks and comments aren't read.
-- **`heelr clean` removes nothing in Reavr's state folder,** neither a pull request's folder nor a clone.
+- **`heelr clean` removes nothing in Reavr's state folder.** `heelr pr remove` removes one pull request at a time.
 - **No reviewer reads one,** and there's no worktree to test one in.

@@ -210,6 +210,124 @@ fn a_drover_records_no_decision_in_a_pull_requests_review() {
     }
 }
 
+/// A stand-in for `gh` under `home` that notes its arguments, a line for each call, and then
+/// runs `script`. It gives the folder to put first in `PATH`.
+fn gh(home: &Path, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let path = bin.join("gh");
+    let calls = home.join("calls");
+    let text = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\n{script}\n",
+        calls.display()
+    );
+    fs::write(&path, text).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+/// `heelr pr pushed` for `folder`, which asks `gh` in `bin` and no stand-in's folder.
+fn pushed(home: &Path, folder: &Path, bin: &Path) -> Command {
+    let own = std::env::var_os("PATH").unwrap();
+    let paths = [bin.to_path_buf()]
+        .into_iter()
+        .chain(std::env::split_paths(&own));
+    let mut command = command(home, HEELR, home);
+    command
+        .env_remove("REAVR_FAKE")
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .args(["pr", "pushed", "--folder", folder.to_str().unwrap()]);
+    command
+}
+
+/// Makes a check of the pull request due, as for a review from before Heelr kept any.
+fn make_due(folder: &Path) {
+    fs::remove_file(folder.with_file_name("pushes.json")).unwrap();
+}
+
+#[test]
+fn a_check_makes_one_get_request_however_many_ask_at_once() {
+    let (home, folder) = opened();
+    let answer = home.path().join("github/contoso/site/1.json");
+    let bin = gh(
+        home.path(),
+        &format!("sleep 0.3; cat '{}'", answer.display()),
+    );
+    let check = || pushed(home.path(), &folder, &bin);
+    let asked = |output: &Output| -> bool {
+        assert!(output.status.success(), "{output:?}");
+        let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+        said["asked"].as_bool().unwrap()
+    };
+
+    let early = check().output().unwrap();
+    make_due(&folder);
+    let all: Vec<_> = (0..6)
+        .map(|_| {
+            check()
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let all: Vec<Output> = all
+        .into_iter()
+        .map(|it| it.wait_with_output().unwrap())
+        .collect();
+    let late = check().output().unwrap();
+
+    assert!(!asked(&early));
+    assert_eq!(all.iter().filter(|it| asked(it)).count(), 1);
+    assert!(!asked(&late));
+    assert_eq!(
+        fs::read_to_string(home.path().join("calls")).unwrap(),
+        "api --method GET --hostname github.com repos/contoso/site/pulls/1\n"
+    );
+}
+
+#[test]
+fn a_check_of_a_pull_request_that_is_gone_says_so_and_is_the_last() {
+    let (home, folder) = opened();
+    let bin = gh(home.path(), "echo 'gh: Not Found (HTTP 404)' >&2; exit 1");
+    make_due(&folder);
+
+    let output = pushed(home.path(), &folder, &bin).output().unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    let pushes = json(home.path(), &folder, &["review", "diff"])["pushes"].clone();
+    assert_eq!(pushes["next"], Value::Null);
+    let why = pushes["why"].as_str().unwrap();
+    assert!(why.ends_with("private: gh: Not Found (HTTP 404)"), "{why}");
+}
+
+#[test]
+fn a_check_is_refused_in_an_agents_terminal_and_asks_nothing() {
+    let herd = Herd::start();
+    let home = herd.home.path();
+    pull_request(home);
+    let opened = json(home, home, &["pr", "review", LINK]);
+    let folder = PathBuf::from(opened["folder"].as_str().unwrap());
+    make_due(&folder);
+
+    for role in ["drover", "worker"] {
+        let agent = herd.terminal(&[("herdr.space", SPACE), ("heelr.role", role)]);
+        let output = herd
+            .command(HEELR)
+            .env("REAVR_STATE", home.join("reavr"))
+            .env("REAVR_FAKE", home.join("github"))
+            .env("HC_TERMINAL_ID", &agent)
+            .args(["pr", "pushed", "--folder", folder.to_str().unwrap()])
+            .output()
+            .unwrap();
+
+        let refused = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{role}");
+        assert!(refused.contains("`heelr pr pushed`"), "{role}: {refused}");
+    }
+    assert!(!folder.with_file_name("pushes.json").exists());
+}
+
 /// A clone under `home` of a fork of `contoso/site`, whose `upstream` has a password in it.
 fn fork(home: &Path) -> PathBuf {
     let clone = home.join("clone");
@@ -292,4 +410,31 @@ fn a_pull_request_opens_from_a_folder_that_was_removed() {
     let refused = String::from_utf8(refused.stderr).unwrap();
     assert!(refused.contains("might have been removed"), "{refused}");
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn a_pull_request_is_removed_by_its_number_only_with_yes() {
+    let (home, folder) = opened();
+    json(
+        home.path(),
+        &folder,
+        &["review", "comment", "--body", "Why one?"],
+    );
+    let clone = fork(home.path());
+    let listed = || json(home.path(), home.path(), &["pr", "list"])["pulls"].clone();
+    let before = listed();
+
+    let asked = json(home.path(), &clone, &["pr", "remove", "1"]);
+    let between = listed();
+    let removed = json(home.path(), &clone, &["pr", "remove", "1", "--yes"]);
+
+    assert_eq!(before[0]["comments"], 1);
+    assert_eq!(
+        (&asked["removed"], &asked["comments"]),
+        (&json!(false), &json!(1))
+    );
+    assert_eq!(between, before);
+    assert_eq!(removed["removed"], true);
+    assert_eq!(listed(), json!([]));
+    assert!(!folder.exists());
 }

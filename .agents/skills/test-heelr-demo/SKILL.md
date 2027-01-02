@@ -21,7 +21,7 @@ Run everything from the repository's root. Use a new folder with a short path, a
 
 ```sh
 S=.agents/skills/test-heelr-demo/scripts F=/tmp/heelr-demo-test
-node $S/sample.mjs start $F       # the window, maximised, with the Heelr button in its tab bar
+node $S/sample.mjs start $F       # the window, maximised, with the Heelr and Reavr buttons in its tab bar
 node $S/sample.mjs demo $F        # a fake demo whose drover is held, so both runs stay ready for you
 node $S/sample.mjs wait $F        # until both runs are ready, about 40 seconds after `demo`
 node $S/sample.mjs shot $F ready  # prints the path of the shot, and any error the app reports
@@ -115,6 +115,8 @@ Use `lab-1`, and take a shot after each command.
 - [ ] **New Space:** make `$F/work/fresh`, type its path in `Folder`, and press `Ctrl+Enter`. The space shows with a drover, and the dialog closes by itself.
 - [ ] **A pull request by its number:** after `pr $F` and `lab $F lab-4`, run `run -- git -C $F/work/lab-4 remote add origin https://github.com/contoso/site.git`. With `lab-4` shown, the line under the box names `contoso/site`, and `1`, `#1`, and the link open one tab. After `remote remove origin`, the line says a number needs a clone, and `1` is refused with what to type.
 - [ ] **A pull request:** `pr $F` opens one of a stand-in for GitHub, and nothing is sent. `Review a pull request` in the popup opens `https://github.com/contoso/site/pull/1` as a tab. A click on its title previews `Overview` as a run's name does, with the description over `No comments yet`, and no image. `pr $F --sections 12` opens `https://github.com/contoso/docs/pull/2`, whose long description `Description` and `b` hide and show. A click on a link in it shows the address under the header, and `links` prints it only after `Open in browser`. `the script` has no such button. In the folder `pr` prints, `heelr review diff` lists its files: `run -- sh -c 'cd <folder> && heelr review diff'`.
+- [ ] **New commits:** with the tab of `pr $F` open, run `push $F` twice. Within 10 seconds of each, a line at the foot says `1 new commit`, then `2 new commits`, and the page, the round, and a comment you're writing stay where they are. `Show them` opens round 2. After `push $F force` the line names the force-push. After `push $F fails` and `Show them`, the foot says why. With no commits to show, `fails` leaves one small line, which `push $F works` takes away within 40 seconds. `push $F merged` and `closed` each show in the header, and `push $F private` says that Heelr no longer looks. After each of those three, run `push $F works` and open the link again.
+- [ ] **Reavr's panel:** it lists what `pr` opened. A click on a row goes to the tab, or opens it again once it's closed. `Remove` names what goes, `Cancel` keeps it, and `Delete` closes the tab, and the `Reavr` space with its last one. The `Reavr` button hides the panel, and with Heelr's hidden too, no empty strip stays.
 
 **Can't be tested here:** a pull request's review on GitHub. The words of a real agent, and how long one takes, need a model.
 

@@ -117,6 +117,8 @@ fn rendered() -> String {
         // `heelr review diff --json`
         diff::Diff,
         pr::Pull,
+        pr::Pushes,
+        pr::Pushed,
         review::After,
         review::Summary,
         review::Commits,
@@ -153,6 +155,9 @@ fn rendered() -> String {
         pr::Opened,
         // `heelr pr which`
         pr::Which,
+        // `heelr pr list --json`
+        pr::Listed,
+        pr::ListedPull,
         // `heelr review comment --json`, `heelr review ask --json`, and
         // `heelr review send --json`
         comments::Commented,
@@ -217,6 +222,13 @@ fn the_review_mod_reads_the_review_and_state_schemas_the_cli_prints() {
 
     assert_eq!(reads, Some(review::SCHEMA));
     assert_eq!(state_reads, Some(space_state::SCHEMA));
+}
+
+#[test]
+fn the_reavr_mod_reads_the_pull_request_schema_the_cli_prints() {
+    let reads = mod_schema(include_str!("../../../mods/reavr/logic.js"));
+
+    assert_eq!(reads, Some(pr::SCHEMA));
 }
 
 #[test]

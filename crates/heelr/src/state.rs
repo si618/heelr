@@ -1422,6 +1422,27 @@ fn try_again(mut attempt: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     }
 }
 
+/// Deletes the file or the folder at `path`, with all that's in it. It follows no link: one is
+/// deleted itself, and what it leads to stays. Nothing there is no failure.
+pub(crate) fn remove_all(path: &Path) -> Result<(), Error> {
+    let removed = try_again(|| {
+        let kind = fs::symlink_metadata(path)?.file_type();
+        if kind.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            // Windows deletes a link to a folder as it does a folder.
+            fs::remove_file(path).or_else(|error| fs::remove_dir(path).map_err(|_| error))
+        }
+    });
+    match removed {
+        Err(source) if source.kind() != io::ErrorKind::NotFound => Err(Error::State {
+            path: path.to_path_buf(),
+            source,
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// Writes `text` to a file beside `path`, then moves it there, and creates the folder
 /// when it doesn't exist. Nothing that reads the file while it's written again gets half
 /// of it. The file beside it carries this process's id, so two programs that write the

@@ -122,6 +122,7 @@ import {
   dialogSize as settingsSize,
   SECTIONS as settingsOwnSections,
 } from "../heelr-settings/logic.js";
+import { KEYS as reavrKeys } from "../reavr/logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
 test("MOD_KEYS is a copy of the keys each of Heelr's mods declares", () => {
@@ -132,6 +133,7 @@ test("MOD_KEYS is a copy of the keys each of Heelr's mods declares", () => {
     "heelr-settings": settingsKeys,
     "heelr-clean": cleanKeys,
     "heelr-menu": KEYS,
+    reavr: reavrKeys,
   };
 
   const copied = Object.fromEntries(

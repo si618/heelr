@@ -16,7 +16,7 @@ use crate::finish;
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::Hc;
-use crate::pr::Pull;
+use crate::pr::{Pull, Pushes};
 use crate::review::{self, After, Summary, after, commits, summary};
 use crate::reviewers;
 use crate::reviewing::{self, Live, Standing};
@@ -126,6 +126,9 @@ pub struct Diff {
     /// The pull request's description as of this round, as its author wrote it. Null for a run's
     /// review, and for a round last opened before Heelr kept one.
     pub description: Option<String>,
+    /// What GitHub said of the pull request since its latest round, whichever round this is. Null
+    /// for a run's review.
+    pub pushes: Option<Pushes>,
     /// The brief of the run the round reviews. Null for a pull request's review, a round no run
     /// was delivered for, and a brief that's gone or that a start after the delivery wrote over.
     pub brief: Option<RunBrief>,
@@ -359,6 +362,9 @@ fn read(
         worktree,
         pull: change.pull(&root)?,
         description: change.description(&root, found.n)?,
+        pushes: rounds
+            .last()
+            .and_then(|last| change.pushes(&root, &last.snapshot, run::now())),
         brief: match fixes::delivery_of(space, found)? {
             Some(delivery) => run::brief_of(space, &delivery.run, delivery.at)?,
             None => None,
